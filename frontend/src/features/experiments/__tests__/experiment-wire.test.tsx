@@ -6,6 +6,7 @@ import { jsonResponse } from '@/__tests__/json-response';
 import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { downloadBlob } from '@/features/runs/lib/export';
+import { unit } from '@/features/upload/__tests__/destination-fixtures';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { ValidationError } from '@/lib/api/errors';
 import type { components } from '@/lib/api/generated/openapi';
@@ -112,6 +113,76 @@ it('confirms an unfamiliar duplicate receipt and sends one write after a second 
   expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   expect(navigation.push).not.toHaveBeenCalled();
 });
+
+it.each(['__proto__', 'reference'])(
+  'blocks follow-up creation for source sample role %s',
+  async (sampleRole) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+      jsonResponse(
+        {
+          units: [
+            unit('eeeeeeee-1111-4222-8333-444444444444', {
+              label: 'Vessel A',
+              sample_role: sampleRole,
+            }),
+          ],
+          total: 1,
+          limit: 200,
+          offset: 0,
+        } satisfies components['schemas']['UnitListResponse'],
+        { headers: { ETag: '"experiment:ffffffff-1111-4222-8333-444444444444:1"' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetch);
+    renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
+    await user.type(screen.getByLabelText('Follow-up name'), 'Next feed study');
+
+    expect(await screen.findByText('Vessel A has an unknown sample role.')).toBeVisible();
+    const submit = screen.getByRole('button', { name: 'Create planned follow-up' });
+    expect(submit).toBeDisabled();
+    await user.click(submit);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][1]?.method).toBe('GET');
+  }
+);
+
+it.each([200, 204])(
+  'refuses empty %i snapshot and export responses before download',
+  async (status) => {
+    const empty = () => new Response(null, { status, headers: { 'Content-Length': '0' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(empty()).mockResolvedValueOnce(empty()));
+
+    await expect(
+      experimentActionsAPI.snapshot(experiment.id, experiment.id, 0)
+    ).rejects.toMatchObject({
+      name: 'ValidationError',
+      message: 'Response validation failed',
+      errors: { issues: [expect.objectContaining({ path: [] })] },
+    });
+
+    const exportRequest = vi.spyOn(experimentActionsAPI, 'export');
+    renderWithProviders(<ExperimentDesignExport experimentId={experiment.id} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Export design' }));
+    const download = screen.getByRole('button', { name: 'Download JSON' });
+    await user.click(download);
+
+    await expect(exportRequest.mock.results[0].value).rejects.toMatchObject({
+      name: 'ValidationError',
+      message: 'Response validation failed',
+      errors: { issues: [expect.objectContaining({ path: [] })] },
+    });
+    expect(
+      await screen.findByText(
+        'Could not download the selected design. Review your selection and try again.'
+      )
+    ).toBeVisible();
+    expect(download).toBeEnabled();
+    expect(downloadBlob).not.toHaveBeenCalled();
+  }
+);
 
 it('rejects an unsupported design document version before starting a download', async () => {
   vi.stubGlobal(

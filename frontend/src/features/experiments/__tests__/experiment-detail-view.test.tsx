@@ -163,6 +163,32 @@ beforeEach(() => {
 });
 
 describe('Experiment page', () => {
+  it.each(['__proto__', 'paused'])(
+    'keeps metadata and run writes unavailable for study state %s',
+    async (status) => {
+      auth.principal = { active_workspace: { role: 'scientist' } };
+      getExperiment.mockResolvedValue(
+        experiment({
+          status: status as ExperimentDetail['status'],
+          editable: true,
+        })
+      );
+      renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+      const user = userEvent.setup();
+
+      expect(await screen.findByText('Unknown', { exact: true })).toBeVisible();
+      expect(screen.getByText('Experiment metadata is read-only.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Edit metadata' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('tab', { name: 'Runs' }));
+      const runs = within(screen.getByRole('region', { name: /^Runs/ }));
+      expect(
+        runs.getByText('Unknown experiment status. This experiment is read-only.')
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Add reference run' })).toBeDisabled();
+      expect(runs.queryByRole('button', { name: 'Assign existing runs' })).not.toBeInTheDocument();
+    }
+  );
+
   it('shows the identity, description, status and run count', async () => {
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 

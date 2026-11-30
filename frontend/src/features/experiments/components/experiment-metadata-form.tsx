@@ -16,6 +16,8 @@ import {
   ExperimentCreateSchema,
   type ExperimentDetail,
   ExperimentTypeSchema,
+  isExperimentEditable,
+  isKnownExperimentStatus,
 } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ExperimentReferencePicker } from './experiment-reference-picker';
@@ -409,8 +411,9 @@ export function ExperimentMetadataForm({
               <Button
                 type="button"
                 variant="outline"
-                disabled={busy || !latest.editable}
+                disabled={busy || !isExperimentEditable(latest)}
                 onClick={() => {
+                  if (!isExperimentEditable(latest)) return;
                   setBaseline(latest);
                   setStale(false);
                   setLatest(null);
@@ -419,8 +422,12 @@ export function ExperimentMetadataForm({
               >
                 Use latest revision and keep my draft
               </Button>
-              {!latest.editable && (
-                <p>This experiment is now {latest.status} and cannot be edited.</p>
+              {!isExperimentEditable(latest) && (
+                <p>
+                  {isKnownExperimentStatus(latest.status)
+                    ? `This experiment is now ${latest.status} and cannot be edited.`
+                    : 'Unknown experiment status. This experiment is read-only.'}
+                </p>
               )}
             </>
           )}

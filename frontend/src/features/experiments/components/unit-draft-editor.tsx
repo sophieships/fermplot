@@ -75,8 +75,10 @@ export function UnitDraftEditor({
           ] as const
         ).map((select) => {
           const value = draft[select.field];
-          const inherited = select.field === 'sample_role' && value === 'unclassified';
-          const unknown = value && !inherited && !select.values.some((known) => known === value);
+          const stored = draft.original?.[select.field];
+          const inherited = select.field === 'sample_role' && stored === 'unclassified';
+          const unknown =
+            stored !== undefined && !inherited && !select.values.some((known) => known === stored);
           return (
             <div key={select.field} className="space-y-1">
               <Label htmlFor={`unit-${select.field}-${draft.key}`}>{select.label}</Label>
@@ -88,16 +90,13 @@ export function UnitDraftEditor({
                 value={value}
                 onChange={(event) => update(draft.key, select.field, event.target.value)}
               >
-                {select.field === 'sample_role' && (
+                {select.field === 'sample_role' && !(unknown && stored === '') && (
                   <option value="" disabled>
                     Choose explicitly
                   </option>
                 )}
-                {select.field === 'sample_role' &&
-                  draft.original?.sample_role === 'unclassified' && (
-                    <option value="unclassified">Unclassified (inherited)</option>
-                  )}
-                {unknown && <option value={value}>Unknown</option>}
+                {inherited && <option value="unclassified">Unclassified (inherited)</option>}
+                {unknown && <option value={stored}>Unknown</option>}
                 {select.values.map((value) => (
                   <option key={value} value={value}>
                     {humanizeCode(value)}

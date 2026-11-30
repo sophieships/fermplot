@@ -11,7 +11,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { type ExperimentDetail, isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type EditorRecovery, ExperimentMetadataForm } from './experiment-metadata-form';
 
@@ -35,7 +35,7 @@ function AuthoringSession({
   }
   const role = principal?.active_workspace?.role;
   if (isSwitching) return null;
-  const editable = !experiment || experiment.editable;
+  const editable = !experiment || isExperimentEditable(experiment);
   if (!editable)
     return (
       <p className="text-muted-foreground text-xs">

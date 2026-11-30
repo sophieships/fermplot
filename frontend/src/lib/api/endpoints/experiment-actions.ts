@@ -11,6 +11,7 @@ import {
   type ReferenceRunAdd,
 } from '@/lib/validation/experiment-actions.schema';
 import { apiClient } from '../client';
+import { ValidationError } from '../errors';
 import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 import { requireVersionedPage } from './experiment-design';
@@ -31,6 +32,14 @@ function commandParams(id: string, key: string, revision: string) {
       'If-Match': experimentEtag({ id, record_revision: revision }),
     },
   };
+}
+
+async function readDocument<T>(response: Promise<unknown>, schema: z.ZodType): Promise<T> {
+  const document = await response;
+  if (document === null) {
+    throw new ValidationError('Response validation failed', schema.safeParse(document).error);
+  }
+  return document as T;
 }
 
 export const experimentActionsAPI = {
@@ -135,7 +144,7 @@ export const experimentActionsAPI = {
       { ...config, params: undefined, schema: CompletionDocumentsSchema }
     );
     // The stored manifest uses the numeric discriminator enforced by the transport schema.
-    return response as Promise<CompletionSnapshotDetail>;
+    return readDocument<CompletionSnapshotDetail>(response, CompletionDocumentsSchema);
   },
   move: (body: ExecutionMoveBatch, key: string, config: RequestConfig = {}) =>
     openapiRequest(
@@ -157,7 +166,7 @@ export const experimentActionsAPI = {
       },
       { ...config, params: undefined, schema: ExperimentExportSchema }
     );
-    return response as Promise<z.output<typeof ExperimentExportSchema>>;
+    return readDocument<z.output<typeof ExperimentExportSchema>>(response, ExperimentExportSchema);
   },
   exportCsv: (id: string, params: ExperimentExportParams, config: RequestConfig = {}) =>
     apiClient.getBlob(`/experiments/${encodeURIComponent(id)}/export`, {

@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { experimentEtag } from '@/lib/api/entity-tag';
-import type { Experiment } from '@/lib/validation/experiments.schema';
+import { type Experiment, isExperimentEditable } from '@/lib/validation/experiments.schema';
 import {
   OpenPreparedRefreshStatusSchema,
   type PreparedStudy,
@@ -59,7 +59,7 @@ export function useResponseRefresh(
     };
   }, [study, pageSelectionKey]);
   const key = JSON.stringify([scopeKey, experiment.id, selection.body, selection.identities]);
-  const editable = enabled && experiment.editable && !study?.over_capacity;
+  const editable = enabled && isExperimentEditable(experiment) && !study?.over_capacity;
 
   useEffect(() => {
     if (

@@ -87,3 +87,16 @@ export type ExperimentStatusFilter = z.infer<typeof ExperimentStatusFilterSchema
 export type ExperimentListResponse = components['schemas']['ExperimentListResponse'];
 
 export type ExperimentReceipt = components['schemas']['CommandReceiptRead'];
+
+export function isKnownExperimentStatus(status: string): boolean {
+  return ExperimentStatusFilterSchema.safeParse(status).success;
+}
+
+export function isExperimentEditable(
+  experiment: Pick<Experiment, 'status' | 'editable'> | undefined
+): boolean {
+  return (
+    experiment?.editable === true &&
+    (experiment.status === 'planned' || experiment.status === 'active')
+  );
+}

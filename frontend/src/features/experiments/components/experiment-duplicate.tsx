@@ -23,7 +23,11 @@ import {
   ExperimentDuplicateSchema,
 } from '@/lib/validation/experiment-actions.schema';
 import { SampleRoleSchema } from '@/lib/validation/experiment-design.schema';
-import { type ExperimentDetail, ExperimentTypeSchema } from '@/lib/validation/experiments.schema';
+import {
+  type ExperimentDetail,
+  ExperimentTypeSchema,
+  isKnownExperimentStatus,
+} from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';
@@ -39,7 +43,8 @@ import { StudyUnitSelection } from './study-unit-selection';
 function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
   const router = useRouter();
   const capabilities = useSessionCapabilities();
-  const allowed = capabilities.can('experiments.duplicate');
+  const sourceKnown = isKnownExperimentStatus(experiment.status);
+  const allowed = sourceKnown && capabilities.can('experiments.duplicate');
   const [open, setOpen] = useState(false),
     [denied, setDenied] = useState(false);
   const [name, setName] = useState(''),
@@ -75,6 +80,10 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
     open
   );
   const unclassified = units.data?.data.filter((unit) => unit.sample_role === 'unclassified') ?? [];
+  const unsupportedUnit = units.data?.data.find(
+    (unit) =>
+      unit.sample_role !== 'unclassified' && !SampleRoleSchema.safeParse(unit.sample_role).success
+  );
   function dismiss() {
     setOpen(false);
     if (!command.pending) {
@@ -90,7 +99,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
     }
   }
   async function save() {
-    if (!allowed) return;
+    if (!allowed || unsupportedUnit || (latest && !isKnownExperimentStatus(latest.status))) return;
     if (command.pending) {
       openCreated(await command.submit(command.pending.body, command.pending.revisions));
       return;
@@ -129,10 +138,15 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
   if (denied || isAccessRefusal(units.error)) return <DesignUnavailable />;
   return (
     <>
+      {!sourceKnown && (
+        <p className="text-muted-foreground text-sm">
+          Unknown experiment status. Follow-up creation is unavailable.
+        </p>
+      )}
       <Button
         variant="outline"
         size="sm"
-        disabled={!allowed && !command.pending}
+        disabled={!sourceKnown || (!allowed && !command.pending)}
         onClick={() => setOpen(true)}
       >
         {command.pending ? 'Recover follow-up creation' : 'Create follow-up'}
@@ -250,6 +264,11 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                   </p>
                 )
               )}
+              {unsupportedUnit && (
+                <p role="status" className="text-muted-foreground text-sm">
+                  {plannedUnitLabel(unsupportedUnit)} has an unknown sample role.
+                </p>
+              )}
               {unclassified.length > 0 && (
                 <section aria-label="Classify copied units" className="space-y-3">
                   <h3 className="text-sm font-medium">Classify unclassified source units</h3>
@@ -322,7 +341,8 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                         id: experiment.id,
                         record_revision: latest.record_revision,
                       }) &&
-                    !units.error
+                    !units.error &&
+                    !unsupportedUnit
                 )
               }
             >
@@ -342,6 +362,8 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                   command.busy ||
                   command.conflict ||
                   command.terminal ||
+                  Boolean(unsupportedUnit) ||
+                  Boolean(latest && !isKnownExperimentStatus(latest.status)) ||
                   (!command.pending && (!units.data || Boolean(units.error) || units.isFetching))
                 }
               >

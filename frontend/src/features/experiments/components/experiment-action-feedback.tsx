@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { countLabel } from '@/lib/count-label';
+import { isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 import type { useExperimentAction } from '../hooks/use-experiment-action';
 
 export function ExperimentActionFeedback<TBody extends object>({
@@ -17,6 +18,7 @@ export function ExperimentActionFeedback<TBody extends object>({
   canAccept: boolean;
   children?: ReactNode;
 }) {
+  const canAcceptRevision = canAccept && command.canAcceptLatest;
   return (
     <>
       {command.error && (
@@ -42,8 +44,9 @@ export function ExperimentActionFeedback<TBody extends object>({
               <ul className="space-y-2 text-sm">
                 {command.latest.map((row) => (
                   <li key={row.id} className="break-words">
-                    <strong>{row.name}</strong> · {row.status} · revision {row.record_revision} ·{' '}
-                    {countLabel(row.run_count, 'experiment run')}
+                    <strong>{row.name}</strong> ·{' '}
+                    {isKnownExperimentStatus(row.status) ? row.status : 'Unknown'} · revision{' '}
+                    {row.record_revision} · {countLabel(row.run_count, 'experiment run')}
                   </li>
                 ))}
               </ul>
@@ -51,12 +54,12 @@ export function ExperimentActionFeedback<TBody extends object>({
               <Button
                 type="button"
                 variant="outline"
-                disabled={command.busy || !canAccept}
+                disabled={command.busy || !canAcceptRevision}
                 onClick={command.acceptLatest}
               >
                 Use reviewed revisions for my changes
               </Button>
-              {!canAccept && (
+              {!canAcceptRevision && (
                 <p className="text-sm">This action is unavailable for the latest selection.</p>
               )}
             </>

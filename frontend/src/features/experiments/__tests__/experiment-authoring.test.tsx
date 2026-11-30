@@ -182,6 +182,36 @@ describe('Experiment metadata authoring', () => {
     expect(calls[0][2]).not.toBe(calls[1][2]);
   });
 
+  it.each(['__proto__', 'paused'])(
+    'cannot accept an unfamiliar refreshed metadata state %s',
+    async (status) => {
+      vi.mocked(experimentsAPI.update).mockRejectedValueOnce(
+        new APIError(412, 'Precondition failed')
+      );
+      vi.mocked(experimentsAPI.get).mockResolvedValueOnce({
+        ...experiment,
+        status: status as ExperimentDetail['status'],
+        editable: true,
+        record_revision: '2',
+      });
+      renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
+      await user.type(screen.getByLabelText(/Name/), ' revised');
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
+
+      expect(
+        await screen.findByText('Unknown experiment status. This experiment is read-only.')
+      ).toBeVisible();
+      const accept = screen.getByRole('button', { name: 'Use latest revision and keep my draft' });
+      expect(accept).toBeDisabled();
+      await user.click(accept);
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+      expect(experimentsAPI.update).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('shows read-only lifecycle reasons and hides authoring below scientist', () => {
     const view = renderWithProviders(
       <ExperimentAuthoring experiment={{ ...experiment, status: 'completed', editable: false }} />

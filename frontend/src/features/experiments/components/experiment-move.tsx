@@ -15,7 +15,10 @@ import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import type { ExecutionMoveBatch } from '@/lib/validation/experiment-actions.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import {
+  type ExperimentDetail,
+  isKnownExperimentStatus,
+} from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useMoveReview } from '../hooks/use-move-review';
@@ -396,7 +399,9 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                       <ul className="space-y-1 text-xs">
                         {review.data.parents.map((parent) => (
                           <li key={parent.id} className="break-words">
-                            {parent.name} · {parent.status} · revision {parent.record_revision}
+                            {parent.name} ·{' '}
+                            {isKnownExperimentStatus(parent.status) ? parent.status : 'Unknown'} ·
+                            revision {parent.record_revision}
                           </li>
                         ))}
                       </ul>

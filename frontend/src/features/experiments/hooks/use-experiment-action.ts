@@ -8,7 +8,10 @@ import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import type { ExperimentActionReceipt } from '@/lib/validation/experiment-actions.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import {
+  type ExperimentDetail,
+  isKnownExperimentStatus,
+} from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function committedStudyIds(result: ExperimentActionReceipt['result']): string[] | null {
@@ -83,6 +86,7 @@ export function useExperimentAction<TBody extends object>({
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [latest, setLatest] = useState<ExperimentDetail[] | null>(null);
+  const canAcceptLatest = latest?.every((row) => isKnownExperimentStatus(row.status)) ?? false;
   const [reviewed, setReviewed] = useState<Record<string, string> | null>(null);
   const request = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -227,6 +231,7 @@ export function useExperimentAction<TBody extends object>({
     error,
     conflict,
     latest,
+    canAcceptLatest,
     submit,
     loadLatest,
     localError: setError,
@@ -235,7 +240,7 @@ export function useExperimentAction<TBody extends object>({
       setLatest(null);
     },
     acceptLatest: () => {
-      if (!allowed || !latest) return;
+      if (!allowed || !latest || !canAcceptLatest) return;
       setReviewed(Object.fromEntries(latest.map((row) => [row.id, row.record_revision])));
       setConflict(false);
       setError(null);

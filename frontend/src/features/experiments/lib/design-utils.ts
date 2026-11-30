@@ -1,10 +1,16 @@
 import { humanizeCode } from '@/lib/status';
-import type {
-  DesignCatalogUnit,
-  FactorVersion,
-  PlannedUnit,
+import {
+  type DesignCatalogUnit,
+  type Factor,
+  FactorKindSchema,
+  type FactorVersion,
+  type PlannedUnit,
 } from '@/lib/validation/experiment-design.schema';
-import type { Experiment } from '@/lib/validation/experiments.schema';
+import {
+  type Experiment,
+  isExperimentEditable,
+  isKnownExperimentStatus,
+} from '@/lib/validation/experiments.schema';
 
 export const DESIGN_PAGE_SIZE = 20;
 export const FACTOR_CAPACITY = 20;
@@ -37,6 +43,12 @@ export const designFieldLabels: Record<string, string> = {
 export function plannedUnitLabel(unit: Pick<PlannedUnit, 'label' | 'position'>): string {
   return unit.label || `Unit at position ${unit.position}`;
 }
+export function hasKnownFactorKind(factor: Factor): boolean {
+  return (
+    FactorKindSchema.safeParse(factor.kind).success &&
+    FactorKindSchema.safeParse(factor.active_version.kind).success
+  );
+}
 export function factorUnitLabel(
   version: FactorVersion,
   units: readonly DesignCatalogUnit[]
@@ -53,7 +65,9 @@ export function designReadOnlyReason(
 ): string | null {
   if (experiment.status === 'legacy')
     return 'An administrator must classify this legacy experiment before its design can be edited.';
-  if (!experiment.editable)
+  if (!isKnownExperimentStatus(experiment.status))
+    return 'Unknown experiment status. This experiment is read-only.';
+  if (!isExperimentEditable(experiment))
     return `${humanizeCode(experiment.status)} experiment designs are read-only.`;
   return role === 'scientist' || role === 'admin'
     ? null

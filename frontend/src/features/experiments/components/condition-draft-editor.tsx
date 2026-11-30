@@ -3,13 +3,14 @@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { humanizeCode } from '@/lib/status';
-import {
-  type ConditionKind,
-  type DesignCatalogUnit,
-  FactorKindSchema,
-} from '@/lib/validation/experiment-design.schema';
+import type { ConditionKind, DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { ConditionDraft } from '../lib/design-drafts';
-import { designSelectClass, designTextareaClass, factorUnitLabel } from '../lib/design-utils';
+import {
+  designSelectClass,
+  designTextareaClass,
+  factorUnitLabel,
+  hasKnownFactorKind,
+} from '../lib/design-utils';
 import { ConditionEvidence } from './condition-evidence';
 
 export function ConditionDraftEditor({
@@ -27,7 +28,7 @@ export function ConditionDraftEditor({
     value: string | boolean
   ) => void;
 }) {
-  if (!FactorKindSchema.safeParse(draft.factor.kind).success) {
+  if (!hasKnownFactorKind(draft.factor)) {
     return <p className="text-muted-foreground text-sm">Unknown factor type</p>;
   }
   return (

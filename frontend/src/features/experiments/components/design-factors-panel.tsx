@@ -9,14 +9,18 @@ import {
   type DesignCatalogUnit,
   type Factor,
   type FactorBatch,
-  FactorKindSchema,
   type FactorPage,
 } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { type FactorDraft, factorDraft, prepareFactors } from '../lib/design-drafts';
-import { DESIGN_PAGE_SIZE, FACTOR_CAPACITY, factorUnitLabel } from '../lib/design-utils';
+import {
+  DESIGN_PAGE_SIZE,
+  FACTOR_CAPACITY,
+  factorUnitLabel,
+  hasKnownFactorKind,
+} from '../lib/design-utils';
 import {
   DesignCommandFeedback,
   DesignLoadError,
@@ -63,16 +67,13 @@ function FactorTable({
                 {factor.name}
               </th>
               <td className="px-3 py-3">
-                {FactorKindSchema.safeParse(factor.kind).success
-                  ? humanizeCode(factor.kind)
-                  : 'Unknown factor type'}
+                {hasKnownFactorKind(factor) ? humanizeCode(factor.kind) : 'Unknown factor type'}
               </td>
               <td className="max-w-72 px-3 py-3 break-words">
-                {factor.kind === 'categorical'
-                  ? factor.active_version.levels?.join(', ')
-                  : factor.kind === 'numeric'
-                    ? factorUnitLabel(factor.active_version, units)
-                    : '—'}
+                {hasKnownFactorKind(factor) &&
+                  (factor.kind === 'categorical'
+                    ? factor.active_version.levels?.join(', ')
+                    : factorUnitLabel(factor.active_version, units))}
                 <span className="text-muted-foreground ml-2 text-xs">
                   Version {factor.active_version.version}
                 </span>
@@ -83,9 +84,7 @@ function FactorTable({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={
-                      Boolean(factor.retired_at) || !FactorKindSchema.safeParse(factor.kind).success
-                    }
+                    disabled={Boolean(factor.retired_at) || !hasKnownFactorKind(factor)}
                     aria-label={`Edit factor ${factor.name}`}
                     onClick={() => onEdit(factor)}
                   >
@@ -153,6 +152,13 @@ export function DesignFactorsPanel({
   const locked = editing || Boolean(command.pending);
   const activeCount = count.data?.data.total;
   const atCapacity = activeCount === undefined || activeCount >= FACTOR_CAPACITY;
+  const activeFactors = snapshot?.data.factors.filter((factor) => !factor.retired_at) ?? [];
+  const editableFactors = activeFactors.filter(hasKnownFactorKind);
+  const unsupportedReviewedFactor = command.latest?.data.factors.some(
+    (factor) =>
+      !hasKnownFactorKind(factor) && drafts?.some((draft) => draft.original?.id === factor.id)
+  );
+
   function begin(rows: FactorDraft[]) {
     if (!snapshot) return;
     editor.begin(snapshot.etag);
@@ -165,7 +171,7 @@ export function DesignFactorsPanel({
     );
   }
   async function save() {
-    if (readOnlyReason) return;
+    if (readOnlyReason || unsupportedReviewedFactor) return;
     if (!drafts) return;
     const outcome = await editor.save(prepareFactors(drafts));
     if (outcome) setDrafts(null);
@@ -234,18 +240,12 @@ export function DesignFactorsPanel({
                   </Button>
                 ) : (
                   <>
-                    {snapshot.data.factors.some((factor) => !factor.retired_at) && (
+                    {activeFactors.length > 0 && (
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={!catalog.data}
-                        onClick={() =>
-                          begin(
-                            snapshot.data.factors
-                              .filter((factor) => !factor.retired_at)
-                              .map((factor) => factorDraft(factor))
-                          )
-                        }
+                        disabled={!catalog.data || !editableFactors.length}
+                        onClick={() => begin(editableFactors.map((factor) => factorDraft(factor)))}
                       >
                         Edit page
                       </Button>
@@ -337,7 +337,10 @@ export function DesignFactorsPanel({
                   Add another factor
                 </Button>
               </fieldset>
-              <DesignCommandFeedback command={command} canAccept={!readOnlyReason}>
+              <DesignCommandFeedback
+                command={command}
+                canAccept={!readOnlyReason && !unsupportedReviewedFactor}
+              >
                 {command.latest && (
                   <FactorTable factors={command.latest.data.factors} units={units} />
                 )}
@@ -345,7 +348,9 @@ export function DesignFactorsPanel({
               <DesignSaveActions
                 busy={command.busy}
                 pending={Boolean(command.pending)}
-                conflict={command.conflict || Boolean(readOnlyReason)}
+                conflict={
+                  command.conflict || Boolean(readOnlyReason) || Boolean(unsupportedReviewedFactor)
+                }
                 onCancel={close}
               />
             </form>
