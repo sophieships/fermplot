@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { components } from '@/lib/api/generated/openapi';
-import { UuidSchema } from './common.schema';
+import { DatetimeSchema, UuidSchema } from './common.schema';
 
 export const RevisionSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
 export const ExperimentStatusFilterSchema = z.enum([
@@ -23,6 +23,14 @@ export const ExperimentTypeSchema = z.enum([
   'comparison',
   'other',
 ]);
+export const ExperimentLifecycleTimestampsSchema = z.looseObject({
+  started_at: DatetimeSchema.nullable(),
+  completed_at: DatetimeSchema.nullable(),
+  archived_at: DatetimeSchema.nullable(),
+});
+export const ExperimentListTimestampsSchema = z.looseObject({
+  experiments: z.array(ExperimentLifecycleTimestampsSchema),
+});
 export const ExperimentReceiptSchema = z.object({
   receipt_id: UuidSchema,
   operation: z.enum([

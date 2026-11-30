@@ -5,6 +5,7 @@ import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse as json } from '@/__tests__/json-response';
 import { readConditionMatrix } from '@/features/experiments/hooks/use-design-pages';
 import { readDestinationContext } from '@/features/upload/hooks/use-destination-context';
+import { isValidationError } from '../../errors';
 import type { components } from '../../generated/openapi';
 import { experimentDesignAPI } from '../experiment-design';
 
@@ -220,5 +221,35 @@ describe('design reads behind a compressing proxy', () => {
       name: 'ValidationError',
       message: 'Response validation failed',
     });
+  });
+  it('retries invalid condition values before checking the revision tag', async () => {
+    mockFetch
+      .mockResolvedValueOnce(
+        json({
+          ...conditionPage,
+          assignments: [{ ...conditionPage.assignments[0], value_numeric: '12.5' }],
+        })
+      )
+      .mockResolvedValueOnce(json(conditionPage, { headers: { ETag: weakEtag } }));
+
+    const page = await experimentDesignAPI.conditions(
+      experimentId,
+      {},
+      {
+        retry: {
+          times: 2,
+          delay: 0,
+          shouldRetry: (error) => {
+            expect(error).toMatchObject({
+              errors: { issues: [expect.objectContaining({ path: ['assignments', 0] })] },
+            });
+            return isValidationError(error);
+          },
+        },
+      }
+    );
+
+    expect(page.data.assignments[0].value_categorical).toBe('clean');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });

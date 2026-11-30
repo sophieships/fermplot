@@ -282,6 +282,29 @@ it('classifies a legacy archive with the status it restores to', async () => {
     archived_from_status: 'completed',
   });
 });
+it('offers an explicit restore state when the archive source state is unknown', async () => {
+  renderWithProviders(
+    <ExperimentLifecycle
+      experiment={experimentFixture({
+        status: 'archived',
+        editable: false,
+        archived_from_status: 'paused' as ExperimentDetail['archived_from_status'],
+      })}
+    />
+  );
+  const user = await chooseLifecycle('Restore experiment');
+  expect(screen.getByText('The prior state is unknown.')).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Restore as'), 'planned');
+  await user.type(screen.getByLabelText('Reason'), 'Revisit study');
+  await user.click(screen.getByRole('button', { name: 'Restore experiment' }));
+
+  await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(experimentActionsAPI.transition).mock.calls[0][1]).toEqual({
+    action: 'restore',
+    reason: 'Revisit study',
+    restore_as: 'planned',
+  });
+});
 it('names every refused reason and resubmits only after an explicit acknowledgement', async () => {
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
     new APIError(409, 'Conflict', {
@@ -426,26 +449,6 @@ it('names what a follow-up copies and what stays with the source', async () => {
   expect(scope).toHaveTextContent(
     'observations, response definitions, completion history and conclusions are not copied'
   );
-});
-it('shows confirmation without navigating when the server returns a new receipt kind', async () => {
-  vi.mocked(experimentActionsAPI.duplicate).mockResolvedValueOnce({
-    ...receipt,
-    operation: 'experiment.duplicate',
-    status_code: 201,
-    result: { ...receipt.result, kind: 'experiment_follow_up', id: otherId },
-  });
-  renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
-  const user = userEvent.setup();
-
-  await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
-  await user.type(screen.getByLabelText('Follow-up name'), 'Next feed study');
-  await user.selectOptions(await screen.findByLabelText('Feed slot'), 'control');
-  await user.click(screen.getByRole('button', { name: 'Create planned follow-up' }));
-
-  expect(
-    await screen.findByText('The action was saved. Open the experiment list to see the result.')
-  ).toBeInTheDocument();
-  expect(navigation.push).not.toHaveBeenCalled();
 });
 it('duplicates planned units only after explicit legacy role classification and reference choice', async () => {
   renderWithProviders(<ExperimentDuplicate experiment={experiment} />);

@@ -45,8 +45,8 @@ export const PlannedUnitSchema = z.object({
   note: z.string().nullable(),
   retired_at: z.string().nullable(),
 });
-export const ConditionReadValuesSchema = z
-  .object({
+const ConditionReadValuesSchema = z
+  .looseObject({
     value_numeric: ConditionDecimalSchema.nullable(),
     value_categorical: z.string().nullable(),
   })
@@ -54,6 +54,10 @@ export const ConditionReadValuesSchema = z
     (value) => (value.value_numeric === null) !== (value.value_categorical === null),
     'A condition must have one typed value.'
   );
+
+export const ConditionPageValuesSchema = z.looseObject({
+  assignments: z.array(ConditionReadValuesSchema),
+});
 
 const RetirementSchema = z.object({ id: UuidSchema, retire: z.literal(true) }).strict();
 const FactorUpsertSchema = z

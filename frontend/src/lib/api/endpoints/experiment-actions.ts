@@ -3,13 +3,14 @@ import { experimentEtag } from '@/lib/api/entity-tag';
 import {
   COMPLETION_PIN_PAGE_SIZE,
   CompletionDocumentsSchema,
+  type CompletionSnapshotDetail,
   type ExecutionMoveBatch,
   type ExperimentDuplicate,
+  ExperimentExportSchema,
   type ExperimentTransition,
   type ReferenceRunAdd,
 } from '@/lib/validation/experiment-actions.schema';
 import { apiClient } from '../client';
-import { ValidationError } from '../errors';
 import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 import { requireVersionedPage } from './experiment-design';
@@ -30,14 +31,6 @@ function commandParams(id: string, key: string, revision: string) {
       'If-Match': experimentEtag({ id, record_revision: revision }),
     },
   };
-}
-
-function parseCompletionDocuments<T extends { context: unknown; response_manifest: unknown }>(
-  value: T
-): Omit<T, 'context' | 'response_manifest'> & z.output<typeof CompletionDocumentsSchema> {
-  const parsed = CompletionDocumentsSchema.safeParse(value);
-  if (!parsed.success) throw new ValidationError('Response validation failed', parsed.error);
-  return { ...value, ...parsed.data };
 }
 
 export const experimentActionsAPI = {
@@ -128,8 +121,8 @@ export const experimentActionsAPI = {
       { cache: 'no-store', params: { path: { experiment_id: id }, query: { offset, limit: 20 } } },
       { ...config, params: undefined }
     ),
-  snapshot: (id: string, snapshotId: string, pinOffset: number, config: RequestConfig = {}) =>
-    openapiRequest(
+  snapshot: (id: string, snapshotId: string, pinOffset: number, config: RequestConfig = {}) => {
+    const response: Promise<unknown> = openapiRequest(
       'get',
       '/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}',
       {
@@ -139,8 +132,11 @@ export const experimentActionsAPI = {
           query: { pin_limit: COMPLETION_PIN_PAGE_SIZE, pin_offset: pinOffset },
         },
       },
-      { ...config, params: undefined }
-    ).then(parseCompletionDocuments),
+      { ...config, params: undefined, schema: CompletionDocumentsSchema }
+    );
+    // The stored manifest uses the numeric discriminator enforced by the transport schema.
+    return response as Promise<CompletionSnapshotDetail>;
+  },
   move: (body: ExecutionMoveBatch, key: string, config: RequestConfig = {}) =>
     openapiRequest(
       'post',
@@ -148,8 +144,8 @@ export const experimentActionsAPI = {
       { body, params: { header: { 'Idempotency-Key': key } }, cache: 'no-store' },
       { ...config, headers: undefined }
     ),
-  export: async (id: string, params: ExperimentExportParams, config: RequestConfig = {}) => {
-    const value = await openapiRequest(
+  export: (id: string, params: ExperimentExportParams, config: RequestConfig = {}) => {
+    const response: Promise<unknown> = openapiRequest(
       'get',
       '/api/experiments/{experiment_id}/export',
       {
@@ -159,12 +155,9 @@ export const experimentActionsAPI = {
           query: { ...params, format: 'json', unit_ids: params.unit_ids?.slice() },
         },
       },
-      { ...config, params: undefined }
+      { ...config, params: undefined, schema: ExperimentExportSchema }
     );
-    if (!value || typeof value !== 'object' || value.representation !== 'experiment_design') {
-      throw new ValidationError('Response validation failed', null);
-    }
-    return parseCompletionDocuments(value);
+    return response as Promise<z.output<typeof ExperimentExportSchema>>;
   },
   exportCsv: (id: string, params: ExperimentExportParams, config: RequestConfig = {}) =>
     apiClient.getBlob(`/experiments/${encodeURIComponent(id)}/export`, {

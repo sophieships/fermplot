@@ -74,6 +74,44 @@ describe('experimentsAPI', () => {
     expect(result.description).toBe('Two-factor screen');
   });
 
+  it('rejects a detail timestamp without an offset and names the field', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ ...experiment, started_at: '2026-09-05T00:15:00' })
+    );
+
+    await expect(experimentsAPI.get(experimentId)).rejects.toMatchObject({
+      name: 'ValidationError',
+      errors: { issues: [expect.objectContaining({ path: ['started_at'] })] },
+    });
+  });
+
+  it('identifies offsetless completion and archive timestamps on list rows', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        experiments: [
+          {
+            ...experiment,
+            completed_at: '2026-09-05T00:15:00',
+            archived_at: '2026-09-06T01:10:00',
+          },
+        ],
+        total: 1,
+        limit: 50,
+        offset: 0,
+      })
+    );
+
+    await expect(experimentsAPI.list()).rejects.toMatchObject({
+      name: 'ValidationError',
+      errors: {
+        issues: [
+          expect.objectContaining({ path: ['experiments', 0, 'completed_at'] }),
+          expect.objectContaining({ path: ['experiments', 0, 'archived_at'] }),
+        ],
+      },
+    });
+  });
+
   it('omits untouched metadata, sends edited values, and sends null to clear a field', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(updateReceipt));
 

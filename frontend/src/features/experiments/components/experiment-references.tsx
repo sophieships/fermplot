@@ -182,7 +182,10 @@ function ReferenceEditor({
               <Button type="button" variant="outline" onClick={dismiss}>
                 {command.pending ? 'Close and recover later' : 'Cancel'}
               </Button>
-              <Button type="submit" disabled={Boolean(reason) || command.busy || command.conflict}>
+              <Button
+                type="submit"
+                disabled={Boolean(reason) || command.busy || command.conflict || command.terminal}
+              >
                 {command.busy
                   ? 'Saving…'
                   : command.pending

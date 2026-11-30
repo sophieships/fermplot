@@ -54,11 +54,13 @@ type Pending<TBody> = {
 };
 export function useExperimentAction<TBody extends object>({
   allowed,
+  resultKind = 'experiment',
   write,
   onDenied,
   onRefused,
 }: {
   allowed: boolean;
+  resultKind?: 'experiment' | 'experiment_move';
   write: (
     body: TBody,
     key: string,
@@ -72,6 +74,7 @@ export function useExperimentAction<TBody extends object>({
   const client = useQueryClient();
   const [pending, setPending] = useState<Pending<TBody> | null>(null);
   const [busy, setBusyState] = useState(false);
+  const [terminal, setTerminal] = useState(false);
   const running = useRef(false);
   function setBusy(value: boolean) {
     running.current = value;
@@ -120,7 +123,7 @@ export function useExperimentAction<TBody extends object>({
     }
   }
   async function submit(body: TBody, revisions: Record<string, string>) {
-    if (!allowed || running.current || conflict) return null;
+    if (!allowed || running.current || conflict || terminal) return null;
     let command = pending ?? {
       body,
       revisions: reviewed ?? revisions,
@@ -149,11 +152,16 @@ export function useExperimentAction<TBody extends object>({
         setPending(command);
       }
       const receipt = command.receipt!;
-      const resultIds = committedStudyIds(receipt.result);
+      const resultIds =
+        receipt.result.kind === resultKind ? committedStudyIds(receipt.result) : null;
       const ids = [...new Set([...Object.keys(command.revisions), ...(resultIds ?? [])])];
-      const rows = await Promise.all(
-        ids.map((id) => experimentsAPI.get(id, { signal: controller.signal }))
-      );
+      if (resultIds === null) {
+        setTerminal(true);
+        setError('The action was saved. Open the experiment list to see the result.');
+      }
+      const rows = resultIds
+        ? await Promise.all(ids.map((id) => experimentsAPI.get(id, { signal: controller.signal })))
+        : [];
       if (!active(controller)) return null;
       rows.forEach((row) => client.setQueryData(['experiment', scopeKey, row.id], row));
       await Promise.all([
@@ -167,11 +175,7 @@ export function useExperimentAction<TBody extends object>({
       setLatest(null);
       setReviewed(null);
       setConflict(false);
-      if (resultIds === null) {
-        setError('The action was saved. Open the experiment list to see the result.');
-        return null;
-      }
-      return receipt;
+      return resultIds === null ? null : receipt;
     } catch (failure) {
       if (!active(controller)) return null;
       if (isAccessRefusal(failure)) {
@@ -218,6 +222,7 @@ export function useExperimentAction<TBody extends object>({
   }
   return {
     busy,
+    terminal,
     pending,
     error,
     conflict,
@@ -239,6 +244,7 @@ export function useExperimentAction<TBody extends object>({
       request.current?.abort();
       setPending(null);
       setBusy(false);
+      setTerminal(false);
       setError(null);
       setLatest(null);
       setReviewed(null);

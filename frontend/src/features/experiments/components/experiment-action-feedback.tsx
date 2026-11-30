@@ -20,7 +20,7 @@ export function ExperimentActionFeedback<TBody extends object>({
   return (
     <>
       {command.error && (
-        <Alert variant="error">
+        <Alert variant={command.terminal ? 'info' : 'error'}>
           <AlertDescription>{command.error}</AlertDescription>
         </Alert>
       )}

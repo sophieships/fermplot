@@ -1,5 +1,10 @@
 import { experimentEtag } from '@/lib/api/entity-tag';
-import type { ExperimentCreate, ExperimentStatusFilter } from '@/lib/validation/experiments.schema';
+import {
+  type ExperimentCreate,
+  ExperimentLifecycleTimestampsSchema,
+  ExperimentListTimestampsSchema,
+  type ExperimentStatusFilter,
+} from '@/lib/validation/experiments.schema';
 import type { paths } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
@@ -20,7 +25,7 @@ export const experimentsAPI = {
       'get',
       '/api/experiments',
       { params: { query: params && { ...params, status: params.status?.slice() } } },
-      { ...config, params: undefined }
+      { ...config, params: undefined, schema: ExperimentListTimestampsSchema }
     ),
 
   get: (experimentId: string, config: RequestConfig = {}) =>
@@ -28,7 +33,7 @@ export const experimentsAPI = {
       'get',
       '/api/experiments/{experiment_id}',
       { params: { path: { experiment_id: experimentId } } },
-      config
+      { ...config, schema: ExperimentLifecycleTimestampsSchema }
     ),
   create: (body: ExperimentCreate, key: string, config: RequestConfig = {}) =>
     openapiRequest(

@@ -73,33 +73,40 @@ export function UnitDraftEditor({
               values: ReplicateKindSchema.options,
             },
           ] as const
-        ).map((select) => (
-          <div key={select.field} className="space-y-1">
-            <Label htmlFor={`unit-${select.field}-${draft.key}`}>{select.label}</Label>
-            <select
-              id={`unit-${select.field}-${draft.key}`}
-              className={designSelectClass}
-              required
-              disabled={draft.retire}
-              value={draft[select.field]}
-              onChange={(event) => update(draft.key, select.field, event.target.value)}
-            >
-              {select.field === 'sample_role' && (
-                <option value="" disabled>
-                  Choose explicitly
-                </option>
-              )}
-              {select.field === 'sample_role' && draft.original?.sample_role === 'unclassified' && (
-                <option value="unclassified">Unclassified (inherited)</option>
-              )}
-              {select.values.map((value) => (
-                <option key={value} value={value}>
-                  {humanizeCode(value)}
-                </option>
-              ))}
-            </select>
-          </div>
-        ))}
+        ).map((select) => {
+          const value = draft[select.field];
+          const inherited = select.field === 'sample_role' && value === 'unclassified';
+          const unknown = value && !inherited && !select.values.some((known) => known === value);
+          return (
+            <div key={select.field} className="space-y-1">
+              <Label htmlFor={`unit-${select.field}-${draft.key}`}>{select.label}</Label>
+              <select
+                id={`unit-${select.field}-${draft.key}`}
+                className={designSelectClass}
+                required
+                disabled={draft.retire}
+                value={value}
+                onChange={(event) => update(draft.key, select.field, event.target.value)}
+              >
+                {select.field === 'sample_role' && (
+                  <option value="" disabled>
+                    Choose explicitly
+                  </option>
+                )}
+                {select.field === 'sample_role' &&
+                  draft.original?.sample_role === 'unclassified' && (
+                    <option value="unclassified">Unclassified (inherited)</option>
+                  )}
+                {unknown && <option value={value}>Unknown</option>}
+                {select.values.map((value) => (
+                  <option key={value} value={value}>
+                    {humanizeCode(value)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          );
+        })}
         {(
           [
             { field: 'block_label', label: 'Declared block' },

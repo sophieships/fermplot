@@ -55,6 +55,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
   }, []);
   const command = useExperimentAction<ExecutionMoveBatch>({
     allowed: !unavailable,
+    resultKind: 'experiment_move',
     write: (body, key, revisions, signal) =>
       experimentActionsAPI.move({ ...body, expected_revisions: revisions }, key, { signal }),
     onDenied: revoke,
@@ -443,6 +444,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                   Boolean(unavailable) ||
                   command.busy ||
                   command.conflict ||
+                  command.terminal ||
                   (!command.pending &&
                     (!review.data || Boolean(review.error) || review.isFetching || !rows.length))
                 }

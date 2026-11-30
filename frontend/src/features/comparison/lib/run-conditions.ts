@@ -22,6 +22,7 @@ export function runConditions(
   for (const { runId, assignments } of bound) {
     const byFactor = new Map<string, Condition>();
     for (const assignment of assignments) {
+      if (assignment.kind !== 'planned' && assignment.kind !== 'recorded') continue;
       const held = byFactor.get(assignment.factor_id);
       if (!held || (held.kind === 'recorded' && assignment.kind === 'planned'))
         byFactor.set(assignment.factor_id, assignment);

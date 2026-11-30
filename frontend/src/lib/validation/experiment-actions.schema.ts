@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { components } from '@/lib/api/generated/openapi';
-import { UuidSchema } from './common.schema';
+import { CountSchema, UuidSchema } from './common.schema';
 import {
   ConditionDecimalSchema,
   PlannedUnitSchema,
@@ -130,9 +130,32 @@ const CompletionResponseManifestSchema = z.discriminatedUnion('schema_version', 
   PreparedResponseManifestSchema,
 ]);
 export const COMPLETION_PIN_PAGE_SIZE = 50;
-export const CompletionDocumentsSchema = z.object({
+export const CompletionDocumentsSchema = z.looseObject({
   context: ExperimentContextSchema,
   response_manifest: CompletionResponseManifestSchema,
+});
+export const ExperimentExportSchema = z.object({
+  schema_version: z.literal(1),
+  representation: z.literal('experiment_design'),
+  source: z.object({
+    kind: z.enum(['current', 'completion_snapshot']),
+    experiment_id: UuidSchema,
+    record_revision: RevisionSchema,
+    context_revision: RevisionSchema,
+    completion_snapshot_id: UuidSchema.nullable(),
+  }),
+  selection: z.object({
+    mode: z.enum(['page', 'explicit']),
+    unit_ids: z.array(UuidSchema),
+    total_units: CountSchema,
+    selected_units: z.number().int().min(0).max(200),
+    limit: z.number().int().min(1).max(200),
+    offset: CountSchema,
+    has_more: z.boolean(),
+    include_retired: z.boolean(),
+  }),
+  ...CompletionDocumentsSchema.shape,
+  completion: EvidenceRowSchema.nullable(),
 });
 export const CompletionAcknowledgmentDetailSchema = z.object({
   code: z.literal('completion_acknowledgment_required'),
@@ -203,7 +226,10 @@ export type ExperimentTransition = z.infer<typeof ExperimentTransitionSchema>;
 export type TransitionAction = ExperimentTransition['action'];
 export type ReferenceRunAdd = z.infer<typeof ReferenceRunAddSchema>;
 type Schemas = components['schemas'];
-type CompletionDocuments = z.infer<typeof CompletionDocumentsSchema>;
+type CompletionDocuments = Pick<
+  z.output<typeof CompletionDocumentsSchema>,
+  'context' | 'response_manifest'
+>;
 export type ReferenceRun = Schemas['ReferenceRunRead'];
 export type CompletionSnapshotDetail = Omit<
   Schemas['CompletionSnapshotDetail'],

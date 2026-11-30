@@ -84,6 +84,43 @@ async function fillCreate() {
 }
 
 describe('Experiment metadata authoring', () => {
+  it('shows a saved confirmation and skips navigation for another create receipt kind', async () => {
+    vi.mocked(experimentsAPI.create).mockResolvedValueOnce({
+      ...receipt,
+      result: { ...receipt.result, kind: 'experiment_move' },
+    });
+    renderWithProviders(<ExperimentAuthoring />);
+    const user = await fillCreate();
+    const submit = screen.getByRole('button', { name: 'Create planned experiment' });
+    await user.click(submit);
+
+    expect(
+      await screen.findByText('Your change was saved. Open the experiment list to see the result.')
+    ).toBeInTheDocument();
+    expect(submit).toBeDisabled();
+    expect(experimentsAPI.get).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it('avoids loading another result after an edit returns a different receipt kind', async () => {
+    vi.mocked(experimentsAPI.update).mockResolvedValueOnce({
+      ...receipt,
+      operation: 'experiment.update',
+      result: { ...receipt.result, kind: 'experiment_move' },
+    });
+    renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
+    await user.type(screen.getByLabelText(/Name/), ' revised');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(
+      await screen.findByText('Your change was saved. Open the experiment list to see the result.')
+    ).toBeInTheDocument();
+    expect(experimentsAPI.get).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
   it('retries a lost response with the identical command before fetching detail', async () => {
     vi.mocked(experimentsAPI.create).mockRejectedValueOnce(new NetworkError('Response lost'));
     renderWithProviders(<ExperimentAuthoring />);

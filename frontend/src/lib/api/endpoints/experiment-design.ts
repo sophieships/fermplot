@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import {
   type ConditionBatch,
   type ConditionKind,
-  ConditionReadValuesSchema,
+  ConditionPageValuesSchema,
   type FactorBatch,
   type UnitBatch,
 } from '@/lib/validation/experiment-design.schema';
@@ -89,22 +89,15 @@ export const experimentDesignAPI = {
       offset?: number;
     },
     config: RequestConfig = {}
-  ) => {
-    const page = requireVersionedPage(
+  ) =>
+    requireVersionedPage(
       id,
       await openapiConditional(
         '/api/experiments/{experiment_id}/conditions',
         { params: { path: { experiment_id: id }, query: params } },
-        { ...config, params: undefined }
+        { ...config, params: undefined, schema: ConditionPageValuesSchema }
       )
-    );
-    const assignments = page.data.assignments.map((assignment) => {
-      const values = ConditionReadValuesSchema.safeParse(assignment);
-      if (!values.success) throw new ValidationError('Response validation failed', values.error);
-      return { ...assignment, ...values.data };
-    });
-    return { ...page, data: { ...page.data, assignments } };
-  },
+    ),
   catalogUnits: (config: RequestConfig = {}) =>
     openapiRequest('get', '/api/units', {}, config).then((units) =>
       units.map(({ id, name, symbol, unit_type, base_unit_id }) => ({

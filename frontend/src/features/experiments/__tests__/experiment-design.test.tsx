@@ -11,11 +11,14 @@ import {
   type Condition,
   ConditionDecimalSchema,
   type Factor,
+  type PlannedUnit,
 } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { ConditionDraftEditor } from '../components/condition-draft-editor';
 import { DesignConditionsPanel } from '../components/design-conditions-panel';
 import { DesignFactorsPanel } from '../components/design-factors-panel';
 import { DesignUnitPaste } from '../components/design-unit-paste';
+import { UnitDraftEditor } from '../components/unit-draft-editor';
 import * as designDrafts from '../lib/design-drafts';
 import {
   conditionDraft,
@@ -64,6 +67,20 @@ const factor: Factor = {
     levels: null,
   },
 };
+const plannedUnit: PlannedUnit = {
+  id: 'aaaaaaaa-1111-4222-8333-444444444444',
+  label: 'Selected unit',
+  position: 1,
+  current_run_id: null,
+  sample_role: 'treatment',
+  design_role: 'unspecified',
+  replicate_kind: 'unspecified',
+  block_label: null,
+  replicate_group: null,
+  placement: null,
+  note: null,
+  retired_at: null,
+};
 const snapshot = {
   data: { factors: [factor], total: 1, limit: 20, offset: 0 },
   etag: `"experiment:${id}:1"`,
@@ -100,6 +117,47 @@ it('shows a neutral label and disables editing for an unknown factor kind', asyn
   expect(within(row).getByText('Unknown factor type')).toBeInTheDocument();
   expect(within(row).getByRole('button', { name: 'Edit factor Temperature' })).toBeDisabled();
 });
+it('labels an unknown factor version without assuming its unit', async () => {
+  const kind = 'ordinal' as Factor['active_version']['kind'];
+  vi.mocked(experimentDesignAPI.factors).mockResolvedValueOnce({
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      factors: [{ ...factor, active_version: { ...factor.active_version, kind } }],
+    },
+  });
+  renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+
+  expect(await screen.findByText('Unknown factor type')).toBeInTheDocument();
+});
+
+it('shows a neutral condition editor state for an unknown factor kind', () => {
+  const draft = conditionDraft({ ...factor, kind: 'ordinal' as Factor['kind'] }, 'planned', []);
+  renderWithProviders(
+    <ConditionDraftEditor draft={draft} kind="planned" units={[]} update={vi.fn()} />
+  );
+
+  expect(screen.getByText('Unknown factor type')).toBeInTheDocument();
+  expect(screen.queryByLabelText(/Planned value/)).not.toBeInTheDocument();
+});
+
+it('shows the unknown stored unit choices instead of selecting the first known options', () => {
+  const draft = unitDraft({
+    ...plannedUnit,
+    sample_role: 'reference',
+    design_role: 'screening',
+    replicate_kind: 'paired_batch',
+  });
+  renderWithProviders(
+    <UnitDraftEditor draft={draft} index={0} update={vi.fn()} onRemove={vi.fn()} />
+  );
+
+  expect(screen.getByLabelText('Sample role')).toHaveDisplayValue('Unknown');
+  expect(screen.getByLabelText('Design role')).toHaveDisplayValue('Unknown');
+  expect(screen.getByLabelText('Replicate kind')).toHaveDisplayValue('Unknown');
+  expect(screen.getByLabelText('Replicate kind')).toHaveValue('paired_batch');
+});
+
 it('requires explicit canonical choice and sample roles without inventing defaults', () => {
   const numeric = { ...factorDraft(), name: 'Feed', kind: 'numeric' };
   expect(prepareFactors([numeric]).ok).toBe(false);
@@ -232,29 +290,14 @@ it('advances the suggested order for repeated paste and preserves an explicitly 
 });
 
 it('validates pasted conditions using the selected planned unit identity', async () => {
-  const unitId = 'aaaaaaaa-1111-4222-8333-444444444444';
+  const unitId = plannedUnit.id;
   vi.mocked(experimentDesignAPI.units).mockResolvedValue({
     etag: snapshot.etag,
     data: {
       total: 1,
       limit: 20,
       offset: 0,
-      units: [
-        {
-          id: unitId,
-          label: 'Selected unit',
-          position: 1,
-          current_run_id: null,
-          sample_role: 'treatment',
-          design_role: 'unspecified',
-          replicate_kind: 'unspecified',
-          block_label: null,
-          replicate_group: null,
-          placement: null,
-          note: null,
-          retired_at: null,
-        },
-      ],
+      units: [plannedUnit],
     },
   });
   vi.mocked(experimentDesignAPI.conditions).mockResolvedValue({

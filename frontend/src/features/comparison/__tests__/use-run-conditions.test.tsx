@@ -120,6 +120,25 @@ describe('useRunConditions', () => {
     expect(experimentDesignAPI.conditions).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the planned value when the first assignment has an unknown kind', async () => {
+    study(1, () => '2');
+    const inferred = 'inferred' as components['schemas']['ConditionRead']['kind'];
+    vi.mocked(experimentDesignAPI.conditions).mockResolvedValueOnce({
+      data: {
+        assignments: [{ ...assignment(1, '99'), kind: inferred }, assignment(1, '2')],
+        total: 2,
+        limit: 50,
+        offset: 0,
+      },
+      etag: ETAG,
+    });
+
+    const { result } = compared([1]);
+    await waitFor(() =>
+      expect(result.current.get('run-1')?.label).toBe('Methanol setpoint: 2 g/L')
+    );
+  });
+
   it('finds a run whose assignments are past the first page', async () => {
     study(230, (unit) => (unit === 230 ? '7' : '1'));
 

@@ -341,6 +341,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                   !allowed ||
                   command.busy ||
                   command.conflict ||
+                  command.terminal ||
                   (!command.pending && (!units.data || Boolean(units.error) || units.isFetching))
                 }
               >
