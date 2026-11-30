@@ -6,6 +6,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 're
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { type ExperimentUpdate, experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
@@ -14,7 +15,6 @@ import { humanizeCode } from '@/lib/status';
 import {
   type ExperimentCreate,
   ExperimentCreateSchema,
-  type ExperimentDetail,
   ExperimentTypeSchema,
   isExperimentEditable,
   isKnownExperimentStatus,

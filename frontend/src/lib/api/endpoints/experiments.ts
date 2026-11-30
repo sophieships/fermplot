@@ -5,9 +5,14 @@ import {
   ExperimentListTimestampsSchema,
   type ExperimentStatusFilter,
 } from '@/lib/validation/experiments.schema';
-import type { paths } from '../generated/openapi';
+import type { components, paths } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+
+type Schemas = components['schemas'];
+export type Experiment = Schemas['ExperimentRead'];
+export type ExperimentDetail = Schemas['ExperimentDetail'];
+export type ExperimentReceipt = Schemas['CommandReceiptRead'];
 
 export type ExperimentUpdate =
   paths['/api/experiments/{experiment_id}']['patch']['requestBody']['content']['application/json'];

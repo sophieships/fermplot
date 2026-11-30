@@ -2,9 +2,10 @@
 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { humanizeCode } from '@/lib/status';
 import { textareaClass } from '@/lib/textarea-class';
-import type { ConditionKind, DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
+import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { ConditionDraft } from '../lib/design-drafts';
 import { designSelectClass, factorUnitLabel, hasKnownFactorKind } from '../lib/design-utils';
 import { ConditionEvidence } from './condition-evidence';

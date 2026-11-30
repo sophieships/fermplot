@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Condition } from '@/lib/validation/experiment-design.schema';
+import type { Condition } from '@/lib/api/endpoints/experiment-design';
 import { runConditions } from '../lib/run-conditions';
 
 const GRAMS_PER_LITER = '00000000-0000-4000-8000-0000000000a1';

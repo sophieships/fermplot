@@ -3,11 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import { ids, run, study } from '@/features/experiments/__tests__/study-results-fixtures';
+import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
-import {
-  CompletionAcknowledgmentDetailSchema,
-  type CompletionSnapshotDetail,
-} from '../experiment-actions.schema';
+import { CompletionAcknowledgmentDetailSchema } from '../experiment-actions.schema';
 
 const mockFetch = vi.fn<typeof fetch>();
 beforeEach(() => {

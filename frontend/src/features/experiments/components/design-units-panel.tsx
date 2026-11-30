@@ -3,14 +3,11 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import type { PlannedUnit, PlannedUnitPage } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
-import {
-  type PlannedUnit,
-  type PlannedUnitPage,
-  UnitBatch,
-} from '@/lib/validation/experiment-design.schema';
+import { UnitBatch } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { useStudyCommand } from '../hooks/use-study-command';

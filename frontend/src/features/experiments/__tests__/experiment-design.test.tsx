@@ -4,16 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import type { Condition, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import {
-  type Condition,
-  ConditionDecimalSchema,
-  type Factor,
-  type PlannedUnit,
-} from '@/lib/validation/experiment-design.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { ConditionDecimalSchema } from '@/lib/validation/experiment-design.schema';
 import { ConditionDraftEditor } from '../components/condition-draft-editor';
 import { DesignConditionsPanel } from '../components/design-conditions-panel';
 import { DesignFactorsPanel } from '../components/design-factors-panel';

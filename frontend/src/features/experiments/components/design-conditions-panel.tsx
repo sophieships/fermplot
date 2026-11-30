@@ -3,17 +3,12 @@
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import type { Condition, DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { humanizeCode } from '@/lib/status';
-import {
-  type Condition,
-  type ConditionBatch,
-  type ConditionKind,
-  type DesignCatalogUnit,
-  type Factor,
-} from '@/lib/validation/experiment-design.schema';
+import { type ConditionBatch, type ConditionKind } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import {
   type ConditionMatrix,

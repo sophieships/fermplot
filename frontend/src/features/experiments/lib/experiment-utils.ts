@@ -1,5 +1,5 @@
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
-import type { Experiment } from '@/lib/validation/experiments.schema';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 
 /** The name, or a prefix of the id when the stored name is blank. */
 export function experimentDisplayName(experiment: Pick<Experiment, 'id' | 'name'>): string {

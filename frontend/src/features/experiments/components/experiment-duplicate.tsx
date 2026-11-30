@@ -13,21 +13,18 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import type { ExperimentActionReceipt } from '@/lib/api/endpoints/experiment-actions';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import {
-  type ExperimentActionReceipt,
   type ExperimentDuplicate,
   ExperimentDuplicateSchema,
 } from '@/lib/validation/experiment-actions.schema';
 import { SampleRoleSchema } from '@/lib/validation/experiment-design.schema';
-import {
-  type ExperimentDetail,
-  ExperimentTypeSchema,
-  isKnownExperimentStatus,
-} from '@/lib/validation/experiments.schema';
+import { ExperimentTypeSchema, isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';

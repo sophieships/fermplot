@@ -2,15 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import type { DesignCatalogUnit, Factor, FactorPage } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
-import {
-  type DesignCatalogUnit,
-  type Factor,
-  type FactorBatch,
-  type FactorPage,
-} from '@/lib/validation/experiment-design.schema';
+import { type FactorBatch } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { useStudyCommand } from '../hooks/use-study-command';

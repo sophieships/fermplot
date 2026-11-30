@@ -18,6 +18,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { textareaClass } from '@/lib/textarea-class';
 import {
   CompletionAcknowledgmentDetailSchema,
@@ -26,10 +27,7 @@ import {
   ExperimentTransitionSchema,
   type TransitionAction,
 } from '@/lib/validation/experiment-actions.schema';
-import {
-  ArchivedFromStatusSchema,
-  type ExperimentDetail,
-} from '@/lib/validation/experiments.schema';
+import { ArchivedFromStatusSchema } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { INCOMPLETE_REASON_LABELS } from '../lib/completion-display';

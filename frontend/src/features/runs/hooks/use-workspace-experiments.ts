@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { logError } from '@/lib/error-utils';
-import type { Experiment } from '@/lib/validation/experiments.schema';
 
 // Asking for more than 200 is a 422.
 export const EXPERIMENT_PAGE_SIZE = 200;
