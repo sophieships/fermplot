@@ -19,9 +19,8 @@ Most of the rules below exist to make those two answers uniform.
 
 ## The words
 
-`GLOSSARY.md` defines the words of the lab domain: run, observation, generation, source,
-channel, acquisition, study, data revision, command, receipt, audit ledger. Read it first.
-This list adds the words the architecture itself needs and the ADRs use.
+Read `GLOSSARY.md` for terms such as run, observation, acquisition, and audit trail.
+The terms below describe the architecture and appear in the ADRs.
 
 - **Principal.** Whoever acts: a signed-in user, or a service principal that holds an API
   key. The local MCP adapter acts as the user who issued its delegated credential. A
@@ -38,7 +37,8 @@ This list adds the words the architecture itself needs and the ADRs use.
   column of a time-series file.
 - **Idempotency key.** A random string the client makes once per intended change and sends
   again, unchanged, on every retry of that change.
-- **Operation.** The name of a kind of command, such as `run.archive`.
+- **Command.** One requested change to data. Its **operation** is the name of its kind,
+  such as `run.archive`.
 - **Handler.** The function that performs one command's domain work.
 - **Runner.** The function that wraps every handler with the same checks and the same
   commit. There is one runner for workspace writes, one for platform writes and one for
