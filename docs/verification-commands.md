@@ -18,6 +18,7 @@ root prints the same target list with one-line descriptions.
 | Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run nightly by `.github/workflows/synth-tests.yml` |
 | Analysis scoring | root | `make analysis-scoring CORPUS=DIR` | The analysis code against generator truth and physical bounds on a corpus directory, one row per quantity and organism model; non-zero on a tolerance breach ([analysis scoring](analysis-scoring.md)) |
 | Backend lint | `backend` | `uv run ruff check .` | Lint and docstring rules from `pyproject.toml` |
+| Backend format | root | `make format-backend` | Sorts imports and runs `ruff format`; `make ci-backend-docstyle` and CI check it |
 | Focused integration | root | `make test-integration TEST_PATHS=tests/test_runs_api.py` | Selected PostgreSQL tests; skips the scientific-profile verification and the `conformance_sweep` tests |
 | Contract conformance | root | `make test-contract-conformance` | The golden-OpenAPI lanes including the generative `conformance_sweep` tests, which no other lane runs; `CONTRACT_EXAMPLES` (default 25) sets examples per pass, `CONFORMANCE_PATHS` selects lane files. Run nightly with 100 examples by `.github/workflows/contract-conformance.yml` |
 | Integration | root | `make ci-integration` | Creates the test database if absent, migrates one template per pytest worker, clones a database per case; includes the complete scientific regression profile, excludes `scale` |
