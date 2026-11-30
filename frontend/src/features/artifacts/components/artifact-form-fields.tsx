@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { OptionSelect, type SelectOption } from '@/components/option-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { KPI_STATISTIC_LABELS } from '@/lib/render/kpi-rendering';
 import { QUALITY_META } from '@/lib/status';
+import { textareaClass } from '@/lib/textarea-class';
 import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
 import { type Quality, QualitySchema } from '@/lib/validation/common.schema';
 import {
@@ -422,7 +422,7 @@ function BlockFields({
         </label>
         <Field label="Items" hint={`One item per line. ${INLINE_HINT}`}>
           <textarea
-            className={designTextareaClass}
+            className={textareaClass}
             value={block.items}
             onChange={(event) => onChange({ ...block, items: event.target.value })}
           />
@@ -435,7 +435,7 @@ function BlockFields({
       <div className="sm:col-span-2">
         <Field label="Paragraph" hint={INLINE_HINT}>
           <textarea
-            className={designTextareaClass}
+            className={textareaClass}
             value={block.text}
             onChange={(event) => onChange({ ...block, text: event.target.value })}
           />

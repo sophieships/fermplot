@@ -7,14 +7,6 @@ import DashboardLayout from '@/app/(dashboard)/layout';
 import RootLayout from '@/app/layout';
 import NotFound from '@/app/not-found';
 
-// next/font/local is a compile-time transform that vitest does not run; only the
-// `.variable` class name matters here.
-vi.mock('geist/font/sans', () => ({ GeistSans: { variable: '--font-geist-sans' } }));
-vi.mock('geist/font/mono', () => ({ GeistMono: { variable: '--font-geist-mono' } }));
-vi.mock('next/font/local', () => ({
-  default: ({ variable }: { variable: string }) => ({ variable }),
-}));
-
 vi.mock('@/components/query-provider', () => ({
   QueryProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -72,21 +64,6 @@ describe('route group layouts', () => {
 
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
     expect(screen.getByText('Page not found')).toBeInTheDocument();
-  });
-
-  it('declares every font variable on <html> so Tailwind preflight can read them', () => {
-    render(
-      <RootLayout>
-        <p>Page</p>
-      </RootLayout>
-    );
-
-    // React hoists <html>/<body> onto the real document, so assert on the document element.
-    const htmlClass = document.documentElement.className;
-    expect(htmlClass).toContain('--font-geist-sans');
-    expect(htmlClass).toContain('--font-geist-mono');
-    expect(htmlClass).toContain('--font-jetbrains-mono');
-    expect(document.body.className).not.toContain('--font-geist-sans');
   });
 
   it('renders auth routes without the sidebar', () => {

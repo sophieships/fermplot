@@ -1,5 +1,5 @@
 import { Slot } from '@radix-ui/react-slot';
-import { IconChevronRight, IconDots } from '@tabler/icons-react';
+import { IconChevronRight } from '@tabler/icons-react';
 import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
@@ -77,24 +77,8 @@ function BreadcrumbSeparator({ children, className, ...props }: React.ComponentP
   );
 }
 
-function BreadcrumbEllipsis({ className, ...props }: React.ComponentProps<'span'>) {
-  return (
-    <span
-      data-slot="breadcrumb-ellipsis"
-      role="presentation"
-      aria-hidden="true"
-      className={cn('flex size-9 items-center justify-center', className)}
-      {...props}
-    >
-      <IconDots className="size-4" />
-      <span className="sr-only">More</span>
-    </span>
-  );
-}
-
 export {
   Breadcrumb,
-  BreadcrumbEllipsis,
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,

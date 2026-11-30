@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -65,7 +66,6 @@ const EMPTY_SUMMARY_RESPONSE = {
   columns: [],
   runs: [],
 };
-const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
 const EXPERIMENT = {
   objective: null,
@@ -92,22 +92,7 @@ const EXPERIMENT = {
   updated_at: '2026-08-02T00:00:00Z',
 };
 
-const EMPTY_FACETS_RESPONSE = {
-  facets: {
-    program: EMPTY_FACET_FIELD,
-    site: EMPTY_FACET_FIELD,
-    scale_l: EMPTY_FACET_FIELD,
-    organism: EMPTY_FACET_FIELD,
-    product: EMPTY_FACET_FIELD,
-    model_key: EMPTY_FACET_FIELD,
-    operation_mode: EMPTY_FACET_FIELD,
-    anomaly_profile: EMPTY_FACET_FIELD,
-    campaign: EMPTY_FACET_FIELD,
-    seed: EMPTY_FACET_FIELD,
-    tags: EMPTY_FACET_FIELD,
-  },
-  total: 0,
-};
+const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
 
 preloadRunsTable();
 
@@ -128,13 +113,13 @@ beforeEach(() => {
   // One run, not none: an empty workspace is the onboarding state, which has no filter bar.
   vi.mocked(runsAPI.list).mockResolvedValue({
     runs: [
-      {
+      runListItemFixture({
         id: 'run-1',
         name: 'Filterable Run',
         status: 'completed',
         created_at: '2026-01-01T00:00:00Z',
-      },
-    ] as never,
+      }),
+    ],
     total: 1,
     limit: 50,
     offset: 0,
@@ -201,19 +186,19 @@ describe('RunsView with a sort in the URL', () => {
       const user = userEvent.setup();
       vi.mocked(runsAPI.list).mockResolvedValue({
         runs: [
-          {
+          runListItemFixture({
             id: 'first',
             name: 'Server Z',
             status: 'completed',
             created_at: '2026-01-01T00:00:00Z',
-          },
-          {
+          }),
+          runListItemFixture({
             id: 'second',
             name: 'Server A',
             status: 'completed',
             created_at: '2026-01-02T00:00:00Z',
-          },
-        ] as never,
+          }),
+        ],
         total: 2,
         limit: 50,
         offset: 0,
@@ -288,12 +273,12 @@ describe('RunsView with palette filter params in the URL', () => {
 });
 
 describe('RunsView with a page in the URL', () => {
-  const PAGE_RUN = {
+  const PAGE_RUN = runListItemFixture({
     id: 'page-run',
     name: 'Page Run',
     status: 'completed',
     created_at: '2026-01-01T00:00:00Z',
-  };
+  });
 
   it('opens on the page the URL names', async () => {
     navigation.search = 'page=3';
@@ -310,7 +295,7 @@ describe('RunsView with a page in the URL', () => {
 
   function listOnePageOf(total: number) {
     vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
-      runs: [PAGE_RUN] as never,
+      runs: [PAGE_RUN],
       total,
       limit: 50,
       offset: params?.offset ?? 0,
@@ -697,14 +682,14 @@ describe('RunsView in a workspace with more experiments than one names page', ()
     } as never);
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
-        {
+        runListItemFixture({
           id: 'run-1',
           name: 'Filterable Run',
           status: 'completed',
           created_at: '2026-01-01T00:00:00Z',
           experiment_id: OLDER_ID,
-        },
-      ] as never,
+        }),
+      ],
       total: 1,
       limit: 50,
       offset: 0,
@@ -788,12 +773,14 @@ describe('RunsView metric columns and the URL', () => {
   it('asks for every run on the page in a single call', async () => {
     navigation.search = '';
     vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: Array.from({ length: 12 }, (_, index) => ({
-        id: `run-${index}`,
-        name: `Run ${index}`,
-        status: 'completed',
-        created_at: '2026-01-01T00:00:00Z',
-      })) as never,
+      runs: Array.from({ length: 12 }, (_, index) =>
+        runListItemFixture({
+          id: `run-${index}`,
+          name: `Run ${index}`,
+          status: 'completed',
+          created_at: '2026-01-01T00:00:00Z',
+        })
+      ),
       total: 12,
       limit: 50,
       offset: 0,

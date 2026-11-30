@@ -1,6 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { type SeriesPayload, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
+import {
+  comparisonRequestFixture,
+  comparisonResponseFixture,
+  runListItemFixture,
+} from './fixtures/run';
 
 const FIXTURES = path.resolve(__dirname, '../../../docs/contracts/fixtures/artifact-payloads');
 
@@ -63,4 +69,36 @@ export function artifactFixtureNames(): string[] {
       .map((name) => name.replace(/\.json$/, '')),
     ...Object.keys(TIMESERIES_VARIANTS),
   ].sort();
+}
+
+export function comparisonFromSeriesFixture(payload: SeriesPayload): RunComparisonResponse {
+  return comparisonResponseFixture({
+    request: comparisonRequestFixture({
+      run_ids: payload.series.map((series) => series.run_id),
+      max_points_per_series: 250,
+    }),
+    runs: payload.series.map((series) =>
+      runListItemFixture({ id: series.run_id, name: series.run_id })
+    ),
+    series: payload.series.map((series) => ({
+      run_id: series.run_id,
+      series_id: series.series_id,
+      acquisition_id: series.descriptor.acquisition.id,
+      descriptor: series.descriptor,
+      variable_name: series.variable_name,
+      variable_display_name: series.variable_display_name,
+      unit: series.unit,
+      observation_origins: [],
+      times: [],
+      timestamps: [],
+      values: [],
+      qualities: [],
+      median_interval_hours: series.median_interval_hours,
+      gap_after: [],
+      original_point_count: 0,
+      downsampled: false,
+      frame: series.frame,
+      anchor_event_type: series.anchor_event_type,
+    })),
+  });
 }
