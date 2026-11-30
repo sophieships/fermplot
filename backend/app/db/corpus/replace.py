@@ -9,7 +9,7 @@ corpus loads into it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from uuid import UUID
 
@@ -239,9 +239,7 @@ def retire_for_replacement(
             _record_moved_membership(db, audit, membership, locked.id, replacement.id)
     grant_default_workspace_budget(db, audit, replacement.id)
     db.commit()
-    return WorkspaceRetirement(
-        **{**retirement.__dict__, "replacement_workspace_id": replacement.id}
-    )
+    return replace(retirement, replacement_workspace_id=replacement.id)
 
 
 def _record_moved_membership(

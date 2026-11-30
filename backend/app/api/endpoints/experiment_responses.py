@@ -248,17 +248,18 @@ def put_responses(
 
 def _job_receipt(response: Response, outcome: CommandOutcome) -> JobCommandReceiptRead:
     receipt = outcome.receipt
+    result_id = receipt.result_id
+    if result_id is None:
+        raise ValueError(f"Response job receipt {receipt.id} has no result ID")
     apply_receipt_headers(response, receipt, replayed=outcome.replayed)
     revision = receipt.result_record_revision
     revision = None if revision is None else str(revision)
     if receipt.result_kind == "response_job":
-        result = JobCommandResultRead(
-            kind="response_job", id=receipt.result_id, control_revision=revision
-        )
+        result = JobCommandResultRead(kind="response_job", id=result_id, control_revision=revision)
     else:
         result = JobCommandResultRead(
             kind="response_job_batch",
-            id=receipt.result_id,
+            id=result_id,
             record_revision=revision,
             context_revision=str(receipt.result_context_revision),
         )
@@ -473,7 +474,7 @@ def post_cancel(
             precondition=if_match,
         ),
         handler=lambda context: cancel_job(db, context, job_id),
-        check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
+        check_visibility=lambda: _job_visibility(job_id, actor, db),
         minimum_role="scientist",
         capability=None,
     )
