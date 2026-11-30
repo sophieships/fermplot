@@ -73,12 +73,14 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
 
   // An unsaved edit is never replaced by a refetch; a moved board is reviewed explicitly.
   // A reader who cannot edit holds no draft, so they always follow the saved board.
-  useEffect(() => {
-    if (saved && revision !== null && (loadedRevision === null || !canEdit)) {
-      setDraft(saved);
-      setLoadedRevision(revision);
-    }
-  }, [canEdit, loadedRevision, revision, saved]);
+  if (
+    saved &&
+    revision !== null &&
+    (loadedRevision === null || (!canEdit && (draft !== saved || loadedRevision !== revision)))
+  ) {
+    setDraft(saved);
+    setLoadedRevision(revision);
+  }
 
   const items = useMemo(() => draft?.items ?? [], [draft]);
   const materializations = useItemMaterializations(

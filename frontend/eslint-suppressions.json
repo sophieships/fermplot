@@ -14,11 +14,6 @@
       "count": 1
     }
   },
-  "src/features/boards/board-editor-view.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/features/comparison/compare-view.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
