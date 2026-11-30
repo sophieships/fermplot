@@ -565,26 +565,7 @@ snapshot independent of authentication (`backend/app/db/database.py`).
 
 ## Comparison pins
 
-A comparison request can name the revisions and the catalog that the client expects.
-
-- `expected_revisions` holds `run_id` and `expected_data_revision` for each run, in the
-  order of `run_ids`. The schema refuses another order.
-- `expected_catalog_fingerprint` names the catalog.
-- The server checks both before it selects any point. A difference returns
-  `409 comparison_revision_mismatch` with `current_revisions` and
-  `current_catalog_fingerprint`.
-- A request without pins gets one current snapshot. The interactive comparison always
-  pins both.
-- The response holds the request, `input_revisions`, `catalog_fingerprint` and
-  `fingerprint`.
-- `fingerprint` is the SHA-256 of the representation `scientific-dataset-v2`, the series
-  representation, the request without its pins, the input revisions and the catalog
-  fingerprint.
-- The client marks a shown comparison stale when a tab broadcasts a new revision of one
-  of its runs. It checks again on focus and reconnect.
-- The client drops the response of a replaced request, even when the abort fails.
-- An export records the shown revisions and fingerprint
-  (`frontend/src/features/comparison/lib/comparison-provenance.ts`).
+The comparison contract defines [pins, fingerprints and freshness](run-comparison.md#pinned-scientific-inputs-and-freshness).
 
 ## Run export bundle
 
