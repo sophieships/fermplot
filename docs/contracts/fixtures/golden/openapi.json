@@ -2592,6 +2592,28 @@
         "title": "AssayObservationOrigin",
         "type": "object"
       },
+      "AssayReaderFormat": {
+        "description": "An analyser reader the ``assay_reader`` field can name, and the extensions it reads.",
+        "properties": {
+          "extensions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extensions",
+            "type": "array"
+          },
+          "reader": {
+            "title": "Reader",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reader",
+          "extensions"
+        ],
+        "title": "AssayReaderFormat",
+        "type": "object"
+      },
       "AssayResultCreateRequest": {
         "description": "Request body for one offline assay result; exactly one value field and one unit selector.",
         "properties": {
@@ -33099,6 +33121,13 @@
             "title": "Accepted Media Types",
             "type": "array"
           },
+          "assay_readers": {
+            "items": {
+              "$ref": "#/components/schemas/AssayReaderFormat"
+            },
+            "title": "Assay Readers",
+            "type": "array"
+          },
           "layout_profile_extensions": {
             "items": {
               "type": "string"
@@ -33122,6 +33151,13 @@
             "minimum": 1.0,
             "title": "Max File Size Bytes",
             "type": "integer"
+          },
+          "station_extensions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Station Extensions",
+            "type": "array"
           }
         },
         "required": [
@@ -33130,7 +33166,9 @@
           "accepted_media_types",
           "layout_profile_extensions",
           "layout_profile_media_types",
-          "layout_profile_max_bytes"
+          "layout_profile_max_bytes",
+          "station_extensions",
+          "assay_readers"
         ],
         "title": "UploadLimits",
         "type": "object"

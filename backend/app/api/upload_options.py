@@ -1,7 +1,7 @@
 """The upload route's option form fields, parsed and refused before a file is stored."""
 
 from dataclasses import dataclass
-from typing import IO, Annotated, Any, NamedTuple
+from typing import IO, Annotated, Any, NamedTuple, get_args
 from uuid import UUID
 
 from fastapi import Depends, Form, HTTPException, status
@@ -144,9 +144,8 @@ STATION_REFUSALS = (
         "ambr_record_invalid", message=TEXT, member=TEXT, line_number=INTEGER, limit=INTEGER
     ),
 )
-AssayReader = Annotated[
-    CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions, Field(discriminator="reader")
-]
+_ReaderOptions = CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions
+AssayReader = Annotated[_ReaderOptions, Field(discriminator="reader")]
 _ASSAY_READERS = TypeAdapter(AssayReader)
 
 
@@ -165,6 +164,24 @@ class JsonText:
             json_schema=handler.generate_schema(Json[self.content]),
             python_schema=handler(source),
         )
+
+
+class AssayReaderFormat(BaseModel):
+    """An analyser reader the ``assay_reader`` field can name, and the extensions it reads."""
+
+    reader: str
+    extensions: list[str]
+
+
+def assay_reader_formats() -> list[AssayReaderFormat]:
+    """Return each analyser reader's name and extensions, as its options class declares them."""
+    return [
+        AssayReaderFormat(
+            reader=get_args(options.model_fields["reader"].annotation)[0],
+            extensions=list(options.extensions),
+        )
+        for options in get_args(_ReaderOptions)
+    ]
 
 
 class AmbrInterval(BaseModel):

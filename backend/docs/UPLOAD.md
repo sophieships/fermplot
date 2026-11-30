@@ -65,7 +65,9 @@ that does not match its profile fails the ingestion job permanently with a `layo
 plain CSV code naming the cell. The same bytes under another profile on the same run are
 `409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,
 "Profiled table adapter"). `GET /api/upload/limits` reports the profiled extensions,
-media types and field bound beside the plain ones.
+media types and field bound beside the plain ones, the station extensions
+(`station_extensions`), and each analyser reader's name and extensions (`assay_readers`,
+`[{"reader", "extensions"}]`).
 
 An `assay` upload with an `assay_reader` form field (one of the `CedexBioHtOptions`,
 `ViCellXrOptions` and `NucleoViewOptions` schemas),
