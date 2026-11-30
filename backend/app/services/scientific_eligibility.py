@@ -171,6 +171,11 @@ def record_normalization_unit_evidence(
     A mapping a channel rule made names the source profile revision the rule came from.
     """
     metadata = dict(normalized.norm_metadata or {})
+    unit_origin = mapping.unit_origin
+    if metadata.get("unit_assumption") == "metric_default":
+        unit_origin = "metric_default"
+    elif unit_origin == "metric_default":
+        unit_origin = None
     evidence = {
         "schema_version": 1,
         "catalogue_fingerprint": catalogue_fingerprint,
@@ -187,9 +192,7 @@ def record_normalization_unit_evidence(
         if metric.default_unit_id is not None
         else None,
         "unit_resolution": normalized.unit_resolution,
-        "unit_origin": "metric_default"
-        if metadata.get("unit_assumption") == "metric_default"
-        else mapping.unit_origin,
+        "unit_origin": unit_origin,
     }
     if mapping.resolution_method == PROFILE_METHOD:
         evidence["source_profile_revision_id"] = (

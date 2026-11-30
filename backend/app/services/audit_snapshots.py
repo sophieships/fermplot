@@ -326,12 +326,13 @@ def _legacy_operator_unit(db: Session, mapping: MetricMapping, remap: CurationAc
             if not is_patch:
                 requested = (after.get("requested_mapping") or {}).get("unit_id")
                 before, after = before.get("mapping", {}), after["mapping"]
-            fields = ("unit_id", "unit_resolution")
-            if any(field not in state for state in (before, after) for field in fields):
+            if "unit_id" not in before or "unit_id" not in after:
                 return False
-            matches_unit = (
-                after["unit_id"] == unit_id
-                and after["unit_resolution"] == UnitResolutionState.RESOLVED
+            before_resolution = before.get("unit_resolution")
+            after_resolution = after.get("unit_resolution")
+            matches_unit = after["unit_id"] == unit_id and after_resolution in (
+                None,
+                UnitResolutionState.RESOLVED,
             )
             if (
                 curation_action.get("action_type") == "reverse_action"
@@ -341,7 +342,11 @@ def _legacy_operator_unit(db: Session, mapping: MetricMapping, remap: CurationAc
                 if not matches_unit or reversed_remap_id is None:
                     return False
                 continue
-            changed = any(before[field] != after[field] for field in fields)
+            changed = before["unit_id"] != after["unit_id"] or (
+                before_resolution is not None
+                and after_resolution is not None
+                and before_resolution != after_resolution
+            )
             origin_changed = before.get("unit_origin") != after.get("unit_origin")
             if requested is None and not changed and not origin_changed:
                 continue

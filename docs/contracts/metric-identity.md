@@ -527,25 +527,33 @@ A metric mapping gives one channel of a source its metric and unit. A technician
 and confirms mappings. Both actions change no stored reading until a reprocess of the
 source.
 
-A reprocess keeps each mapping that a person confirmed or that has `resolution_method =
-'manual'` (`KEPT_MAPPING`, `services/ingestion_pipeline.py`). It deletes every other
-mapping of the source and resolves those channels again. Thus a reprocess never revisits
-the unit that a person chose.
+A reprocess keeps mappings that a person confirmed, mappings with `resolution_method =
+'manual'`, and mappings with an operator-selected unit (`KEPT_MAPPING`,
+`services/ingestion_pipeline.py`). It deletes every other mapping of the source and
+resolves those channels again.
 
 - An edit that changes the metric or the unit records `resolution_method = 'manual'`
   (`update_mapping`, `services/metric_mapping_commands.py`). It ignores any method that
   the request names. Neither the web client nor the local MCP adapter sends one.
-- An edit that changes neither records the method that its request names. A reprocess
-  then resolves it again, unless a person confirmed it or its method is `manual`.
-- An edit that names a unit records `resolved` and that unit. An edit that names the
-  default unit that fermPlot assumed also records `resolved` and `manual`, although the
-  unit ID stays the same.
+- An edit that names a unit records `resolved` and that unit's operator origin. When
+  the metric and unit IDs stay the same, the edit keeps the metric's resolution method
+  unless the request names another method.
 - An edit can name only an active metric and a unit of the catalog.
 - fermPlot refuses to confirm a mapping with no metric (`422 mapping_unresolved`).
+
+A mapping stores its unit origin alongside its unit ID. Curation records the origin in
+its audit snapshot and restores it on reversal.
 
 A restore of a mapping snapshot keeps the `unit_resolution` of the snapshot. A snapshot
 with no state keeps the current state when that state fits the restored unit. Otherwise
 the restore records `resolved` for a unit and `absent` for none (`restore_mapping_state`).
+For snapshots without an origin, a pre-remap mapping or curation audit can establish
+an operator's unit choice. When an audit predates unit state, fermPlot uses the
+recorded request and the before and after unit IDs. If an earlier reversal lacks an
+origin, recovery follows its audit link to the reversed remap and looks for the choice
+that remap replaced. Matching generation evidence or a header that still resolves to
+the saved unit can establish a header origin. A saved default or profile declaration
+keeps its origin. fermPlot clears any ambiguous unit and returns it to unit review.
 
 A technician can change the metric of a mapping with the edit above, and the change
 applies at the next reprocess. A scientist can change it with a curation
@@ -557,7 +565,7 @@ to `manual` and confirmed, then reprocesses the source. It makes no override on 
 
 Normalization gives each channel of a source its binding in this order:
 
-1. a kept mapping of the source, confirmed or `manual`;
+1. a kept mapping of the source ("Metric mappings");
 2. the rule for the exact channel name in the source profile revision that the source
    pins (`data_sources.channel_rules_revision_id`, `source-profiles.md`);
 3. the metric resolver.
@@ -572,9 +580,9 @@ A rule becomes an ordinary unconfirmed `metric_mappings` row with `resolution_me
 'profile'` (`bind_channel`, `services/channel_rules.py`). The mapping of a metric rule
 names the metric and unit of the rule, `resolved`, with confidence 100.
 
-- A reprocess deletes an unconfirmed `profile` mapping and derives it again from the
-  pinned revision. The API can confirm a `profile` mapping that names a metric.
-  The mapping keeps its method and survives reprocess.
+- A reprocess derives `profile` mappings again from the pinned revision unless
+  a person confirmed the mapping or declared its unit. The API can confirm a
+  `profile` mapping that names a metric.
 - A metric or unit change records `manual`. An edit that leaves both alone keeps
   `profile` unless it supplies another resolution method.
 - Normalization creates fresh `profile` mappings. A snapshot restore can bring back

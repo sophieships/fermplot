@@ -221,9 +221,17 @@ def test_reversing_a_legacy_remap_returns_a_deleted_header_alias_to_review(remap
     assert "glucose" not in curated_codes(env.run_id)
 
 
-@pytest.mark.parametrize(("selection", "reversals"), [("patch", 1), ("remap", 1), ("patch", 2)])
+@pytest.mark.parametrize(
+    ("selection", "reversals", "has_unit_resolution"),
+    [
+        ("patch", 1, True),
+        ("remap", 1, True),
+        ("patch", 2, True),
+        ("remap", 2, False),
+    ],
+)
 def test_a_legacy_reversal_restores_the_audited_operator_unit(
-    remap_env, monkeypatch, selection, reversals
+    remap_env, monkeypatch, selection, reversals, has_unit_resolution
 ):
     env = remap_env
     column = "Glucose (g/L)"
@@ -232,6 +240,8 @@ def test_a_legacy_reversal_restores_the_audited_operator_unit(
     def legacy_snapshot(*args, **kwargs):
         state = snapshot(*args, **kwargs)
         del state["unit_origin"]
+        if not has_unit_resolution:
+            del state["unit_resolution"]
         return state
 
     with monkeypatch.context() as legacy:
