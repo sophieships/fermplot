@@ -44,7 +44,7 @@ describe('CompareOverlay metric picker (#895)', () => {
   it('states the limit and names the metrics it leaves out', () => {
     renderOverlay();
 
-    const picker = screen.getByRole('group', { name: 'Overlay 2 metrics at most' });
+    const picker = screen.getByRole('toolbar', { name: 'Overlay 2 metrics at most' });
     expect(within(picker).getByRole('button', { name: 'Agitation' })).toBeDisabled();
     expect(picker).toHaveAccessibleDescription(
       'Clear a metric to overlay Agitation or Vessel Weight.'
@@ -55,7 +55,7 @@ describe('CompareOverlay metric picker (#895)', () => {
   it('overlays the metric the user swaps in', async () => {
     const user = userEvent.setup();
     renderOverlay();
-    const picker = screen.getByRole('group', { name: 'Overlay 2 metrics at most' });
+    const picker = screen.getByRole('toolbar', { name: 'Overlay 2 metrics at most' });
 
     await user.click(within(picker).getByRole('button', { name: 'DO' }));
     await user.click(within(picker).getByRole('button', { name: 'Vessel Weight' }));
