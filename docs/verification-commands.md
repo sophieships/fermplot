@@ -37,7 +37,7 @@ root prints the same target list with one-line descriptions.
 | Frontend static | root | `make ci-frontend-static` | Build-arg guard, ESLint, `tsc --noEmit` (the build lane skips Next's repeat of it) |
 | Frontend tests | `frontend` | `bun run test:run` | Vitest once |
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | The production build as CI and the image build run it |
-| Biome | `frontend` | `bun run check` | Formatting and lint; existing warnings in older UI and performance files are not blockers, new errors are |
+| Biome | `frontend` | `bun run check` | Formatting and import order; `make format-frontend` fixes both. Biome's linter is off; ESLint lints |
 | Docs | root | `make ci-docs` | ER diagram and Sphinx HTML; part of `make ci`, never of `make ci-changed` or `make ci-pr`; hosted CI builds it on main only |
 | Compose | root | `make ci-compose` | Production API/worker service definitions and DB budget |
 | Conflict markers | root | `make ci-conflict-markers` | No tracked file holds a merge-conflict marker line, the diff3 base line included; every pull request and main run checks it |

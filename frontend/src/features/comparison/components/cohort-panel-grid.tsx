@@ -198,8 +198,6 @@ export function CohortPanelGrid({
 
   return (
     <div className="@container">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the handlers only place the hover
-          card; every control inside is focusable. */}
       <div
         className="relative"
         onMouseMove={trackPointer}

@@ -450,6 +450,9 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      - name: Format check (Biome)
+        run: bun run check
+
       - name: Typecheck
         run: bun run typecheck
 

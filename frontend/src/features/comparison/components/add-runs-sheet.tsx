@@ -404,8 +404,6 @@ function ResultRow({
   const duration = formatDuration(run.duration_hours ?? undefined);
   const full = atCap && !checked;
   return (
-    // The control is the Radix Checkbox, a button with role="checkbox", not the <input> this rule wants.
-    // biome-ignore lint/a11y/noLabelWithoutControl: see above
     <label
       className="flex min-h-[50px] cursor-pointer items-center gap-2.5 border-b border-border/70 py-1.5 transition-colors hover:bg-accent"
       data-testid="run-result-row"

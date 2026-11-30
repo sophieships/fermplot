@@ -51,7 +51,7 @@ function BreadcrumbLink({
 
 function BreadcrumbPage({ className, ...props }: React.ComponentProps<'span'>) {
   return (
-    // biome-ignore lint/a11y/useFocusableInteractive lint/a11y/useSemanticElements: shadcn pattern - current page is intentionally non-interactive
+    // shadcn pattern: the current page is intentionally non-interactive.
     <span
       data-slot="breadcrumb-page"
       role="link"
