@@ -116,10 +116,8 @@ def conversion_root(unit: Unit) -> Unit:
 def units_share_dimension(left: Unit, right: Unit) -> bool:
     """Whether two units share a base-unit root.
 
-    Sharing a root is the dimensional check every write path applies before converting
-    (docs/contracts/metric-identity.md, "Dimensional compatibility"). It is
-    necessary but not sufficient: a step of either chain can still lack a usable ratio,
-    which ``normalize_value`` reports. ``Unit.unit_type`` stays an informational label.
+    Conversion requires a shared root and a usable ratio on each step of both chains
+    (docs/contracts/metric-identity.md, "Dimensional compatibility").
 
     Raises:
         ValueError: either chain is cyclic or missing a loaded ``base_unit``.

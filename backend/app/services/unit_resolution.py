@@ -1,8 +1,7 @@
 """The one service that turns a supplied unit symbol into a catalog unit.
 
-Every write path that carries a unit resolves through it: time-series column mapping,
-operator mapping edits, curation remaps, assay CSV ingestion, and the manual
-assay-result API (docs/contracts/metric-identity.md, "Unit resolution").
+Ingestion and API writes use it for reported unit text
+(docs/contracts/metric-identity.md, "Unit resolution").
 """
 
 from __future__ import annotations

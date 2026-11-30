@@ -640,8 +640,8 @@ cd frontend && bun run typecheck
 same one-entry-per-code rule. A column whose header supplied a unit symbol that
 matched no unit, and a column whose unit is on another dimension than the metric,
 are both normalized with the reported symbol intact and never curated
-(`docs/contracts/metric-identity.md`, "Unit resolution"), so their readings are absent from the response and would otherwise
-be invisible. The entry's `count` is the number of such rows, and its `detail`
+(`docs/contracts/metric-identity.md`, "Unit resolution"), so their readings are absent
+from the response. The entry's `count` is the number of such rows, and its `detail`
 names each column as `{column_name, unit_symbol, row_count, reason}`, where
 `reason` is `unresolved` or `incompatible`. One code carries both because they are
 one thing to the reader: a column the plot does not show for a unit reason. Like the duplicate
@@ -775,6 +775,10 @@ and observation origins remain visible: a generated measurement UUID is never th
 sole observation identity. `observation_origins` parallels the variable's point
 vectors. Equal timestamps in different acquisitions remain separate series; all
 retention, cadence, gaps, and quality exclusion counts use the full series key.
+
+A metric whose returned series use different units gets a `unit_mismatch` warning.
+The warning lists each affected metric and its units, including null for a series
+with no unit. It counts their original points before reduction.
 
 A channel row always names its acquisition and metric, so run data and
 comparison report no `acquisition_unresolved` or `metric_identity_unresolved`
