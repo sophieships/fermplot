@@ -20,8 +20,8 @@ bun run dev                                 # http://localhost:3100
 
 The dev server proxies `/api/*` to the backend using `next.config.ts` rewrites.
 `BACKEND_URL` overrides `http://localhost:8100` so each checkout can run its own backend.
-Inside Docker, `DOCKER_ENV=true` selects the compose service name. Those settings are
-optional for development. `../.env.example` lists the `NEXT_PUBLIC_*` names.
+Inside Docker, `DOCKER_ENV=true` selects the compose service name. Local development
+needs no environment variables. `../.env.example` lists the `NEXT_PUBLIC_*` names.
 
 ## Commands
 

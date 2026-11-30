@@ -15,8 +15,9 @@ which document holds which type of fact.
 
 ## Use the glossary's vocabulary
 
-Use the terms from `GLOSSARY.md` in issue titles, proposals, hypotheses and test names.
-Skip the words the glossary lists after _Avoid_ for that concept.
+Use the terms from `GLOSSARY.md` whenever you name a domain concept. This includes
+issue titles, proposals, hypotheses and test names. Skip the words the glossary lists
+after _Avoid_ for that concept.
 
 If the glossary omits a concept, check whether the project uses it. If it does, add the
 term with `/domain-modeling`.
