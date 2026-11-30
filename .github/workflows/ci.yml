@@ -622,11 +622,14 @@ jobs:
         uses: ./.github/actions/toolchain
         with:
           bun: "true"
+          node: "true"
 
+      # knip counts an import of the gitignored generated API types as unresolved until they
+      # exist, as `make metrics-ratchet` notes.
       - name: Install the analysis tools
         run: |
           (cd backend && uv sync --locked --no-dev --group lint)
-          (cd frontend && bun install --frozen-lockfile)
+          (cd frontend && bun install --frozen-lockfile && bun run generate:api-types)
 
       # The action runs from the runner's download of repo-gates, so a GitHub-hosted runner
       # needs no credentials for the private repository; `make metrics-ratchet` installs
