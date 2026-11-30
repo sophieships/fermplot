@@ -1,10 +1,10 @@
-version = "4abf20cf0eae7af2b6e9f179f91ea929fe2601ea"
+version = "ddbed23c0a30c7b0a88c504a7823e570f443b4b1"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
 
 [file_size.ceilings]
-"Makefile" = 30988
+"Makefile" = 31184
 "backend/app/api/endpoints/experiment_responses.py" = 23766
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
@@ -102,7 +102,7 @@ version = "4abf20cf0eae7af2b6e9f179f91ea929fe2601ea"
 "docs/performance/same-dataset-baseline.md" = 24001
 "docs/synthetic-corpus-sources.md" = 64174
 "frontend/src/app/(dashboard)/runs/[id]/__tests__/data-tab.test.tsx" = 46582
-"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36339
+"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36357
 "frontend/src/components/charts/__tests__/run-time-series-option.test.tsx" = 39764
 "frontend/src/components/charts/metric-panel-option.ts" = 26818
 "frontend/src/components/ui/sidebar.tsx" = 24662
@@ -172,6 +172,8 @@ target = 0
 [metrics.metric."frontend.response_schema_suppressions"]
 tool = "recorded"
 target = 0
+due = 2026-12-13
+pace_start = { date = 2026-11-29, value = 135 }
 
 [metrics.metric."repo.over_cap_files"]
 tool = "over_cap"
@@ -214,3 +216,6 @@ pattern = "pathNot"
 "Frontend (lint, typecheck, unit tests, build)" = 475
 "Metrics ratchet" = 42
 "Pull-request gate (static, selected tests, core set)" = 380
+
+[ci_budget.slot_wait_p95]
+"ci.yml" = 120

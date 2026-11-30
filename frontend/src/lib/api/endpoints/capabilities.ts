@@ -1,9 +1,9 @@
+import {
+  type SessionCapabilities,
+  SessionCapabilitiesSchema,
+} from '@/lib/validation/capabilities.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
-import {
-  SessionCapabilitiesSchema,
-  type SessionCapabilities,
-} from '@/lib/validation/capabilities.schema';
 
 export const capabilitiesAPI = {
   get: (config: RequestConfig = {}) =>

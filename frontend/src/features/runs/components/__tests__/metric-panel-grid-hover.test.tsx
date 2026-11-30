@@ -61,9 +61,9 @@ let plotBox: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   instances.dispatched = [];
-  plotBox = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-    DOMRect.fromRect({ x: 0, y: 0, width: 182, height: 200 })
-  );
+  plotBox = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 182, height: 200 }));
 });
 
 afterEach(() => {

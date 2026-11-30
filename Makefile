@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -21,12 +21,13 @@ help:
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks, the format check and the type check"
 	@echo "  make format-backend        Sort imports and format backend Python with ruff"
+	@echo "  make format-frontend       Sort imports and format frontend code with Biome"
 	@echo "  make ci-backend-types      Type-check backend/app against backend/ty-baseline.json"
 	@echo "  make types-baseline        Rewrite backend/ty-baseline.json after fixing type errors"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
 	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
-	@echo "  make ci-frontend-static    Just the build-arg guard, lint and typecheck"
+	@echo "  make ci-frontend-static    Just the build-arg guard, lint, format check and typecheck"
 	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
 	@echo "  make ci-frontend-build     Just the production build"
 	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
@@ -220,6 +221,9 @@ format-backend:
 	$(RUFF_CHECK) --select I --fix app/ tests/ scripts/ alembic/
 	$(RUFF_FORMAT) app/ tests/ scripts/ alembic/
 
+format-frontend:
+	cd frontend && bun run format
+
 ci-backend-types:
 	$(BACKEND_SYNC)
 	$(TY_CHECK)
@@ -244,6 +248,7 @@ ci-frontend-static:
 	bash scripts/check-next-public-args.sh
 	$(FRONTEND_INSTALL)
 	cd frontend && bun run lint
+	cd frontend && bun run check
 	cd frontend && bun run typecheck
 
 ci-frontend-test:

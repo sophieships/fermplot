@@ -29,11 +29,11 @@ import {
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { useCurrentUser } from '@/providers/auth-provider';
 import type { BoardMode, BoardRead, BoardState } from '@/lib/validation/boards.schema';
-import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
-import { useBoardPages, useTemplateTitle } from './hooks/use-boards';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
+import { useBoardPages, useTemplateTitle } from './hooks/use-boards';
+import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
 
 function NewBoard() {
   const router = useRouter();
@@ -116,8 +116,8 @@ function BoardRow({
         <span className="flex flex-wrap gap-1">
           {board.state === 'archived' ? <Badge variant="outline">Archived</Badge> : null}
           <Badge variant="outline" title={authorshipNote(board.creator)}>
-              {authorshipLabel(board.authorship, board.creator)}
-            </Badge>
+            {authorshipLabel(board.authorship, board.creator)}
+          </Badge>
           {template ? <Badge variant="outline">From {template}</Badge> : null}
         </span>
       </TableCell>
@@ -161,8 +161,7 @@ export default function BoardsView() {
         {query.error ? (
           <Alert variant="error" className="flex shrink-0 items-center gap-3">
             <AlertDescription className="flex-1">
-              Could not load boards:{' '}
-              {getApiErrorMessage(query.error)}
+              Could not load boards: {getApiErrorMessage(query.error)}
             </AlertDescription>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
               Retry
@@ -206,9 +205,7 @@ export default function BoardsView() {
               </TableBody>
             </Table>
             {boards.length === 0 && !query.error ? (
-              <p className="text-muted-foreground py-6 text-sm">
-                {EMPTY_SENTENCES[state]}
-              </p>
+              <p className="text-muted-foreground py-6 text-sm">{EMPTY_SENTENCES[state]}</p>
             ) : null}
           </div>
         ) : null}

@@ -3,13 +3,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import { CountSchema } from '@/lib/validation/common.schema';
-import { experimentEtag } from '@/lib/api/entity-tag';
 import type { VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
-import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
+import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
+import { CountSchema } from '@/lib/validation/common.schema';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designFieldLabels } from '../lib/design-utils';
@@ -160,7 +160,10 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       }
       const current = await experimentsAPI.get(experimentId, { signal: request.signal });
       const fresh = await readLatest(request.signal);
-      if (fresh.etag !== experimentEtag({ id: experimentId, record_revision: current.record_revision }))
+      if (
+        fresh.etag !==
+        experimentEtag({ id: experimentId, record_revision: current.record_revision })
+      )
         throw new Error('Experiment changed while loading.');
       if (!mounted.current || request.signal.aborted) return null;
       client.setQueryData(['experiment', scopeKey, experimentId], current);
@@ -253,7 +256,10 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     try {
       const current = await experimentsAPI.get(experimentId, { signal: request.signal });
       const fresh = await readLatest(request.signal);
-      if (fresh.etag !== experimentEtag({ id: experimentId, record_revision: current.record_revision }))
+      if (
+        fresh.etag !==
+        experimentEtag({ id: experimentId, record_revision: current.record_revision })
+      )
         throw new Error('Experiment changed while loading.');
       if (mounted.current && !request.signal.aborted) {
         client.setQueryData(['experiment', scopeKey, experimentId], current);

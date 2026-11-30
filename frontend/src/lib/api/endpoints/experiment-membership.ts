@@ -1,15 +1,15 @@
+import {
+  type ExecutionBindingBatch,
+  ExecutionBindingBatchSchema,
+  type ExecutionUnassign,
+  ExecutionUnassignSchema,
+} from '@/lib/validation/experiment-membership.schema';
+import {
+  type ExperimentReceipt,
+  ExperimentReceiptSchema,
+} from '@/lib/validation/experiments.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
-import {
-  ExperimentReceiptSchema,
-  type ExperimentReceipt,
-} from '@/lib/validation/experiments.schema';
-import {
-  ExecutionBindingBatchSchema,
-  ExecutionUnassignSchema,
-  type ExecutionBindingBatch,
-  type ExecutionUnassign,
-} from '@/lib/validation/experiment-membership.schema';
 
 export const experimentMembershipAPI = {
   bind: (

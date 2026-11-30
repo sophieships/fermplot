@@ -1,11 +1,10 @@
 import { IconGitCompare } from '@tabler/icons-react';
 import Link from 'next/link';
-
-import { StatsCards } from '@/features/dashboard/components/stats-cards';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FacetBreakdown } from '@/features/analytics/components/facet-breakdown';
 import { RecentAnalyses } from '@/features/analytics/components/recent-analyses';
+import { StatsCards } from '@/features/dashboard/components/stats-cards';
 
 export function AnalyticsSummary(): React.ReactElement {
   return (

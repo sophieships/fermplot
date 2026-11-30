@@ -232,7 +232,6 @@ export const ArtifactSpecSchema = z
     }
   });
 
-
 const SeriesEvidenceSchema = z
   .object({
     series_id: SeriesIdSchema,
@@ -652,12 +651,11 @@ export const ArtifactReceiptSchema = z.object({
   idempotency_key: z.string().min(1),
   status_code: z.number().int(),
   committed_at: DatetimeSchema,
-  result: z
-    .object({
-      kind: z.enum(['artifact', 'artifact_request']),
-      id: UuidSchema,
-      record_revision: RevisionSchema,
-    }),
+  result: z.object({
+    kind: z.enum(['artifact', 'artifact_request']),
+    id: UuidSchema,
+    record_revision: RevisionSchema,
+  }),
 });
 
 export type ArtifactKindName = z.infer<typeof ArtifactKindNameSchema>;

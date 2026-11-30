@@ -17,11 +17,11 @@ import {
 } from '@/features/runs/hooks/use-run-analysis';
 import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
 import { CORPUS_DETAILS, corpusValue, OPTIONAL_DETAILS } from '@/features/runs/lib/run-corpus';
-import { NO_VALUE } from '@/lib/format-measurement';
-import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatFieldValue } from '@/lib/format-field';
+import { NO_VALUE } from '@/lib/format-measurement';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { cn } from '@/lib/utils';
 

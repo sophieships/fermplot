@@ -9,7 +9,10 @@ export const IngestionJobStatusSchema = z.enum([
   'dead_letter',
 ]);
 
-export const OpenIngestionJobStatusSchema = IngestionJobStatusSchema.extract(['pending', 'running']);
+export const OpenIngestionJobStatusSchema = IngestionJobStatusSchema.extract([
+  'pending',
+  'running',
+]);
 
 export const TerminalIngestionJobStatusSchema = IngestionJobStatusSchema.extract([
   'completed',

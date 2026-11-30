@@ -46,7 +46,7 @@ vi.mock('echarts/core', async (importOriginal) => {
 });
 
 import { pngWithProvenance } from '../chart-export-provenance';
-import { exportMetricPanelChart, type ExportMetricPanelInput } from '../export-run-chart';
+import { type ExportMetricPanelInput, exportMetricPanelChart } from '../export-run-chart';
 
 const panel: ExportMetricPanelInput['chart'] = {
   metricName: 'Acidity (pH)',

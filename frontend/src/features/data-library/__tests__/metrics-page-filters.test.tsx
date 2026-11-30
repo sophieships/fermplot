@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Metric } from '@/lib/validation/metrics.schema';
-import { MetricsPage } from '../components/metrics-page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { toast } from '@/__tests__/toast-mock';
+import type { Metric } from '@/lib/validation/metrics.schema';
+import { MetricsPage } from '../components/metrics-page';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), isAdmin: false }));
 

@@ -58,7 +58,9 @@ export function PlainUploadTracker({
           retryJob={ingestion.retryJob}
         />
       )}
-      {ingestion.isUnreportedOutcome && jobDetail && <UploadUnreportedAlert jobDetail={jobDetail} />}
+      {ingestion.isUnreportedOutcome && jobDetail && (
+        <UploadUnreportedAlert jobDetail={jobDetail} />
+      )}
       {backendResponse && (
         <UploadCompleteAlert response={backendResponse} profile={upload.run?.source_profile} />
       )}
@@ -82,59 +84,57 @@ export function UploadCompleteAlert({
   profile?: SourceProfileReference | null;
 }): React.ReactElement {
   return (
-      <Alert variant="success" className="mt-4 p-4">
-        <AlertTitle className="mb-2">
-          {response.is_duplicate ? 'Duplicate upload recognized' : 'Ingestion complete'}
-        </AlertTitle>
-        <AlertDescription className="block text-xs">
-          {response.is_duplicate ? (
-            <p>
-              This file already exists in run{' '}
-              <span className="font-mono">{response.run_id}</span>. No new rows were added.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              <div className="flex justify-between">
-                <span className="text-current/80">Rows Processed:</span>
-                <span className="font-mono">{response.rows_processed}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-current/80">Columns Detected:</span>
-                <span className="font-mono">{response.columns_detected.length}</span>
-              </div>
-              <div className="mt-3">
-                <span className="text-current/80">Time Ranges:</span>
-                <div className="mt-1 max-h-24 overflow-y-auto">
-                  {Object.entries(response.time_ranges)
-                    .slice(0, 5)
-                    .map(([variable, range]) => (
-                      <div key={variable} className="flex justify-between text-xs">
-                        <span className="text-current/80 truncate max-w-[120px]">
-                          {variable}:
-                        </span>
-                        <span className="font-mono">{formatTimeRange(range)}</span>
-                      </div>
-                    ))}
-                  {Object.keys(response.time_ranges).length > 5 && (
-                    <div className="text-xs text-current/80 italic">
-                      ...and {Object.keys(response.time_ranges).length - 5} more variables
+    <Alert variant="success" className="mt-4 p-4">
+      <AlertTitle className="mb-2">
+        {response.is_duplicate ? 'Duplicate upload recognized' : 'Ingestion complete'}
+      </AlertTitle>
+      <AlertDescription className="block text-xs">
+        {response.is_duplicate ? (
+          <p>
+            This file already exists in run <span className="font-mono">{response.run_id}</span>. No
+            new rows were added.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex justify-between">
+              <span className="text-current/80">Rows Processed:</span>
+              <span className="font-mono">{response.rows_processed}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-current/80">Columns Detected:</span>
+              <span className="font-mono">{response.columns_detected.length}</span>
+            </div>
+            <div className="mt-3">
+              <span className="text-current/80">Time Ranges:</span>
+              <div className="mt-1 max-h-24 overflow-y-auto">
+                {Object.entries(response.time_ranges)
+                  .slice(0, 5)
+                  .map(([variable, range]) => (
+                    <div key={variable} className="flex justify-between text-xs">
+                      <span className="text-current/80 truncate max-w-[120px]">{variable}:</span>
+                      <span className="font-mono">{formatTimeRange(range)}</span>
                     </div>
-                  )}
-                </div>
+                  ))}
+                {Object.keys(response.time_ranges).length > 5 && (
+                  <div className="text-xs text-current/80 italic">
+                    ...and {Object.keys(response.time_ranges).length - 5} more variables
+                  </div>
+                )}
               </div>
             </div>
-          )}
-          <SourceProfileLine profile={profile} />
-          <div className="mt-3">
-            <Link href={`/runs/${response.run_id}`} className="font-medium underline">
-              View run
-            </Link>
           </div>
-          {response.resolution_status && (
-            <ResolutionStatusDisplay status={response.resolution_status} />
-          )}
-        </AlertDescription>
-      </Alert>
+        )}
+        <SourceProfileLine profile={profile} />
+        <div className="mt-3">
+          <Link href={`/runs/${response.run_id}`} className="font-medium underline">
+            View run
+          </Link>
+        </div>
+        {response.resolution_status && (
+          <ResolutionStatusDisplay status={response.resolution_status} />
+        )}
+      </AlertDescription>
+    </Alert>
   );
 }
 

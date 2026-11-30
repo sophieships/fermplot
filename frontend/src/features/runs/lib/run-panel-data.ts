@@ -1,30 +1,30 @@
-import type { MetricPanelSpec } from '../components/metric-panel-grid';
-import { formatCount } from '@/lib/format-number';
-import { temporalToleranceHours } from '@/lib/temporal-nearest';
-import type { AssayOverlay } from '@/lib/assay-overlay';
-import {
-  acquisitionNameSuffixes,
-  seriesCoordinateKey,
-  seriesCoordinateLabel,
-  withSuffix,
-  type SeriesDescriptor,
-} from '@/lib/series-identity';
 import type {
   MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
 } from '@/components/charts/metric-panel-option';
-import { pluralize } from '@/lib/count-label';
-import { numericExtent } from '@/lib/numeric-extent';
-import { gapAwareSeries, type GapAwareSeries } from '@/lib/chart-rules';
-import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
-import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
-import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
 import type {
   ProcessPhase,
   RunAssayResult,
   RunDataResponse,
   RunDataVariable,
 } from '@/lib/api/endpoints/runs';
+import type { AssayOverlay } from '@/lib/assay-overlay';
+import { type GapAwareSeries, gapAwareSeries } from '@/lib/chart-rules';
+import { pluralize } from '@/lib/count-label';
+import { formatCount } from '@/lib/format-number';
+import { numericExtent } from '@/lib/numeric-extent';
+import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
+import {
+  acquisitionNameSuffixes,
+  type SeriesDescriptor,
+  seriesCoordinateKey,
+  seriesCoordinateLabel,
+  withSuffix,
+} from '@/lib/series-identity';
+import { temporalToleranceHours } from '@/lib/temporal-nearest';
+import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
+import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
+import type { MetricPanelSpec } from '../components/metric-panel-grid';
 import type { PlottableMetric } from './plottable-metrics';
 
 export interface MetricCategoryEntry {

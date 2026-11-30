@@ -1,12 +1,12 @@
 'use client';
 
-import { humanizeCode } from '@/lib/status';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { humanizeCode } from '@/lib/status';
 import {
-  SampleRoleSchema,
   DesignRoleSchema,
   ReplicateKindSchema,
+  SampleRoleSchema,
 } from '@/lib/validation/experiment-design.schema';
 import type { UnitDraft } from '../lib/design-drafts';
 import { designSelectClass, designTextareaClass } from '../lib/design-utils';

@@ -34,7 +34,10 @@ export const BATCH_ROW_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 export function batchHref(profileId: string, revisionId: string, batchId?: string): string {
-  const query = new URLSearchParams({ revision: revisionId, ...(batchId ? { batch: batchId } : {}) });
+  const query = new URLSearchParams({
+    revision: revisionId,
+    ...(batchId ? { batch: batchId } : {}),
+  });
   return `/data-library/source-profiles/${encodeURIComponent(profileId)}/batch?${query}`;
 }
 
@@ -66,7 +69,8 @@ export async function loadRunIndex(): Promise<RunIndex> {
   const index = new Map<string, ChosenRun[]>();
   for (let offset = 0; ; offset += RUN_PAGE) {
     const page = await runsAPI.list({ sort: 'name', order: 'asc', limit: RUN_PAGE, offset });
-    for (const { id, name } of page.runs) index.set(name, [...(index.get(name) ?? []), { id, name }]);
+    for (const { id, name } of page.runs)
+      index.set(name, [...(index.get(name) ?? []), { id, name }]);
     if (page.runs.length < RUN_PAGE || offset + RUN_PAGE >= page.total) return index;
   }
 }

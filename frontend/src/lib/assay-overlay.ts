@@ -1,14 +1,10 @@
 import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
-import { sampleElapsedHours } from '@/lib/sample-elapsed-hours';
-import {
-  assayPlotKey,
-  seriesClockOriginMs,
-  type SeriesDescriptor,
-} from '@/lib/series-identity';
-import { metricNameWithoutUnit } from '@/lib/units';
-import type { ObservationOrigin } from '@/lib/validation/series.schema';
-import type { SampleRead } from '@/lib/validation/samples.schema';
 import type { RunAssayResult } from '@/lib/api/endpoints/runs';
+import { sampleElapsedHours } from '@/lib/sample-elapsed-hours';
+import { assayPlotKey, type SeriesDescriptor, seriesClockOriginMs } from '@/lib/series-identity';
+import { metricNameWithoutUnit } from '@/lib/units';
+import type { SampleRead } from '@/lib/validation/samples.schema';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 export interface AssaySeriesPoint extends MetricPanelAssayPoint {
   observationOrigin: ObservationOrigin;

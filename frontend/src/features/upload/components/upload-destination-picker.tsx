@@ -1,7 +1,5 @@
 'use client';
 
-import { isAccessRefusal } from '@/lib/api/errors';
-import { humanizeCode } from '@/lib/status';
 import { IconSearch } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useDebounce } from 'use-debounce';
@@ -14,13 +12,10 @@ import {
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { useDesignUnits } from '@/features/experiments/hooks/use-design-pages';
 import { useExperimentList } from '@/features/experiments/hooks/use-experiment-list';
-import {
-  DESIGN_PAGE_SIZE,
-  plannedUnitLabel,
-} from '@/features/experiments/lib/design-utils';
-import {
-  experimentDisplayName,
-} from '@/features/experiments/lib/experiment-utils';
+import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '@/features/experiments/lib/design-utils';
+import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
+import { isAccessRefusal } from '@/lib/api/errors';
+import { humanizeCode } from '@/lib/status';
 import { unitEligibility } from '../lib/upload-destination';
 
 export interface DestinationSelection {
@@ -94,7 +89,9 @@ function ExperimentChoices({
         </p>
       ) : page.experiments.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          {debouncedSearch ? 'No experiments match this search.' : 'This workspace has no experiments.'}
+          {debouncedSearch
+            ? 'No experiments match this search.'
+            : 'This workspace has no experiments.'}
         </p>
       ) : (
         <ul className={LIST_CLASS} aria-label="Experiments">
@@ -187,7 +184,9 @@ function UnitChoices({
           Loading planned units…
         </p>
       ) : page.units.length === 0 ? (
-        <p className="text-muted-foreground text-sm">This experiment has no active planned units.</p>
+        <p className="text-muted-foreground text-sm">
+          This experiment has no active planned units.
+        </p>
       ) : (
         <ul className={LIST_CLASS} aria-label="Planned units">
           {page.units.map((unit) => {

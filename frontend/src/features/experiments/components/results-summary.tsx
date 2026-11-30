@@ -3,6 +3,12 @@
 import dynamic from 'next/dynamic';
 import { Label } from '@/components/ui/label';
 import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
+import {
+  blockLabel,
+  EXCLUSION_LABELS,
+  exclusionEntries,
+  SAMPLE_ROLE_LABELS,
+} from '@/lib/results-display';
 import type { ConditionKind, Factor } from '@/lib/validation/experiment-design.schema';
 import type {
   BlockSummary,
@@ -10,18 +16,12 @@ import type {
   PreparedSummary,
   ResponseSummary,
   RunStatistics,
-  SummaryRunContext,
   SummaryOptions,
+  SummaryRunContext,
 } from '@/lib/validation/study-summary.schema';
-import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import { designSelectClass } from '../lib/design-utils';
+import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import { OBJECTIVE_LABELS } from '../lib/response-drafts';
-import {
-  blockLabel,
-  EXCLUSION_LABELS,
-  exclusionEntries,
-  SAMPLE_ROLE_LABELS,
-} from '@/lib/results-display';
 
 const ResultsSummaryPlot = dynamic(
   () => import('./results-summary-plot').then((module) => module.ResultsSummaryPlot),

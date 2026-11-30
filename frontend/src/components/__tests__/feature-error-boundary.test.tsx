@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FeatureErrorBoundary } from '../feature-error-boundary';
 import { navigation } from '@/__tests__/navigation-mock';
+import { FeatureErrorBoundary } from '../feature-error-boundary';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 

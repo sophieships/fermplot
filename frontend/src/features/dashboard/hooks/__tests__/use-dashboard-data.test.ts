@@ -1,9 +1,10 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 // @vitest-environment happy-dom
 import { QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { activityAPI } from '@/lib/api/endpoints/activity';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
@@ -16,12 +17,35 @@ import {
   utcDayKeys,
   windowStart,
 } from '../use-dashboard-data';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/activity', () => ({ activityAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/activity')>);
-vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn(), facets: vi.fn(), summary: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock(
+  '@/lib/api/endpoints/activity',
+  () =>
+    ({ activityAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/activity')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({ ingestionsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/ingestions')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({ runsAPI: { list: vi.fn(), facets: vi.fn(), summary: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/runs')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/experiments')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));
@@ -198,7 +222,10 @@ describe('useNeedsAttention', () => {
     const { result } = renderHook(() => useNeedsAttention(), { wrapper: withQueryClient() });
     await waitFor(() => expect(result.current.flaggedRuns[0]?.quality).toBeTruthy());
 
-    expect(ingestionsAPI.list).toHaveBeenCalledWith({ status: ['failed', 'dead_letter'], limit: 5 });
+    expect(ingestionsAPI.list).toHaveBeenCalledWith({
+      status: ['failed', 'dead_letter'],
+      limit: 5,
+    });
     expect(runsAPI.list).toHaveBeenCalledWith({
       flagged: true,
       sort: 'created_at',
