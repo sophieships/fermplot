@@ -8,14 +8,14 @@ import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures'
 import type { Metric } from '@/lib/api/endpoints/metrics';
 import { MetricsPage } from '../components/metrics-page';
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), isAdmin: false }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), create: vi.fn(), isAdmin: false }));
 
 vi.mock(
   '@/lib/api/endpoints/metrics',
   () =>
-    ({ metricsAPI: { list: mocks.list, create: mocks.create } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
+    ({
+      metricsAPI: { list: mocks.list, get: mocks.get, create: mocks.create },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
 );
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -53,6 +53,7 @@ function renderPage() {
 
 beforeEach(() => {
   mocks.list.mockReset();
+  mocks.get.mockReset();
   mocks.create.mockReset();
   mocks.isAdmin = false;
 });
@@ -69,6 +70,22 @@ it('keeps a metric visible under Uncategorized for a new measurement category', 
 
   expect(await screen.findByText('Titer')).toBeInTheDocument();
   expect(screen.getByText('Uncategorized')).toBeInTheDocument();
+});
+
+it('shows neutral labels for unfamiliar classifications in metric detail', async () => {
+  mocks.list.mockResolvedValue(listing([metric('titer', 'Titer')]));
+  mocks.get.mockResolvedValue(
+    metricFixture('titer', 'Titer', {
+      measurement_category: 'sensor' as Metric['measurement_category'],
+      quantity_kind: 'concentration_rate' as Metric['quantity_kind'],
+    })
+  );
+  renderPage();
+
+  await userEvent.click(await screen.findByRole('button', { name: /Titer/ }));
+
+  expect(await screen.findByText('Unknown category')).toBeInTheDocument();
+  expect(screen.getByText('Unknown quantity kind')).toBeInTheDocument();
 });
 
 it('keeps the Create metric dialog closed after a save succeeds during a list error', async () => {

@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render as renderElement, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeSample } from '@/__tests__/fixtures/run';
+import { jsonResponse } from '@/__tests__/json-response';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { APIError } from '@/lib/api/errors';
 import { AssayEntryForm } from '../assay-entry-form';
@@ -180,6 +181,8 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture = vi.fn();
   Element.prototype.scrollIntoView = vi.fn();
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('AssayEntryForm', () => {
   beforeEach(() => {
@@ -369,6 +372,42 @@ describe('AssayEntryForm', () => {
     const [, , assayKey] = vi.mocked(assayResultsAPI.create).mock.calls[0];
     expect(sampleKey).not.toBe(assayKey);
     expect(onCreated).toHaveBeenCalledWith('9');
+  });
+
+  it('rejects an unexpected sample receipt kind and reuses the key on retry', async () => {
+    const { samplesAPI: actualSamples } = await vi.importActual<
+      typeof import('@/lib/api/endpoints/samples')
+    >('@/lib/api/endpoints/samples');
+    vi.mocked(samplesAPI.create)
+      .mockImplementationOnce(actualSamples.create)
+      .mockImplementationOnce(actualSamples.create);
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(jsonResponse(commandReceipt('sample.create', 'run', RUN_ID)))
+      .mockResolvedValueOnce(
+        jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID, '8'))
+      );
+    vi.stubGlobal('fetch', fetch);
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await fillRequiredFields();
+    await save();
+
+    expect(
+      await screen.findByText(
+        'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.'
+      )
+    ).toBeInTheDocument();
+    expect(assayResultsAPI.create).not.toHaveBeenCalled();
+
+    await save();
+
+    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
+    const keys = fetch.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get('Idempotency-Key')
+    );
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
   });
 
   it('reuses an existing sample with the same code instead of creating one', async () => {

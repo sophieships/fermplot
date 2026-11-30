@@ -110,6 +110,26 @@ describe('samplesAPI / assayResultsAPI', () => {
     expect(result.assay_results[0].metric_code).toBe('glucose');
   });
 
+  it('rejects an offsetless assay timestamp with the field path', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        assay_results: [{ ...assayResultRead, created_at: '2025-02-19T20:00:00' }],
+        total: 1,
+        limit: 100,
+        offset: 0,
+        has_more: false,
+        next_cursor: null,
+      })
+    );
+
+    const read = assayResultsAPI.listRun(RUN_ID);
+    await expect(read).rejects.toBeInstanceOf(ValidationError);
+    await expect(read).rejects.toMatchObject({
+      message: 'Response validation failed',
+      errors: { issues: [{ path: ['assay_results', 0, 'created_at'] }] },
+    });
+  });
+
   it('posts a sample create payload to the run samples route', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID) satisfies SampleReceipt)
@@ -163,6 +183,23 @@ describe('samplesAPI / assayResultsAPI', () => {
       unit_symbol: 'g/L',
       value_numeric: 4.2,
       quality: 'good',
+    });
+  });
+
+  it('rejects a noncanonical assay receipt revision', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(commandReceipt('assay_result.create', 'assay_result', RESULT_ID, '01'))
+    );
+
+    await expect(
+      assayResultsAPI.create(
+        SAMPLE_ID,
+        { measurement_type_code: 'glucose', unit_symbol: 'g/L', value_numeric: 4.2 },
+        'assay-key'
+      )
+    ).rejects.toMatchObject({
+      name: 'ValidationError',
+      errors: { issues: [{ path: ['result', 'data_revision'] }] },
     });
   });
 

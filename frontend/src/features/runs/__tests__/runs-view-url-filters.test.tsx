@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -855,6 +855,19 @@ describe('RunsView taking a metric column away', () => {
       metrics: [TITER],
       total: 1,
     });
+  });
+
+  it('puts a metric with an unfamiliar category under Other in Add column', async () => {
+    vi.mocked(metricsAPI.list).mockResolvedValue({
+      metrics: [{ ...TITER, measurement_category: 'sensor' as typeof TITER.measurement_category }],
+      total: 1,
+    });
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add column' }));
+
+    const group = await screen.findByText('Other', { exact: true });
+    expect(within(group.parentElement!).getByRole('option', { name: /^Titer/ })).toBeVisible();
   });
 
   it('unticks a column in the picker and drops it from the URL', async () => {

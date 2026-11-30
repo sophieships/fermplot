@@ -81,6 +81,10 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
       source_type: 'manual',
     });
     if (!receipt) return null;
+    if (receipt.result.kind !== 'sample') {
+      setError('The sample could not be confirmed.');
+      return null;
+    }
     createdSampleIds.current.set(trimmedCode, receipt.result.id);
     return receipt.result.id;
   }

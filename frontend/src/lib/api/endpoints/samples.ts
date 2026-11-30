@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { DataRevisionSchema, DatetimeSchema } from '@/lib/validation/common.schema';
 import {
   type AssayResultCreateRequest,
   AssayResultCreateRequestSchema,
@@ -20,6 +22,28 @@ export type SampleRead = Schemas['SampleRead'];
 export type SampleReceipt = Schemas['RunCommandReceiptRead'];
 export type AssayResultRead = Schemas['AssayResultRead'];
 export type Censoring = NonNullable<AssayResultRead['censoring']>;
+
+const timestampFields = { created_at: DatetimeSchema, updated_at: DatetimeSchema };
+const SampleTimestampsSchema = z.looseObject({
+  samples: z.array(
+    z.looseObject({
+      ...timestampFields,
+      sample_ts_utc: DatetimeSchema.nullish(),
+    })
+  ),
+});
+const AssayTimestampsSchema = z.looseObject({
+  assay_results: z.array(z.looseObject(timestampFields)),
+});
+
+function receiptCompletionSchema(kind: 'sample' | 'assay_result') {
+  return z.looseObject({
+    result: z.looseObject({ kind: z.literal(kind), data_revision: DataRevisionSchema }),
+  });
+}
+
+const SampleCompletionSchema = receiptCompletionSchema('sample');
+const AssayCompletionSchema = receiptCompletionSchema('assay_result');
 
 interface SamplesListParams {
   limit?: number;
@@ -93,9 +117,14 @@ async function listAllPages<T extends { id: string }>(
 
 export const samplesAPI = {
   listRun: (runId: string, params?: SamplesListParams) =>
-    openapiRequest('get', '/api/runs/{run_id}/samples', {
-      params: { path: { run_id: runId }, query: params },
-    }),
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/samples',
+      {
+        params: { path: { run_id: runId }, query: params },
+      },
+      { schema: SampleTimestampsSchema }
+    ),
 
   listAllRun: (runId: string, params?: SamplesListParams) =>
     listAllPages<SampleRead>(async (limit, afterId) => {
@@ -121,18 +150,28 @@ export const samplesAPI = {
     } catch (error) {
       throw new ValidationError('Request validation failed', error);
     }
-    return openapiRequest('post', '/api/runs/{run_id}/samples', {
-      body,
-      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
-    });
+    return openapiRequest(
+      'post',
+      '/api/runs/{run_id}/samples',
+      {
+        body,
+        params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+      },
+      { schema: SampleCompletionSchema }
+    );
   },
 };
 
 export const assayResultsAPI = {
   listRun: (runId: string, params?: AssayResultsListParams) =>
-    openapiRequest('get', '/api/runs/{run_id}/assay-results', {
-      params: { path: { run_id: runId }, query: params },
-    }),
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/assay-results',
+      {
+        params: { path: { run_id: runId }, query: params },
+      },
+      { schema: AssayTimestampsSchema }
+    ),
 
   listAllRun: (runId: string, params?: AssayResultsListParams) =>
     listAllPages<AssayResultRead>(async (limit, afterId) => {
@@ -158,9 +197,14 @@ export const assayResultsAPI = {
     } catch (error) {
       throw new ValidationError('Request validation failed', error);
     }
-    return openapiRequest('post', '/api/samples/{sample_id}/assay-results', {
-      body,
-      params: { path: { sample_id: sampleId }, header: { 'Idempotency-Key': key } },
-    });
+    return openapiRequest(
+      'post',
+      '/api/samples/{sample_id}/assay-results',
+      {
+        body,
+        params: { path: { sample_id: sampleId }, header: { 'Idempotency-Key': key } },
+      },
+      { schema: AssayCompletionSchema }
+    );
   },
 };

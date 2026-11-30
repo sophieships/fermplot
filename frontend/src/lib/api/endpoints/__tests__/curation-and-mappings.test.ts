@@ -2,11 +2,12 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
+import { metricMapping } from '@/features/runs/__tests__/test-utils';
 import { ValidationError } from '../../errors';
 import type { components } from '../../generated/openapi';
 import { curationAPI } from '../curation';
 import { type MetricMapping, metricMappingsAPI } from '../metric-mappings';
-import { curationMutationFixture, metricMapping } from './curation-fixtures';
+import { curationMutationFixture } from './curation-fixtures';
 
 global.fetch = vi.fn();
 
@@ -70,6 +71,23 @@ describe('curation and metric mapping API clients', () => {
     expect(result.run_data_revisions).toEqual([
       { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '1' },
     ]);
+  });
+
+  it('rejects a noncanonical curation revision', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(
+        curationMutationFixture(runId, {
+          run_data_revisions: [{ run_id: runId, data_revision: '9223372036854775808' }],
+        })
+      )
+    );
+
+    await expect(
+      curationAPI.markSuspect({ points: [point], reason: 'Review point' }, 'ui-curation-key')
+    ).rejects.toMatchObject({
+      name: 'ValidationError',
+      errors: { issues: [{ path: ['run_data_revisions', 0, 'data_revision'] }] },
+    });
   });
 
   it("reads a run's stored points for curation selection", async () => {

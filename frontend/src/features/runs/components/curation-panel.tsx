@@ -46,7 +46,7 @@ import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { humanizeCode, processStatusMeta, QUALITY_META } from '@/lib/status';
+import { humanizeCode, NEUTRAL, processStatusMeta, QUALITY_META } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { PointAddress } from '@/lib/validation/curation.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -60,6 +60,12 @@ const HISTORY_PAGE_SIZE = 50;
 const NO_ACTIONS: CurationAction[] = [];
 const NO_METRICS: CurationMetric[] = [];
 const NO_POINTS: StoredPoint[] = [];
+
+const CURATION_STATUSES = {
+  applied: true,
+  reversed: true,
+  failed: true,
+} satisfies Record<CurationAction['status'], true>;
 
 function pointAddress(point: StoredPoint): PointAddress {
   return {
@@ -350,12 +356,12 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     setError(null);
     const result = await command.reverseAction(actionId, { reason });
     if (!result) return false;
-    if ('receipt_id' in result) {
+    if ('run_data_revisions' in result) {
+      await finishMutation('Curation action reversed.', mutationRevision(result, runId));
+    } else {
       setMessage(null);
       reverseJob.track(result.result.id);
-      return true;
     }
-    await finishMutation('Curation action reversed.', mutationRevision(result, runId));
     return true;
   }
 
@@ -602,7 +608,13 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                       {humanizeCode(action.action_type)}
                     </TableCell>
                     <TableCell className="space-x-1">
-                      <StatusMetaBadge meta={processStatusMeta(action.status)} />
+                      <StatusMetaBadge
+                        meta={
+                          Object.hasOwn(CURATION_STATUSES, action.status)
+                            ? processStatusMeta(action.status)
+                            : { ...NEUTRAL, label: 'Unknown status' }
+                        }
+                      />
                       {action.replay_outcomes.some(
                         ({ outcome }) => outcome !== 'replayed' && outcome !== 'orphaned'
                       ) && <StatusMetaBadge meta={processStatusMeta('unknown_replay_outcome')} />}

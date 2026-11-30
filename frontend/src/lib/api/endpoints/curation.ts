@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { DataRevisionSchema } from '@/lib/validation/common.schema';
 import {
   type DeviationNoteRequest,
   DeviationNoteRequestSchema,
@@ -17,6 +19,11 @@ export type CurationAction = Schemas['CurationActionResponse'];
 export type CurationMutationResponse = Schemas['CurationMutationResponse'];
 export type CurationJobReceipt = Schemas['CurationJobReceiptRead'];
 export type CurationMetric = Schemas['CurationMetric'];
+
+const MutationRevisionsSchema = z.looseObject({
+  run_data_revisions: z.array(z.looseObject({ data_revision: DataRevisionSchema })),
+});
+const ReversalRevisionsSchema = MutationRevisionsSchema.partial();
 
 function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
   try {
@@ -68,22 +75,37 @@ export const curationAPI = {
   },
 
   markInvalid: (data: MeasurementSelectionRequest, key: string) =>
-    openapiRequest('post', '/api/curation/measurements/mark-invalid', {
-      body: parseRequest(MeasurementSelectionRequestSchema, data),
-      params: { header: { 'Idempotency-Key': key } },
-    }),
+    openapiRequest(
+      'post',
+      '/api/curation/measurements/mark-invalid',
+      {
+        body: parseRequest(MeasurementSelectionRequestSchema, data),
+        params: { header: { 'Idempotency-Key': key } },
+      },
+      { schema: MutationRevisionsSchema }
+    ),
 
   markSuspect: (data: MeasurementSelectionRequest, key: string) =>
-    openapiRequest('post', '/api/curation/measurements/mark-suspect', {
-      body: parseRequest(MeasurementSelectionRequestSchema, data),
-      params: { header: { 'Idempotency-Key': key } },
-    }),
+    openapiRequest(
+      'post',
+      '/api/curation/measurements/mark-suspect',
+      {
+        body: parseRequest(MeasurementSelectionRequestSchema, data),
+        params: { header: { 'Idempotency-Key': key } },
+      },
+      { schema: MutationRevisionsSchema }
+    ),
 
   restoreQuality: (data: MeasurementSelectionRequest, key: string) =>
-    openapiRequest('post', '/api/curation/measurements/restore-quality', {
-      body: parseRequest(MeasurementSelectionRequestSchema, data),
-      params: { header: { 'Idempotency-Key': key } },
-    }),
+    openapiRequest(
+      'post',
+      '/api/curation/measurements/restore-quality',
+      {
+        body: parseRequest(MeasurementSelectionRequestSchema, data),
+        params: { header: { 'Idempotency-Key': key } },
+      },
+      { schema: MutationRevisionsSchema }
+    ),
 
   addDeviationNote: (data: DeviationNoteRequest, key: string) =>
     openapiRequest('post', '/api/curation/measurements/deviation-note', {
@@ -92,16 +114,26 @@ export const curationAPI = {
     }),
 
   editValue: (data: EditValueRequest, key: string) =>
-    openapiRequest('post', '/api/curation/measurements/edit-value', {
-      body: parseRequest(EditValueRequestSchema, data),
-      params: { header: { 'Idempotency-Key': key } },
-    }),
+    openapiRequest(
+      'post',
+      '/api/curation/measurements/edit-value',
+      {
+        body: parseRequest(EditValueRequestSchema, data),
+        params: { header: { 'Idempotency-Key': key } },
+      },
+      { schema: MutationRevisionsSchema }
+    ),
 
   reverseAction: (actionId: string, data: ReverseActionRequest, key: string) =>
-    openapiRequest('post', '/api/curation/actions/{action_id}/reverse', {
-      body: parseRequest(ReverseActionRequestSchema, data),
-      params: { path: { action_id: actionId }, header: { 'Idempotency-Key': key } },
-    }),
+    openapiRequest(
+      'post',
+      '/api/curation/actions/{action_id}/reverse',
+      {
+        body: parseRequest(ReverseActionRequestSchema, data),
+        params: { path: { action_id: actionId }, header: { 'Idempotency-Key': key } },
+      },
+      { schema: ReversalRevisionsSchema }
+    ),
 };
 
 export type StoredPoint = Awaited<

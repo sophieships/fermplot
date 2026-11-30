@@ -50,7 +50,7 @@ vi.mock(
 );
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { curationAPI } from '@/lib/api/endpoints/curation';
+import { curationAPI, type StoredPoint } from '@/lib/api/endpoints/curation';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -122,23 +122,31 @@ describe('CurationPanel reversal UX', () => {
     expect(screen.getByText('Reason must be at least 3 characters.')).toBeInTheDocument();
   });
 
-  it('reverses with the captured user reason', async () => {
-    const onRunDataChanged = vi.fn();
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+  it.each([{}, { receipt_id: '34343434-3434-3434-3434-343434343434' }])(
+    'reverses with the captured user reason and extra response fields %j',
+    async (extraFields) => {
+      const reversal = {
+        ...curationMutationFixture(runId, { action_type: 'reverse_action', status: 'reversed' }),
+        ...extraFields,
+      };
+      vi.mocked(curationAPI.reverseAction).mockResolvedValueOnce(reversal);
+      const onRunDataChanged = vi.fn();
+      renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
-    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Reverse Mark suspect' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
-    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Reverse Mark suspect' }));
+      const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
+      await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
 
-    expect(curationAPI.reverseAction).toHaveBeenCalledWith(
-      curationAction.id,
-      { reason: 'Entered on wrong row' },
-      expect.any(String)
-    );
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-  });
+      expect(curationAPI.reverseAction).toHaveBeenCalledWith(
+        curationAction.id,
+        { reason: 'Entered on wrong row' },
+        expect.any(String)
+      );
+      await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+      expect(ingestionsAPI.get).not.toHaveBeenCalled();
+    }
+  );
 
   describe('reversing a remap', () => {
     const jobId = '12121212-1212-1212-1212-121212121212';
@@ -415,7 +423,10 @@ describe('CurationPanel reversal UX', () => {
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
 
-  it('labels an edited measurement with its curated value and quality', async () => {
+  it.each([
+    ['suspect', '1.0 h · 12.5 AU · suspect'],
+    ['provisional', '1.0 h · 12.5 AU · unknown quality'],
+  ])('labels an edited measurement with quality %s', async (quality, label) => {
     vi.mocked(curationAPI.listMetricMeasurements).mockResolvedValue({
       measurements: [
         {
@@ -427,7 +438,7 @@ describe('CurationPanel reversal UX', () => {
           time_hours: 1,
           value_numeric: 0.5,
           curated_value_numeric: 12.5,
-          curated_quality: 'suspect',
+          curated_quality: quality as StoredPoint['curated_quality'],
         },
       ],
     });
@@ -439,7 +450,7 @@ describe('CurationPanel reversal UX', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
     await userEvent.click(screen.getByRole('combobox', { name: 'Measurement' }));
 
-    expect(screen.getByRole('option', { name: '1.0 h · 12.5 AU · suspect' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: label })).toBeInTheDocument();
   });
 
   it('pages history to the 51st action and lets it be reversed', async () => {

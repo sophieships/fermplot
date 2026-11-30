@@ -1,10 +1,9 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { metricMapping as mapping } from '@/lib/api/endpoints/__tests__/curation-fixtures';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
-import { renderWithProviders as render } from './test-utils';
+import { metricMapping as mapping, renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -50,7 +49,7 @@ vi.mock(
 );
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
+import { type MetricMapping, metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { unitsAPI } from '@/lib/api/endpoints/units';
 
@@ -110,6 +109,26 @@ describe('MappingReviewPanel unit choice', () => {
       offset: 0,
       has_more: false,
     });
+  });
+
+  it('shows an unknown method without confirmation controls', async () => {
+    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
+      mappings: [
+        { ...mapping, resolution_method: 'rules_v2' as MetricMapping['resolution_method'] },
+      ],
+      total: 1,
+      limit: 100,
+      offset: 0,
+      has_more: false,
+    });
+    render(<MappingReviewPanel runId={mapping.run_id} />);
+
+    const method = await screen.findByRole('cell', { name: 'Unknown resolution method' });
+    const row = within(method.closest('tr')!);
+    expect(row.getByRole('cell', { name: 'Unknown' })).toBeInTheDocument();
+    expect(row.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(row.queryByRole('button', { name: 'Confirm and reprocess' })).not.toBeInTheDocument();
+    expect(row.queryByRole('combobox', { name: 'Unit for OD 600 (AU)' })).not.toBeInTheDocument();
   });
 
   it('drops a unit chosen for the previous metric when the metric changes', async () => {

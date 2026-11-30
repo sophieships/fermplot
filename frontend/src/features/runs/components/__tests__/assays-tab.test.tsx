@@ -199,8 +199,9 @@ describe('AssaysTab', () => {
     });
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
-    expect(await screen.findByText('Unknown quality')).toBeInTheDocument();
-    expect(screen.queryByText('4.2')).not.toBeInTheDocument();
+    const row = await screen.findByRole('row', { name: /Glucose/ });
+    expect(within(row).getByText('Unknown quality')).toBeInTheDocument();
+    expect(within(row).getAllByRole('cell')[3]).toHaveTextContent(/^--$/);
   });
 
   it('re-sorts rows when a sortable header is clicked', async () => {

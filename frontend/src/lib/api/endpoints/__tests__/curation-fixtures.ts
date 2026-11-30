@@ -1,5 +1,4 @@
 import type { CurationAction, CurationMutationResponse } from '../curation';
-import type { MetricMapping } from '../metric-mappings';
 
 export function curationActionFixture(
   runId: string,
@@ -37,52 +36,3 @@ export function curationMutationFixture(
     ...overrides,
   };
 }
-
-export const metricMapping = {
-  id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-  data_source_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-  run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-  original_column: 'OD 600 (AU)',
-  current_metric: {
-    id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
-    code: 'od_600',
-    display_name: 'OD 600',
-    version: 1,
-    is_reviewed: true,
-  },
-  unit: {
-    id: '11111111-1111-1111-1111-111111111111',
-    symbol: 'AU',
-    name: 'absorbance unit',
-    unit_type: 'signal',
-  },
-  unit_resolution: 'resolved',
-  unit_symbol_raw: 'AU',
-  resolution_method: 'auto_created',
-  confidence: 0,
-  candidates: [],
-  is_confirmed: false,
-  ignore_reason: null,
-  source_profile: null,
-  data_source: {
-    id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-    run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-    source_type: 'csv_upload',
-    source_name: null,
-    uploaded_file_id: null,
-    uploaded_filename: null,
-    checksum: null,
-    ingested_at: null,
-  },
-  source_data_context: {
-    raw_count: 2,
-    unit_raw_values: ['AU'],
-    time_hours_min: null,
-    time_hours_max: null,
-    value_numeric_min: null,
-    value_numeric_max: null,
-    sample_values: [],
-  },
-  created_at: '2026-05-10T00:00:00Z',
-  updated_at: '2026-05-10T00:00:00Z',
-} satisfies MetricMapping;

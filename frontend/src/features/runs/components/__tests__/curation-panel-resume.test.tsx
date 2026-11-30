@@ -137,34 +137,37 @@ it('marks an applied action that a reprocess orphaned on one of its sources and 
   expect(within(orphanedRow).getByRole('button', { name: 'Reverse Edit value' })).toBeEnabled();
 });
 
-it('shows unfamiliar curation statuses and replay outcomes without offering reversal', async () => {
-  vi.mocked(curationAPI.listRunActions).mockResolvedValue({
-    run_id: RUN_ID,
-    total: 1,
-    limit: 50,
-    offset: 0,
-    actions: [
-      {
-        ...action('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'mark_suspect', [
-          {
-            data_source_id: SOURCE_A,
-            outcome: 'deferred' as ReplayOutcome['outcome'],
-            orphan_reason: null,
-          },
-        ]),
-        status: 'needs_review' as CurationAction['status'],
-      },
-    ],
-  });
-  vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
-  vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
-  renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
+it.each(['needs_review', 'completed', 'constructor'])(
+  'shows unfamiliar curation status %s and replay outcomes without offering reversal',
+  async (status) => {
+    vi.mocked(curationAPI.listRunActions).mockResolvedValue({
+      run_id: RUN_ID,
+      total: 1,
+      limit: 50,
+      offset: 0,
+      actions: [
+        {
+          ...action('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'mark_suspect', [
+            {
+              data_source_id: SOURCE_A,
+              outcome: 'deferred' as ReplayOutcome['outcome'],
+              orphan_reason: null,
+            },
+          ]),
+          status: status as CurationAction['status'],
+        },
+      ],
+    });
+    vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
+    vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
+    renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
 
-  const row = await screen.findByRole('row', { name: /Mark suspect/ });
-  expect(within(row).getByText('Needs review')).toBeInTheDocument();
-  expect(within(row).getByText('Unknown replay outcome')).toBeInTheDocument();
-  expect(within(row).queryByRole('button', { name: /Reverse/ })).not.toBeInTheDocument();
-});
+    const row = await screen.findByRole('row', { name: /Mark suspect/ });
+    expect(within(row).getByText('Unknown status')).toHaveClass('bg-status-neutral-bg');
+    expect(within(row).getByText('Unknown replay outcome')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /Reverse/ })).not.toBeInTheDocument();
+  }
+);
 
 it('stops reading reversal status after ten failed reads, keeps reversing locked, and retries on request', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
