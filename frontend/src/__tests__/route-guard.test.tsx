@@ -1,5 +1,5 @@
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
@@ -39,6 +39,18 @@ describe('private routes without a session', () => {
     expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
     await waitFor(() => expect(authAPI.me).toHaveBeenCalled());
     expect(router.state.location.href).toBe('/login?next=%2Fruns');
+  });
+
+  it('send a visitor already known to be signed out to /login when they open one', async () => {
+    setAuthMode('jwt');
+    const router = renderAt('/login');
+    expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
+    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(1));
+
+    await act(() => router.navigate({ to: '/runs' }));
+
+    await waitFor(() => expect(router.state.location.href).toBe('/login?next=%2Fruns'));
+    expect(authAPI.me).toHaveBeenCalledTimes(1);
   });
 
   it('stay put outside jwt mode', async () => {
