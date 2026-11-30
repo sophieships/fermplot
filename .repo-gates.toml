@@ -172,8 +172,6 @@ target = 0
 [metrics.metric."frontend.response_schema_suppressions"]
 tool = "recorded"
 target = 0
-due = 2026-12-13
-pace_start = { date = 2026-11-29, value = 135 }
 
 [metrics.metric."frontend.cross_feature_imports"]
 tool = "pattern"

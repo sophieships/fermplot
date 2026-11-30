@@ -94,8 +94,9 @@ needs fixing.
 A migration replaces one form of code with another. Start one only when three things exist:
 a lint rule that rejects the old form in new and changed code; a count of the remaining old
 sites, kept by an ESLint suppressions file or a repo-gates metric, that can only fall; and a
-codemod or a finish date on the tracker. A pull request that removes old sites lowers the
-baseline in the same commit.
+codemod, or a tracker issue that lists the remaining sites and the session that removes them.
+Order a migration's steps by their dependencies, not by dates. A pull request that removes old
+sites lowers the baseline in the same commit.
 
 For #1996, `fermplot/no-handwritten-response-schema` rejects response schemas supplied to
 the API client in `frontend/src/lib/api/`. After removing a site, run
