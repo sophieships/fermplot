@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
+import type { RunEventMarker } from '@/components/charts/event-label-placement';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import type {
   MetricPanelAssayPoint,
@@ -10,7 +11,6 @@ import type {
   RunTimeAxisMode,
   YAxisScale,
 } from '@/components/charts/metric-panel-option';
-import type { RunEventMarker } from '@/components/charts/run-event-markers';
 import {
   type HoverCardAnchor,
   MetricHoverCard,

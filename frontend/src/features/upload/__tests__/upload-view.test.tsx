@@ -51,7 +51,7 @@ vi.mock(
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
 );
-vi.mock('@/features/data-library/hooks/use-ingestion-jobs', () => ({
+vi.mock('../hooks/use-ingestion-jobs', () => ({
   useIngestionJobs: () => ({
     data: { jobs: [] },
     isPending: false,

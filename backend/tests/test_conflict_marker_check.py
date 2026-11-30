@@ -49,6 +49,6 @@ def test_a_table_rule_and_a_heading_rule_pass(tmp_path: Path) -> None:
 
 
 def test_a_docs_only_pull_request_runs_the_check() -> None:
-    lanes, _, _, _ = test_changed.gate_plan(["docs/contracts/scientific-response-jobs.md"], {}, {})
+    lanes, *_ = test_changed.gate_plan(["docs/contracts/scientific-response-jobs.md"], {}, {})
 
     assert "ci-conflict-markers" in lanes

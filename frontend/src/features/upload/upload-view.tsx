@@ -10,7 +10,6 @@ import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useIngestionJobs } from '@/features/data-library/hooks/use-ingestion-jobs';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import FileUpload, { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-upload';
 import { IngestionStatus } from '@/features/upload/components/ingestion-status';
@@ -24,6 +23,7 @@ import { JobOutput } from './components/job-output';
 import { OpenUploads } from './components/open-uploads';
 import { StatusUnavailable } from './components/status-unavailable';
 import type { DestinationSelection } from './components/upload-destination-picker';
+import { useIngestionJobs } from './hooks/use-ingestion-jobs';
 
 const RECENT_UPLOAD_COUNT = 5;
 const VIEWER_REASON = "You can see this workspace's uploads but not upload files.";

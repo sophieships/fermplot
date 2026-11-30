@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.elapsed import elapsed_hours
+from app.core.quality import MeasurementQuality
 from app.models.domain import (
     DataSource,
     MeasurementChannel,
@@ -29,7 +30,13 @@ from app.schemas.runs import (
     RunComparisonMissingReason,
     RunEventSummary,
 )
-from app.schemas.series import SeriesDescriptor, SeriesFrame, SeriesView
+from app.schemas.series import (
+    SeriesDescriptor,
+    SeriesFrame,
+    SeriesGapReason,
+    SeriesView,
+    TerminalGapReason,
+)
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
     JsonValue,
@@ -61,7 +68,7 @@ class SeriesSelection:
     """One normalized bounded read of native series in a single coordinate frame."""
 
     run_ids: tuple[str, ...]
-    qualities: tuple[str, ...]
+    qualities: tuple[MeasurementQuality, ...]
     point_budget: int
     metric_codes: tuple[str, ...] | None = None
     # Present the metrics in the order `metric_codes` names them. Off by default: the run-data
@@ -121,10 +128,10 @@ class PreparedSeries:
     times: tuple[float, ...]
     timestamps: tuple[datetime | None, ...]
     values: tuple[float, ...]
-    qualities: tuple[str, ...]
+    qualities: tuple[MeasurementQuality, ...]
     gap_after: tuple[bool, ...]
-    gap_reasons: tuple[str | None, ...]
-    terminal_gap_reason: str | None
+    gap_reasons: tuple[SeriesGapReason | None, ...]
+    terminal_gap_reason: TerminalGapReason | None
     median_interval_hours: float | None
     original_point_count: int
     frame: SeriesFrame

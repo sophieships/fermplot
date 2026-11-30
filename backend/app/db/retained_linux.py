@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from time import monotonic
 from types import FrameType
-from typing import NoReturn, cast
+from typing import NoReturn
 from uuid import uuid4
 
 from sqlalchemy.engine import make_url
@@ -320,6 +320,9 @@ def run_linux(
                             evidence=evidence,
                             url=child_environment["MIGRATION_DATABASE_URL"],
                         )
+                        password = make_url(child_environment["MIGRATION_DATABASE_URL"]).password
+                        if password is None:
+                            raise ValueError("MIGRATION_DATABASE_URL must include a password")
                         client_name = f"{name}-client-{len(client_records)}"
                         owned_names.append(client_name)
                         client_run = [
@@ -343,7 +346,6 @@ def run_linux(
                             pg_identity,
                             *client_args,
                         ]
-                        password = make_url(child_environment["MIGRATION_DATABASE_URL"]).password
                         directory = private_path(evidence, request["directory"])
                         result_path = (
                             directory / "archive.list"
@@ -358,11 +360,7 @@ def run_linux(
                                 stderr=stderr,
                             )
                             owned_processes[client_name] = client
-                            _wait(
-                                cast("subprocess.Popen[bytes]", client),
-                                deadline=deadline,
-                                coordinator=process,
-                            )
+                            _wait(client, deadline=deadline, coordinator=process)
                         remove_owned_container(client_name, run_id)
                         client_records.append({"action": request["action"], "exit_code": 0})
                         client = None

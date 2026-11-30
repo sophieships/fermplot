@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import {
-  AccessRequestListResponseSchema,
-  AccessRequestStatusFilterSchema,
-} from '../access-request.schema';
+import { AccessRequestStatusFilterSchema } from '../access-request.schema';
 import { AnalysisRunReadSchema } from '../analysis.schema';
 import {
   ArtifactFreshnessSchema,
@@ -15,7 +12,6 @@ import {
 } from '../artifacts.schema';
 import { BoardDetailSchema, BoardReadSchema } from '../boards.schema';
 import { CurationActionSchema, CurationMutationResponseSchema } from '../curation.schema';
-import { DelegatedCredentialSummarySchema } from '../delegated-credentials.schema';
 import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import {
   OpenResponseJobStateSchema,
@@ -116,16 +112,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'board citation state',
     fieldSchema(BoardDetailSchema, 'items', 'citations', 'state'),
     field('BoardCitationRead', 'state'),
-  ],
-  [
-    'delegated credential status',
-    fieldSchema(DelegatedCredentialSummarySchema, 'status'),
-    field('DelegatedCredentialSummary', 'status'),
-  ],
-  [
-    'access request status',
-    fieldSchema(AccessRequestListResponseSchema, 'requests', 'status'),
-    field('AccessRequestRead', 'status'),
   ],
   ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
   [

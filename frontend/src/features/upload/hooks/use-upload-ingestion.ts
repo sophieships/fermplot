@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
-import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
-import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { type IngestionJobDetail, ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import type {
   BoundUploadDestination,
   FileUploadAcceptedResponse,
@@ -16,7 +15,7 @@ import {
   OPEN_JOB_STATUSES,
   pollingFailureDelay,
   TERMINAL_JOB_STATUSES,
-} from '../ingestion-polling';
+} from '@/lib/ingestion-polling';
 
 export interface DestinationPlace {
   studyName: string;
