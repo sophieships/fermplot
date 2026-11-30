@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { principalFixture } from '@/__tests__/fixtures/principal';
 import { jsonResponse } from '@/__tests__/json-response';
 import { apiClient } from '../../client';
 import { APIError, ValidationError } from '../../errors';
 import type { components } from '../../generated/openapi';
+import { problemCode } from '../../problem';
 import {
   type AccessRequest,
   type ApproveAccessRequestResponse,
@@ -133,6 +134,28 @@ describe('authAPI', () => {
     await expect(authAPI.login({ email: 'ada@example.com', password: 'secret' })).rejects.toThrow(
       ValidationError
     );
+  });
+
+  it('retries an identity read when the active workspace ID fails validation', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({ ...principal, active_workspace: { ...workspace, id: 'not-a-uuid' } })
+      )
+      .mockResolvedValueOnce(jsonResponse(principal));
+    const shouldRetry = vi.fn(
+      (error: unknown, attempt: number) => error instanceof ValidationError && attempt === 1
+    );
+
+    const result = await authAPI.me(null, { retry: { times: 2, delay: 0, shouldRetry } });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.id).toBe('00000000-0000-0000-0000-000000000200');
+    expect(shouldRetry).toHaveBeenCalledExactlyOnceWith(expect.any(ValidationError), 1);
+    const [[error]] = shouldRetry.mock.calls;
+    expect(error).toMatchObject({
+      message: 'Response validation failed',
+      errors: { issues: [expect.objectContaining({ path: ['active_workspace', 'id'] })] },
+    });
   });
 
   it('posts an access request and accepts the 202 acknowledgement', async () => {
@@ -377,17 +400,20 @@ describe('credential management', () => {
 
   it('sends the mint key and never retries a failed show-once request', async () => {
     fetchMock.mockResolvedValue(
-      jsonResponse({ detail: 'rate limited' }, { status: 429, statusText: 'Too Many Requests' })
+      jsonResponse(
+        { detail: { code: 'rate_limited', message: 'Try again later.' } },
+        { status: 429, statusText: 'Too Many Requests' }
+      )
     );
 
-    const result = apiTokensAPI.create(mint, 'ui-mint-key', { retry: { times: 2, delay: 0 } });
+    const error: unknown = await apiTokensAPI
+      .create(mint, 'ui-mint-key', { retry: { times: 2, delay: 0 } })
+      .catch((failure: unknown) => failure);
 
-    await expect(result).rejects.toBeInstanceOf(APIError);
-    await expect(result).rejects.toMatchObject({
-      status: 429,
-      message: 'API Error: 429 Too Many Requests',
-      body: { detail: 'rate limited' },
-    });
+    assert(error instanceof APIError);
+    expect(error.status).toBe(429);
+    expect(error.message).toBe('API Error: 429 Too Many Requests');
+    expect(problemCode(error.body)).toBe('rate_limited');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const { url, init } = lastRequest();
     expect(url).toBe('http://localhost:3100/api/api-tokens');
@@ -399,10 +425,10 @@ describe('credential management', () => {
   });
 
   it.each([
-    [null, true],
-    ['fp_invalid', true],
-    [`fp_${'a'.repeat(43)}`, false],
-  ])('rejects a malformed or inconsistent show-once secret', async (secret, available) => {
+    [null, true, 'secret_available'],
+    ['fp_invalid', true, 'secret'],
+    [`fp_${'a'.repeat(43)}`, false, 'secret_available'],
+  ])('rejects a malformed or inconsistent show-once secret', async (secret, available, field) => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
         {
@@ -418,5 +444,8 @@ describe('credential management', () => {
 
     await expect(result).rejects.toBeInstanceOf(ValidationError);
     await expect(result).rejects.toThrow('Response validation failed');
+    await expect(result).rejects.toMatchObject({
+      errors: { issues: [expect.objectContaining({ path: [field] })] },
+    });
   });
 });

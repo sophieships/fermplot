@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { vi } from 'vitest';
 import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
@@ -101,13 +101,11 @@ function Probe(): React.ReactElement {
   );
 }
 
-export function renderProvider() {
+export function renderProvider(children: ReactNode = <Probe />) {
   const queryClient = createTestQueryClient();
   render(
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <Probe />
-      </AuthProvider>
+      <AuthProvider>{children}</AuthProvider>
     </QueryClientProvider>
   );
   return { queryClient };

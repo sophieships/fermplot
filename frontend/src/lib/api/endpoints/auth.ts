@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   type AcceptInviteRequest,
   AcceptInviteRequestSchema,
@@ -11,7 +12,6 @@ import {
   RequestAccessSchema,
 } from '@/lib/validation/auth.schema';
 import { UuidSchema } from '@/lib/validation/common.schema';
-import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import { parseRequest } from '../parse-request';
@@ -20,18 +20,15 @@ import type { RequestConfig } from '../types';
 export type Principal = components['schemas']['Principal'];
 export type WorkspaceAccess = components['schemas']['WorkspaceAccess'];
 
-function checkActiveWorkspace(principal: Principal): Principal {
-  if (principal !== null && principal.active_workspace !== null) {
-    const id = UuidSchema.safeParse(principal.active_workspace?.id);
-    if (!id.success) throw new ValidationError('Response validation failed', id.error);
-  }
-  return principal;
-}
+const ActiveWorkspaceIdSchema = z.looseObject({
+  active_workspace: z.looseObject({ id: UuidSchema }).nullable(),
+});
 
 // `workspaceId: null`: a sign-in or refresh must not carry a stale `X-Workspace-ID`.
 // If `NEXT_PUBLIC_API_URL` ever points at another origin these calls need
 // `credentials: 'include'` and the backend's ALLOWED_ORIGINS must list this origin.
 const noWorkspace = { workspaceId: null } as const;
+const principalConfig = { ...noWorkspace, schema: ActiveWorkspaceIdSchema };
 
 export const authAPI = {
   me: (workspaceId: string | null = null, config: RequestConfig = {}) =>
@@ -42,22 +39,21 @@ export const authAPI = {
       {
         ...config,
         workspaceId,
-        schema: undefined,
+        schema: ActiveWorkspaceIdSchema,
       }
-    ).then(checkActiveWorkspace),
+    ),
 
   login: (credentials: LoginRequest) =>
     openapiRequest(
       'post',
       '/api/auth/login',
       { body: parseRequest(LoginRequestSchema, credentials) },
-      noWorkspace
-    ).then(checkActiveWorkspace),
+      principalConfig
+    ),
 
   demoAvailability: () => openapiRequest('get', '/api/auth/demo', {}, noWorkspace),
 
-  startDemo: () =>
-    openapiRequest('post', '/api/auth/demo', {}, noWorkspace).then(checkActiveWorkspace),
+  startDemo: () => openapiRequest('post', '/api/auth/demo', {}, principalConfig),
 
   logout: (): Promise<null> => openapiRequest('post', '/api/auth/logout', {}, noWorkspace),
 
@@ -77,8 +73,8 @@ export const authAPI = {
       'post',
       '/api/auth/accept-invite',
       { body: parseRequest(AcceptInviteRequestSchema, data) },
-      noWorkspace
-    ).then(checkActiveWorkspace),
+      principalConfig
+    ),
 
   forgotPassword: (data: ForgotPassword) =>
     openapiRequest(
@@ -101,6 +97,6 @@ export const authAPI = {
       'post',
       '/api/auth/password-reset',
       { body: parseRequest(PasswordResetRequestSchema, data) },
-      noWorkspace
-    ).then(checkActiveWorkspace),
+      principalConfig
+    ),
 };

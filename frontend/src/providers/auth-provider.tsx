@@ -28,6 +28,7 @@ import { logError } from '@/lib/error-utils';
 import { removeSignedInStorage } from '@/lib/storage';
 import type { UserRole } from '@/lib/validation/user.schema';
 import { workspaceSafeHref } from '@/lib/workspace-safe-href';
+import { initialUserWorkspace } from './initial-user-workspace';
 import {
   forgetLastPrincipal,
   forgetRememberedWorkspace,
@@ -142,19 +143,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const applyPrincipal = useCallback((resolvedPrincipal: Principal) => {
-    const ownWorkspaces = resolvedPrincipal.workspaces.filter(
-      (workspace) => workspace.id !== resolvedPrincipal.example_workspace_id
-    );
-    const ownWorkspace = ownWorkspaces[0];
-    const nextPrincipal =
-      !resolvedPrincipal.active_workspace &&
-      resolvedPrincipal.principal_type === 'user' &&
-      !resolvedPrincipal.demo &&
-      resolvedPrincipal.workspaces.length === 2 &&
-      ownWorkspaces.length === 1 &&
-      ownWorkspace?.role === 'admin'
-        ? { ...resolvedPrincipal, active_workspace: ownWorkspace, context_required: false }
-        : resolvedPrincipal;
+    const workspace =
+      resolvedPrincipal.principal_type === 'user'
+        ? initialUserWorkspace(resolvedPrincipal)
+        : undefined;
+    const nextPrincipal = workspace
+      ? { ...resolvedPrincipal, active_workspace: workspace, context_required: false }
+      : resolvedPrincipal;
     apiClient.setActiveWorkspace(nextPrincipal.active_workspace?.id ?? null);
     rememberPrincipal(nextPrincipal);
     setPrincipal(nextPrincipal);

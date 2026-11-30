@@ -1,8 +1,8 @@
+import { z } from 'zod';
 import {
   type DelegatedCredentialCreate,
   DelegatedSecretSchema,
 } from '@/lib/validation/delegated-credentials.schema';
-import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
@@ -10,17 +10,12 @@ import type { RequestConfig } from '../types';
 export type DelegatedCredentialCreated = components['schemas']['DelegatedCredentialCreated'];
 export type DelegatedCredentialSummary = components['schemas']['DelegatedCredentialSummary'];
 
-function checkSecret(result: DelegatedCredentialCreated): DelegatedCredentialCreated {
-  if (result === null) return result;
-  const secret = DelegatedSecretSchema.safeParse(result.secret);
-  if (!secret.success) throw new ValidationError('Response validation failed', secret.error);
-  if (result.secret_available !== (secret.data !== null)) {
-    throw new ValidationError('Response validation failed', [
-      { message: 'secret_available must agree with the presence of a secret' },
-    ]);
-  }
-  return result;
-}
+const ShowOnceMintSchema = z
+  .looseObject({ secret: DelegatedSecretSchema, secret_available: z.boolean() })
+  .refine(({ secret, secret_available }) => secret_available === (secret !== null), {
+    path: ['secret_available'],
+    message: 'secret_available must agree with the presence of a secret',
+  });
 
 export const apiTokensAPI = {
   list: (config: RequestConfig = {}) =>
@@ -45,10 +40,10 @@ export const apiTokensAPI = {
         // Creation is the show-once exception to receipt replay: a retry of the same key
         // answers `secret_available: false`, so the client must never retry it silently.
         retry: { times: 1 },
-        schema: undefined,
+        schema: ShowOnceMintSchema,
         headers: undefined,
       }
-    ).then(checkSecret),
+    ),
   revoke: (credentialId: string, config: RequestConfig = {}) =>
     openapiRequest(
       'post',

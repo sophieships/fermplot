@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { NavUser } from '@/components/nav-user';
+import { SidebarProvider } from '@/components/ui/sidebar';
 import { apiClient } from '@/lib/api/client';
 import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
@@ -133,6 +135,27 @@ describe('AuthProvider identity load', () => {
 
       await waitFor(() => expect(text('name')).toBe('Administrator'));
       expect(text('workspace')).toBe('none');
+      expect(apiClient.getActiveWorkspace()).toBeNull();
+    });
+
+    it('shows the workspace chooser for an unknown principal type', async () => {
+      vi.mocked(authAPI.me).mockResolvedValue(
+        admin({
+          principal_type: 'automation' as Principal['principal_type'],
+          workspaces: [company, sandbox],
+          example_workspace_id: companyId,
+          active_workspace: null,
+          context_required: true,
+        })
+      );
+
+      renderProvider(
+        <SidebarProvider>
+          <NavUser />
+        </SidebarProvider>
+      );
+
+      expect(await screen.findByText('Choose a workspace')).toBeInTheDocument();
       expect(apiClient.getActiveWorkspace()).toBeNull();
     });
   });
