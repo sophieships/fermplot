@@ -254,12 +254,13 @@ def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff():
     assert "full lanes" not in plan
 
 
-def test_a_sensitive_path_no_lane_reads_passes_the_gate_without_running_lanes():
-    result = _cli("--gate", paths=["backend/alembic/README.md"])
+@pytest.mark.parametrize("path", ["Makefile", "backend/alembic/README.md"])
+def test_the_pull_request_gate_checks_doc_style_for_a_sensitive_diff(path):
+    result = _cli("--gate", "--dry-run", paths=[path, "docs/agents/domain.md"])
 
     assert result.returncode == 0
     assert "full lanes" in result.stderr
-    assert "ci_gate" not in result.stderr
+    assert "ci-doc-style" in result.stderr.split()
 
 
 def test_a_tested_root_script_takes_the_bounded_gate_and_runs_its_own_tests():

@@ -42,6 +42,7 @@ LANES: dict[str, Lane] = {
         Lane("frontend-env", cpu=2, expected=2, env=True),
         Lane("ci-compose", expected=1),
         Lane("ci-conflict-markers", expected=1),
+        Lane("ci-doc-style", expected=1),
         Lane("lint-session-commits", expected=1),
         Lane("lint-string-refusals", expected=1),
         Lane("ci-scientific-versions", expected=1),

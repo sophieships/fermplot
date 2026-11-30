@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
 import { buildArtifactSpec } from '@/features/artifacts/lib/artifact-drafts';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { type SeriesPayload, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
@@ -12,49 +12,7 @@ import {
 const payload: SeriesPayload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
 
 function comparison(overrides: Partial<RunComparisonResponse> = {}): RunComparisonResponse {
-  return {
-    request: {
-      run_ids: payload.series.map((series) => series.run_id),
-      alignment: 'relative',
-      max_points_per_series: 250,
-      series_representation: 'acquisition-v1',
-      compatibility_mode: 'warn',
-      expected_revisions: null,
-      expected_catalog_fingerprint: null,
-      event_anchor: null,
-      metrics: null,
-      phase_filter: null,
-      quality: null,
-      requested_unit: null,
-    },
-    runs: payload.series.map((series) => ({ id: series.run_id, name: series.run_id })),
-    metrics: [],
-    series: payload.series.map((series) => ({
-      run_id: series.run_id,
-      series_id: series.series_id,
-      acquisition_id: series.descriptor.acquisition.id,
-      descriptor: series.descriptor,
-      variable_name: series.variable_name,
-      variable_display_name: series.variable_display_name,
-      unit: series.unit,
-      observation_origins: [],
-      times: [],
-      timestamps: [],
-      values: [],
-      qualities: [],
-      median_interval_hours: series.median_interval_hours,
-      gap_after: [],
-      original_point_count: 0,
-      downsampled: false,
-      frame: series.frame,
-      anchor_event_type: series.anchor_event_type,
-    })),
-    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
-    missing_series: [],
-    warnings: [],
-    eligibility_exclusions: [],
-    ...overrides,
-  } as unknown as RunComparisonResponse;
+  return { ...comparisonFromSeriesFixture(payload), ...overrides };
 }
 
 function selection(overrides: Partial<CompareSelection> = {}): CompareSelection {

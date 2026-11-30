@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -100,13 +101,17 @@ beforeEach(() => {
   session.role = 'technician';
   list.mockResolvedValue({ schema_version: 1, templates: [runComparisonTemplate()] });
   vi.mocked(runsAPI.list).mockResolvedValue({
+    limit: 50,
+    offset: 0,
     runs: [
-      { id: RUN_A, name: 'Fed-batch 12' },
-      { id: RUN_B, name: 'Fed-batch 13' },
+      runListItemFixture({ id: RUN_A, name: 'Fed-batch 12' }),
+      runListItemFixture({ id: RUN_B, name: 'Fed-batch 13' }),
     ],
     total: 2,
-  } as never);
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue({ acquisitions: [] } as never);
+  });
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+    runAcquisitionPageFixture({ acquisitions: [] })
+  );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
     metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
   } as never);

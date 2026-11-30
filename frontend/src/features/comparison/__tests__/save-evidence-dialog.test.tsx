@@ -2,7 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
+import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import {
   createReceipt,
   kindsRead,
@@ -13,7 +14,7 @@ import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-d
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import type { CompareAlignment } from '../lib/compare-alignment';
@@ -65,11 +66,7 @@ const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
 const runIds = payload.series.map((series) => series.run_id);
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-const comparison = {
-  request: { run_ids: runIds, alignment: 'relative', max_points_per_series: 250 },
-  series: payload.series.map((series) => ({ descriptor: series.descriptor, downsampled: false })),
-  missing_series: [],
-} as unknown as RunComparisonResponse;
+const comparison = comparisonFromSeriesFixture(payload);
 
 function prepareInBackground(state: 'running' | 'succeeded') {
   api.create.mockResolvedValue(createReceipt('artifact_request'));
@@ -119,11 +116,10 @@ async function openDialog(alignment: CompareAlignment = 'inoculation', edited = 
 beforeEach(() => {
   vi.clearAllMocks();
   api.kinds.mockResolvedValue(kindsRead());
-  vi.mocked(runsAPI.list).mockResolvedValue({ runs: [], total: 0 } as never);
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue({
-    run_id: runIds[0],
-    acquisitions: [],
-  } as never);
+  vi.mocked(runsAPI.list).mockResolvedValue({ limit: 50, offset: 0, runs: [], total: 0 });
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+    runAcquisitionPageFixture({ run_id: runIds[0], acquisitions: [] })
+  );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
 });
 

@@ -92,6 +92,8 @@ def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_chang
     [
         "Makefile",
         "make/gates.mk",
+        "make/test-db.mk",
+        "make/scientific.mk",
         ".github/workflows/ci.yml",
         "scripts/ci_changed.py",
         "scripts/test_changed.py",
@@ -100,8 +102,9 @@ def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_chang
     ],
 )
 def test_the_files_that_define_the_gate_run_every_lane(path):
-    lanes, _ = ci_changed.classify_paths([path])
+    lanes, unknown = ci_changed.classify_paths([path])
 
+    assert unknown == []
     assert lanes == ci_changed.LaneSelection(
         backend=True, frontend=True, docstyle=True, docs_models=True
     )

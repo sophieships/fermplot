@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -11,7 +12,7 @@ import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { type RunAcquisitionPage, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { ArtifactAuthoring, ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
@@ -92,7 +93,10 @@ const PROBE_ACQUISITION = '99999999-9999-4999-8999-999999999991';
 const UNLABELED_ACQUISITION = '99999999-9999-4999-8999-999999999992';
 const CITED_MATERIALIZATION = '77777777-7777-4777-8777-777777777777';
 
-function acquisition(id: string, instrumentLabel: string | null) {
+function acquisition(
+  id: string,
+  instrumentLabel: string | null
+): RunAcquisitionPage['acquisitions'][number] {
   return {
     id,
     run_id: ids.run,
@@ -123,16 +127,21 @@ beforeEach(() => {
   vi.clearAllMocks();
   kinds.mockResolvedValue(kindsRead());
   vi.mocked(runsAPI.list).mockResolvedValue({
-    runs: [{ id: ids.run, name: RUN_NAME }],
+    limit: 50,
+    offset: 0,
+    runs: [runListItemFixture({ id: ids.run, name: RUN_NAME })],
     total: 1,
-  } as never);
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue({
-    run_id: ids.run,
-    acquisitions: [
-      acquisition(PROBE_ACQUISITION, 'pH probe'),
-      acquisition(UNLABELED_ACQUISITION, null),
-    ],
-  } as never);
+  });
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+    runAcquisitionPageFixture({
+      run_id: ids.run,
+      total: 2,
+      acquisitions: [
+        acquisition(PROBE_ACQUISITION, 'pH probe'),
+        acquisition(UNLABELED_ACQUISITION, null),
+      ],
+    })
+  );
   vi.mocked(artifactsAPI.list).mockResolvedValue({
     schema_version: 1,
     items: [
