@@ -19,8 +19,7 @@ Example: two pH probes in one vessel give two pH series.
   different metrics at different rates.
 - `unified_time` is the sorted, unique union of the times that the series return. It
   holds each time of each series.
-- Each series has its own point budget, so `unified_time` can hold more entries than
-  `max_points`.
+- `unified_time` holds at most `max_points` times the number of returned series.
 - `qualities` aligns with `times` and holds the quality of each returned point after the
   curations.
 - The response leaves out a series with no plottable point after all filters. A run with
@@ -73,14 +72,15 @@ hides the readings that a scientist marked `bad`.
 - Run data refuses an empty set with `422 invalid_quality_filter`. Comparison refuses it
   with a request validation `422`. Neither falls back to the default.
 - `quality_filter` in the response is the applied set in the order `good`, `suspect`,
-  `bad`. The schema refuses an empty set and a returned point outside it.
+  `bad`. The backend schema refuses an empty set and time-series points outside it.
+  The companion query filters assay results by quality.
 - `quality_filter` depends on the request and on the deployed default. A new server
   release gives those reads a new cache address.
 - The run detail page labels a diagnostic read and offers the control that asks for
   one. It drives one selection into the panel chart, the hover card and the table.
-- Each plotting surface shows a `suspect` point apart from a `good` one, or leaves it
-  out. `frontend/src/components/charts/flagged-markers.ts` gives one marker set to all
-  surfaces.
+- Run detail and comparison use the markers in
+  `frontend/src/components/charts/flagged-markers.ts`. Run-list sparklines draw
+  selected `good` and `suspect` points in one line.
 - The markers are a hollow circle for `suspect` and a hollow diamond for `bad`. A
   censored assay result at its bound has a hollow triangle: down for `left`, up for
   `right`.
@@ -89,9 +89,9 @@ hides the readings that a scientist marked `bad`.
 `read_channel_series` (`backend/app/services/channel_series.py`) applies the quality
 selection before `decimate_series` (`backend/app/services/channel_decimation.py`)
 receives the points. Thus `original_point_count`, the end points, the buckets, the
-extrema, `median_interval_hours` and the cadence gaps count only selected points. A `bad`
-outlier cannot win a bucket. An unavailable observation breaks the line whatever its
-quality ("Unavailable observations").
+extrema, `median_interval_hours` and the cadence gaps use only selected points. A `bad`
+outlier can win a bucket in a diagnostic read. An unavailable observation breaks the
+line whatever its quality ("Unavailable observations").
 
 `quality_exclusions` holds one positive count for each run, series and quality that the
 selection left out. The count covers the eligible points inside the metric, hour,
@@ -106,8 +106,8 @@ Both plot surfaces show the excluded counts of each series.
 
 ## Reduction
 
-A chart needs a limited number of points. The server keeps the first and last points
-and the extremes of each bucket. Thus a single drop in dissolved oxygen stays visible.
+The server keeps the first and last points and the extremes of each bucket. Reduction
+can omit drops that fall between the extremes of their bucket.
 
 The reduction works on each series of each run separately. It returns only stored
 points. It never interpolates, averages or resamples. It leaves out the points with no
@@ -180,40 +180,44 @@ The hover card never interpolates (`frontend/src/lib/temporal-nearest.ts`):
 - The base tolerance of a series is half `median_interval_hours`. For a reduced series it
   is the greater of that and half the width of one bucket.
 - The card finds the nearest observation. Each panel row applies its own tolerance.
-- Outside the tolerance a row names the time of the nearest observation, shows no value
-  and shows no quality marker.
+- Outside tolerance a row shows no value or quality marker. With up to eight rows, the
+  card also shows the time of the nearest observation if one exists.
 - If every adjacent interval of the nearest observation exceeds the base tolerance, the
   tolerance is half the smaller adjacent interval. This also applies at the first and
   last observation, which have one adjacent interval.
-- Thus a sparse tail of assays after dense ones still shows its values. A long outage
-  does not make an old observation look current.
+- Local tolerance can show a reading from one side of an outage. With more than eight
+  rows, the card can show its value beside the cursor time without its observation time.
 
 ## Unavailable observations
 
 A source can report an observation without a usable value: an empty cell, the text
 "NaN", an infinity, or text that is not a number. The value condition records which.
 
-- The raw and normalized rows carry `value_condition`. Only a `finite` row has a
-  `value_numeric`, and the database refuses another pairing
-  (`chk_<table>_value_condition_numeric`).
-- The curated `measurements` row carries the `value_condition` of its normalized row.
-- A channel row holds the value condition of each point. It leaves the list empty when
-  each point is `finite`.
-- The channel reader marks a point unavailable from the value condition of its channel
-  row. An unavailable point is not plottable.
+- The raw and normalized rows carry `value_condition`. Its values are `finite`, `nan`,
+  `pos_inf`, `neg_inf`, `blank` and `invalid_lexical`. The database requires a finite
+  `value_numeric` for `finite` and null for other conditions in those rows.
+- The measurement tables refuse numeric infinities.
+- The curated `measurements` row carries the condition of its normalized row.
+  Ingestion stores NaN in curated rows for unavailable values. The database refuses
+  a number in those rows and refuses NaN for the `finite` condition.
+- A channel row holds the condition of each point. It stores null for the array when
+  every point is finite. See [Channel rows](measurement-rw.md#channel-rows).
+- Plots and retained reads mark a point unavailable from its channel value condition.
+  An unavailable point is not plottable.
 - An unavailable observation inside the requested hours breaks the line, whatever its
   quality. One outside the requested hours changes nothing.
 - Example: the read asks for `quality=suspect`, and a `good` unavailable observation lies
   between two `suspect` points. The response breaks the line there.
 - The counts of a series include only points of the selected qualities.
-- The CSV reader refuses a token that is not finite and drops an empty cell. Thus a CSV
-  upload gives only `finite` readings.
+- The tidy CSV reader skips blanks and missing markers such as `NaN`. It refuses
+  infinity and numeric overflow.
 - Another reader of files emits an unavailable value with `value_numeric` null, the token
   in `value_raw` and the condition in `value_condition`.
+- An unavailable observation keeps its normalized quality through validation.
 
-A numeric method that would cross a break declares how it treats it. It refuses to
-cross, or it evaluates each part apart and reports their coverage. A method that only
-aggregates valid observations counts the unavailable observations that it left out.
+`rate:v1` can fit one model using readings on both sides of an unavailable observation.
+The evaluator counts an unavailable value that reaches it as `missing_value` when the
+request selects its quality.
 
 ## Time origin
 
@@ -228,8 +232,10 @@ the same row whose `data_revision` addresses the response. The database check on
 - A relative phase or sample already carries elapsed hours from the same origin.
 - With no time origin, the frontend draws no absolute marker or band and offers no
   absolute clock.
-- `RunSummary` carries the same two fields. Comparison places the event bands of each
-  run from that run's own time origin, and draws none for a run without one.
+- `RunSummary` carries the same two fields. Comparison draws event bands in the frame
+  of the displayed series. In elapsed hours it uses the run origin or the selected
+  anchor. A run-relative series without an origin contributes no bands. Clock mode
+  uses UTC coordinates and needs no run origin.
 
 `source-interpretation.md` holds the rules for how fermPlot sets the time origin.
 
@@ -240,14 +246,16 @@ warning returns an empty list.
 
 | Code | Meaning | `count` | `detail` |
 | --- | --- | --- | --- |
-| `duplicate_timestamp` | Two or more readings of one metric have the same elapsed time | rows that validation flagged | at most 20 groups: `metric`, `time_hours`, `row_indexes`, `acquisition_id`, `columns` |
+| `duplicate_timestamp` | Numeric readings repeat a source-relative time within one acquisition, metric and unit | rows that validation flagged | at most 20 groups: `metric`, `time_hours`, `row_indexes`, `acquisition_id`, `columns` |
 | `unit_unresolved` | A column whose unit fermPlot cannot use | rows of those columns | one entry for each column: `column_name`, `unit_symbol`, `row_count`, `reason` |
 | `unit_mismatch` | One metric returned in two or more stored units | points of those series before reduction | `metric` and its `units` |
 
-- `source-interpretation.md` refuses a timestamped file that repeats an instant for one
-  metric. Thus the duplicates come from a `Time (h)` column that repeats a time.
-- Validation flags each repeated reading `duplicate_timestamp` and gives it quality
-  `suspect`. The quality selection and the reduction treat each one as its own point.
+- The [source interpretation contract](source-interpretation.md) gives the refusal
+  rule for duplicate timestamped readings within an acquisition.
+- The warning covers any source-relative clock, including a clock from a layout
+  profile or one projected onto a declared origin.
+- Validation flags the numeric readings in each repeated group and marks them
+  `suspect`. The quality selection and the reduction treat each as its own point.
   The response returns those that remain in series order. The warning counts them all.
 - `unit_unresolved` covers a unit symbol that matches no unit (`unresolved`). It also
   covers a unit of another dimension than the metric (`incompatible`).
@@ -255,7 +263,8 @@ warning returns an empty list.
   The warning tells the scientist that they exist.
 - The first two codes come from the step summaries of the newest completed ingestion
   job of each source. A reading without such a job adds nothing.
-- The filters and the reduction of the request do not change them.
+- Their query does not scan measurement points. The request filters and reduction
+  do not change these warnings.
 - `unit_mismatch` depends on the request. The response returns each stored unit as its
   own series and converts no value.
 
@@ -283,8 +292,9 @@ and the recorded `metric_version`.
   (`scientific-unit-evidence.md`). A current catalog default cannot make older evidence
   valid.
 - A missing number and the quality are two separate decisions.
-- A run list headline or sparkline uses exactly one eligible series. With zero or
-  several, it shows no value, the series count and the reason.
+- A run list headline or sparkline uses exactly one eligible series. A headline with
+  zero or several reports the series count and reason. A sparkline has no reason if
+  no candidate metric has numeric data on the page or the run has no summary for it.
 - The reasons are `no_eligible_series` and `multiple_series`. fermPlot never averages
   two instruments or two technical replicates. One eligible series with no usable
   number gives `no_numeric_measurements`.
@@ -298,6 +308,7 @@ run in the same snapshot as the readings (`backend/app/services/run_companions.p
 
 - The assay results follow the same metric, hour and quality selection. The hour filter
   uses the sample time.
+- Independent assay results carry a series descriptor and the stored observation origin.
 - An assay result that a reading also gives is a projection. Examples: it names the
   reading, or it has a source-cell origin in a time-series acquisition.
 - A projection is not an independent observation. The response leaves it out and counts
@@ -326,10 +337,11 @@ run in the same snapshot as the readings (`backend/app/services/run_companions.p
 
 ## Channel read boundary
 
-Ingestion writes one row for each reading in `measurements_raw`,
-`measurements_normalized` and `measurements`. It also writes the channel rows in
+Ingestion stores parsed readings in `measurements_raw` and normalizes mapped readings
+in `measurements_normalized`. A reading with an unresolved or incompatible unit does
+not become a curated `measurements` row. Ingestion also writes
 `measurement_channels` (`docs/adr/0004-channel-rows.md`). Plots, exports and response
-jobs read only the channel rows.
+jobs read their points from the channels.
 
 Curations are rows in `measurement_point_overrides`. The reader applies them each time
 it reads a channel (`measurement-rw.md`, "Point overrides").
@@ -340,29 +352,31 @@ summary and the growth suggestion: `read_channel_series`
 (`backend/app/services/channel_fetch.py`).
 
 1. The reader fetches only rows of the active workspace and the selected runs, metrics
-   and acquisitions.
+   and acquisitions. It skips channels wholly outside the requested hours.
 2. A channel with `time_source = 'projected'` stores no instants. The reader gives each point the
    time origin plus its elapsed hours (`source-interpretation.md`).
 3. The reader applies the point overrides of the applied curation actions. For each field
    the latest action wins.
-4. It then applies the hour window, the phase, the eligibility, the quality selection,
-   the counts and the reduction to the lists.
+4. It applies the hour window, phase, eligibility and quality selection and counts the
+   points. Series preparation reduces the filtered points when requested.
 
 No reader of points reads the row tables, and no fallback to them exists. A failed
 channel read fails the request.
 
 Comparison selects the kept points in series order, on the run's own clock, before event
 alignment. It aligns only the kept points, and then orders them by aligned time.
-Comparison applies its phase filter before the selection. Comparison reports each series with no remaining point as a `missing_series` entry
-with its descriptor and the reason. It does so also when another acquisition of the
-metric plots. A requested or found pair of run and metric with no series at all gets an entry with a
-null descriptor.
+Comparison applies its phase filter before it discovers series. It reports discovered
+series that cannot plot in `missing_series` with a descriptor and reason. This can
+happen while another acquisition of the metric plots. A requested or found run and
+metric pair with no discovered series gets one entry with a null descriptor.
 
 ## Run list readers
 
-- `GET /api/runs/summary` (`backend/app/services/run_summaries.py`) reads its metric
-  columns and its sparklines through the channel reader.
-- `mean` is the mean of the usable values.
+- `GET /api/runs/summary` uses one shared series read for the page's metric columns
+  and sparklines (`backend/app/services/run_summaries.py`).
+- `mean` divides the sum of usable values by their count. The sum uses `math.fsum`
+  to preserve precision.
+- A sparkline has at most 40 points and uses the reduction above.
 - The quality counts are the stored points of the run by quality after the point
   overrides.
 - The `flagged` filter keeps a run with a channel point that is `suspect` or `bad` after
@@ -400,6 +414,7 @@ uses has changed. `GLOSSARY.md` lists the changes that increase it.
 - `bump_run_data_revisions` (`backend/app/services/run_data_revisions.py`) increases it
   by one.
 - The counter never decreases and nothing resets it on a run that exists.
+- A change that would exceed the revision limit rolls back.
 - The JSON and query form is a decimal string that matches `^(0|[1-9][0-9]{0,18})$`,
   with a value of at most `9223372036854775807`.
 - A JSON number, a sign, a leading zero, an exponent, a fraction or a value out of range
@@ -441,11 +456,12 @@ counter in each flow. Lower-level services and bulk writers never increase it.
 - The counter does not cover the catalog. A cache that depends on the catalog also keys
   on the catalog fingerprint.
 
-The run summary, detail and data responses expose `data_revision` from the run row that
-the request already reads. A change response gives the value that the increase returned,
-never a value read again after the commit. A change to several runs returns
-`(run_id, data_revision)` pairs in UUID order. No response claims a new revision for a
-change that changed nothing.
+Run-list items, comparison run summaries, run detail and run data expose
+`data_revision` from the run row. The metric and sparkline endpoint `/api/runs/summary`
+omits it. An original change response reports the revision from its publishing
+transaction. A replayed curation response reports the affected runs' current
+revisions. A change to several runs returns `(run_id, data_revision)` pairs in UUID
+order. No response claims a new revision for a change that changed nothing.
 
 ## Revision-addressed cache
 
@@ -456,13 +472,13 @@ server release.
 - A request can carry `rev`, `catalog` and `release`. The server checks each pin inside
   the snapshot before it selects any point.
 - Run detail reports the running image's `IMAGE_TAG` as `server_release`. Without an
-  image tag it reports null and serves no immutable run-data response.
+  image tag, run detail reports null and run data serves no immutable response.
 - A `catalog` that is not a SHA-256 digest returns a validation `422`. A digest that is
   not current returns `409 run_data_revision_mismatch` with `current_data_revision` and
   `current_catalog_fingerprint`.
 - A `rev` in the wrong form returns `422 invalid_data_revision`.
-- A stale `rev` or `release` returns the same `409`. The client then reads run detail
-  again.
+- A stale `rev` or `release` returns the same `409`. When only the release is stale,
+  the client reads run detail again to get the new release.
 - The address is the run ID, `rev`, `catalog`, `release`, `series_representation` and
   every selection parameter.
 - A successful response with all three pins answers
@@ -475,13 +491,13 @@ server release.
 sorted keys (`scientific_catalog_fingerprint`). It covers the identity, labels and
 symbols of the catalog, the canonical units and the conversions.
 
-Each field of the response has one owner. The owner is the identity whose change makes
-the field change.
+The owners of a response field are the inputs that can change its value.
 
 | Response fields | Owner |
 | --- | --- |
 | `run_id` | the address |
-| `data_revision`, time origin, samples, events, phases, assay results, the warnings of completed generations | data revision |
+| `data_revision`, time origin, samples, events, phases, the warnings of completed generations | data revision |
+| returned assay results and their counts | data revision, catalog fingerprint and selection |
 | the `unit_mismatch` warning | data revision, catalog fingerprint and selection together |
 | `metric_definitions`, catalog labels, symbols, metric identity, canonical units | catalog fingerprint, with the stored inputs of the run |
 | time lists, series, reduction fields | data revision, catalog fingerprint and selection |
@@ -523,19 +539,22 @@ own keys. Explicit revision installation removes older reading entries.
 
 ## Scientific snapshot
 
-Run data, comparison and the growth suggestion read in their own transaction
-(`get_scientific_db`, `backend/app/db/database.py`).
+Run data, comparison and the growth suggestion use a repeatable-read, read-only
+snapshot independent of authentication (`backend/app/db/database.py`).
 
 - One snapshot gives the revisions, the points, the warnings and the alignment inputs. A
   writer that commits meanwhile cannot change the response.
 - A revision that the snapshot does not hold returns the `409` above. Otherwise the
   whole snapshot is valid.
-- Each statement may take 5 seconds and each lock wait 250 milliseconds. The whole
-  transaction may take 10 seconds.
-- A spent budget or a lock timeout closes the snapshot. The response is
-  `503 scientific_read_unavailable` with `Retry-After: 1` and `private, no-store`.
-- No partial response leaves the server. The server removes the transaction settings
-  and listeners before the connection serves another request.
+- The preparation budget is 10 seconds, with at most 5 seconds per statement and
+  250 milliseconds per lock wait. The deadline applies at statement and commit
+  boundaries. It does not bound connection checkout, network failure or rollback
+  cleanup, and it does not interrupt Python processing.
+- Run data and comparison close the scientific snapshot before sending the response.
+  A spent budget or lock timeout returns `503 scientific_read_unavailable` with
+  `Retry-After: 1` and `private, no-store`.
+- The growth suggestion closes its snapshot at the end of the request. Its response
+  may already have gone out when the commit deadline expires.
 
 ## Comparison pins
 
@@ -572,8 +591,8 @@ A comparison request can name the revisions and the catalog that the client expe
   to the run, and ineligible values withheld.
 - `run.json` is the `RunDetail` that the run detail route returns, from the same
   function (`run_detail_read`). It carries `origin_ts_utc`, `origin_kind`, `organism` and `strain`.
-- `timeseries.csv` and `metric_versions` in the manifest read the channel rows with the
-  point overrides applied. They read no row table.
+- `timeseries.csv` uses channel points after overrides. The manifest's
+  `metric_versions` lists the metric codes and versions of the channel rows.
 - Each `timeseries.csv` row is one stored point, eligible or not, with its ineligibility
   reason from the evidence and reviews of its channel.
 - An unavailable point keeps its row, its quality and a NaN value. An ineligible point
@@ -582,10 +601,16 @@ A comparison request can name the revisions and the catalog that the client expe
   source row and the column.
 - `timeseries.csv` holds no `acquisition_unresolved` or `metric_identity_unresolved` row.
   `metric_versions` holds no null metric code.
-- Each row of `timeseries.csv` and `assays.csv` carries the series descriptor, the
-  acquisition ID, the observation origin and any ineligibility reason.
+- Each row of `timeseries.csv` carries the series descriptor, acquisition ID,
+  observation origin and any ineligibility reason. An assay with unresolved
+  acquisition can have blank acquisition and descriptor fields and a null origin.
 - An assay row keeps its reported value and unit, and `censoring` (`left`, `right` or
   empty). The manifest counts the projections, and `assays.csv` never repeats one.
+- Only an active workspace admin can receive `audit.jsonl`. If another caller requests
+  it, the manifest marks the component omitted and gives the reason.
+- The manifest records the CSV formula escaping rule. The exporter checks the
+  first character after leading spaces for `=`, `+`, `-`, `@`, tab or carriage return.
+  It prefixes matching text with an apostrophe and leaves plain signed numbers alone.
 
 The server builds the whole ZIP in a new snapshot, into a private temporary file that
 only its owner can read.
@@ -594,9 +619,12 @@ only its owner can read.
   seconds. The 5-second statement and 250-millisecond lock limits also apply.
 - A file over the limit returns `413 run_export_too_large`. A spent deadline returns
   `503 scientific_read_unavailable`.
-- The ZIP body starts only after the build and the snapshot finish.
-- Delivery answers `private, no-store` and holds no transaction. The server deletes the
-  file after delivery, after a failure and after a disconnect.
+- The build reads one metric's channel points at a time. It pages other rows in
+  batches of at most 1,000 and checks the deadline as it copies 64 KiB source chunks.
+- The ZIP body starts after the build and the scientific snapshot finish. Delivery
+  answers `private, no-store`. The request's authorization session closes after
+  delivery.
+- The server deletes the file after delivery, after a failure and after a disconnect.
 - A copied source file with a stored SHA-256 must match it. A difference returns
   `503 source_checksum_mismatch`.
 - A source without a stored checksum carries `unverified_source`. A stored path alone
@@ -665,7 +693,8 @@ over the chosen window as one closed interval.
   of the series.
 - The evaluator receives every point of the series with its quality. `accounting` counts
   points of another quality as `quality_excluded`.
-- It counts selected points outside the window as `outside_window`.
+- `outside_window` counts observations of a selected quality with a non-missing value
+  and a time outside the window.
 - `search_nonpositive_excluded` counts the selected finite observations that the search
   skipped because they are not positive.
 
@@ -688,12 +717,12 @@ over the chosen window as one closed interval.
 **Quality.** `quality` is `good` (the default) or `good,suspect`. It selects the points
 that the search reads and the points that the evaluator includes.
 
-**Outcomes.** A visible run always answers `200` with one `outcome`:
+**Outcomes.** A successful request answers `200` with one `outcome`.
 
 | `outcome` | Meaning | Carries |
 | --- | --- | --- |
 | `suggested` | A window was found | `metric`, `acquisition`, `unit`, `window`, `rate`, `accounting` |
-| `no_window` | The series has no qualifying window | `metric` and, when one series holds a selected number, `acquisition` and `unit` |
+| `no_window` | The selected metric has no numeric points at the requested quality, or the search found no qualifying window | `metric` and, when one series holds a selected number, `acquisition` and `unit` |
 | `search_budget_exceeded` | The search used its check budget before it could decide | `metric`, `acquisition` and `unit` |
 | `log_unit_incompatible` | The unit conversion chain cannot support a log-linear fit | `metric`, `acquisition` and `unit` |
 | `no_biomass_metric` | No candidate metric holds a number on the run | nothing |
@@ -718,25 +747,30 @@ excludes dilution by feed, so its slope can differ from the culture's growth rat
 The response also carries `run_id`, the `data_revision` of the run, the `quality` used
 and the `evaluator_version`.
 
+## Value-fidelity oracle
+
+The [value-fidelity fixture](fixtures/value-fidelity/README.md) covers each CSV cell
+from raw storage to run data and comparison responses. The
+[source interpretation contract](source-interpretation.md#value-fidelity-oracle)
+gives the rule for changing its expectations.
+
 ## Enforcement
 
 | Surface | Where | What it enforces |
 | --- | --- | --- |
-| Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | equal lengths, ascending `times`, sorted unique `unified_time` that holds each series time, counts and flags that agree, `gap_reasons` exactly where `gap_after`, a non-empty `quality_filter` that holds each returned quality |
-| Backend endpoint | `backend/app/api/endpoints/runs.py` (`get_run_data`, `compare_runs`, `get_run`) | parameter checks, the default quality set, revision and catalog checks, cache headers |
+| Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | equal lengths, ascending `times`, sorted unique `unified_time` that holds each series time, counts and flags that agree, `gap_reasons` exactly where `gap_after`, a non-empty `quality_filter` that holds each returned time-series quality |
+| Backend endpoint | `backend/app/api/endpoints/runs.py` (`get_run_data`, `compare_runs`, `get_run`) | parameter checks, the default quality set, cache pin checks, cache headers |
 | Series reader | `backend/app/services/channel_series.py` (`read_channel_series`) | channel rows only, overrides, eligibility and quality before counts and reduction |
 | Reduction | `backend/app/services/channel_decimation.py` (`decimate_series`) | the reduction, the cadence and the breaks |
 | Reference | `backend/tests/downsample_reference.py` (`downsample_series`) | an independent copy of the reduction for tests |
 | Frontend types | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataResponse`, `RunDataVariable`) | generated from the backend OpenAPI schema, with runtime validation in the backend |
 | Frontend parameters | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataParams`) | the parameters of the route |
 | Chart | `frontend/src/components/charts/run-time-series-options.ts` | pairs `times[i]` with `values[i]` |
-| Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | a notice with returned and original counts exactly when `downsampled`; the diagnostic label |
-| Value fidelity | [`fixtures/value-fidelity/`](fixtures/value-fidelity/) (`generate_expected.py`) | the expected value of each CSV cell from raw storage to the run data and comparison responses |
+| Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | the panel view gives both counts for each reduced series. The diagnostic label applies to both layouts |
 
 ```bash
-cd backend && uv run pytest tests/test_runs_api.py tests/test_downsample.py \
-  tests/test_run_data_quality_defaults.py tests/test_retained_measurements_property.py \
-  tests/test_unavailable_observations.py tests/test_run_data_snapshot_race.py
+make test-unit TEST_PATHS='tests/test_runs_api.py tests/test_downsample.py tests/test_run_data_quality_defaults.py'
+make test-integration TEST_PATHS='tests/test_retained_measurements_property.py tests/test_unavailable_observations.py tests/test_run_data_snapshot_race.py'
 make ci-frontend-static
 make test-frontend FRONTEND_TEST_PATHS=src/components/charts/__tests__/run-time-series-options.test.ts
 ```
