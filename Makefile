@@ -196,12 +196,6 @@ ci-performance:
 	$(BACKEND_SYNC)
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n 0 --durations=0 tests -m performance
 
-# pytest exits 5 when the selected files contain only deselected cases.
-test-unit:
-	@test -n "$(TEST_PATHS)" || { echo "test-unit requires TEST_PATHS" >&2; exit 1; }
-	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) $(TEST_PATHS) -m "not integration and not performance" || [ $$? -eq 5 ]
-
 # Use the locked Ruff to prevent version drift.
 RUFF_CHECK := cd backend && UV_NO_SYNC=1 uv run ruff check
 RUFF_FORMAT := cd backend && UV_NO_SYNC=1 uv run ruff format

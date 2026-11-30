@@ -18,23 +18,22 @@ needs fixing.
   rerun them without asking. Each checkout has a default database; overlapping runs
   against the same base, including explicit DSNs, refuse before resetting it.
 - `CI success` on a pull request runs `make ci-pr`: static checks, the `core` set and
-  the tests the diff selects, up to 30 backend and 25 frontend test files. A diff over
-  that cap, or one the selection cannot classify, runs static checks, `core`, the
-  contract-conformance pins of the routes it changes and the scientific regression and
-  analysis scoring tests it reaches, and is validated by the merge train's run. Every
-  test file the diff adds or edits runs in both cases, outside the caps; a conftest or
-  helper module is not a test file. A
+  the tests the diff selects, up to 30 backend and 25 frontend test files. When backend
+  selection exceeds its cap or cannot classify the diff, `test-unit` runs the full backend
+  unit suite with `CI_UNIT_FALLBACK_WORKERS` (default 3) and `test-integration` keeps core,
+  the selected contract-conformance pins, scientific regression tests and analysis scoring
+  tests, and the test files the diff adds or edits. Every test file the diff adds or edits
+  runs outside the caps; a conftest or helper module is not a test file. A
   backend dependency file adds the backend dependency audit. Only a `SENSITIVE` prefix
   in `scripts/ci_changed.py` (migrations and the gate definition) runs the full lanes.
   Main keeps one active run and the newest pending snapshot; every main run runs every
   lane. `make publish-images` requires a green CI run on main for the exact commit, or
   the merge train's status on it.
-  When `make test-changed` reports a cap or a change it cannot classify, run the test
-  files that cover your change with `make test-integration`, `make test-unit` or
-  `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.
+  When `make test-changed` reports a cap or a change it cannot classify, run the
+  integration or frontend tests that cover your change with `make test-integration`
+  or `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.
   An invariant every pull request must keep is a test, class or module marked
-  `pytest.mark.core`; the gate runs the file's unmarked tests only when the diff selects
-  the file.
+  `pytest.mark.core`; bounded lanes run the file's unmarked tests when the diff selects it.
   When the train's run or main fails because of a pull request that passed its gate, add the narrowest
   missing `core` test, never a `SENSITIVE` prefix.
 - Main's state never blocks a pull request; a failing `CI success` means the pull
