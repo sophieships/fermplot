@@ -144,24 +144,27 @@ def _payload_unit(db: Session, payload: MetricMappingUpdate) -> Unit | None:
     return None
 
 
-def _apply_identity(db: Session, mapping: MetricMapping, payload: MetricMappingUpdate) -> bool:
-    changed = False
+def _apply_identity(
+    db: Session, mapping: MetricMapping, payload: MetricMappingUpdate
+) -> tuple[bool, bool]:
+    identity_changed = False
     if payload.measurement_type_code is not None:
         metric = _active_metric(db, payload.measurement_type_code)
         if mapping.measurement_type_id != metric.id:
             mapping.measurement_type_id = metric.id
-            changed = True
+            identity_changed = True
     unit = _payload_unit(db, payload)
     if unit is not None:
-        changed = _adopt_operator_unit(mapping, unit) or changed
+        unit_changed = mapping.unit_id != unit.id
+        return identity_changed or unit_changed, _adopt_operator_unit(mapping, unit)
     elif payload.clear_unit and (
         mapping.unit_id is not None or mapping.unit_resolution != UnitResolutionState.ABSENT.value
     ):
         mapping.unit_id = None
         mapping.unit_resolution = UnitResolutionState.ABSENT.value
         mapping.unit_origin = None
-        changed = True
-    return changed
+        identity_changed = True
+    return identity_changed, False
 
 
 def _apply_review_fields(
@@ -194,8 +197,12 @@ def update_mapping(
     """
     mapping = _locked_mapping(db, context, mapping_id)
     before = _snapshot(db, mapping)
-    identity_changed = _apply_identity(db, mapping, payload)
-    changed = _apply_review_fields(mapping, payload, identity_changed) or identity_changed
+    identity_changed, unit_declared = _apply_identity(db, mapping, payload)
+    changed = (
+        _apply_review_fields(mapping, payload, identity_changed)
+        or identity_changed
+        or unit_declared
+    )
     if payload.confirm and mapping.measurement_type_id is None:
         raise Refusal(RefusalKind.INVALID, "mapping_unresolved", message=UNRESOLVED_CONFIRMATION)
     if payload.confirm and not mapping.is_confirmed:

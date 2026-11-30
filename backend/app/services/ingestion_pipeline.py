@@ -138,7 +138,9 @@ from app.services.unit_resolution import (
 logger = logging.getLogger(__name__)
 
 KEPT_MAPPING = or_(
-    MetricMapping.is_confirmed.is_(True), MetricMapping.resolution_method == "manual"
+    MetricMapping.is_confirmed.is_(True),
+    MetricMapping.resolution_method == "manual",
+    MetricMapping.unit_origin.is_not_distinct_from("mapping"),
 )
 
 

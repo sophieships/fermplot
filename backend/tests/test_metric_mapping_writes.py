@@ -155,13 +155,14 @@ def test_naming_the_assumed_default_unit_stops_the_assumption(client, headers):
         unit_resolution="absent_default",
         unit_origin="metric_default",
         unit_symbol_raw=None,
+        resolution_method="exact",
     )
 
     response = _patch(client, headers, mapping_id, {"unit_id": str(grams_per_liter)})
 
     assert response.status_code == 200, response.text
     assert response.json()["unit_resolution"] == "resolved"
-    assert response.json()["resolution_method"] == "manual"
+    assert response.json()["resolution_method"] == "exact"
     row = _row(mapping_id)
     assert (row["unit_id"], row["unit_resolution"], row["unit_origin"]) == (
         grams_per_liter,
@@ -191,9 +192,14 @@ def test_naming_the_header_unit_records_an_operator_choice(client, headers):
     assert response.status_code == 200, response.text
     assert _row(mapping_id)["unit_origin"] == "mapping"
     (audit,) = _audits(mapping_id)
-    assert (audit.before_json["unit_origin"], audit.after_json["unit_origin"]) == (
+    assert (
+        audit.before_json["unit_origin"],
+        audit.after_json["unit_origin"],
+        audit.after_json["resolution_method"],
+    ) == (
         "header",
         "mapping",
+        "exact",
     )
 
 

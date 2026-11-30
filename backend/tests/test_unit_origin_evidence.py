@@ -17,6 +17,7 @@ from tests.unit_resolution_support import (
     mapping_for,
     normalized_rows,
     prepare_ingest_env,
+    run_data_admission,
 )
 
 pytestmark = pytest.mark.integration
@@ -84,16 +85,21 @@ def test_a_blank_ph_unit_records_the_metric_default_without_claiming_a_reported_
     assert evidence["unit_origin"] == "metric_default"
 
 
-def _declare_and_reprocess(client, api_key, run_id, column, data_source_id, unit) -> None:
-    headers = {"X-Api-Key": api_key}
+def _declare_and_reprocess(client, api_key, run_id, column, data_source_id, unit, *, confirm=True):
     response = client.patch(
         f"/api/metric-mappings/{mapping_for(run_id, column).id}",
-        json={**unit, "confirm": True},
-        headers=keyed(headers),
+        json={**unit, "confirm": confirm},
+        headers=keyed({"X-Api-Key": api_key}),
     )
     assert response.status_code == 200, response.text
     assert mapping_for(run_id, column).unit_origin == "mapping"
-    response = client.post(f"/api/ingestions/{data_source_id}/reprocess", headers=keyed(headers))
+    _reprocess(client, api_key, data_source_id)
+
+
+def _reprocess(client, api_key, data_source_id):
+    response = client.post(
+        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"X-Api-Key": api_key})
+    )
     assert response.status_code in {200, 202}, response.text
     with SessionLocal() as db:
         job = IngestionWorker(db, heartbeat_session_factory=None).run_once()
@@ -135,6 +141,32 @@ def test_a_header_unit_is_persisted_until_the_operator_replaces_it(ingest_env, c
 
     evidence = _evidence(run_id, column)
     assert _symbol(evidence["source_unit_id"]) == "mg/L"
+    assert evidence["unit_origin"] == "mapping"
+
+
+def test_redeclaring_the_header_unit_keeps_the_exact_match_admitted(ingest_env, client):
+    column = "Glucose [g/L]"
+    run_id = create_run("redeclared-header-unit")
+    detail = ingest(client, ingest_env, "header.csv", f"Time (h),{column}\n0,13.0\n", run_id)
+    original = mapping_for(run_id, column)
+    assert run_data_admission(client, ingest_env, run_id) == ({"glucose": [13.0]}, [])
+
+    _declare_and_reprocess(
+        client,
+        ingest_env,
+        run_id,
+        column,
+        detail["data_source_id"],
+        {"unit_id": str(original.unit_id)},
+        confirm=False,
+    )
+
+    assert run_data_admission(client, ingest_env, run_id) == ({"glucose": [13.0]}, [])
+    evidence = _evidence(run_id, column)
+    assert (evidence["mapping_resolution_method"], evidence["mapping_confirmed"]) == (
+        "exact",
+        False,
+    )
     assert evidence["unit_origin"] == "mapping"
 
 
