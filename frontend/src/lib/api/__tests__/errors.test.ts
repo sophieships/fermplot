@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   APIError,
-  isAPIError,
   isAccessRefusal,
+  isAPIError,
   isNetworkError,
   isTimeoutError,
   isValidationError,

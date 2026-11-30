@@ -1,21 +1,22 @@
-import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import {
-  ConditionDecimalSchema,
   type Condition,
+  ConditionDecimalSchema,
   type Factor,
 } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { DesignConditionsPanel } from '../components/design-conditions-panel';
-import * as designDrafts from '../lib/design-drafts';
-import { DesignUnitPaste } from '../components/design-unit-paste';
 import { DesignFactorsPanel } from '../components/design-factors-panel';
+import { DesignUnitPaste } from '../components/design-unit-paste';
+import * as designDrafts from '../lib/design-drafts';
 import {
   conditionDraft,
   factorDraft,
@@ -24,12 +25,27 @@ import {
   prepareUnits,
   unitDraft,
 } from '../lib/design-drafts';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn(), save: vi.fn(), units: vi.fn(), conditions: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
-vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({
+      experimentDesignAPI: {
+        factors: vi.fn(),
+        catalogUnits: vi.fn(),
+        save: vi.fn(),
+        units: vi.fn(),
+        conditions: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({ experimentsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/experiments')
+    >
+);
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const factor: Factor = {
@@ -202,18 +218,30 @@ it('advances the suggested order for repeated paste and preserves an explicitly 
   expect(screen.getByLabelText('First order position')).toHaveValue(42);
 });
 
-
 it('validates pasted conditions using the selected planned unit identity', async () => {
   const unitId = 'aaaaaaaa-1111-4222-8333-444444444444';
   vi.mocked(experimentDesignAPI.units).mockResolvedValue({
     etag: snapshot.etag,
     data: {
-      total: 1, limit: 20, offset: 0,
-      units: [{
-        id: unitId, label: 'Selected unit', position: 1, current_run_id: null,
-        sample_role: 'treatment', design_role: 'unspecified', replicate_kind: 'unspecified',
-        block_label: null, replicate_group: null, placement: null, note: null, retired_at: null,
-      }],
+      total: 1,
+      limit: 20,
+      offset: 0,
+      units: [
+        {
+          id: unitId,
+          label: 'Selected unit',
+          position: 1,
+          current_run_id: null,
+          sample_role: 'treatment',
+          design_role: 'unspecified',
+          replicate_kind: 'unspecified',
+          block_label: null,
+          replicate_group: null,
+          placement: null,
+          note: null,
+          retired_at: null,
+        },
+      ],
     },
   });
   vi.mocked(experimentDesignAPI.conditions).mockResolvedValue({
@@ -228,9 +256,9 @@ it('validates pasted conditions using the selected planned unit identity', async
   await user.click(screen.getByText('Paste planned conditions for this unit'));
   await user.type(screen.getByLabelText('Tab-separated planned conditions'), 'Temperature\t25');
   await user.click(screen.getByRole('button', { name: 'Preview pasted conditions' }));
-  expect(prepare).toHaveBeenLastCalledWith(
-    unitId, 'planned', [expect.objectContaining({ value: '25', factor })]
-  );
+  expect(prepare).toHaveBeenLastCalledWith(unitId, 'planned', [
+    expect.objectContaining({ value: '25', factor }),
+  ]);
   expect(screen.getByRole('button', { name: 'Apply preview to draft' })).toBeEnabled();
   prepare.mockRestore();
 });

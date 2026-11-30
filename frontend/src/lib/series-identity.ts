@@ -64,8 +64,7 @@ export function seriesCoordinateLabel(descriptor: SeriesDescriptor): string {
   if (view.frame === 'anchor_relative') return `Hours from ${view.anchor_event_type}`;
   if (view.run_origin_ts_utc != null) return 'Hours from the persisted run origin';
   const origin = acquisition.native_origin;
-  if (origin.kind === 'source_relative')
-    return 'Source-relative hours (uploaded file)';
+  if (origin.kind === 'source_relative') return 'Source-relative hours (uploaded file)';
   if (origin.kind === 'sample_collection') return 'Sample-relative hours';
   if (origin.kind === 'manual_entry') return 'Manual-entry hours';
   return 'Native hours · no persisted run origin';

@@ -1,47 +1,47 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
 import { IconDots } from '@tabler/icons-react';
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from '@/components/ui/dropdown-menu';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { countLabel } from '@/lib/count-label';
+import {
+  blockLabel,
+  cellDisplay,
+  FRESHNESS_LABELS,
+  freshnessDetail,
+  jobFailureText,
+  SAMPLE_ROLE_LABELS,
+} from '@/lib/results-display';
+import { processStatusMeta } from '@/lib/status';
+import type { ReferenceRun } from '@/lib/validation/experiment-actions.schema';
+import type { ResponseDefinition } from '@/lib/validation/experiment-responses.schema';
 import type {
+  MatrixSort,
+  MatrixValueFilter,
   PreparedCell,
+  PreparedFactorColumn,
   PreparedResponse,
   PreparedRun,
   PreparedStudy,
-  PreparedFactorColumn,
-  MatrixSort,
-  MatrixValueFilter,
 } from '@/lib/validation/prepared-study.schema';
 import {
-  MatrixValueFilterSchema,
   MATRIX_MAX_COLUMNS,
   MATRIX_MAX_PAGE_SIZE,
   MATRIX_MAX_REFERENCES,
+  MatrixValueFilterSchema,
 } from '@/lib/validation/prepared-study.schema';
-import type { ResponseDefinition } from '@/lib/validation/experiment-responses.schema';
-import type { ReferenceRun } from '@/lib/validation/experiment-actions.schema';
-import { factorUnitLabel, type FactorUnitLabels } from '../lib/factor-unit-label';
-import { designSelectClass } from '../lib/design-utils';
 import type { MatrixSelection } from '../hooks/use-study-results';
-import {
-  cellDisplay,
-  freshnessDetail,
-  FRESHNESS_LABELS,
-  SAMPLE_ROLE_LABELS,
-  blockLabel,
-  jobFailureText,
-} from '@/lib/results-display';
-import { countLabel } from '@/lib/count-label';
-import { processStatusMeta } from '@/lib/status';
+import { designSelectClass } from '../lib/design-utils';
+import { type FactorUnitLabels, factorUnitLabel } from '../lib/factor-unit-label';
 
 const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;
 
@@ -813,8 +813,8 @@ export function CohortRefusal({ study }: { study: PreparedStudy }) {
         </p>
         <p className="mt-2">
           {countLabel(study.totals.home_runs, 'experiment run')} and{' '}
-          {countLabel(study.totals.references, 'reference')} in total; the rows below are one
-          page of them.
+          {countLabel(study.totals.references, 'reference')} in total; the rows below are one page
+          of them.
         </p>
       </AlertDescription>
     </Alert>

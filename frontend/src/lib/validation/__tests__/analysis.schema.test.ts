@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  AnalysisRunListResponseSchema,
-  AnalysisRunReadSchema,
-} from '../analysis.schema';
+import { AnalysisRunListResponseSchema, AnalysisRunReadSchema } from '../analysis.schema';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const analysisRunId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';

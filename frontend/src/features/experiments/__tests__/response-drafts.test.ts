@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ResponseDefinitionSchema,
   type ResponseDefinition,
+  ResponseDefinitionSchema,
   type ScientificSpecV1,
   ScientificSpecV1Schema,
 } from '@/lib/validation/experiment-responses.schema';

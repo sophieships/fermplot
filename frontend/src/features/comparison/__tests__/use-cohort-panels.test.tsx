@@ -1,10 +1,15 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  comparisonRequestFixture,
+  comparisonResponseFixture,
+  runListItemFixture,
+} from '@/__tests__/fixtures/run';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 
 vi.mock('../hooks/use-cohort-metrics', () => ({
   useCohortMetrics: () => ({
@@ -34,7 +39,7 @@ vi.mock('../hooks/use-comparison-data', () => ({
   }),
 }));
 
-import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
+import type { RunComparisonMissingReason, RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { useCohortPanels } from '../hooks/use-cohort-panels';
 
@@ -46,29 +51,34 @@ const ANCHOR_EVENT_ID = '00000000-0000-4000-8000-0000000000a2';
 type Series = RunComparisonResponse['series'][number];
 type RunEvents = NonNullable<RunComparisonResponse['events']>[string];
 
-const COMPARISON = {
+const COMPARISON = comparisonResponseFixture({
   eligibility_exclusions: [],
-  request: { run_ids: [RUN_ID], alignment: 'relative', max_points_per_series: 2000 },
+  request: comparisonRequestFixture({ run_ids: [RUN_ID], max_points_per_series: 2000 }),
   metrics: [
-    { variable_name: 'titer', variable_display_name: 'Titer', units: ['g/L'], run_ids: [RUN_ID] },
+    {
+      variable_name: 'titer',
+      variable_display_name: 'Titer',
+      units: ['g/L'],
+      run_ids: [RUN_ID],
+      measurement_category: null,
+    },
   ],
   alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
-} as unknown as RunComparisonResponse;
+});
 
-const RUN = {
+const RUN = runListItemFixture({
   id: RUN_ID,
   name: 'Run A',
   status: 'completed',
-  catalog_fingerprint: 'a'.repeat(64),
-  data_revision: 0,
+  data_revision: '0',
   origin_ts_utc: ORIGIN,
   origin_kind: 'declared',
   run_start_ts_utc: '2025-01-01T12:00:00Z',
   run_end_ts_utc: '2025-01-04T00:00:00Z',
   created_at: ORIGIN,
-} as unknown as RunSummary;
+});
 
-const RUN_B = { ...RUN, id: RUN_B_ID, name: 'Run B' } as RunSummary;
+const RUN_B = { ...RUN, id: RUN_B_ID, name: 'Run B' };
 
 const ANCHORED_VIEW: SeriesDescriptor['view'] = {
   frame: 'anchor_relative',
@@ -106,7 +116,9 @@ function titerSeries(view: SeriesDescriptor['view']): Series {
     downsampled: false,
     median_interval_hours: 48,
     gap_after: [false, false],
-  } as unknown as Series;
+    frame: view.frame,
+    anchor_event_type: view.anchor_event_type,
+  };
 }
 
 function event(id: string, eventType: string, at: string | null): RunEvents[number] {
@@ -136,7 +148,13 @@ interface Response {
   otherRunEvents: Record<string, RunEvents>;
 }
 
-let current: Response = { events: [], series: [], warnings: [], missingSeries: [], otherRunEvents: {} };
+let current: Response = {
+  events: [],
+  series: [],
+  warnings: [],
+  missingSeries: [],
+  otherRunEvents: {},
+};
 
 function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
   current = {
@@ -201,7 +219,7 @@ describe('cohort event bands', () => {
   });
 });
 
-function missing(reason: string): RunComparisonResponse['missing_series'] {
+function missing(reason: RunComparisonMissingReason): RunComparisonResponse['missing_series'] {
   return [
     {
       descriptor: null,
@@ -209,7 +227,7 @@ function missing(reason: string): RunComparisonResponse['missing_series'] {
       variable_name: 'titer',
       reason,
     },
-  ] as RunComparisonResponse['missing_series'];
+  ];
 }
 
 describe('cohort diagnostics', () => {

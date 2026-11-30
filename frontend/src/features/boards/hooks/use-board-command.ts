@@ -1,11 +1,11 @@
 'use client';
 
+import { commandSignature } from '@/hooks/use-command-replay';
+import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
-import { commandSignature } from '@/hooks/use-command-replay';
-import { useReceiptCommand, type CommandRefusal } from '@/hooks/use-receipt-command';
-import type { BoardDocument, BoardReceipt } from '@/lib/validation/boards.schema';
 import type { TemplateBindings } from '@/lib/validation/artifact-templates.schema';
+import type { BoardDocument, BoardReceipt } from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { refusalMessage } from '../lib/board-display';
 

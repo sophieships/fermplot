@@ -4,16 +4,17 @@ import Link from 'next/link';
 import { OptionSelect } from '@/components/option-select';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
+import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   EVIDENCE_CHART_HEIGHT_PX,
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
+import { cn } from '@/lib/utils';
 import {
-  RENDERER_PROFILE,
   type ArtifactMaterializationRead,
+  RENDERER_PROFILE,
 } from '@/lib/validation/artifacts.schema';
 import type {
   BoardCitationWrite,
@@ -21,14 +22,13 @@ import type {
   BoardMode,
   CitationState,
 } from '@/lib/validation/boards.schema';
-import { cn } from '@/lib/utils';
 import {
   authorshipLabel,
   authorshipNote,
   BINDING_DESCRIPTIONS,
   BINDING_LABELS,
-  ORIGIN_LABELS,
   bindingMeta,
+  ORIGIN_LABELS,
 } from '../lib/board-display';
 import { type DraftItem, NARRATIVE_KIND } from '../lib/board-document';
 import { BoardItemCitations } from './board-item-citations';

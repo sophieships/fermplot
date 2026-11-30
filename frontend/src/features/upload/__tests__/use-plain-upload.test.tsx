@@ -88,7 +88,13 @@ it('promotes a staged file under a profile revision without resending its bytes'
   const { result } = renderPlainUpload();
 
   await act(async () => {
-    await result.current.promote(file, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', revisionId, 'assay', '');
+    await result.current.promote(
+      file,
+      'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      revisionId,
+      'assay',
+      ''
+    );
   });
 
   const formData = plain.mock.calls[0][0] as FormData;

@@ -41,9 +41,7 @@ vi.mock('echarts-for-react/lib/core', async () => {
 
 import { MetricPanel, type MetricPanelProps } from '../metric-panel';
 
-function chart(
-  overrides: Partial<MetricPanelProps['chart']> = {}
-): MetricPanelProps['chart'] {
+function chart(overrides: Partial<MetricPanelProps['chart']> = {}): MetricPanelProps['chart'] {
   return {
     metricName: 'OD600',
     unit: 'AU',
@@ -205,7 +203,9 @@ describe('MetricPanel y axis scale (#803)', () => {
     });
 
     expect(
-      screen.getByText('No positive values to draw on a log axis. Choose Linear from the panel menu.')
+      screen.getByText(
+        'No positive values to draw on a log axis. Choose Linear from the panel menu.'
+      )
     ).toBeInTheDocument();
     expect(screen.getByTestId('metric-panel-chart')).toBeInTheDocument();
   });
@@ -219,9 +219,9 @@ describe('MetricPanel shared cursor (#587, #1267)', () => {
   let plotBox: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    plotBox = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-      DOMRect.fromRect({ x: 0, y: 0, width: 182, height: 200 })
-    );
+    plotBox = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 182, height: 200 }));
   });
 
   afterEach(() => {

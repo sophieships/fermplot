@@ -4,7 +4,11 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useWhileCurrent } from '@/hooks/use-matching-preview';
+import { useSelectedMetrics } from '@/hooks/use-metric-search';
+import { REASON_LABELS, scalarDisplay } from '@/lib/results-display';
 import { acquisitionDetailLabel } from '@/lib/series-identity';
+import { humanizeCode } from '@/lib/status';
 import type { ResponsePreview } from '@/lib/validation/response-preview.schema';
 import type { ResponsePreviewState } from '../hooks/use-response-preview';
 import { INPUT_PAGE_SIZE, runLabel, useResponseInputRuns } from '../hooks/use-run-instances';
@@ -16,10 +20,6 @@ import {
   sourceSummary,
 } from '../lib/preview-display';
 import { buildSpec, rateAuthoringError, type SpecDraft } from '../lib/response-drafts';
-import { REASON_LABELS, scalarDisplay } from '@/lib/results-display';
-import { humanizeCode } from '@/lib/status';
-import { useWhileCurrent } from '@/hooks/use-matching-preview';
-import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';
 

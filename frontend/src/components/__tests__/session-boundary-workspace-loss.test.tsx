@@ -1,7 +1,10 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { principalFixture } from '@/__tests__/fixtures/principal';
+import { navigation } from '@/__tests__/navigation-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { SessionBoundary } from '@/components/session-boundary';
 import { LoginForm } from '@/features/auth/components/login-form';
 import { apiClient } from '@/lib/api/client';
@@ -9,19 +12,35 @@ import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
 import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '@/providers/auth-provider';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { principalFixture } from '@/__tests__/fixtures/principal';
 
-vi.mock('@/lib/api/endpoints/auth', () => ({
-  authAPI: { me: vi.fn(), logout: vi.fn(), login: vi.fn(), demoAvailability: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
+vi.mock(
+  '@/lib/api/endpoints/auth',
+  () =>
+    ({
+      authAPI: { me: vi.fn(), logout: vi.fn(), login: vi.fn(), demoAvailability: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
+);
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-const lost: WorkspaceAccess = { id: '00000000-0000-0000-0000-000000000100', slug: 'hidden', name: 'Hidden Lab', role: 'admin' };
-const other: WorkspaceAccess = { id: '00000000-0000-0000-0000-000000000101', slug: 'other', name: 'Other Lab', role: 'admin' };
-const third: WorkspaceAccess = { id: '00000000-0000-0000-0000-000000000102', slug: 'third', name: 'Third Lab', role: 'viewer' };
+const lost: WorkspaceAccess = {
+  id: '00000000-0000-0000-0000-000000000100',
+  slug: 'hidden',
+  name: 'Hidden Lab',
+  role: 'admin',
+};
+const other: WorkspaceAccess = {
+  id: '00000000-0000-0000-0000-000000000101',
+  slug: 'other',
+  name: 'Other Lab',
+  role: 'admin',
+};
+const third: WorkspaceAccess = {
+  id: '00000000-0000-0000-0000-000000000102',
+  slug: 'third',
+  name: 'Third Lab',
+  role: 'viewer',
+};
 
 function principal(workspaces: WorkspaceAccess[], active: WorkspaceAccess | null): Principal {
   return principalFixture({
@@ -51,7 +70,13 @@ function RunsPage(): React.ReactElement {
 }
 
 function tree() {
-  return navigation.pathname === '/login' ? <LoginForm /> : <SessionBoundary><RunsPage /></SessionBoundary>;
+  return navigation.pathname === '/login' ? (
+    <LoginForm />
+  ) : (
+    <SessionBoundary>
+      <RunsPage />
+    </SessionBoundary>
+  );
 }
 
 function renderSession(afterLoss: Principal) {
@@ -59,7 +84,11 @@ function renderSession(afterLoss: Principal) {
     .mockResolvedValueOnce(principal([lost], lost))
     .mockResolvedValueOnce(afterLoss);
   const client = createTestQueryClient();
-  const app = () => <QueryClientProvider client={client}><AuthProvider>{tree()}</AuthProvider></QueryClientProvider>;
+  const app = () => (
+    <QueryClientProvider client={client}>
+      <AuthProvider>{tree()}</AuthProvider>
+    </QueryClientProvider>
+  );
   const view = render(app());
   navigation.replace.mockImplementation((href: string) => {
     const url = new URL(href, 'http://localhost');
@@ -94,7 +123,9 @@ it('signs out a user left with no workspace and stays on sign-in', async () => {
   expect(lostWorkspaceRequests).toHaveBeenCalledTimes(1);
   expect(authAPI.logout).toHaveBeenCalledTimes(1);
   expect(apiClient.getActiveWorkspace()).toBeNull();
-  expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${principal([], null).id}`);
+  expect(localStorage.removeItem).toHaveBeenCalledWith(
+    `fermplot.workspace.${principal([], null).id}`
+  );
   expect(screen.queryByText(/Hidden Lab/)).toBeNull();
 });
 

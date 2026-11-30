@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { jsonResponse } from '@/__tests__/json-response';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonResponse } from '@/__tests__/json-response';
 import { apiClient } from '../../client';
 import { ValidationError } from '../../errors';
 import { accessRequestsAPI } from '../access-requests';

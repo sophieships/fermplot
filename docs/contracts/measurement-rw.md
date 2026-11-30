@@ -192,8 +192,8 @@ overrides, and a later reprocess of the source replaces it. A source not reproce
 since the action has no row. A reprocess does not replay a reversed action, so a reversed
 action keeps the rows it had when it was reversed.
 
-The curation history and a reversal read these rows. The audit events stay as evidence;
-no product read uses them (ADR-0009).
+Curation history and reversal read these rows. See the writer inventory's
+[Audit trail](workspace-writer-inventory.md#audit-trail) for audit access.
 
 The row's `workspace_id` is part of its reference to the action and to the data source,
 and its job is one of the source's jobs, so all four are in one workspace. Deleting the
@@ -437,6 +437,28 @@ from <old> to <new>`. An update that keeps the status, such as a remap reversal 
 its reverser, passes the status check. The reverser rule is unchanged. The writers are
 `services/correction_service.py` and `services/curation/remap_handler.py`; each moves an
 action only from `applied` to `reversed`, and `failed` is only ever inserted.
+
+## Channel rows
+
+A generation stores each channel of a time-series source in `measurement_channels`: one row
+for each acquisition segment, or several rows (`chunk_no`) when the channel has more than
+about 100,000 points (`CHUNK_POINTS`, `services/measurement_channels.py`). The point at
+array position `i` is the source cell (`data_source_id`, `column_name`, `row_index[i]`).
+The retained file is the raw form of each point.
+
+- `time_hours`, `value` and `row_index` have one element for each point. A numeric
+  `value` uses the canonical unit `unit_id`. `value` can contain a NULL entry, such as
+  for a blank instrument cell. For that point, its `value_condition` records why.
+- `ts_utc` is NULL when time is projected from the run origin, and the reader derives each
+  instant (`run-data.md`, "Channel read boundary").
+- `quality` and `value_condition` hold codes that index `CHANNEL_QUALITY_CODES` and
+  `CHANNEL_VALUE_CONDITION_CODES`. NULL quality means every point is `good`.
+  NULL value condition means every point is `finite`.
+  Where `value_condition` is NULL, every `value` is a finite number.
+- `flag_detail` holds the validation flags, keyed by row index.
+- The metric, the units, `unit_evidence` and `unit_review` are stored once for the row.
+- `point_count`, `first_time_hours`, `last_time_hours`, `min_value`, `max_value` and
+  `last_value` let a list read a channel without its arrays.
 
 ## Point overrides (2026-11-16)
 

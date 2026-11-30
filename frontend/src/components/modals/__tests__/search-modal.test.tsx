@@ -1,9 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
-
-import { RunStatus } from '@/lib/run-status';
 import type {
   RunFacetField,
   RunFacets,
@@ -11,9 +11,8 @@ import type {
   RunListItem,
   RunListResponse,
 } from '@/lib/api/endpoints/runs';
+import { RunStatus } from '@/lib/run-status';
 import { SearchModal } from '../search-modal';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 
 const mocks = vi.hoisted(() => ({
   closeModal: vi.fn(),

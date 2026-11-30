@@ -1,10 +1,10 @@
+import { NO_VALUE } from '@/lib/format-measurement';
 import {
   blockLabel,
   cellDisplay,
   freshnessDetail,
   SAMPLE_ROLE_LABELS,
 } from '@/lib/results-display';
-import { NO_VALUE } from '@/lib/format-measurement';
 import type { ResponseTablePayload } from '@/lib/validation/artifacts.schema';
 import type {
   PreparedCell,

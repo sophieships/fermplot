@@ -1,10 +1,10 @@
 'use client';
 
 import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
+import { pluralize } from '@/lib/count-label';
 import type { ComparisonExclusionGroup } from '../lib/comparison-exclusions';
 import { exclusionSentence } from '../lib/comparison-exclusions';
 import type { ComparisonWarningGroup } from '../lib/comparison-warnings';
-import { pluralize } from '@/lib/count-label';
 
 interface CompareAxisNoteProps {
   exclusions: readonly ComparisonExclusionGroup[];

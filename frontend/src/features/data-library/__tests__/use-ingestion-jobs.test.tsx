@@ -2,13 +2,19 @@ import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APIError } from '@/lib/api/errors';
-import { pollingFailureDelay } from '@/features/upload/ingestion-polling';
-import { useIngestionJobs } from '../hooks/use-ingestion-jobs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { pollingFailureDelay } from '@/features/upload/ingestion-polling';
+import { APIError } from '@/lib/api/errors';
+import { useIngestionJobs } from '../hooks/use-ingestion-jobs';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), scopeKey: 'user:workspace-a' }));
-vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: mocks.list } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({ ingestionsAPI: { list: mocks.list } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/ingestions')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: mocks.scopeKey }),
 }));
@@ -54,30 +60,31 @@ describe('durable ingestion list polling', () => {
     vi.useRealTimers();
   });
 
-  it.each([
-    5, 25,
-  ])('rediscovers multiple active jobs on a fresh %s-row surface and stops at completion', async (limit) => {
-    mocks.list.mockResolvedValue(listing(['running', 'pending']));
-    const view = setup(limit);
-    await advance();
-    expect(mocks.list).toHaveBeenCalledTimes(1);
-    for (const delay of [1000, 2000, 4000, 5000]) {
-      const previousCalls = mocks.list.mock.calls.length;
-      await advance(delay - 1);
-      expect(mocks.list).toHaveBeenCalledTimes(previousCalls);
-      await advance(1);
-      expect(mocks.list).toHaveBeenCalledTimes(previousCalls + 1);
+  it.each([5, 25])(
+    'rediscovers multiple active jobs on a fresh %s-row surface and stops at completion',
+    async (limit) => {
+      mocks.list.mockResolvedValue(listing(['running', 'pending']));
+      const view = setup(limit);
+      await advance();
+      expect(mocks.list).toHaveBeenCalledTimes(1);
+      for (const delay of [1000, 2000, 4000, 5000]) {
+        const previousCalls = mocks.list.mock.calls.length;
+        await advance(delay - 1);
+        expect(mocks.list).toHaveBeenCalledTimes(previousCalls);
+        await advance(1);
+        expect(mocks.list).toHaveBeenCalledTimes(previousCalls + 1);
+      }
+      mocks.list.mockResolvedValue(listing(['completed', 'failed']));
+      await advance(5000);
+      await advance(60000);
+      expect(mocks.list).toHaveBeenCalledTimes(6);
+      expect(view.result.current.data?.jobs.map((job) => job.status)).toEqual([
+        'completed',
+        'failed',
+      ]);
+      expect(mocks.list.mock.calls[0]).toEqual([{ limit, offset: 0 }, expect.any(Object)]);
     }
-    mocks.list.mockResolvedValue(listing(['completed', 'failed']));
-    await advance(5000);
-    await advance(60000);
-    expect(mocks.list).toHaveBeenCalledTimes(6);
-    expect(view.result.current.data?.jobs.map((job) => job.status)).toEqual([
-      'completed',
-      'failed',
-    ]);
-    expect(mocks.list.mock.calls[0]).toEqual([{ limit, offset: 0 }, expect.any(Object)]);
-  });
+  );
 
   it('backs off unavailable reads while retaining data and resets after recovery', async () => {
     mocks.list

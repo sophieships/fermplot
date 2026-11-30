@@ -5,17 +5,17 @@ import {
   ConditionKindSchema,
   ReplicateKindSchema,
 } from './experiment-design.schema';
+import { RevisionSchema } from './experiments.schema';
 import {
   DigestSchema,
   MembershipSchema,
-  PreparedSampleRoleSchema,
   PreparedResponseSchema,
+  PreparedSampleRoleSchema,
   PreparedSelectionSchema,
   PreparedSpecSchema,
   PreparedTotalsSchema,
   RetainedUnitSchema,
 } from './prepared-study.schema';
-import { RevisionSchema } from './experiments.schema';
 
 /**
  * The server computes every number here from

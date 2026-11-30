@@ -1,8 +1,5 @@
 import type { Mock } from 'vitest';
-import type {
-  SourceProfile,
-  SourceProfileReceipt,
-} from '@/lib/validation/source-profiles.schema';
+import type { SourceProfile, SourceProfileReceipt } from '@/lib/validation/source-profiles.schema';
 
 export const PROFILE_ID = '44444444-4444-4444-8444-444444444444';
 export const REVISION_ID = '55555555-5555-4555-8555-555555555555';
@@ -78,7 +75,12 @@ export function profileMatch(
     absent: [],
     next_revision:
       kind === 'partial'
-        ? { source_file_id: '11111111-1111-4111-8111-111111111111', timezone: 'UTC', layout, channels }
+        ? {
+            source_file_id: '11111111-1111-4111-8111-111111111111',
+            timezone: 'UTC',
+            layout,
+            channels,
+          }
         : null,
   };
 }

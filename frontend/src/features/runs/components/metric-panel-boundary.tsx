@@ -68,8 +68,7 @@ export function PanelFailureBanner({
       <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
       <span>
         <b className="font-medium">
-          {failedCount} of {countLabel(panelCount, 'panel')} failed
-          to draw.
+          {failedCount} of {countLabel(panelCount, 'panel')} failed to draw.
         </b>{' '}
         The rest are current.
       </span>

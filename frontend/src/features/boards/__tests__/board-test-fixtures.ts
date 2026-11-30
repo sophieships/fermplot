@@ -5,6 +5,7 @@ import {
   freshness,
   materializationRead,
 } from '@/features/artifacts/__tests__/artifact-test-fixtures';
+import type { TemplateRead } from '@/lib/validation/artifact-templates.schema';
 import type { ArtifactMaterializationRead } from '@/lib/validation/artifacts.schema';
 import type {
   BoardDetail,
@@ -12,7 +13,6 @@ import type {
   BoardRead,
   BoardReceipt,
 } from '@/lib/validation/boards.schema';
-import type { TemplateRead } from '@/lib/validation/artifact-templates.schema';
 
 /**
  * The chart artifact and materialization are the ones the shared `markdown-v1` payload
@@ -275,9 +275,21 @@ export function studyResponseTemplate(): TemplateRead {
     description: 'The prepared response table for the selected cohort and one indicator per block.',
     mode: 'document',
     slots: [
-      { name: 'experiment_id', slot_type: 'experiment_id', required: true, minimum: null, maximum: null },
+      {
+        name: 'experiment_id',
+        slot_type: 'experiment_id',
+        required: true,
+        minimum: null,
+        maximum: null,
+      },
       { name: 'run_ids', slot_type: 'run_ids', required: false, minimum: 1, maximum: 500 },
-      { name: 'response_id', slot_type: 'response_id', required: true, minimum: null, maximum: null },
+      {
+        name: 'response_id',
+        slot_type: 'response_id',
+        required: true,
+        minimum: null,
+        maximum: null,
+      },
       { name: 'title', slot_type: 'title', required: true, minimum: null, maximum: null },
       { name: 'narrative', slot_type: 'text', required: true, minimum: null, maximum: null },
     ],
