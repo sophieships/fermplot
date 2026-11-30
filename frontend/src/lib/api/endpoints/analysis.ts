@@ -18,15 +18,13 @@ type AnalysisRunList = Omit<WirePage, 'analysis_runs'> & {
   analysis_runs: AnalysisRunListItem[];
 };
 
-const AnalysisWarnings = z.transform(
-  (page: WirePage): AnalysisRunList => ({
-    ...page,
-    analysis_runs: page.analysis_runs.map((run) => ({
-      ...run,
-      warnings: run.warnings ? StoredWarningsSchema.parse(run.warnings) : null,
-    })),
-  })
-);
+const AnalysisWarnings = z.looseObject({
+  analysis_runs: z.array(
+    z.looseObject({
+      warnings: StoredWarningsSchema.nullish().transform((warnings) => warnings ?? null),
+    })
+  ),
+});
 
 export const analysisAPI = {
   list: (params?: AnalysisRunsListParams, config: RequestConfig = {}) =>

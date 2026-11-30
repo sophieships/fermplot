@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
+import { ValidationError } from '../../errors';
 import { type AnalysisRunListItem, analysisAPI } from '../analysis';
 
 global.fetch = vi.fn();
@@ -58,19 +59,29 @@ describe('analysis API client', () => {
     );
   });
 
-  it('refuses a stored warning that lacks display text', async () => {
+  it('names the run and warning when the second run lacks warning display text', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({
-        analysis_runs: [{ ...analysisRunResponse, warnings: [{ code: 'sparse_data' }] }],
-        total: 1,
+        analysis_runs: [
+          analysisRunResponse,
+          {
+            ...analysisRunResponse,
+            id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            warnings: [{ code: 'sparse_data' }],
+          },
+        ],
+        total: 2,
         limit: 50,
         offset: 0,
         has_more: false,
       })
     );
 
-    await expect(analysisAPI.list()).rejects.toMatchObject({
+    const result = analysisAPI.list();
+    await expect(result).rejects.toBeInstanceOf(ValidationError);
+    await expect(result).rejects.toMatchObject({
       message: 'Response validation failed',
+      errors: { issues: [{ path: ['analysis_runs', 1, 'warnings', 0, 'message'] }] },
     });
   });
 });

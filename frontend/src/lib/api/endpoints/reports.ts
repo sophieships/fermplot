@@ -1,5 +1,7 @@
+import { z } from 'zod';
 import {
   PUBLICATION_PAGE_DEFAULT,
+  type PublicationManifest,
   PublicationManifestSchema,
   type ReportPublishRequest,
   ReportPublishRequestSchema,
@@ -15,6 +17,8 @@ export type PublicationSourceStatus = Schemas['PublicationSourceStatus'];
 export type ReportPublicationPage = Schemas['ReportPublicationPage'];
 export type ReportPublicationReceipt = Schemas['ReportPublicationReceiptRead'];
 export type ReportPublicationDetail = Schemas['ReportPublicationDetail'];
+
+const ReportManifestChecks = z.looseObject({ manifest: PublicationManifestSchema });
 
 type PublicationListParams = { limit?: number; cursor?: string; board_id?: string };
 
@@ -34,16 +38,15 @@ export const reportsAPI = {
     const response = await openapiConditional(
       '/api/report-publications/{publication_id}',
       { cache: 'no-store', params: { path: { publication_id: id } } },
-      { ...config, schema: undefined }
+      { ...config, schema: ReportManifestChecks }
     );
     if (response.notModified || response.etag !== `"report_publication:${id}:1"`) {
       throw new ValidationError('The edition response carried no immutable revision.', null);
     }
-    const manifest = PublicationManifestSchema.safeParse(response.data.manifest);
-    if (!manifest.success) {
-      throw new ValidationError('Response validation failed', manifest.error);
-    }
-    return { data: { ...response.data, manifest: manifest.data }, etag: response.etag };
+    return {
+      data: response.data as ReportPublicationDetail & { manifest: PublicationManifest },
+      etag: response.etag,
+    };
   },
 
   publish: async (

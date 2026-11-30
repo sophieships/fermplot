@@ -1,8 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import { APIError } from '@/lib/api/errors';
@@ -131,11 +132,24 @@ describe('AnalysisTab', () => {
   });
 
   it('shows quality filters that the client does not recognize', async () => {
-    listRuns.mockResolvedValue(runsResponse([analysisRun({ quality_filter: ['good', 'great'] })]));
+    const { analysisAPI: realAPI } = await vi.importActual<
+      typeof import('@/lib/api/endpoints/analysis')
+    >('@/lib/api/endpoints/analysis');
+    listRuns.mockImplementation(realAPI.list);
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(runsResponse([analysisRun({ quality_filter: ['good', 'great'] })]))
+      );
+    vi.stubGlobal('fetch', fetch);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
 
     renderTab();
 
     expect(await screen.findByText('quality good, great')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('expands the warnings an analysis run recorded', async () => {

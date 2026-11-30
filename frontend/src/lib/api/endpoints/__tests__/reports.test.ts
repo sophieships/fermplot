@@ -68,6 +68,29 @@ it('rejects an invalid frozen manifest with the exact edition ETag', async () =>
   });
 });
 
+it('retries a malformed frozen manifest before checking the edition ETag', async () => {
+  const detail = reportDetail();
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(json({ ...detail, manifest: { manifest_kind: 'publication:v1' } }))
+    .mockResolvedValueOnce(
+      json(detail, { headers: { ETag: `"report_publication:${detail.publication.id}:1"` } })
+    );
+  const shouldRetry = vi.fn(
+    (error: unknown, attempt: number) =>
+      error instanceof ValidationError &&
+      error.message === 'Response validation failed' &&
+      attempt === 1
+  );
+
+  const result = await reportsAPI.get(detail.publication.id, {
+    retry: { times: 2, delay: 0, shouldRetry },
+  });
+
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(shouldRetry).toHaveBeenCalledWith(expect.any(ValidationError), 1);
+  expect(result.data.manifest.title).toBe('Titer study, edition 1');
+});
+
 it('sends board If-Match, the shared key and exact request body, and rejects unacknowledged requests before sending', async () => {
   const board = versionedBoard();
   const request = publicationRequest(board.data, [
