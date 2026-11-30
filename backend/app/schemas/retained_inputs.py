@@ -69,14 +69,19 @@ class RetainedNumber(_RetainedModel):
     @model_validator(mode="after")
     def _exact_number(self) -> Self:
         if self.kind == "finite":
-            if self.hexadecimal is None or len(self.hexadecimal) > 32:
-                raise ValueError("finite retained numbers require bounded hexadecimal values")
-            value = float.fromhex(self.hexadecimal)
-            if not math.isfinite(value) or value.hex() != self.hexadecimal:
+            hexadecimal = self._finite_hexadecimal()
+            value = float.fromhex(hexadecimal)
+            if not math.isfinite(value) or value.hex() != hexadecimal:
                 raise ValueError("retained finite numbers require canonical binary64 hexadecimal")
         elif self.hexadecimal is not None:
             raise ValueError("storage markers cannot carry a finite value")
         return self
+
+    def _finite_hexadecimal(self) -> str:
+        hexadecimal = self.hexadecimal
+        if hexadecimal is None or len(hexadecimal) > 32:
+            raise ValueError("finite retained numbers require bounded hexadecimal values")
+        return hexadecimal
 
     @classmethod
     def encode(cls, value: float | None) -> RetainedNumber:
@@ -94,7 +99,7 @@ class RetainedNumber(_RetainedModel):
     def decode(self) -> float | None:
         """Reconstruct the exact retained binary64 value without decimal conversion."""
         if self.kind == "finite":
-            return float.fromhex(self.hexadecimal)
+            return float.fromhex(self._finite_hexadecimal())
         return {
             "null": None,
             "nan": math.nan,

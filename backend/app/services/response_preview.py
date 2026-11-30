@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from app.core.attempt_policies import FAMILY_POLICIES
+from app.core.attempt_policies import PREVIEW_POLICY
 from app.core.authorization import (
     active_workspace,
     assert_command_credential_current,
@@ -42,7 +42,7 @@ from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
 from app.services.scientific_admission import AdmissionRefused, admit_preparation, release_job
 
-_POLICY = FAMILY_POLICIES["preview"]
+_POLICY = PREVIEW_POLICY
 _REFUSAL_KINDS = {
     "preview_deadline_exceeded": RefusalKind.DEADLINE_EXCEEDED,
     "preview_runtime_unavailable": RefusalKind.UNAVAILABLE,
@@ -179,8 +179,13 @@ def admit_preview(
             ttl_seconds=_POLICY.wall_deadline_seconds,
         )
     except AdmissionRefused as exc:
-        fields = {key: value for key, value in exc.detail.items() if key != "code"}
-        raise Refusal(RefusalKind.RATE_LIMITED, exc.code, headers=NO_STORE, **fields) from exc
+        raise Refusal(
+            RefusalKind.RATE_LIMITED,
+            exc.code,
+            headers=NO_STORE,
+            scope=exc.detail["scope"],
+            limit=exc.detail["limit"],
+        ) from exc
     plan = active_plan(db)
     if plan is None:
         raise _conflict("preview_plan_changed")
@@ -257,7 +262,7 @@ def preview_outcome(db: Session, workspace_id: UUID, job_id: UUID) -> str | None
 
 def release_preview_payload(
     db: Session, actor: Principal, job_id: UUID
-) -> tuple[ResponsePreview | None, str | None]:
+) -> tuple[ResponsePreview, None] | tuple[None, str]:
     """Hand a succeeded preview's payload to its caller once, or name why it is withheld.
 
     The payload is cleared whether or not it is handed over, so a revoked, expired or
