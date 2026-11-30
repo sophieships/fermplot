@@ -23,6 +23,7 @@ from backend_import_graph import backend_graph, closure, dependents, module_name
 from ci_changed import (  # noqa: E402
     DEPENDENCY_FILES,
     FRONTEND_SOURCE_SUFFIXES,
+    GATE_DEFINITION,
     classify_paths,
     github_paths,
     sensitive_reasons,
@@ -42,6 +43,16 @@ SYNTH_TESTS = "backend/tests/test_synth_"
 SYNTH_INPUTS = ("backend/scripts/synth_data/", SYNTH_TESTS)
 BACKEND_SELECTION_CAP = 30
 FRONTEND_SELECTION_CAP = 25
+GATE_TEST_FILES = (
+    "backend/tests/test_changed_test_file_selection.py",
+    "backend/tests/test_ci_changed.py",
+    "backend/tests/test_ci_gate.py",
+    "backend/tests/test_conformance_selection.py",
+    "backend/tests/test_core_selection.py",
+    "backend/tests/test_golden_fixture_selection.py",
+    "backend/tests/test_scientific_selection.py",
+    "backend/tests/test_test_changed.py",
+)
 GOLDEN = "docs/contracts/fixtures/golden/"
 FRONTEND_GLOBAL_INPUTS = (
     "frontend/vitest.config.ts",
@@ -227,12 +238,14 @@ def gate_plan(
     conformance, note = conformance_tests(paths, backend)
     if note:
         notes.append(note)
+    gate_tests = GATE_TEST_FILES if any(path.startswith(GATE_DEFINITION) for path in paths) else ()
     selected = sorted({
         *selected,
         *scientific_regression_tests(paths, backend),
         *analysis_scoring_tests(paths, backend),
         *conformance,
         *changed_backend,
+        *gate_tests,
     })
     lanes += ["test-unit", "test-integration"]
     classified, unknown = classify_paths(paths)
