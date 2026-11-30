@@ -143,8 +143,9 @@ not reachable; ask the container (`docker/README.md`).
 
 ### Upload and file data
 
-`POST /api/upload`, `POST /api/upload/file-kind`, `GET /api/upload/limits` and
-`GET /api/data/normalized`: `backend/docs/UPLOAD.md`.
+`POST /api/upload`, `POST /api/upload/file-kind`, `GET /api/upload/limits`,
+`GET /api/source-files/{source_file_id}/ambr-channels` and `GET /api/data/normalized`:
+`backend/docs/UPLOAD.md`.
 
 ### Ingestion
 
