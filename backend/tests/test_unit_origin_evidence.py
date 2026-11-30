@@ -1,17 +1,23 @@
 """pH and absorbance headers resolve, and creation evidence names where each unit came from."""
 
+from datetime import datetime, timezone
+from uuid import uuid4
+
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementType, Unit
+from app.models.domain import CurationAction, MeasurementType, MetricMapping, Unit, UnitAlias
+from app.services.audit_snapshots import mapping_state, restore_mapping_state
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
     create_run,
     ingest,
     keyed,
     mapping_for,
     normalized_rows,
     prepare_ingest_env,
+    run_data_admission,
 )
 
 pytestmark = pytest.mark.integration
@@ -58,7 +64,8 @@ def test_a_dash_is_no_unit_and_records_no_origin(ingest_env, client):
     run_id = create_run("dash-unit")
     ingest(client, ingest_env, "dash.csv", "Time (h),Glucose (-)\n0,13.0\n", run_id)
 
-    assert mapping_for(run_id, "Glucose (-)").unit_resolution == "explicit_unresolved"
+    mapping = mapping_for(run_id, "Glucose (-)")
+    assert (mapping.unit_resolution, mapping.unit_origin) == ("explicit_unresolved", None)
     evidence = _evidence(run_id, "Glucose (-)")
     assert (evidence["source_unit_id"], evidence["unit_origin"]) == (None, None)
 
@@ -70,25 +77,33 @@ def test_a_blank_ph_unit_records_the_metric_default_without_claiming_a_reported_
     run_id = create_run("blank-ph")
     ingest(client, ingest_env, "blank.csv", f"Time (h),{header}\n0,6.8\n", run_id)
 
-    assert mapping_for(run_id, header).unit_resolution == "absent_default"
+    mapping = mapping_for(run_id, header)
+    assert (mapping.unit_resolution, mapping.unit_origin) == ("absent_default", "metric_default")
     evidence = _evidence(run_id, header)
     assert evidence["source_unit_id"] is None
     assert _symbol(evidence["effective_unit_id"]) == "pH"
     assert evidence["unit_origin"] == "metric_default"
 
 
-def _declare_and_reprocess(client, api_key, run_id, column, data_source_id, symbol) -> None:
-    headers = {"X-Api-Key": api_key}
+def _declare_and_reprocess(client, api_key, run_id, column, data_source_id, unit, *, confirm=True):
     response = client.patch(
         f"/api/metric-mappings/{mapping_for(run_id, column).id}",
-        json={"unit_symbol": symbol, "confirm": True},
-        headers=keyed(headers),
+        json={**unit, "confirm": confirm},
+        headers=keyed({"X-Api-Key": api_key}),
     )
     assert response.status_code == 200, response.text
-    response = client.post(f"/api/ingestions/{data_source_id}/reprocess", headers=keyed(headers))
+    assert mapping_for(run_id, column).unit_origin == "mapping"
+    _reprocess(client, api_key, data_source_id)
+
+
+def _reprocess(client, api_key, data_source_id):
+    response = client.post(
+        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"X-Api-Key": api_key})
+    )
     assert response.status_code in {200, 202}, response.text
     with SessionLocal() as db:
-        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+        job = IngestionWorker(db, heartbeat_session_factory=None).run_once()
+        assert job is not None and job.status == "completed", job
 
 
 @pytest.mark.parametrize(
@@ -102,8 +117,113 @@ def test_a_unit_declared_on_the_mapping_records_the_mapping_as_origin(
     detail = ingest(client, ingest_env, "declared.csv", f"Time (h),{column}\n0,1000\n", run_id)
     assert mapping_for(run_id, column).unit_resolution == stated
 
-    _declare_and_reprocess(client, ingest_env, run_id, column, detail["data_source_id"], "mg/L")
+    _declare_and_reprocess(
+        client, ingest_env, run_id, column, detail["data_source_id"], {"unit_symbol": "mg/L"}
+    )
 
     evidence = _evidence(run_id, column)
     assert _symbol(evidence["source_unit_id"]) == "mg/L"
     assert evidence["unit_origin"] == "mapping"
+
+
+def test_a_header_unit_is_persisted_until_the_operator_replaces_it(ingest_env, client):
+    column = "Glucose [g/L]"
+    run_id = create_run("replace-header-unit")
+    detail = ingest(client, ingest_env, "header.csv", f"Time (h),{column}\n0,1000\n", run_id)
+
+    assert mapping_for(run_id, column).unit_origin == "header"
+    assert _evidence(run_id, column)["unit_origin"] == "header"
+    with SessionLocal() as db:
+        unit_id = db.query(Unit.id).filter_by(symbol="mg/L").scalar()
+    _declare_and_reprocess(
+        client, ingest_env, run_id, column, detail["data_source_id"], {"unit_id": str(unit_id)}
+    )
+
+    evidence = _evidence(run_id, column)
+    assert _symbol(evidence["source_unit_id"]) == "mg/L"
+    assert evidence["unit_origin"] == "mapping"
+
+
+def test_redeclaring_the_header_unit_keeps_the_exact_match_admitted(ingest_env, client):
+    column = "Glucose [g/L]"
+    run_id = create_run("redeclared-header-unit")
+    detail = ingest(client, ingest_env, "header.csv", f"Time (h),{column}\n0,13.0\n", run_id)
+    original = mapping_for(run_id, column)
+    assert run_data_admission(client, ingest_env, run_id) == ({"glucose": [13.0]}, [])
+
+    _declare_and_reprocess(
+        client,
+        ingest_env,
+        run_id,
+        column,
+        detail["data_source_id"],
+        {"unit_id": str(original.unit_id)},
+        confirm=False,
+    )
+
+    assert run_data_admission(client, ingest_env, run_id) == ({"glucose": [13.0]}, [])
+    evidence = _evidence(run_id, column)
+    assert (evidence["mapping_resolution_method"], evidence["mapping_confirmed"]) == (
+        "exact",
+        False,
+    )
+    assert evidence["unit_origin"] == "mapping"
+
+
+def test_removing_the_default_leaves_reprocessed_unitless_evidence_without_an_origin(
+    ingest_env, client
+):
+    run_id = create_run("removed-default")
+    detail = ingest(client, ingest_env, "ph.csv", "Time (h),pH\n0,6.8\n", run_id)
+    original = mapping_for(run_id, "pH")
+    response = client.patch(
+        f"/api/metric-mappings/{original.id}",
+        json={"confirm": True},
+        headers=keyed({"X-Api-Key": ingest_env}),
+    )
+    assert response.status_code == 200, response.text
+    assert _evidence(run_id, "pH")["unit_origin"] == "metric_default"
+    with SessionLocal() as db:
+        db.query(MeasurementType).filter_by(code="ph").one().default_unit_id = None
+        db.commit()
+
+    _reprocess(client, ingest_env, detail["data_source_id"])
+
+    assert mapping_for(run_id, "pH").unit_origin == "metric_default"
+    evidence = _evidence(run_id, "pH")
+    assert (
+        evidence["source_unit_id"],
+        evidence["effective_unit_id"],
+        evidence["canonical_unit_id"],
+        evidence["unit_origin"],
+    ) == (None, None, None, None)
+
+
+@pytest.mark.core
+def test_legacy_mapping_restore_recovers_a_header_origin_from_its_generation(ingest_env, client):
+    with SessionLocal() as db:
+        grams = db.query(Unit).filter_by(symbol="g/L").one()
+        db.add(UnitAlias(alias="gram per liter", unit_id=grams.id))
+        db.commit()
+    column = "Glucose (gram per liter)"
+    run_id = create_run("legacy-header-evidence")
+    detail = ingest(client, ingest_env, "header.csv", f"Time (h),{column}\n0,13.0\n", run_id)
+    assert detail["status"] == "completed", detail
+    original = mapping_for(run_id, column)
+
+    with SessionLocal() as db:
+        mapping = db.get(MetricMapping, original.id)
+        before = mapping_state(db, mapping)
+        del before["unit_origin"]
+        remap = CurationAction(
+            id=uuid4(), workspace_id=INGEST_WORKSPACE_ID, created_at=datetime.now(timezone.utc)
+        )
+        db.query(UnitAlias).filter_by(alias="gram per liter").delete()
+        mapping.unit_origin = "mapping"
+        mapping.resolution_method = "manual"
+        db.flush()
+
+        restore_mapping_state(db, mapping, before, remap=remap)
+
+        assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "header")
+        assert db.get(Unit, mapping.unit_id).symbol == "g/L"

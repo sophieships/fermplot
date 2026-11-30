@@ -59,7 +59,7 @@ const Y_AXIS_NAME_GAP = 45;
 
 // The grid holds its tick labels, so the x-axis name's lowest pixel sits `band - 16` above the
 // canvas bottom.
-export const X_AXIS_BAND_PX = 26;
+const X_AXIS_BAND_PX = 26;
 
 // ECharts pins the slider a fixed 44px above the canvas bottom (30 filler, the 7px
 // `defaultLocationEdgeGap` it is given, 7 brush handle; `dataZoom/SliderZoomView.js`), so this
@@ -67,7 +67,7 @@ export const X_AXIS_BAND_PX = 26;
 // at 300px tall.
 const ZOOM_SLIDER_BAND_PX = 44;
 
-export const BOTTOM_BAND_PX = X_AXIS_BAND_PX + ZOOM_SLIDER_BAND_PX;
+const BOTTOM_BAND_PX = X_AXIS_BAND_PX + ZOOM_SLIDER_BAND_PX;
 
 // The toolbox icons end here, with the padding and item gap it is given; event labels go in a
 // strip below them.

@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -49,10 +49,7 @@ export function StudyRunChoice({
     retry: false,
   });
   const denied = isAccessRefusal(query.error);
-  useEffect(() => {
-    if (denied) onDenied();
-  }, [denied, onDenied]);
-  if (denied) return <DesignUnavailable />;
+  if (denied) return <DesignUnavailable onDenied={onDenied} />;
   return (
     <section aria-label={`Choose ${purpose} runs`} className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">

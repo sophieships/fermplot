@@ -25,7 +25,7 @@ vi.mock('@/lib/dev-auth', async (importOriginal) => ({
   devPersonaSelectionEnabled: true,
 }));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 let autoCompleteNavigation = true;
 

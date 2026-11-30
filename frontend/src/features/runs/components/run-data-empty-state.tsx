@@ -1,9 +1,9 @@
 'use client';
 
 import { IconChartLine } from '@tabler/icons-react';
-import Link from 'next/link';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
+import { Link } from '@/lib/navigation';
 
 export function RunDataEmptyState({
   runId,

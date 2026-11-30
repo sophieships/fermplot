@@ -41,3 +41,11 @@ class AssayRead:
 
     columns: tuple[str, ...]
     rows: list[ParsedAssayRow]
+
+
+@dataclass(frozen=True)
+class ReaderKey:
+    """A key an analyser file holds for its analyte map, and the unit the file states for it."""
+
+    key: str
+    unit: str | None

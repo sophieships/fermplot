@@ -1,7 +1,5 @@
 'use client';
 
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +9,7 @@ import { safeNextPath } from '@/lib/api/auth-session';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
+import { Link, useRouter, useSearchParams } from '@/lib/navigation';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 // One string for every credential failure: the backend answers 401 identically so sign-in

@@ -1,6 +1,5 @@
 'use client';
 
-import { useParams, useRouter } from 'next/navigation';
 import { Suspense } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
@@ -16,6 +15,7 @@ import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { useRunTab } from '@/features/runs/hooks/use-run-tab';
 import { landingRunTab } from '@/features/runs/lib/run-detail-tabs';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { useParams, useRouter } from '@/lib/navigation';
 import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 

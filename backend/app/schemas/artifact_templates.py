@@ -6,8 +6,9 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.schemas.artifacts import TITLE_MAX, ArtifactKindName
-from app.schemas.boards import BoardMode
+from app.core.artifact_vocabulary import ArtifactKindName
+from app.core.board_limits import BoardMode
+from app.schemas.artifacts import TITLE_MAX
 from app.schemas.common import Closed, Digest, ResponseModel
 from app.schemas.scientific_queries import SELECTION_MAX_RUNS, SERIES_RUN_LIMIT
 

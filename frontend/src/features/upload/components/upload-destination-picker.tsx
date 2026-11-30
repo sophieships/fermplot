@@ -1,7 +1,7 @@
 'use client';
 
 import { IconSearch } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,10 +48,7 @@ function ExperimentChoices({
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
   });
   const denied = isAccessRefusal(query.error);
-  useEffect(() => {
-    if (denied) onDenied();
-  }, [denied, onDenied]);
-  if (denied) return <DesignUnavailable />;
+  if (denied) return <DesignUnavailable onDenied={onDenied} />;
   const page = query.data;
   const onPage = page?.experiments.some((row) => row.id === selectedId) ?? false;
   return (
@@ -162,10 +159,7 @@ function UnitChoices({
   const [offset, setOffset] = useState(0);
   const query = useDesignUnits(experimentId, offset, false, true);
   const denied = isAccessRefusal(query.error);
-  useEffect(() => {
-    if (denied) onDenied();
-  }, [denied, onDenied]);
-  if (denied) return <DesignUnavailable />;
+  if (denied) return <DesignUnavailable onDenied={onDenied} />;
   const page = query.data?.data;
   const onPage = page?.units.some((row) => row.id === selectedId) ?? false;
   return (

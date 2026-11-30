@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
-import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import {
   EVENT_SELECTION_LABELS,
   rateFitLabel,

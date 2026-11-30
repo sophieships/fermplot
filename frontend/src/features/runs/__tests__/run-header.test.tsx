@@ -4,7 +4,7 @@ import { RunHeader } from '@/features/runs/components/run-header';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { renderWithProviders } from './test-utils';
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));

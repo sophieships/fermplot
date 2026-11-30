@@ -1,7 +1,7 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { Label } from '@/components/ui/label';
+import type { Factor } from '@/lib/api/endpoints/experiment-design';
 import type {
   BlockSummary,
   FactorValueSummary,
@@ -12,13 +12,14 @@ import type {
   SummaryRunContext,
 } from '@/lib/api/endpoints/study-results';
 import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
+import { dynamic } from '@/lib/navigation';
 import {
   blockLabel,
   EXCLUSION_LABELS,
   exclusionEntries,
   SAMPLE_ROLE_LABELS,
 } from '@/lib/results-display';
-import type { ConditionKind, Factor } from '@/lib/validation/experiment-design.schema';
+import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import { designSelectClass } from '../lib/design-utils';
 import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import { OBJECTIVE_LABELS } from '../lib/response-drafts';
@@ -26,7 +27,6 @@ import { OBJECTIVE_LABELS } from '../lib/response-drafts';
 const ResultsSummaryPlot = dynamic(
   () => import('./results-summary-plot').then((module) => module.ResultsSummaryPlot),
   {
-    ssr: false,
     loading: () => (
       <p role="status" className="text-muted-foreground text-sm">
         Loading factor plot…

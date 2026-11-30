@@ -74,7 +74,7 @@ vi.mock('@/features/runs/lib/export', async (original) => ({
   ...(await original<typeof import('@/features/runs/lib/export')>()),
   downloadBlob: download,
 }));
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
 }));

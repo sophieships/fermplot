@@ -5,10 +5,10 @@ import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import { useUnassignedRuns } from '../hooks/use-binding-reads';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { runBindingLabel } from '../lib/binding-drafts';
@@ -32,13 +32,10 @@ export function BindingRunSelection({
   const query = useUnassignedRuns(submitted, offset, true);
   const denied = isAccessRefusal(query.error);
   useEffect(() => {
-    if (denied) onDenied();
-  }, [denied, onDenied]);
-  useEffect(() => {
     if (query.data && offset >= query.data.total && offset)
       setOffset(Math.max(0, Math.ceil(query.data.total / DESIGN_PAGE_SIZE) - 1) * DESIGN_PAGE_SIZE);
   }, [query.data, offset]);
-  if (denied) return <DesignUnavailable />;
+  if (denied) return <DesignUnavailable onDenied={onDenied} />;
   return (
     <section aria-label="Choose unassigned runs" className="space-y-3">
       <h3 className="text-sm font-medium">Choose unassigned runs</h3>
@@ -153,10 +150,7 @@ export function BindingUnitSelection({
   const [offset, setOffset] = useState(0);
   const query = useDesignUnits(experimentId, offset, false, true);
   const denied = isAccessRefusal(query.error);
-  useEffect(() => {
-    if (denied) onDenied();
-  }, [denied, onDenied]);
-  if (denied) return <DesignUnavailable />;
+  if (denied) return <DesignUnavailable onDenied={onDenied} />;
   return (
     <section aria-label="Choose existing planned unit" className="space-y-3">
       {selected && (

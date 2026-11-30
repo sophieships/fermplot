@@ -13,7 +13,9 @@ import test_changed  # noqa: E402
 REPORT_PUBLICATION = "tests/test_report_publication_api.py"
 
 
-def test_a_core_file_the_diff_selects_runs_whole_and_the_others_run_their_core_tests(monkeypatch):
+def test_a_core_file_the_diff_selects_runs_whole_and_the_others_run_their_core_tests(
+    monkeypatch, use_cached_selection_graphs
+):
     calls = []
     monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append(kwargs) or 0)
     monkeypatch.setattr(sys, "stdin", io.StringIO(f"backend/{REPORT_PUBLICATION}\n"))

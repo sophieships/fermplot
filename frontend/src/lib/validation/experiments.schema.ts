@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { components } from '@/lib/api/generated/openapi';
 import { DatetimeSchema, UuidSchema } from './common.schema';
 
 export const RevisionSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
@@ -49,19 +48,15 @@ export const ExperimentCreateSchema = z
     predecessor_id: UuidSchema.nullable(),
   })
   .strict();
-export type Experiment = components['schemas']['ExperimentRead'];
-export type ExperimentDetail = components['schemas']['ExperimentDetail'];
 export type ExperimentCreate = z.infer<typeof ExperimentCreateSchema>;
 export type ExperimentStatusFilter = z.infer<typeof ExperimentStatusFilterSchema>;
-
-export type ExperimentReceipt = components['schemas']['CommandReceiptRead'];
 
 export function isKnownExperimentStatus(status: string): boolean {
   return ExperimentStatusFilterSchema.safeParse(status).success;
 }
 
 export function isExperimentEditable(
-  experiment: Pick<Experiment, 'status' | 'editable'> | undefined
+  experiment: { status: string; editable: boolean } | undefined
 ): boolean {
   return (
     experiment?.editable === true &&

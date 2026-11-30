@@ -1,4 +1,8 @@
 import { beforeEach, vi } from 'vitest';
+import type { Router } from '@/lib/navigation';
+
+const actual = await vi.importActual<typeof import('@/lib/navigation')>('@/lib/navigation');
+export const { Link, dynamic } = actual;
 
 export const navigation = {
   pathname: '/',
@@ -8,7 +12,7 @@ export const navigation = {
   replace: vi.fn(),
 };
 
-const router = { push: navigation.push, replace: navigation.replace };
+const router: Router = { push: navigation.push, replace: navigation.replace };
 let parsed = { search: '', params: new URLSearchParams() };
 
 export const useRouter = () => router;
