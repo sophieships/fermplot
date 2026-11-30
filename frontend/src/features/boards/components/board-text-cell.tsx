@@ -16,7 +16,6 @@ import {
   narrativeBlocks,
   narrativeTitle,
 } from '@/features/artifacts/lib/artifact-drafts';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { textareaClass } from '@/lib/textarea-class';
 import { cn } from '@/lib/utils';
