@@ -2,14 +2,15 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
-import { principalFixture } from '@/__tests__/fixtures/principal';
-import { navigation } from '@/__tests__/navigation-mock';
 import {
   artifactRead,
   page,
   versionedDetail,
   versionRead,
-} from '@/features/artifacts/__tests__/artifact-test-fixtures';
+} from '@/__tests__/fixtures/artifact-test-fixtures';
+import { principalFixture } from '@/__tests__/fixtures/principal';
+import { navigation } from '@/__tests__/navigation-mock';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -81,19 +82,7 @@ function overlay(artifactId: string, runs: string[], metricIds: string[] | null)
 }
 
 function metricItem(id: string, code: string) {
-  return {
-    id,
-    code,
-    display_name: code,
-    measurement_category: null,
-    default_unit_id: null,
-    quantity_kind: null,
-    species: null,
-    is_timeseries: true,
-    is_active: true,
-    is_reviewed: true,
-    updated_at: '2026-09-01T00:00:00Z',
-  };
+  return metricFixture(code, code, { id, updated_at: '2026-09-01T00:00:00Z' });
 }
 
 function signedIn(current: Principal | null, isLoading = false): void {

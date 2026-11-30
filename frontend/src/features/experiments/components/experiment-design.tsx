@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { Experiment } from '@/lib/validation/experiments.schema';
+import { type Experiment, isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designReadOnlyReason } from '../lib/design-utils';
 import { uploadDestinationHref } from '../lib/experiment-utils';
@@ -83,7 +83,8 @@ export function ExperimentDesign({
   const capabilities = useSessionCapabilities();
   const canEdit = capabilities.can('experiments.design.write');
   const canBind = capabilities.can('experiments.bind');
-  const canUpload = experiment.editable && capabilities.can('experiments.upload_destination');
+  const canUpload =
+    isExperimentEditable(experiment) && capabilities.can('experiments.upload_destination');
   return (
     <DesignContent
       key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}:${capabilities.retains('experiments.design.write')}:${capabilities.retains('experiments.bind')}`}

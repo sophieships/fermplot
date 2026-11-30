@@ -1,11 +1,11 @@
 import type { RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { baseSeries, GAP_SPAN_ALPHA, gapAwareSeries, isLogDrawable } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { acquisitionNameSuffixes, withSuffix } from '@/lib/series-identity';
 import { formatMetricLabel, metricNameWithoutUnit } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { SampleRead } from '@/lib/validation/samples.schema';
 import {
   ASSAY_GOOD_MARKER_PX,
   censoredAssaySeries,

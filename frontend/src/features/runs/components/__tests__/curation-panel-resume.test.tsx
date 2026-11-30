@@ -3,16 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { curationActionFixture } from '@/lib/api/endpoints/__tests__/curation-fixtures';
 import {
   ingestionJob,
   ingestionResult,
   ingestionSummary,
 } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
-import { curationAPI } from '@/lib/api/endpoints/curation';
+import { type CurationAction, curationAPI } from '@/lib/api/endpoints/curation';
 import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
-import type { CurationAction } from '@/lib/validation/curation.schema';
 import { CurationPanel } from '../curation-panel';
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -54,18 +54,8 @@ function mountWithOpenReversal() {
     total: 1,
     limit: 50,
     offset: 0,
-    actions: [
-      {
-        id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-        action_type: 'remap_metric',
-        status: 'applied',
-        replay_outcomes: [],
-        actor: 'curator',
-        affected_count: 1,
-        created_at: '2026-05-10T00:00:00Z',
-      },
-    ],
-  } as never);
+    actions: [action('dddddddd-dddd-dddd-dddd-dddddddddddd', 'remap_metric', [])],
+  });
   vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
   vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({
     run_id: RUN_ID,
@@ -157,15 +147,12 @@ function action(
   actionType: CurationAction['action_type'],
   replayOutcomes: ReplayOutcome[]
 ): CurationAction {
-  return {
+  return curationActionFixture(RUN_ID, {
     id,
     action_type: actionType,
-    status: 'applied',
     replay_outcomes: replayOutcomes,
-    actor: 'curator',
-    affected_count: 1,
-    created_at: '2026-05-10T00:00:00Z',
-  };
+    reason: null,
+  });
 }
 
 it('marks an applied action that a reprocess orphaned on one of its sources and lets it be reversed', async () => {
@@ -178,7 +165,7 @@ it('marks an applied action that a reprocess orphaned on one of its sources and 
       action('dddddddd-dddd-dddd-dddd-dddddddddddd', 'mark_suspect', [replayed]),
       action('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'edit_value', [replayed, orphaned]),
     ],
-  } as never);
+  });
   vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
   vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
   renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
@@ -192,6 +179,38 @@ it('marks an applied action that a reprocess orphaned on one of its sources and 
   expect(within(orphanedRow).getByText('Orphaned')).toBeInTheDocument();
   expect(within(orphanedRow).getByRole('button', { name: 'Reverse Edit value' })).toBeEnabled();
 });
+
+it.each(['needs_review', 'completed', 'constructor'])(
+  'shows unfamiliar curation status %s and replay outcomes without offering reversal',
+  async (status) => {
+    vi.mocked(curationAPI.listRunActions).mockResolvedValue({
+      run_id: RUN_ID,
+      total: 1,
+      limit: 50,
+      offset: 0,
+      actions: [
+        {
+          ...action('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'mark_suspect', [
+            {
+              data_source_id: SOURCE_A,
+              outcome: 'deferred' as ReplayOutcome['outcome'],
+              orphan_reason: null,
+            },
+          ]),
+          status: status as CurationAction['status'],
+        },
+      ],
+    });
+    vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
+    vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
+    renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
+
+    const row = await screen.findByRole('row', { name: /Mark suspect/ });
+    expect(within(row).getByText('Unknown status')).toHaveClass('bg-status-neutral-bg');
+    expect(within(row).getByText('Unknown replay outcome')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /Reverse/ })).not.toBeInTheDocument();
+  }
+);
 
 it('stops reading reversal status after ten failed reads, keeps reversing locked, and retries on request', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });

@@ -2,14 +2,6 @@
 
 import dynamic from 'next/dynamic';
 import { Label } from '@/components/ui/label';
-import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
-import {
-  blockLabel,
-  EXCLUSION_LABELS,
-  exclusionEntries,
-  SAMPLE_ROLE_LABELS,
-} from '@/lib/results-display';
-import type { ConditionKind, Factor } from '@/lib/validation/experiment-design.schema';
 import type {
   BlockSummary,
   FactorValueSummary,
@@ -18,7 +10,15 @@ import type {
   RunStatistics,
   SummaryOptions,
   SummaryRunContext,
-} from '@/lib/validation/study-summary.schema';
+} from '@/lib/api/endpoints/study-results';
+import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
+import {
+  blockLabel,
+  EXCLUSION_LABELS,
+  exclusionEntries,
+  SAMPLE_ROLE_LABELS,
+} from '@/lib/results-display';
+import type { ConditionKind, Factor } from '@/lib/validation/experiment-design.schema';
 import { designSelectClass } from '../lib/design-utils';
 import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import { OBJECTIVE_LABELS } from '../lib/response-drafts';
@@ -101,7 +101,11 @@ function BlockPanel({ block, unit }: { block: BlockSummary; unit: string | null 
       <Statistics statistics={block.statistics} unit={unit} />
       {block.roles.map((role) => (
         <div key={role.sample_role} className="border-t pt-2">
-          <p className="text-xs font-medium">{SAMPLE_ROLE_LABELS[role.sample_role]}</p>
+          <p className="text-xs font-medium">
+            {Object.hasOwn(SAMPLE_ROLE_LABELS, role.sample_role)
+              ? SAMPLE_ROLE_LABELS[role.sample_role]
+              : 'Unknown role'}
+          </p>
           <Statistics statistics={role.statistics} unit={unit} />
         </div>
       ))}
@@ -132,7 +136,11 @@ function FactorGroup({ group, unit }: { group: FactorValueSummary; unit: string 
       <Statistics statistics={group.statistics} unit={unit} />
       {group.roles.map((role) => (
         <div key={role.sample_role} className="border-t pt-2">
-          <p className="text-xs font-medium">{SAMPLE_ROLE_LABELS[role.sample_role]}</p>
+          <p className="text-xs font-medium">
+            {Object.hasOwn(SAMPLE_ROLE_LABELS, role.sample_role)
+              ? SAMPLE_ROLE_LABELS[role.sample_role]
+              : 'Unknown role'}
+          </p>
           <Statistics statistics={role.statistics} unit={unit} />
         </div>
       ))}
@@ -199,8 +207,12 @@ function MemberTable({
                   </span>
                   {run && (
                     <span className="text-muted-foreground block text-xs">
-                      {run.sample_role ? SAMPLE_ROLE_LABELS[run.sample_role] : 'No planned unit'} ·{' '}
-                      {blockLabel(run.block_label)}
+                      {run.sample_role
+                        ? Object.hasOwn(SAMPLE_ROLE_LABELS, run.sample_role)
+                          ? SAMPLE_ROLE_LABELS[run.sample_role]
+                          : 'Unknown role'
+                        : 'No planned unit'}{' '}
+                      · {blockLabel(run.block_label)}
                       {run.replicate_group ? ` · ${run.replicate_group}` : ''}
                     </span>
                   )}
@@ -254,7 +266,9 @@ function ResponsePanel({
           )}
         </h3>
         <p className="text-muted-foreground text-sm">
-          {OBJECTIVE_LABELS[objective.objective]}
+          {Object.hasOwn(OBJECTIVE_LABELS, objective.objective)
+            ? OBJECTIVE_LABELS[objective.objective]
+            : 'Unknown objective'}
           {objective.objective === 'target' && objective.target_value
             ? ` ${objective.target_value}`
             : ''}

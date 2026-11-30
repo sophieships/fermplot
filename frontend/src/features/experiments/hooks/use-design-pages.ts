@@ -47,7 +47,7 @@ export function useDesignCatalog(enabled: boolean) {
     retry: retryUnlessRefused,
   });
 }
-export type ConditionMatrix = { assignments: Condition[] };
+export type ConditionMatrix = { assignments: Condition[]; factors: FactorPage['factors'] };
 export async function readConditionMatrix(
   id: string,
   unitId: string,
@@ -77,7 +77,7 @@ export async function readConditionMatrix(
       assignments.push(...page.data.assignments);
     }
   }
-  return { data: { assignments }, etag: factors.etag };
+  return { data: { assignments, factors: factors.data.factors }, etag: factors.etag };
 }
 export function useConditionMatrix(
   id: string,

@@ -16,6 +16,7 @@ import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '@/features/experiments/lib/d
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
+import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { unitEligibility } from '../lib/upload-destination';
 
 export interface DestinationSelection {
@@ -96,7 +97,7 @@ function ExperimentChoices({
       ) : (
         <ul className={LIST_CLASS} aria-label="Experiments">
           {page.experiments.map((experiment) => {
-            const open = experiment.editable;
+            const open = isExperimentEditable(experiment);
             return (
               <li key={experiment.id}>
                 <label className={ROW_CLASS}>

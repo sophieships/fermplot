@@ -12,7 +12,6 @@ import { resolutionWithDefaults } from './ingestions';
 
 type Schemas = components['schemas'];
 
-export type UploadLimits = Schemas['UploadLimits'];
 export type FileUploadAcceptedResponse = Schemas['FileUploadAcceptedResponse'];
 export type FileUploadResponse = Schemas['FileUploadResponse'];
 export type UploadDestinationAccepted = Schemas['UploadDestinationAccepted'];

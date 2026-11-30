@@ -12,6 +12,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import type {
+  PreparedCell,
+  PreparedFactorColumn,
+  PreparedResponse,
+  PreparedRun,
+  PreparedStudy,
+} from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
 import {
   blockLabel,
@@ -23,16 +31,7 @@ import {
 } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import type { ReferenceRun } from '@/lib/validation/experiment-actions.schema';
-import type { ResponseDefinition } from '@/lib/validation/experiment-responses.schema';
-import type {
-  MatrixSort,
-  MatrixValueFilter,
-  PreparedCell,
-  PreparedFactorColumn,
-  PreparedResponse,
-  PreparedRun,
-  PreparedStudy,
-} from '@/lib/validation/prepared-study.schema';
+import type { MatrixSort, MatrixValueFilter } from '@/lib/validation/prepared-study.schema';
 import {
   MATRIX_MAX_COLUMNS,
   MATRIX_MAX_PAGE_SIZE,
@@ -66,7 +65,9 @@ function MatrixCell({
         <span className="font-mono tabular-nums">{display.text}</span>
         {cell.freshness !== 'current' && (
           <Badge variant="outline" title={freshness}>
-            {FRESHNESS_LABELS[cell.freshness]}
+            {Object.hasOwn(FRESHNESS_LABELS, cell.freshness)
+              ? FRESHNESS_LABELS[cell.freshness]
+              : 'Unknown freshness'}
           </Badge>
         )}
         {cell.latest_job && cell.latest_job.state !== 'succeeded' && (
@@ -132,21 +133,25 @@ function RunHeading({ row }: { row: PreparedRun }) {
   const context =
     row.membership === 'reference'
       ? `Reference${row.reference_label ? ` · ${row.reference_label}` : ''}${row.reference_removed_at ? ' · removed' : ''}`
-      : unit
-        ? [
-            unit.sample_role !== 'treatment' || unit.block_label
-              ? SAMPLE_ROLE_LABELS[unit.sample_role]
-              : null,
-            unit.block_label,
-            unit.replicate_group
-              ? `${unit.replicate_group} · ${unit.replicate_kind} replicate`
-              : unit.replicate_kind !== 'unspecified'
-                ? `${unit.replicate_kind} replicate`
+      : row.membership !== 'home'
+        ? 'Unknown membership'
+        : unit
+          ? [
+              unit.sample_role !== 'treatment' || unit.block_label
+                ? Object.hasOwn(SAMPLE_ROLE_LABELS, unit.sample_role)
+                  ? SAMPLE_ROLE_LABELS[unit.sample_role]
+                  : 'Unknown role'
                 : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')
-        : 'No planned unit';
+              unit.block_label,
+              unit.replicate_group
+                ? `${unit.replicate_group} · ${unit.replicate_kind} replicate`
+                : unit.replicate_kind !== 'unspecified'
+                  ? `${unit.replicate_kind} replicate`
+                  : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : 'No planned unit';
   const subtitle = [context, row.archived ? 'archived' : null].filter(Boolean).join(' · ');
   return (
     <th scope="row" className="max-w-56 px-3 py-3 text-left align-top font-medium">
@@ -454,10 +459,18 @@ export function TotalsSummary({ study }: { study: PreparedStudy }) {
             <li
               key={`${group.membership}:${group.archived}:${group.sample_role ?? 'unplanned'}:${group.block_label ?? 'unblocked'}`}
             >
-              {group.membership === 'reference' ? 'Reference' : 'Experiment'}
+              {group.membership === 'reference'
+                ? 'Reference'
+                : group.membership === 'home'
+                  ? 'Experiment'
+                  : 'Unknown membership'}
               {group.archived ? ' · archived' : ''} ·{' '}
-              {group.sample_role ? SAMPLE_ROLE_LABELS[group.sample_role] : 'No planned unit'} ·{' '}
-              {blockLabel(group.block_label)}: {group.count}
+              {group.sample_role
+                ? Object.hasOwn(SAMPLE_ROLE_LABELS, group.sample_role)
+                  ? SAMPLE_ROLE_LABELS[group.sample_role]
+                  : 'Unknown role'
+                : 'No planned unit'}{' '}
+              · {blockLabel(group.block_label)}: {group.count}
             </li>
           ))}
         </ul>
@@ -698,7 +711,11 @@ export function MatrixTable({
                 )}
                 <RunHeading row={row} />
                 <td className="px-3 py-3 align-top">
-                  {row.unit ? SAMPLE_ROLE_LABELS[row.unit.sample_role] : '—'}
+                  {row.unit
+                    ? Object.hasOwn(SAMPLE_ROLE_LABELS, row.unit.sample_role)
+                      ? SAMPLE_ROLE_LABELS[row.unit.sample_role]
+                      : 'Unknown role'
+                    : '—'}
                 </td>
                 <td className="px-3 py-3 align-top">{row.unit?.block_label ?? '—'}</td>
                 {(study.factor_columns ?? []).map((column) => {

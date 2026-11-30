@@ -4,16 +4,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import {
+  experimentResponsesAPI,
+  type ResponseDefinition,
+  type ResponsePage,
+} from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
-import type {
-  ResponseBatch,
-  ResponseDefinition,
-  ResponsePage,
-  ScientificSpecV1,
+import {
+  AnalysisScaleSchema,
+  type ResponseBatch,
+  ResponseObjectiveSchema,
+  ScientificSpecV1Schema,
 } from '@/lib/validation/experiment-responses.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -40,24 +44,47 @@ import {
 import { ResponseDefinitionDetails } from './response-definition-details';
 import { ResponseEditor } from './response-editor';
 
-function windowSummary(spec: ScientificSpecV1): string {
+function windowSummary(spec: ResponseDefinition['active_spec']['spec']): string {
   const window = spec.selection.window;
-  if (window.kind === 'all') return 'every observation';
-  if (window.kind === 'interval') return `${window.start_hours}–${window.end_hours} h`;
-  if (window.kind === 'phase')
-    return window.phase.policy === 'unique_phase_type:v1'
-      ? `phase ${window.phase.phase_type}`
-      : `phase bound in ${countLabel(window.phase.bindings.length, 'run')}`;
-  return window.event.policy === 'unique_event_type:v1'
-    ? `event ${window.event.event_type}`
-    : `event bound in ${countLabel(window.event.bindings.length, 'run')}`;
+  switch (window.kind) {
+    case 'all':
+      return 'every observation';
+    case 'interval':
+      return `${window.start_hours}–${window.end_hours} h`;
+    case 'phase':
+      if (window.phase.policy === 'unique_phase_type:v1') return `phase ${window.phase.phase_type}`;
+      if (window.phase.policy === 'explicit_per_run:v1')
+        return `phase bound in ${countLabel(window.phase.bindings.length, 'run')}`;
+      return 'unknown phase selector';
+    case 'event':
+      if (window.event.policy === 'unique_event_type:v1') return `event ${window.event.event_type}`;
+      if (window.event.policy === 'explicit_per_run:v1')
+        return `event bound in ${countLabel(window.event.bindings.length, 'run')}`;
+      return 'unknown event selector';
+    default:
+      return 'unknown window';
+  }
 }
 
 function objectiveSummary(row: ResponseDefinition): string {
+  if (!Object.hasOwn(OBJECTIVE_LABELS, row.objective)) return 'Unknown objective';
   const label = OBJECTIVE_LABELS[row.objective];
   if (row.objective === 'target') return `${label} ${row.target_value}`;
   if (row.objective === 'within_range') return `${label} ${row.range_low} to ${row.range_high}`;
   return label;
+}
+
+function supportsResponseEditing(row: ResponseDefinition): boolean {
+  if (
+    !ResponseObjectiveSchema.safeParse(row.objective).success ||
+    !AnalysisScaleSchema.safeParse(row.analysis_scale).success
+  )
+    return false;
+  const parsed = ScientificSpecV1Schema.safeParse(row.active_spec.spec);
+  return (
+    parsed.success ||
+    parsed.error.issues.every((issue) => issue.path.join('.') === 'calculation.parameters.fit')
+  );
 }
 
 function ResponseTable({
@@ -79,7 +106,7 @@ function ResponseTable({
       ? `${metric.display_name}${metric.is_active === false ? ' (inactive)' : ''}`
       : 'Metric unavailable';
   };
-  const unitLabel = (spec: ScientificSpecV1) =>
+  const unitLabel = (spec: ResponseDefinition['active_spec']['spec']) =>
     spec.output.dimensionless
       ? 'dimensionless'
       : (units.find((unit) => unit.id === spec.output.unit_id)?.symbol ?? 'unit unavailable');
@@ -120,8 +147,11 @@ function ResponseTable({
               </th>
               <td className="px-3 py-3">{objectiveSummary(row)}</td>
               <td className="max-w-80 px-3 py-3 break-words">
-                {METHOD_LABELS[row.active_spec.method]} of {metricName(row.active_spec.metric_id)},{' '}
-                {windowSummary(row.active_spec.spec)}, in {unitLabel(row.active_spec.spec)}
+                {Object.hasOwn(METHOD_LABELS, row.active_spec.method)
+                  ? METHOD_LABELS[row.active_spec.method]
+                  : 'Unknown method'}{' '}
+                of {metricName(row.active_spec.metric_id)}, {windowSummary(row.active_spec.spec)},
+                in {unitLabel(row.active_spec.spec)}
                 <span className="text-muted-foreground ml-2 text-xs">
                   Version {row.active_spec.version}
                 </span>
@@ -137,7 +167,7 @@ function ResponseTable({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={Boolean(row.retired_at)}
+                    disabled={Boolean(row.retired_at) || !supportsResponseEditing(row)}
                     aria-label={`Edit response ${row.label}`}
                     onClick={() => onEdit(row)}
                   >
@@ -211,6 +241,7 @@ function ResponsesPanel({
   const activeRows = activeQuery.data?.data.responses ?? [];
   const activeCount = activeQuery.data?.data.total;
   const catalogReady = Boolean(catalog.data && activeQuery.data && !activeQuery.error);
+  const canEditActive = activeRows.every(supportsResponseEditing);
   const locked = editing || Boolean(command.pending);
   function begin(rows: ResponseDraft[]) {
     if (!snapshot) return;
@@ -292,7 +323,7 @@ function ResponsesPanel({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!activeRows.length || !catalogReady}
+                    disabled={!activeRows.length || !catalogReady || !canEditActive}
                     onClick={() => begin(activeRows.map((row) => responseDraft(row)))}
                   >
                     Edit all active
@@ -300,7 +331,10 @@ function ResponsesPanel({
                   <Button
                     size="sm"
                     disabled={
-                      activeCount === undefined || activeCount >= RESPONSE_CAPACITY || !catalogReady
+                      activeCount === undefined ||
+                      activeCount >= RESPONSE_CAPACITY ||
+                      !catalogReady ||
+                      !canEditActive
                     }
                     onClick={() =>
                       begin([

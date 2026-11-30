@@ -14,11 +14,7 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
-import type {
-  CompletionSnapshotDetail,
-  ExperimentExport,
-} from '@/lib/validation/experiment-actions.schema';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
+import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
 import { CompletionEvidence } from '../components/experiment-completions';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
@@ -97,7 +93,7 @@ const experiment: ExperimentDetail = experimentFixture({
   planned_unit_count: 1,
   bound_unit_count: 1,
 });
-const unit: PlannedUnit = {
+const unit = {
   id,
   current_run_id: null,
   label: 'Feed slot',
@@ -110,7 +106,7 @@ const unit: PlannedUnit = {
   placement: null,
   note: null,
   retired_at: null,
-};
+} satisfies CompletionSnapshotDetail['context']['design_units'][number];
 const run: RunListItem = {
   timezone: null,
   origin_ts_utc: null,
@@ -284,6 +280,29 @@ it('classifies a legacy archive with the status it restores to', async () => {
     reason: 'Archive reviewed',
     target_status: 'archived',
     archived_from_status: 'completed',
+  });
+});
+it('offers an explicit restore state when the archive source state is unknown', async () => {
+  renderWithProviders(
+    <ExperimentLifecycle
+      experiment={experimentFixture({
+        status: 'archived',
+        editable: false,
+        archived_from_status: 'paused' as ExperimentDetail['archived_from_status'],
+      })}
+    />
+  );
+  const user = await chooseLifecycle('Restore experiment');
+  expect(screen.getByText('The prior state is unknown.')).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Restore as'), 'planned');
+  await user.type(screen.getByLabelText('Reason'), 'Revisit study');
+  await user.click(screen.getByRole('button', { name: 'Restore experiment' }));
+
+  await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(experimentActionsAPI.transition).mock.calls[0][1]).toEqual({
+    action: 'restore',
+    reason: 'Revisit study',
+    restore_as: 'planned',
   });
 });
 it('names every refused reason and resubmits only after an explicit acknowledgement', async () => {
@@ -525,7 +544,7 @@ it('loads all chosen units in bounded pages without accepting a mixed-revision s
   ]);
 });
 it('exports an explicit historical source and exposes bounded selection metadata', async () => {
-  const manifest: ExperimentExport = {
+  const manifest: Awaited<ReturnType<typeof experimentActionsAPI.export>> = {
     schema_version: 1,
     representation: 'experiment_design',
     source: {

@@ -1,4 +1,5 @@
-import { MatrixControlsSchema, type PreparedStudy } from '@/lib/validation/prepared-study.schema';
+import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
+import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
 import { type ArtifactDraft, emptyDraft, type ResponseTableDraft } from './artifact-drafts';
 
 /** What a view is about to save, in the words the view itself uses. */
@@ -21,6 +22,11 @@ export interface ResultsSelection {
   experimentId: string;
   matrix: PreparedStudy;
   title: string;
+}
+
+/** False when the page's controls hold a value that a saved definition cannot express. */
+export function canSaveResultsSelection(matrix: PreparedStudy): boolean {
+  return MatrixControlsSchema.safeParse(matrix.selection).success;
 }
 
 /** The exact prepared page on screen as a saved response-table definition. */

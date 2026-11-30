@@ -1,19 +1,18 @@
 'use client';
 
-import { countLabel } from '@/lib/count-label';
-import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
-import { blockLabel } from '@/lib/results-display';
 import type {
-  EffectsExclusion,
   EffectsFit,
   EffectsRefusal,
   EffectsRefusalReason,
   ResponseEffects,
   StudyEffectsRead,
   WithheldReason,
-} from '@/lib/validation/study-effects.schema';
+} from '@/lib/api/endpoints/study-results';
+import { countLabel } from '@/lib/count-label';
+import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { blockLabel } from '@/lib/results-display';
 
-const EXCLUSION_WORDS: Record<EffectsExclusion, string> = {
+const EXCLUSION_WORDS = {
   reference: 'reference',
   archived: 'archived',
   unplanned: 'unplanned',
@@ -27,6 +26,11 @@ const EXCLUSION_WORDS: Record<EffectsExclusion, string> = {
 const WITHHELD_TEXT: Record<WithheldReason, string> = {
   responses_not_current: 'Some values are not current.',
   no_current_values: 'No values yet.',
+};
+
+const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
+  log: 'Log scale',
+  raw: 'Raw scale',
 };
 
 const termLabel = (factors: readonly string[]) => (factors.length ? factors.join(' × ') : 'Block');
@@ -182,10 +186,50 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
   );
 }
 
+function ResponseOutcome({ response }: { response: ResponseEffects }) {
+  switch (response.outcome) {
+    case 'fitted':
+      if (response.fit && (response.fit.scale === 'log' || response.fit.scale === 'raw')) {
+        return (
+          <>
+            <TermsTable fit={response.fit} label={response.label} />
+            <EffectsTable
+              fit={response.fit}
+              label={response.label}
+              unit={response.output_unit?.symbol}
+            />
+            <FitDetail fit={response.fit} />
+          </>
+        );
+      }
+      return <p className="text-sm">Effect estimates unavailable.</p>;
+    case 'refused': {
+      const refusal = response.refusal;
+      return (
+        <p className="text-sm">
+          {refusal && Object.hasOwn(REFUSAL_TEXT, refusal.reason)
+            ? REFUSAL_TEXT[refusal.reason](refusal, refusal.unit_name ?? NO_VALUE)
+            : 'The fit was refused.'}
+        </p>
+      );
+    }
+    case 'withheld':
+      return (
+        <p className="text-sm">
+          {response.withheld && Object.hasOwn(WITHHELD_TEXT, response.withheld)
+            ? WITHHELD_TEXT[response.withheld]
+            : 'Effect estimates withheld.'}
+        </p>
+      );
+    default:
+      return <p className="text-sm">Effect estimates unavailable.</p>;
+  }
+}
+
 function ResponsePanel({ response }: { response: ResponseEffects }) {
-  const exclusions = (Object.keys(EXCLUSION_WORDS) as EffectsExclusion[])
-    .filter((reason) => response.exclusions[reason])
-    .map((reason) => `${response.exclusions[reason]} ${EXCLUSION_WORDS[reason]}`);
+  const exclusions = Object.entries(EXCLUSION_WORDS)
+    .filter(([reason]) => response.exclusions[reason])
+    .map(([reason, label]) => `${response.exclusions[reason]} ${label}`);
   return (
     <section
       aria-label={`Effects of ${response.label}`}
@@ -196,7 +240,9 @@ function ResponsePanel({ response }: { response: ResponseEffects }) {
           {response.label}
         </h3>
         <p className="text-muted-foreground text-sm">
-          {response.scale === 'log' ? 'Log scale' : 'Raw scale'}
+          {Object.hasOwn(SCALE_LABELS, response.scale)
+            ? SCALE_LABELS[response.scale]
+            : 'Unknown scale'}
         </p>
       </header>
       {exclusions.length > 0 && (
@@ -204,28 +250,7 @@ function ResponsePanel({ response }: { response: ResponseEffects }) {
           Runs not in the model: {exclusions.join(', ')}
         </p>
       )}
-      {response.outcome === 'fitted' && (
-        <>
-          <TermsTable fit={response.fit} label={response.label} />
-          <EffectsTable
-            fit={response.fit}
-            label={response.label}
-            unit={response.output_unit?.symbol}
-          />
-          <FitDetail fit={response.fit} />
-        </>
-      )}
-      {response.outcome === 'refused' && (
-        <p className="text-sm">
-          {REFUSAL_TEXT[response.refusal.reason](
-            response.refusal,
-            response.refusal.unit_name ?? NO_VALUE
-          )}
-        </p>
-      )}
-      {response.outcome === 'withheld' && (
-        <p className="text-sm">{WITHHELD_TEXT[response.withheld]}</p>
-      )}
+      <ResponseOutcome response={response} />
     </section>
   );
 }

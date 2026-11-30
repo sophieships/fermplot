@@ -1,86 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AccessRequestStatusFilterSchema } from '../access-request.schema';
-import { AnalysisRunReadSchema } from '../analysis.schema';
 import {
-  ArtifactFreshnessSchema,
-  ArtifactReadSchema,
-  ArtifactReceiptSchema,
-  ArtifactRequestReadSchema,
   OpenArtifactRequestStateSchema,
   TerminalArtifactRequestStateSchema,
 } from '../artifacts.schema';
-import { BoardDetailSchema, BoardReadSchema } from '../boards.schema';
-import { CurationActionSchema, CurationMutationResponseSchema } from '../curation.schema';
-import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import {
   OpenResponseJobStateSchema,
-  ResponseFailureCodeSchema,
-  ResponseJobStateSchema,
   TerminalResponseJobStateSchema,
 } from '../experiment-responses.schema';
-import {
-  ExperimentDetailSchema,
-  ExperimentStatusFilterSchema,
-  LegacyTargetStatusSchema,
-} from '../experiments.schema';
+import { ExperimentStatusFilterSchema, LegacyTargetStatusSchema } from '../experiments.schema';
 import {
   IngestionJobStatusSchema,
   OpenIngestionJobStatusSchema,
   TerminalIngestionJobStatusSchema,
 } from '../ingestion-status.schema';
-import { MappingConfirmationStateSchema, MetricMappingSchema } from '../metric-mappings.schema';
+import { MappingConfirmationStateSchema } from '../metric-mappings.schema';
 import {
   OpenPreparedRefreshStatusSchema,
   PreparedCellSchema,
   TerminalPreparedRefreshStatusSchema,
 } from '../prepared-study.schema';
-import { ReportPublicationDetailSchema } from '../reports.schema';
-import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
 import { RunSortFieldSchema, RunStatusSchema, RunUpdateSchema } from '../runs.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
 
 const field = (schema: string, property: string): SnapshotLocation => ({ schema, property });
-const source = ['publication', 'source_status'];
 
 const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
   ['run PATCH status', fieldSchema(RunUpdateSchema, 'status'), field('RunUpdate', 'status')],
-  [
-    'analysis run status',
-    fieldSchema(AnalysisRunReadSchema, 'status'),
-    field('AnalysisRunRead', 'status'),
-  ],
   ['run sort field', RunSortFieldSchema, { path: '/api/runs', method: 'get', parameter: 'sort' }],
   ['run status filter', RunStatusSchema, { path: '/api/runs', method: 'get', parameter: 'status' }],
   [
     'run facets status filter',
     RunStatusSchema,
     { path: '/api/runs/facets', method: 'get', parameter: 'status' },
-  ],
-  [
-    'reference run status',
-    fieldSchema(ReferenceRunPageSchema, 'references', 'run_status'),
-    field('ReferenceRunRead', 'run_status'),
-  ],
-  [
-    'response input run status',
-    fieldSchema(ResponseInputRunPageSchema, 'runs', 'status'),
-    field('ResponseInputRun', 'status'),
-  ],
-  [
-    'study status',
-    fieldSchema(ExperimentDetailSchema, 'status'),
-    field('ExperimentDetail', 'status'),
-  ],
-  [
-    'study predecessor status',
-    fieldSchema(ExperimentDetailSchema, 'predecessor', 'status'),
-    field('ExperimentPredecessor', 'status'),
-  ],
-  [
-    'study archived-from status',
-    fieldSchema(ExperimentDetailSchema, 'archived_from_status'),
-    field('ExperimentDetail', 'archived_from_status'),
   ],
   [
     'study status filter',
@@ -91,38 +44,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'study legacy target status',
     LegacyTargetStatusSchema,
     field('ClassifyLegacyExperiment', 'target_status'),
-  ],
-  [
-    'publication source state',
-    fieldSchema(ReportPublicationDetailSchema, ...source, 'source_state'),
-    field('PublicationSourceStatus', 'source_state'),
-  ],
-  [
-    'publication definition state',
-    fieldSchema(ReportPublicationDetailSchema, ...source, 'definition_state'),
-    field('PublicationSourceStatus', 'definition_state'),
-  ],
-  [
-    'publication evidence state',
-    fieldSchema(ReportPublicationDetailSchema, ...source, 'evidence_state'),
-    field('PublicationSourceStatus', 'evidence_state'),
-  ],
-  ['board state', fieldSchema(BoardReadSchema, 'state'), field('BoardRead', 'state')],
-  [
-    'board citation state',
-    fieldSchema(BoardDetailSchema, 'items', 'citations', 'state'),
-    field('BoardCitationRead', 'state'),
-  ],
-  ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
-  [
-    'response job state filter',
-    ResponseJobStateSchema,
-    { path: '/api/experiments/{experiment_id}/response-jobs', method: 'get', parameter: 'state' },
-  ],
-  [
-    'response job failure code',
-    ResponseFailureCodeSchema,
-    field('ResponseJobRead', 'failure_code'),
   ],
   [
     'prepared job state',
@@ -150,11 +71,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     { path: '/api/runs/{run_id}/metric-mappings', method: 'get', parameter: 'confirmation_state' },
   ],
   [
-    'metric mapping resolution method',
-    fieldSchema(MetricMappingSchema, 'resolution_method'),
-    field('MetricMappingRead', 'resolution_method'),
-  ],
-  [
     'prepared cell freshness',
     fieldSchema(PreparedCellSchema, 'freshness'),
     field('PreparedCell', 'freshness'),
@@ -163,57 +79,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'prepared cell freshness reasons',
     fieldSchema(PreparedCellSchema, 'freshness_reasons'),
     field('PreparedCell', 'freshness_reasons'),
-  ],
-  [
-    'curation action status',
-    fieldSchema(CurationActionSchema, 'status'),
-    field('CurationActionResponse', 'status'),
-  ],
-  [
-    'curation mutation status',
-    fieldSchema(CurationMutationResponseSchema, 'status'),
-    field('CurationMutationResponse', 'status'),
-  ],
-  [
-    'curation replay outcome',
-    fieldSchema(CurationActionSchema, 'replay_outcomes', 'outcome'),
-    field('CurationReplayOutcomeRead', 'outcome'),
-  ],
-  [
-    'curation orphan reason',
-    fieldSchema(CurationActionSchema, 'replay_outcomes', 'orphan_reason'),
-    field('CurationReplayOutcomeRead', 'orphan_reason'),
-  ],
-  ['artifact state', fieldSchema(ArtifactReadSchema, 'state'), field('ArtifactRead', 'state')],
-  [
-    'artifact save result kind',
-    fieldSchema(ArtifactReceiptSchema, 'result', 'kind'),
-    field('ArtifactResultRead', 'kind'),
-  ],
-  [
-    'artifact freshness filter',
-    fieldSchema(ArtifactFreshnessSchema, 'data_state'),
-    { path: '/api/artifacts', method: 'get', parameter: 'freshness' },
-  ],
-  [
-    'artifact request state',
-    fieldSchema(ArtifactRequestReadSchema, 'state'),
-    field('ArtifactRequestRead', 'state'),
-  ],
-  [
-    'artifact data state',
-    fieldSchema(ArtifactFreshnessSchema, 'data_state'),
-    field('ArtifactFreshness', 'data_state'),
-  ],
-  [
-    'artifact definition state',
-    fieldSchema(ArtifactFreshnessSchema, 'definition_state'),
-    field('ArtifactFreshness', 'definition_state'),
-  ],
-  [
-    'artifact render state',
-    fieldSchema(ArtifactFreshnessSchema, 'render_state'),
-    field('ArtifactFreshness', 'render_state'),
   ],
   [
     'ingestion list status filter',
@@ -241,12 +106,6 @@ const machines: [string, StateSet, StateSet, SnapshotLocation][] = [
     OpenPreparedRefreshStatusSchema,
     TerminalPreparedRefreshStatusSchema,
     field('PreparedRefresh', 'status'),
-  ],
-  [
-    'response job',
-    OpenResponseJobStateSchema,
-    TerminalResponseJobStateSchema,
-    field('ResponseJobRead', 'state'),
   ],
   [
     'prepared job',

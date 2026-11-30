@@ -2,18 +2,6 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
-import { navigation } from '@/__tests__/navigation-mock';
-import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { templatesAPI } from '@/lib/api/endpoints/boards';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
-import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
-import TemplatesView from '../templates-view';
 import {
   boardIds,
   boardReceipt,
@@ -22,7 +10,22 @@ import {
   runComparisonTemplate,
   studyResponseTemplate,
   templatePreview,
-} from './board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
+import { navigation } from '@/__tests__/navigation-mock';
+import { chooseOption } from '@/__tests__/select-option';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { templatesAPI } from '@/lib/api/endpoints/boards';
+import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import TemplatesView from '../templates-view';
 
 vi.mock(
   '@/lib/api/endpoints/boards',
@@ -113,18 +116,28 @@ beforeEach(() => {
     runAcquisitionPageFixture({ acquisitions: [] })
   );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
-  } as never);
+    metrics: [selectedMetricFixture({ id: METRIC })],
+    catalogue_epoch: '1',
+  });
   vi.mocked(metricsAPI.list).mockResolvedValue({
-    metrics: [{ id: METRIC, display_name: 'Titer' }],
-  } as never);
+    metrics: [metricFixture('titer', 'Titer', { id: METRIC })],
+    total: 1,
+  });
   vi.mocked(experimentsAPI.list).mockResolvedValue({
-    experiments: [{ id: EXPERIMENT, name: 'Titer study' }],
-  } as never);
+    experiments: [experimentFixture({ id: EXPERIMENT, name: 'Titer study' })],
+    total: 1,
+    limit: 50,
+    offset: 0,
+  });
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
-    data: { responses: [{ id: RESPONSE, label: 'Final titer' }] },
+    data: {
+      responses: [responseDefinition({ id: RESPONSE, label: 'Final titer' })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    },
     etag: '"experiment:1:1"',
-  } as never);
+  });
 });
 
 async function bind() {
@@ -133,6 +146,21 @@ async function bind() {
 }
 
 describe('starter template library', () => {
+  it('shows an unsupported slot without rendering an input for it', async () => {
+    const template = runComparisonTemplate();
+    Reflect.set(template.slots[0], 'slot_type', '__proto__');
+    Reflect.set(template, 'mode', 'constructor');
+    Reflect.set(template.items[0], 'kind', '__proto__');
+    list.mockResolvedValue({ schema_version: 1, templates: [template] });
+
+    await bind();
+
+    expect(screen.getAllByText('Unsupported binding slot')).toHaveLength(2);
+    expect(screen.getByText('Unknown mode')).toBeInTheDocument();
+    expect(screen.getByText(/Unknown artifact kind/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Fed-batch 12' })).toBeNull();
+  });
+
   it('holds a skeleton while the catalogue is in flight', () => {
     list.mockReturnValue(new Promise(() => undefined));
     const { container } = renderWithProviders(<TemplatesView />);
@@ -274,10 +302,13 @@ describe('binding, preview and instantiation', () => {
     preview.mockResolvedValue(templatePreview());
     vi.mocked(experimentsAPI.list).mockResolvedValue({
       experiments: [
-        { id: EXPERIMENT, name: 'Titer study' },
-        { id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' },
+        experimentFixture({ id: EXPERIMENT, name: 'Titer study' }),
+        experimentFixture({ id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' }),
       ],
-    } as never);
+      total: 2,
+      limit: 50,
+      offset: 0,
+    });
     await bind();
     const experiment = screen.getByRole('combobox', { name: /^Experiment/ });
     const response = screen.getByRole('combobox', { name: /^Response/ });

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeAssay, makeSample, runPhaseFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureDescriptor,
@@ -387,7 +388,9 @@ beforeEach(() => {
   vi.mocked(metricsAPI.get).mockImplementation(async (code) => {
     const metric = catalog.find((entry) => entry.code === code);
     if (!metric) throw new Error(`No metric ${code}`);
-    return metric as never;
+    return metricFixture(metric.code, metric.display_name, {
+      measurement_category: metric.measurement_category ?? null,
+    });
   });
 });
 

@@ -5,12 +5,12 @@ import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
 import { batchHref } from '@/lib/batch-href';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { humanizeCode } from '@/lib/status';
 import { IngestionJobStatusSchema } from '@/lib/validation/ingestion-status.schema';
-import type { SourceProfileReference } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { QueuedUpload } from '../hooks/use-upload-ingestion';
 

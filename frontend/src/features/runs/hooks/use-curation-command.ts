@@ -2,10 +2,12 @@
 
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
-import { curationAPI } from '@/lib/api/endpoints/curation';
+import {
+  type CurationAction,
+  type CurationJobReceipt,
+  curationAPI,
+} from '@/lib/api/endpoints/curation';
 import type {
-  CurationAction,
-  CurationJobReceipt,
   DeviationNoteRequest,
   EditValueRequest,
   MeasurementSelectionRequest,

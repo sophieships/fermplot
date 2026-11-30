@@ -13,6 +13,7 @@ import { parseProfileDocument } from './source-files';
 type Schemas = components['schemas'];
 
 export type SourceProfile = Schemas['SourceProfileRead'];
+export type SourceProfileReference = Schemas['SourceProfileReference'];
 export type SourceProfilePage = Schemas['SourceProfilePage'];
 export type SourceProfileRevision = Awaited<ReturnType<typeof sourceProfilesAPI.revision>>;
 export type SourceProfileReceipt = Schemas['SourceProfileReceiptRead'];

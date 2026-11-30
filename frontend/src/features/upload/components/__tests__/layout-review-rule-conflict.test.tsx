@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import {
   inspectionOf,
   previewOf,
@@ -163,12 +164,9 @@ beforeEach(() => {
   api.stage.mockResolvedValue(stagedReceipt(STAGED));
   answerProfileCommands(profiles);
   catalogue.metrics.mockResolvedValue({ metrics: [], total: 0 });
-  catalogue.metric.mockResolvedValue({
-    id: GLUCOSE.id,
-    code: 'glucose',
-    display_name: 'Glucose',
-    default_unit_id: GRAMS.id,
-  });
+  catalogue.metric.mockResolvedValue(
+    metricFixture(GLUCOSE.code, GLUCOSE.name, { id: GLUCOSE.id, default_unit_id: GRAMS.id })
+  );
   catalogue.units.mockResolvedValue(UNITS);
 });
 

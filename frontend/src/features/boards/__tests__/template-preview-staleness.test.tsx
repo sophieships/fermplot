@@ -2,19 +2,22 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { templatesAPI } from '@/lib/api/endpoints/boards';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import TemplatesView from '../templates-view';
 import {
   boardReceipt,
   completeBinding,
   runComparisonTemplate,
   templatePreview,
-} from './board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
+import { selectedMetricFixture } from '@/__tests__/fixtures/response';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
+import { navigation } from '@/__tests__/navigation-mock';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { templatesAPI } from '@/lib/api/endpoints/boards';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+import TemplatesView from '../templates-view';
 
 vi.mock(
   '@/lib/api/endpoints/boards',
@@ -86,11 +89,13 @@ beforeEach(() => {
     runAcquisitionPageFixture({ acquisitions: [] })
   );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
-  } as never);
+    metrics: [selectedMetricFixture({ id: METRIC })],
+    catalogue_epoch: '1',
+  });
   vi.mocked(metricsAPI.list).mockResolvedValue({
-    metrics: [{ id: METRIC, display_name: 'Titer' }],
-  } as never);
+    metrics: [metricFixture('titer', 'Titer', { id: METRIC })],
+    total: 1,
+  });
 });
 
 async function previewCompleteBinding() {
@@ -141,4 +146,21 @@ describe('a template preview follows the binding it was prepared from', () => {
     expect(preview.mock.calls[0][1]).toMatchObject({ title: 'Aeration study' });
     expect(instantiate.mock.calls[0][1]).toMatchObject({ title: 'Aeration study 2' });
   });
+});
+
+it('keeps template creation closed for an unfamiliar committed result kind', async () => {
+  const receipt = boardReceipt();
+  Reflect.set(receipt.result, 'kind', 'scheduled_board');
+  instantiate.mockResolvedValue(receipt);
+  renderWithProviders(<TemplatesView />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
+  await completeBinding();
+  await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
+
+  expect(
+    await screen.findByText('Board created. The board link is unavailable.')
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Create the board' })).toBeNull();
+  expect(instantiate).toHaveBeenCalledTimes(1);
+  expect(navigation.push).not.toHaveBeenCalled();
 });

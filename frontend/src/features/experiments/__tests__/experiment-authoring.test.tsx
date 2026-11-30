@@ -7,7 +7,7 @@ import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
 import { ExperimentAuthoring } from '../components/experiment-authoring';
 
 const auth = vi.hoisted(() => ({
@@ -51,14 +51,14 @@ const experiment: ExperimentDetail = experimentFixture({
   name: 'Feed study',
   experiment_type: 'optimization',
 });
-const receipt = {
+const receipt: ExperimentReceipt = {
   receipt_id: id,
-  operation: 'experiment.create' as const,
+  operation: 'experiment.create',
   idempotency_key: 'saved-key',
   status_code: 201,
   committed_at: experiment.created_at,
   result: {
-    kind: 'experiment' as const,
+    kind: 'experiment',
     id,
     record_revision: '1',
     context_revision: '1',
@@ -84,6 +84,43 @@ async function fillCreate() {
 }
 
 describe('Experiment metadata authoring', () => {
+  it('shows a saved confirmation and skips navigation for another create receipt kind', async () => {
+    vi.mocked(experimentsAPI.create).mockResolvedValueOnce({
+      ...receipt,
+      result: { ...receipt.result, kind: 'experiment_move' },
+    });
+    renderWithProviders(<ExperimentAuthoring />);
+    const user = await fillCreate();
+    const submit = screen.getByRole('button', { name: 'Create planned experiment' });
+    await user.click(submit);
+
+    expect(
+      await screen.findByText('Your change was saved. Open the experiment list to see the result.')
+    ).toBeInTheDocument();
+    expect(submit).toBeDisabled();
+    expect(experimentsAPI.get).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it('avoids loading another result after an edit returns a different receipt kind', async () => {
+    vi.mocked(experimentsAPI.update).mockResolvedValueOnce({
+      ...receipt,
+      operation: 'experiment.update',
+      result: { ...receipt.result, kind: 'experiment_move' },
+    });
+    renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
+    await user.type(screen.getByLabelText(/Name/), ' revised');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(
+      await screen.findByText('Your change was saved. Open the experiment list to see the result.')
+    ).toBeInTheDocument();
+    expect(experimentsAPI.get).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
   it('retries a lost response with the identical command before fetching detail', async () => {
     vi.mocked(experimentsAPI.create).mockRejectedValueOnce(new NetworkError('Response lost'));
     renderWithProviders(<ExperimentAuthoring />);
@@ -145,6 +182,36 @@ describe('Experiment metadata authoring', () => {
     expect(calls[0][2]).not.toBe(calls[1][2]);
   });
 
+  it.each(['__proto__', 'paused'])(
+    'cannot accept an unfamiliar refreshed metadata state %s',
+    async (status) => {
+      vi.mocked(experimentsAPI.update).mockRejectedValueOnce(
+        new APIError(412, 'Precondition failed')
+      );
+      vi.mocked(experimentsAPI.get).mockResolvedValueOnce({
+        ...experiment,
+        status: status as ExperimentDetail['status'],
+        editable: true,
+        record_revision: '2',
+      });
+      renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
+      await user.type(screen.getByLabelText(/Name/), ' revised');
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
+
+      expect(
+        await screen.findByText('Unknown experiment status. This experiment is read-only.')
+      ).toBeVisible();
+      const accept = screen.getByRole('button', { name: 'Use latest revision and keep my draft' });
+      expect(accept).toBeDisabled();
+      await user.click(accept);
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+      expect(experimentsAPI.update).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('shows read-only lifecycle reasons and hides authoring below scientist', () => {
     const view = renderWithProviders(
       <ExperimentAuthoring experiment={{ ...experiment, status: 'completed', editable: false }} />
@@ -153,6 +220,34 @@ describe('Experiment metadata authoring', () => {
     auth.role = 'viewer';
     view.rerender(<ExperimentAuthoring />);
     expect(screen.queryByRole('button', { name: 'New experiment' })).not.toBeInTheDocument();
+  });
+
+  it('shows a neutral read-only reason for a new lifecycle state', () => {
+    const status = 'paused' as ExperimentDetail['status'];
+    renderWithProviders(
+      <ExperimentAuthoring experiment={{ ...experiment, status, editable: false }} />
+    );
+
+    expect(screen.getByText('Experiment metadata is read-only.')).toBeInTheDocument();
+  });
+
+  it('preserves an existing experiment type the editor does not recognize', async () => {
+    vi.mocked(experimentsAPI.update).mockResolvedValueOnce(receipt);
+    renderWithProviders(
+      <ExperimentAuthoring experiment={{ ...experiment, experiment_type: 'adaptive' }} />
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
+    expect(screen.getByRole('option', { name: 'Unclassified (existing record)' })).toHaveProperty(
+      'selected',
+      true
+    );
+    await user.clear(screen.getByLabelText(/Name/));
+    await user.type(screen.getByLabelText(/Name/), 'Renamed study');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(experimentsAPI.update).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(experimentsAPI.update).mock.calls[0][1]).toEqual({ name: 'Renamed study' });
   });
 
   it('clears private drafts when the workspace scope changes', async () => {

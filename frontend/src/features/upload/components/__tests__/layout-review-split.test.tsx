@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
@@ -11,7 +12,9 @@ import {
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import type { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
+import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import { unit as unitFixture } from '../../__tests__/destination-fixtures';
 import { LayoutReviewSplit } from '../layout-review-split';
 
 const api = vi.hoisted(() => ({ series: vi.fn(), split: vi.fn(), readSplit: vi.fn() }));
@@ -207,3 +210,30 @@ it('reads series into a run and a planned unit, and leaves the empty row out', a
     experiment_etags: { [STUDY]: `"experiment:${STUDY}:3"` },
   });
 });
+
+it.each(['__proto__', 'paused'])(
+  'keeps Use this unit unavailable when refreshed study state is %s',
+  async (status) => {
+    const study = experimentFixture({ id: STUDY, name: 'Feed screen', record_revision: '3' });
+    experiments.list.mockResolvedValue({ experiments: [study], total: 1, limit: 20, offset: 0 });
+    experiments.get.mockResolvedValue({ ...study, status: status as ExperimentDetail['status'] });
+    design.units.mockResolvedValue({
+      data: { units: [unitFixture(UNIT, { label: 'Vessel B' })], total: 1, limit: 20, offset: 0 },
+      etag: `"experiment:${STUDY}:3"`,
+    });
+    openSplit(['R1', 'R2']);
+
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of R1' }), {
+      target: { value: 'unit' },
+    });
+    const dialog = within(await screen.findByRole('dialog', { name: 'Planned unit for R1' }));
+    fireEvent.click(await dialog.findByRole('radio', { name: /^Feed screen/ }));
+    fireEvent.click(await dialog.findByRole('radio', { name: /^Vessel B/ }));
+    expect(
+      await dialog.findByText('Unknown experiment status. Uploads are unavailable.')
+    ).toBeVisible();
+    expect(dialog.getByText('Unknown', { exact: true })).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'Use this unit' })).toBeDisabled();
+    expect(api.split).not.toHaveBeenCalled();
+  }
+);

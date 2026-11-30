@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { responseDefinition } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { FAST_POLL_MS } from '@/hooks/use-active-poll-interval';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
@@ -10,7 +11,7 @@ import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
 import type { Freshness, Outcome } from '@/lib/validation/prepared-study.schema';
-import { MatrixPageControls, MatrixTable } from '../components/results-matrix';
+import { MatrixPageControls, MatrixTable, TotalsSummary } from '../components/results-matrix';
 import { StudyResults } from '../components/study-results';
 import {
   emptyMatrixSelection,
@@ -92,29 +93,7 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-const definition = {
-  id: ids.response,
-  label: 'Peak titer',
-  position: 1,
-  objective: 'maximize' as const,
-  target_value: null,
-  range_low: null,
-  range_high: null,
-  is_primary: true,
-  analysis_scale: 'raw' as const,
-  retired_at: null,
-  active_spec: {
-    id: ids.specVersion,
-    version: 1,
-    spec: study().specs[0].spec,
-    spec_digest: 'a'.repeat(64),
-    method: 'max:v1' as const,
-    metric_id: ids.metric,
-    output_unit_id: ids.unit,
-    output_dimensionless: false,
-    created_at: '2026-09-05T00:00:00Z',
-  },
-};
+const definition = responseDefinition();
 
 const matrix = vi.mocked(studyResultsAPI.matrix);
 const lastParams = () => matrix.mock.calls.at(-1)![1];
@@ -390,6 +369,52 @@ describe('Prepared results matrix', () => {
     expect(row).toHaveTextContent('13.5 frozen g/L');
     expect(row).toHaveTextContent('Stale: the definition changed');
     expect(within(row).getByTitle('Latest job running')).toBeInTheDocument();
+  });
+
+  it('shows neutral text for unfamiliar membership, role, freshness and outcome', async () => {
+    const result = study();
+    const [row] = result.rows;
+    Reflect.set(result.totals.groups[0], 'membership', 'associated');
+    Reflect.set(result.totals.groups[0], 'sample_role', '__proto__');
+    Reflect.set(row, 'membership', 'associated');
+    Reflect.set(row.unit!, 'sample_role', 'constructor');
+    Reflect.set(row.cells[0], 'freshness', '__proto__');
+    Reflect.set(row.cells[0], 'freshness_reasons', ['constructor']);
+    Reflect.set(row.cells[0].scalar!, 'outcome', 'constructor');
+    Reflect.set(row.cells[0].scalar!, 'reason', '__proto__');
+    row.cells[0].latest_job = {
+      id: ids.job,
+      spec_version_id: ids.specVersion,
+      control_revision: '1',
+      created_at: '2026-09-12T00:00:00Z',
+      state: 'queued',
+      failure_code: null,
+    };
+    Reflect.set(row.cells[0].latest_job, 'state', 'constructor');
+    Reflect.set(row.cells[0].latest_job, 'failure_code', 'constructor');
+    matrix.mockResolvedValue(result);
+    renderWithProviders(
+      <>
+        <TotalsSummary study={result} />
+        <StudyResults experiment={experiment} active />
+      </>
+    );
+
+    const totals = await screen.findByRole('region', { name: 'Cohort totals' });
+    expect(within(totals).getByRole('listitem')).toHaveTextContent(
+      'Unknown membership · Unknown role · Block A: 2'
+    );
+    const rendered = await screen.findByRole('row', { name: /Run A/ });
+    expect(within(rendered).getByRole('rowheader')).toHaveTextContent('Unknown membership');
+    expect(within(rendered).getByText('Unknown role')).toBeInTheDocument();
+    expect(within(rendered).getByTitle('Unknown freshness: an input changed')).toHaveTextContent(
+      'Unknown freshness'
+    );
+    expect(rendered).toHaveTextContent('Unknown outcome');
+    expect(rendered).toHaveTextContent('Reason unknown');
+    expect(within(rendered).getByTitle('Latest job constructor: constructor')).toHaveTextContent(
+      'Constructor'
+    );
   });
 
   it('renders freshness and job chips as shared badges with their tooltips', async () => {

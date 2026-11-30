@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
+import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
 import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
@@ -23,7 +24,8 @@ import {
 import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { humanizeCode } from '@/lib/status';
 import {
-  type ArtifactMaterializationRead,
+  ArtifactKindNameSchema,
+  ArtifactSpecSchema,
   RENDERER_PROFILE,
 } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -163,26 +165,31 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
 
   const artifact = detail.artifact;
   const archived = artifact.state === 'archived';
+  const kind = ArtifactKindNameSchema.safeParse(artifact.kind);
+  const spec = ArtifactSpecSchema.safeParse(detail.head_version?.spec);
+  const readOnly = artifact.state !== 'active';
 
   return (
     <PageContainer>
       <div className="space-y-5">
         <PageHeader
           title={artifact.title}
-          description={`${KIND_LABELS[artifact.kind]} · ${countLabel(artifact.version_count, 'version')}`}
+          description={`${Object.hasOwn(KIND_LABELS, artifact.kind) ? KIND_LABELS[artifact.kind] : 'Unknown artifact kind'} · ${countLabel(artifact.version_count, 'version')}`}
           actions={
             canEdit ? (
               <div className="flex flex-wrap gap-2">
-                <ArtifactVersionDialog
-                  artifactId={artifactId}
-                  kind={artifact.kind}
-                  liveEtag={query.data?.etag ?? null}
-                  disabled={archived}
-                  spec={detail.head_version?.spec ?? null}
-                />
+                {kind.success && (!detail.head_version || spec.success) && (
+                  <ArtifactVersionDialog
+                    artifactId={artifactId}
+                    kind={kind.data}
+                    liveEtag={query.data?.etag ?? null}
+                    disabled={readOnly}
+                    spec={spec.data ?? null}
+                  />
+                )}
                 <Button
                   variant={artifact.freshness?.data_state === 'stale' ? 'default' : 'outline'}
-                  disabled={archived || etag === null || revision.diverged || command.busy}
+                  disabled={readOnly || etag === null || revision.diverged || command.busy}
                   onClick={() =>
                     etag &&
                     void run(() => command.refresh(artifactId, 'inline', etag), 'Data updated')
@@ -192,7 +199,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={archived || etag === null || revision.diverged || command.busy}
+                  disabled={readOnly || etag === null || revision.diverged || command.busy}
                   onClick={() =>
                     etag && void run(() => command.archive(artifactId, etag), 'Artifact archived')
                   }
@@ -204,7 +211,9 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
           }
         >
           <div className="mt-2 flex flex-wrap gap-1">
-            {archived ? <Badge variant="outline">Archived</Badge> : null}
+            {readOnly && (
+              <Badge variant="outline">{archived ? 'Archived' : 'Unknown status'}</Badge>
+            )}
             {artifact.freshness ? (
               freshnessBadges(artifact.freshness).map((badge) => (
                 <StatusMetaBadge key={badge.meta.label} meta={badge.meta} title={badge.title} />

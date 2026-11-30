@@ -6,7 +6,11 @@ import { Button } from '@/components/ui/button';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
-import { type PlannedUnit, type PlannedUnitPage } from '@/lib/validation/experiment-design.schema';
+import {
+  type PlannedUnit,
+  type PlannedUnitPage,
+  UnitBatch,
+} from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { useStudyCommand } from '../hooks/use-study-command';
@@ -144,7 +148,7 @@ export function DesignUnitsPanel({
     setDrafts(null);
     setEditing(false);
   }, []);
-  const command = useStudyCommand<PlannedUnitPage>({
+  const command = useStudyCommand<PlannedUnitPage, UnitBatch>({
     experimentId,
     write: (body, key, etag, signal) =>
       experimentDesignAPI.save(experimentId, 'design-units', body, key, etag, { signal }),

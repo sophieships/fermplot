@@ -132,16 +132,16 @@ export function humanizeCode(code: string): string {
     .map((word) => word.trim())
     .filter(Boolean)
     .map((word, index) => {
-      const acronym = ACRONYMS[word.toLowerCase()];
-      if (acronym) return acronym;
+      const key = word.toLowerCase();
+      if (Object.hasOwn(ACRONYMS, key)) return ACRONYMS[key];
       return index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word;
     })
     .join(' ');
 }
 
 export function processStatusMeta(status: string): StatusMeta {
-  const known = PROCESS_STATUS_META[status.toLowerCase()];
-  if (known) return known;
+  const key = status.toLowerCase();
+  if (Object.hasOwn(PROCESS_STATUS_META, key)) return PROCESS_STATUS_META[key];
   return {
     ...UNKNOWN_STATUS_META,
     label: humanizeCode(status) || UNKNOWN_STATUS_META.label,
@@ -164,10 +164,7 @@ const EXPERIMENT_STATUS_META: Record<string, StatusMeta> = {
 };
 
 export function experimentStatusMeta(status: string): StatusMeta {
-  const known = EXPERIMENT_STATUS_META[status.toLowerCase()];
-  if (known) return known;
-  return {
-    ...UNKNOWN_STATUS_META,
-    label: humanizeCode(status) || UNKNOWN_STATUS_META.label,
-  };
+  return Object.hasOwn(EXPERIMENT_STATUS_META, status)
+    ? EXPERIMENT_STATUS_META[status]
+    : UNKNOWN_STATUS_META;
 }

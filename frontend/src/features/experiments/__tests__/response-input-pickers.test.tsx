@@ -1,20 +1,19 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
+import {
+  type ResponseInputRun,
+  responseInputAPI,
+} from '@/lib/api/endpoints/response-input-discovery';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
-import type {
-  ResponseAcquisitionPage,
-  ResponseInputRun,
-} from '@/lib/validation/response-input-discovery.schema';
-import { ResponseBindingsEditor } from '../components/response-bindings-editor';
-import { ResponseSpecFields } from '../components/response-spec-fields';
-import { type SpecDraft, specDraft } from '../lib/response-drafts';
+import {
+  ResponseBindingsEditor,
+  ResponseSavedBindings,
+} from '../components/response-bindings-editor';
+import type { SpecDraft } from '../lib/response-drafts';
 
 vi.mock(
   '@/lib/api/endpoints/response-input-discovery',
@@ -25,16 +24,8 @@ vi.mock(
         acquisitions: vi.fn(),
         events: vi.fn(),
         phases: vi.fn(),
-        metrics: vi.fn(),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
-);
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
 );
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace' }));
 vi.mock('@/providers/auth-provider', () => ({ useCurrentUser: () => auth }));
@@ -78,26 +69,11 @@ const props = {
   disabled: false,
   onChange: vi.fn(),
 };
-const selectedMetric = {
-  id: acquisition.id,
-  code: 'titer',
-  display_name: 'Titer',
-  measurement_category: null,
-  default_unit_id: null,
-  method: null,
-  basis: null,
-  wavelength: null,
-  assay_type: null,
-  is_timeseries: true,
-  is_active: false,
-  is_reviewed: false,
-  updated_at: '2026-09-05T00:00:00Z',
-};
+type ResponseAcquisitionPage = Awaited<ReturnType<typeof responseInputAPI.acquisitions>>;
 
 beforeEach(() => {
   vi.clearAllMocks();
   for (const method of Object.values(responseInputAPI)) vi.mocked(method).mockReset();
-  vi.mocked(metricsAPI.list).mockReset();
   auth.scopeKey = 'person:workspace';
   vi.mocked(responseInputAPI.runs).mockImplementation(async (_id, params) => ({
     study,
@@ -108,14 +84,42 @@ beforeEach(() => {
     selection_mode: params.ids ? 'explicit' : 'page',
   }));
   vi.mocked(responseInputAPI.acquisitions).mockResolvedValue(acquisitionPage());
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [selectedMetric],
-    catalogue_epoch: '9',
-  });
-  vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 51 });
 });
 
 describe('Response binding discovery', () => {
+  it('labels an unknown membership and disables binding without querying instances', async () => {
+    const user = userEvent.setup();
+    vi.mocked(responseInputAPI.runs).mockResolvedValue({
+      study,
+      runs: [{ ...run, membership: 'external' as ResponseInputRun['membership'] }],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      selection_mode: 'page',
+    });
+    renderWithProviders(<ResponseBindingsEditor {...props} />);
+    expect(
+      await screen.findByRole('option', { name: 'Fermenter A · Unknown membership' })
+    ).toBeVisible();
+    await user.selectOptions(screen.getByLabelText('Run'), run.id);
+    expect(screen.getByRole('option', { name: 'Choices unavailable for this run' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Bind run to acquisition' })).toBeDisabled();
+    expect(responseInputAPI.acquisitions).not.toHaveBeenCalled();
+  });
+
+  it('leaves a saved acquisition unresolved when its scientific source is unknown', async () => {
+    renderWithProviders(
+      <ResponseSavedBindings
+        {...props}
+        sourceKind={'future_source' as SpecDraft['sourceKind']}
+        bindings={[{ run_id: run.id, instance_id: acquisition.id }]}
+      />
+    );
+    expect(await screen.findByText(/Unknown acquisition source/)).toBeVisible();
+    expect(await screen.findByText('Fermenter A · Experiment run')).toBeVisible();
+    expect(responseInputAPI.acquisitions).not.toHaveBeenCalled();
+  });
+
   it('requires reference opt-in, labels membership, and clears choices on pagination and source changes', async () => {
     const user = userEvent.setup();
     const reference: ResponseInputRun = {
@@ -326,151 +330,5 @@ describe('Event and phase choices', () => {
       'Fed-batch · Event – 48 h (native) · Phase 51',
       'Fed-batch · Event – 48 h (native) · Phase 52',
     ]);
-  });
-});
-
-describe('Response metric discovery', () => {
-  it('keeps an inactive UUID label while browsing server pages and searching beyond the first page', async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<RateFields />);
-    await waitFor(() =>
-      expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive')
-    );
-    expect(responseInputAPI.metrics).toHaveBeenCalledWith([selectedMetric.id], expect.anything());
-    await user.click(screen.getByLabelText('Metric'));
-    await user.click(await screen.findByRole('button', { name: 'Next' }));
-    await waitFor(() =>
-      expect(metricsAPI.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ offset: 50, limit: 50 }),
-        expect.objectContaining({ signal: expect.any(AbortSignal) })
-      )
-    );
-    await user.type(screen.getByLabelText('Search metrics'), 'ethanol');
-    await waitFor(() =>
-      expect(metricsAPI.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: 'ethanol', offset: 0, include_unreviewed: true }),
-        expect.anything()
-      )
-    );
-    await user.keyboard('{Escape}');
-    expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive');
-  });
-});
-
-const basisId = '11111111-1111-4222-8333-444444444444';
-const outputId = '22222222-1111-4222-8333-444444444444';
-const inverseId = '33333333-1111-4222-8333-444444444444';
-const rateChoices = [
-  {
-    approval: {
-      fit: 'linear' as const,
-      input_basis: { unit_id: basisId, dimensionless: false },
-      output_unit_id: outputId,
-      rationale: 'Reviewed rate.',
-    },
-    relation: { output_unit_id: outputId, numerator_unit_id: basisId },
-  },
-  {
-    approval: {
-      fit: 'log_linear' as const,
-      input_basis: { unit_id: basisId, dimensionless: false },
-      output_unit_id: inverseId,
-      rationale: 'Reviewed ratio scale.',
-    },
-    relation: { output_unit_id: inverseId, numerator_unit_id: null },
-  },
-];
-function RateFields({ initial = specDraft() }: { initial?: SpecDraft }) {
-  const [value, setValue] = useState({ ...initial, metricId: selectedMetric.id });
-  return (
-    <ResponseSpecFields
-      experimentId={study.experiment_id}
-      id="rate"
-      draft={value}
-      metrics={[{ ...selectedMetric, rate_choices: rateChoices }]}
-      units={[
-        {
-          id: basisId,
-          name: 'grams per litre',
-          symbol: 'g/L',
-          unit_type: 'concentration',
-          base_unit_id: null,
-        },
-        {
-          id: outputId,
-          name: 'grams per litre per hour',
-          symbol: 'g/L/h',
-          unit_type: 'rate',
-          base_unit_id: null,
-        },
-        {
-          id: inverseId,
-          name: 'inverse hours',
-          symbol: 'h⁻¹',
-          unit_type: 'rate',
-          base_unit_id: null,
-        },
-      ]}
-      disabled={false}
-      onChange={setValue}
-    />
-  );
-}
-
-describe('Reviewed rate authoring', () => {
-  it('uses only selected-metric approvals and resets invalid method, basis and output transitions', async () => {
-    vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-      metrics: [{ ...selectedMetric, rate_choices: rateChoices }],
-      catalogue_epoch: '10',
-    });
-    const user = userEvent.setup();
-    renderWithProviders(<RateFields />);
-    await screen.findByRole('option', { name: 'Rate' });
-    await user.selectOptions(screen.getByLabelText('Calculation'), 'rate:v1');
-    await user.selectOptions(screen.getByLabelText('Input basis'), basisId);
-    expect(screen.getByLabelText('Output unit')).not.toHaveTextContent('Dimensionless');
-    expect(screen.getByLabelText('Output unit')).not.toHaveTextContent('h⁻¹');
-    await user.selectOptions(screen.getByLabelText('Output unit'), outputId);
-    await user.selectOptions(screen.getByLabelText('Rate fit'), 'log_linear');
-    expect(screen.getByLabelText('Input basis')).toHaveValue('');
-    expect(screen.getByLabelText('Output unit')).toHaveValue('');
-    await user.selectOptions(screen.getByLabelText('Input basis'), basisId);
-    await user.selectOptions(screen.getByLabelText('Output unit'), inverseId);
-    await user.selectOptions(screen.getByLabelText('Calculation'), 'event_value:v1');
-    expect(screen.getByLabelText('Window')).toHaveValue('event');
-    expect(screen.getByLabelText('Output unit')).toHaveValue('');
-    await user.selectOptions(screen.getByLabelText('Calculation'), 'rate:v1');
-    expect(screen.getByLabelText('Window')).toHaveValue('all');
-    expect(screen.getByLabelText('Input basis')).toHaveValue('');
-  });
-
-  it('offers only catalog units as the output of a non-rate method', async () => {
-    renderWithProviders(<RateFields />);
-    await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
-    const output = screen.getByLabelText('Output unit');
-    expect(within(output).queryByRole('option', { name: 'Dimensionless' })).toBeNull();
-    expect(within(output).getByRole('option', { name: 'g/L — grams per litre' })).toBeVisible();
-  });
-
-  it('does not authorize rate from fallback metadata and preserves unavailable saved choices', async () => {
-    const view = renderWithProviders(<RateFields />);
-    await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
-    expect(screen.queryByRole('option', { name: 'Rate' })).not.toBeInTheDocument();
-    view.unmount();
-    renderWithProviders(
-      <RateFields
-        initial={{
-          ...specDraft(),
-          method: 'rate:v1',
-          rateFit: 'log_linear',
-          inputBasisChoice: basisId,
-          outputChoice: inverseId,
-        }}
-      />
-    );
-    expect(await screen.findByText(/No current reviewed rate choices/)).toBeVisible();
-    expect(screen.getByLabelText('Input basis')).toHaveValue(basisId);
-    expect(screen.getByLabelText('Input basis')).toBeDisabled();
-    expect(screen.getByLabelText('Output unit')).toHaveValue(inverseId);
   });
 });

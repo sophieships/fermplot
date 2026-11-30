@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { curationMutationFixture } from '@/lib/api/endpoints/__tests__/curation-fixtures';
 import { APIError } from '@/lib/api/errors';
 import { CurationPanel } from '../curation-panel';
 
@@ -39,12 +40,16 @@ vi.mock(
   '@/lib/api/endpoints/ingestions',
   () =>
     ({
-      ingestionsAPI: { get: vi.fn(), listForRun: vi.fn(async () => ({ run_id: '', jobs: [] })) },
+      ingestionsAPI: {
+        get: vi.fn(),
+        listForRun: vi.fn(async () => ({ run_id: '', jobs: [] })),
+      },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
 );
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { curationAPI } from '@/lib/api/endpoints/curation';
+import { curationAPI, type StoredPoint } from '@/lib/api/endpoints/curation';
+import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const sourceId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -64,25 +69,7 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture = vi.fn();
 });
 
-const curationAction = {
-  id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-  action_type: 'mark_suspect',
-  status: 'applied',
-  replay_outcomes: [],
-  actor: 'curator',
-  reason: 'Review point',
-  note: null,
-  affected_count: 1,
-  selection_query: null,
-  before_state: { measurements: [] },
-  after_state: { measurements: [] },
-  audit_target_metadata: { run_ids: [runId] },
-  reversed_action_id: null,
-  reversed_by_action_id: null,
-  created_at: '2026-05-10T00:00:00Z',
-  updated_at: '2026-05-10T00:00:00Z',
-  run_data_revisions: [{ run_id: runId, data_revision: '7' }],
-};
+const curationAction = curationMutationFixture(runId);
 
 describe('CurationPanel reversal UX', () => {
   beforeEach(() => {
@@ -94,7 +81,7 @@ describe('CurationPanel reversal UX', () => {
       actions: [curationAction],
       limit: 50,
       offset: 0,
-    } as never);
+    });
     vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({
       metrics: [{ id: metricId, label: 'OD 600 (AU)', count: 1 }],
     });
@@ -112,13 +99,13 @@ describe('CurationPanel reversal UX', () => {
           curated_quality: 'good',
         },
       ],
-    } as never);
-    vi.mocked(curationAPI.markSuspect).mockResolvedValue(curationAction as never);
+    });
+    vi.mocked(curationAPI.markSuspect).mockResolvedValue(curationAction);
     vi.mocked(curationAPI.reverseAction).mockResolvedValue({
       ...curationAction,
       action_type: 'reverse_action',
       status: 'reversed',
-    } as never);
+    });
   });
 
   it('rejects empty reversal reasons before calling the API', async () => {
@@ -133,23 +120,31 @@ describe('CurationPanel reversal UX', () => {
     expect(screen.getByText('Reason must be at least 3 characters.')).toBeInTheDocument();
   });
 
-  it('reverses with the captured user reason', async () => {
-    const onRunDataChanged = vi.fn();
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+  it.each([{}, { receipt_id: '34343434-3434-3434-3434-343434343434' }])(
+    'reverses with the captured user reason and extra response fields %j',
+    async (extraFields) => {
+      const reversal = {
+        ...curationMutationFixture(runId, { action_type: 'reverse_action', status: 'reversed' }),
+        ...extraFields,
+      };
+      vi.mocked(curationAPI.reverseAction).mockResolvedValueOnce(reversal);
+      const onRunDataChanged = vi.fn();
+      renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
-    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Reverse Mark suspect' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
-    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Reverse Mark suspect' }));
+      const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
+      await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
 
-    expect(curationAPI.reverseAction).toHaveBeenCalledWith(
-      curationAction.id,
-      { reason: 'Entered on wrong row' },
-      expect.any(String)
-    );
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-  });
+      expect(curationAPI.reverseAction).toHaveBeenCalledWith(
+        curationAction.id,
+        { reason: 'Entered on wrong row' },
+        expect.any(String)
+      );
+      await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+      expect(ingestionsAPI.get).not.toHaveBeenCalled();
+    }
+  );
 
   it('shows stale-data banner after mutation succeeds but reload fails', async () => {
     const onRunDataChanged = vi.fn();
@@ -160,7 +155,7 @@ describe('CurationPanel reversal UX', () => {
         actions: [],
         limit: 50,
         offset: 0,
-      } as never)
+      })
       .mockRejectedValueOnce(new Error('backend unavailable'));
 
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
@@ -187,24 +182,21 @@ describe('CurationPanel reversal UX', () => {
 
   it("shows the newly selected run's history after a run switch", async () => {
     const otherRunId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-    vi.mocked(curationAPI.listRunActions).mockImplementation(
-      async (id: string) =>
-        ({
-          run_id: id,
-          total: 1,
-          actions: [
-            id === runId
-              ? curationAction
-              : {
-                  ...curationAction,
-                  id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-                  action_type: 'mark_invalid',
-                },
-          ],
-          limit: 50,
-          offset: 0,
-        }) as never
-    );
+    vi.mocked(curationAPI.listRunActions).mockImplementation(async (id: string) => ({
+      run_id: id,
+      total: 1,
+      actions: [
+        id === runId
+          ? curationAction
+          : {
+              ...curationAction,
+              id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+              action_type: 'mark_invalid',
+            },
+      ],
+      limit: 50,
+      offset: 0,
+    }));
     const view = renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
     expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
 
@@ -229,7 +221,7 @@ describe('CurationPanel reversal UX', () => {
       ],
       limit: 50,
       offset: 0,
-    } as never);
+    });
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
     const appliedRow = (await screen.findByRole('cell', { name: 'Mark suspect' })).closest('tr')!;
@@ -249,14 +241,14 @@ describe('CurationPanel reversal UX', () => {
         limit: 50,
         offset: 0,
         actions: [],
-      } as never)
+      })
       .mockResolvedValue({
         run_id: runId,
         total: 1,
         actions: [curationAction],
         limit: 50,
         offset: 0,
-      } as never);
+      });
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await waitFor(() =>
@@ -341,7 +333,10 @@ describe('CurationPanel reversal UX', () => {
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
 
-  it('labels an edited measurement with its curated value and quality', async () => {
+  it.each([
+    ['suspect', '1.0 h · 12.5 AU · suspect'],
+    ['provisional', '1.0 h · 12.5 AU · unknown quality'],
+  ])('labels an edited measurement with quality %s', async (quality, label) => {
     vi.mocked(curationAPI.listMetricMeasurements).mockResolvedValue({
       measurements: [
         {
@@ -353,7 +348,7 @@ describe('CurationPanel reversal UX', () => {
           time_hours: 1,
           value_numeric: 0.5,
           curated_value_numeric: 12.5,
-          curated_quality: 'suspect',
+          curated_quality: quality as StoredPoint['curated_quality'],
         },
       ],
     });
@@ -365,7 +360,7 @@ describe('CurationPanel reversal UX', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
     await userEvent.click(screen.getByRole('combobox', { name: 'Measurement' }));
 
-    expect(screen.getByRole('option', { name: '1.0 h · 12.5 AU · suspect' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: label })).toBeInTheDocument();
   });
 
   it('pages history to the 51st action and lets it be reversed', async () => {
@@ -373,21 +368,17 @@ describe('CurationPanel reversal UX', () => {
       ...curationAction,
       id: `dddddddd-dddd-dddd-dddd-${String(index).padStart(12, '0')}`,
     }));
-    const oldest = {
-      ...curationAction,
+    const oldest = curationMutationFixture(runId, {
       id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
       action_type: 'mark_invalid',
-    };
-    vi.mocked(curationAPI.listRunActions).mockImplementation(
-      async (id, { limit, offset }) =>
-        ({
-          run_id: id,
-          total: 51,
-          limit,
-          offset,
-          actions: offset === 0 ? page : [oldest],
-        }) as never
-    );
+    });
+    vi.mocked(curationAPI.listRunActions).mockImplementation(async (id, { limit, offset }) => ({
+      run_id: id,
+      total: 51,
+      limit,
+      offset,
+      actions: offset === 0 ? page : [oldest],
+    }));
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
     expect(await screen.findAllByRole('cell', { name: 'Mark suspect' })).toHaveLength(50);

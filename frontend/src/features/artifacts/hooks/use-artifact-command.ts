@@ -2,9 +2,9 @@
 
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
+import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
-import type { ArtifactReceipt } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { refusalMessage } from '../lib/artifact-refusals';
 

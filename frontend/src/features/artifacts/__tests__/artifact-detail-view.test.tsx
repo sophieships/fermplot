@@ -3,12 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { APIError } from '@/lib/api/errors';
-import ArtifactDetailView from '../artifact-detail-view';
-import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
 import {
   artifactRead,
   freshness,
@@ -17,7 +11,13 @@ import {
   requestRead,
   versionedDetail,
   versionRead,
-} from './artifact-test-fixtures';
+} from '@/__tests__/fixtures/artifact-test-fixtures';
+import { navigation } from '@/__tests__/navigation-mock';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { APIError } from '@/lib/api/errors';
+import ArtifactDetailView from '../artifact-detail-view';
+import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',
@@ -497,6 +497,21 @@ describe('artifact history and preparation', () => {
     expect(await screen.findByText('Running')).toBeInTheDocument();
     expect(screen.getByText('no output yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('shows a neutral job badge for a state outside the preparation vocabulary', async () => {
+    const request = requestRead();
+    Reflect.set(request, 'state', 'constructor');
+    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+      schema_version: 1,
+      items: [request],
+      next_cursor: null,
+    });
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('tab', { name: /Jobs/ }));
+    expect(await screen.findByText('Unknown status')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
   it('names the failure of a failed preparation', async () => {

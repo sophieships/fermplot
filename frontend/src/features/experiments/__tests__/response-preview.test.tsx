@@ -5,18 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
+import {
+  type ResponseInputRun,
+  responseInputAPI,
+} from '@/lib/api/endpoints/response-input-discovery';
+import { type ResponsePreview, responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { Outcome, ReasonCode } from '@/lib/validation/prepared-study.schema';
-import type { ResponseInputRun } from '@/lib/validation/response-input-discovery.schema';
-import {
-  PREVIEW_TOTAL_SECONDS,
-  type ResponsePreview,
-  ResponsePreviewSchema,
-} from '@/lib/validation/response-preview.schema';
+import { PREVIEW_TOTAL_SECONDS } from '@/lib/validation/response-preview.schema';
 import { ResponseEditor } from '../components/response-editor';
 import type { MetricChoice, ResponseDraft, SpecDraft } from '../lib/response-drafts';
 
@@ -424,6 +422,19 @@ describe('Response preview result', () => {
     expect(panel).toHaveTextContent('Original upload · 20,480 bytes');
   });
 
+  it('shows neutral labels for a new resolved window and evidence role', async () => {
+    const preview = previewOf('value', 1.234, null);
+    preview.snapshot.window.kind = 'cycle' as ResponsePreview['snapshot']['window']['kind'];
+    preview.sources[0].role = 'external_source' as ResponsePreview['sources'][number]['role'];
+    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(preview);
+    const user = await openWithRun();
+    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
+    const panel = await screen.findByRole('region', { name: 'Preview result' });
+    expect(panel).toHaveTextContent('Unknown window');
+    expect(panel).toHaveTextContent('Unknown source role · 20,480 bytes');
+    expect(panel).toHaveTextContent('1.234 g/L');
+  });
+
   it('names a resolver exclusion reason in words', async () => {
     const preview = previewOf('value', 1.234, null);
     preview.snapshot.resolver_exclusions = { acquisition_not_selected: 2 };
@@ -432,13 +443,6 @@ describe('Response preview result', () => {
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
     const panel = await screen.findByRole('region', { name: 'Preview result' });
     expect(panel).toHaveTextContent('Acquisition not selected2');
-  });
-
-  it('accepts sparse resolver exclusions and the seeded sandbox workspace id', () => {
-    const preview = previewOf('value', 1.234, null);
-    preview.snapshot.workspace_id = '00000000-0000-0000-0000-000000000100';
-    preview.snapshot.resolver_exclusions = { acquisition_unresolved: 1 };
-    expect(ResponsePreviewSchema.parse(preview)).toEqual(preview);
   });
 
   it('names the time interval a windowed evaluation used, not every observation', async () => {
@@ -624,19 +628,6 @@ describe('Rate preview', () => {
       start_hours: -1,
       end_hours: 4,
     };
-    expect(ResponsePreviewSchema.parse(response)).toEqual(response);
-    expect(
-      ResponsePreviewSchema.safeParse({
-        ...response,
-        snapshot: {
-          ...response.snapshot,
-          rate: { ...rate, relation: { ...rate.relation, numerator_unit_id: null } },
-        },
-      }).success
-    ).toBe(false);
-    const old = previewOf('value', 1, null);
-    expect(ResponsePreviewSchema.parse(old)).toEqual(old);
-    expect(ResponsePreviewSchema.parse(old).snapshot).not.toHaveProperty('rate');
     vi.mocked(responsePreviewAPI.preview).mockResolvedValue(response);
     const row = draft('rate', 'Titer rate');
     row.spec = {

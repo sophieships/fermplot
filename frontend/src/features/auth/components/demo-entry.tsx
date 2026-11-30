@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Card, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { compareHref } from '@/features/experiments/lib/experiment-utils';
 import { METRICS_PARAM } from '@/features/runs/lib/metric-presets';
+import type { ArtifactRead } from '@/lib/api/endpoints/artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
-import type { ArtifactRead } from '@/lib/validation/artifacts.schema';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 

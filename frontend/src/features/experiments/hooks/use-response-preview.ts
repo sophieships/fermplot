@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { usePreviewRequest } from '@/hooks/use-matching-preview';
-import { responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
+import { type ResponsePreview, responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
 import type { ScientificSpecV1 } from '@/lib/validation/experiment-responses.schema';
 import {
   PREVIEW_TOTAL_SECONDS,
   PreviewRefusalSchema,
-  type ResponsePreview,
 } from '@/lib/validation/response-preview.schema';
 import { PREVIEW_CANCELLED, type PreviewRefusal, previewRefusal } from '../lib/preview-display';
 

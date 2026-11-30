@@ -23,7 +23,7 @@ import {
   type ReferenceRunAdd,
   ReferenceRunAddSchema,
 } from '@/lib/validation/experiment-actions.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { type ExperimentDetail, isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { designReadOnlyReason, REFERENCE_CAPACITY } from '../lib/design-utils';
@@ -176,13 +176,16 @@ function ReferenceEditor({
             <ExperimentActionFeedback
               command={command}
               parentIds={[experiment.id]}
-              canAccept={!reason && Boolean(latest?.editable)}
+              canAccept={!reason && isExperimentEditable(latest)}
             />
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={dismiss}>
                 {command.pending ? 'Close and recover later' : 'Cancel'}
               </Button>
-              <Button type="submit" disabled={Boolean(reason) || command.busy || command.conflict}>
+              <Button
+                type="submit"
+                disabled={Boolean(reason) || command.busy || command.conflict || command.terminal}
+              >
                 {command.busy
                   ? 'Saving…'
                   : command.pending

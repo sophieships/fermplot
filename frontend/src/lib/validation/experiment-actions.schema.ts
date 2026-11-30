@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { CountSchema, PageSchema, UuidSchema } from './common.schema';
+import type { components } from '@/lib/api/generated/openapi';
+import { CountSchema, UuidSchema } from './common.schema';
 import {
   ConditionDecimalSchema,
   PlannedUnitSchema,
@@ -8,13 +9,11 @@ import {
 import { BoundUnitCreateSchema } from './experiment-membership.schema';
 import {
   ArchivedFromStatusSchema,
-  ExperimentReceiptSchema,
   ExperimentTypeSchema,
   LegacyTargetStatusSchema,
   RevisionSchema,
 } from './experiments.schema';
 import { PreparedStudySchema } from './prepared-study.schema';
-import { RunStatusSchema } from './runs.schema';
 
 const ReasonSchema = z.string().trim().min(1, 'Enter a reason.').max(2000);
 export const ExperimentTransitionSchema = z.discriminatedUnion('action', [
@@ -52,40 +51,6 @@ export const ReferenceRunAddSchema = z
     position: z.number().int().min(1).max(2147483647),
   })
   .strict();
-const ActionPageSchema = PageSchema.extend({ limit: z.number().int().min(1).max(200) });
-const ReferenceRunSchema = z.object({
-  id: UuidSchema,
-  run_id: UuidSchema,
-  run_name: z.string(),
-  run_status: RunStatusSchema,
-  label: z.string(),
-  position: z.number().int().positive(),
-  added_at: z.string(),
-  added_change_id: UuidSchema,
-  removed_at: z.string().nullable(),
-  removed_change_id: UuidSchema.nullable(),
-  historical: z.boolean(),
-});
-export const ReferenceRunPageSchema = ActionPageSchema.extend({
-  references: z.array(ReferenceRunSchema),
-});
-const CompletionSnapshotSchema = z.object({
-  id: UuidSchema,
-  experiment_id: UuidSchema,
-  record_revision: RevisionSchema,
-  context_revision: RevisionSchema,
-  conclusion: z.string(),
-  change_id: UuidSchema,
-  receipt_id: UuidSchema,
-  actor: z.string(),
-  actor_principal_id: UuidSchema,
-  reason: z.string().nullable(),
-  digest: z.string(),
-  created_at: z.string(),
-});
-export const CompletionSnapshotPageSchema = ActionPageSchema.extend({
-  snapshots: z.array(CompletionSnapshotSchema),
-});
 const EvidenceRowSchema = z.record(z.string(), z.unknown());
 const ExperimentContextSchema = z
   .object({
@@ -164,23 +129,33 @@ const CompletionResponseManifestSchema = z.discriminatedUnion('schema_version', 
   UnavailableResponseManifestSchema,
   PreparedResponseManifestSchema,
 ]);
-const CompletionScalarPinSchema = z.object({
-  snapshot_id: UuidSchema,
-  response_id: UuidSchema,
-  run_id: UuidSchema,
-  spec_version_id: UuidSchema,
-  analysis_run_id: UuidSchema,
-  analysis_result_id: UuidSchema,
-  input_manifest_id: UuidSchema,
-});
 export const COMPLETION_PIN_PAGE_SIZE = 50;
-const CompletionScalarPinPageSchema = ActionPageSchema.extend({
-  pins: z.array(CompletionScalarPinSchema),
-});
-export const CompletionSnapshotDetailSchema = CompletionSnapshotSchema.extend({
+export const CompletionDocumentsSchema = z.looseObject({
   context: ExperimentContextSchema,
   response_manifest: CompletionResponseManifestSchema,
-  scalar_pins: CompletionScalarPinPageSchema,
+});
+export const ExperimentExportSchema = z.object({
+  schema_version: z.literal(1),
+  representation: z.literal('experiment_design'),
+  source: z.object({
+    kind: z.enum(['current', 'completion_snapshot']),
+    experiment_id: UuidSchema,
+    record_revision: RevisionSchema,
+    context_revision: RevisionSchema,
+    completion_snapshot_id: UuidSchema.nullable(),
+  }),
+  selection: z.object({
+    mode: z.enum(['page', 'explicit']),
+    unit_ids: z.array(UuidSchema),
+    total_units: CountSchema,
+    selected_units: z.number().int().min(0).max(200),
+    limit: z.number().int().min(1).max(200),
+    offset: CountSchema,
+    has_more: z.boolean(),
+    include_retired: z.boolean(),
+  }),
+  ...CompletionDocumentsSchema.shape,
+  completion: EvidenceRowSchema.nullable(),
 });
 export const CompletionAcknowledgmentDetailSchema = z.object({
   code: z.literal('completion_acknowledgment_required'),
@@ -247,57 +222,27 @@ export const ExecutionMoveBatchSchema = z
         message: 'Review every source and destination experiment before moving runs.',
       });
   });
-export const MoveReceiptSchema = ExperimentReceiptSchema.extend({
-  operation: z.literal('experiment.runs.move'),
-  result: z.object({
-    kind: z.literal('experiment_move'),
-    id: UuidSchema,
-    experiments: z.array(
-      z.object({
-        id: UuidSchema,
-        record_revision: RevisionSchema,
-        context_revision: RevisionSchema,
-      })
-    ),
-  }),
-});
-export const ExperimentExportSchema = z.object({
-  schema_version: z.literal(1),
-  representation: z.literal('experiment_design'),
-  source: z.object({
-    kind: z.enum(['current', 'completion_snapshot']),
-    experiment_id: UuidSchema,
-    record_revision: RevisionSchema,
-    context_revision: RevisionSchema,
-    completion_snapshot_id: UuidSchema.nullable(),
-  }),
-  selection: z.object({
-    mode: z.enum(['page', 'explicit']),
-    unit_ids: z.array(UuidSchema),
-    total_units: CountSchema,
-    selected_units: z.number().int().min(0).max(200),
-    limit: z.number().int().min(1).max(200),
-    offset: CountSchema,
-    has_more: z.boolean(),
-    include_retired: z.boolean(),
-  }),
-  context: ExperimentContextSchema,
-  response_manifest: CompletionResponseManifestSchema,
-  completion: EvidenceRowSchema.nullable(),
-});
 export type ExperimentTransition = z.infer<typeof ExperimentTransitionSchema>;
 export type TransitionAction = ExperimentTransition['action'];
 export type ReferenceRunAdd = z.infer<typeof ReferenceRunAddSchema>;
-export type ReferenceRun = z.infer<typeof ReferenceRunSchema>;
-export type CompletionSnapshotDetail = z.infer<typeof CompletionSnapshotDetailSchema>;
+type Schemas = components['schemas'];
+type CompletionDocuments = Pick<
+  z.output<typeof CompletionDocumentsSchema>,
+  'context' | 'response_manifest'
+>;
+export type ReferenceRun = Schemas['ReferenceRunRead'];
+export type CompletionSnapshotDetail = Omit<
+  Schemas['CompletionSnapshotDetail'],
+  keyof CompletionDocuments
+> &
+  CompletionDocuments;
 export type CompletionAcknowledgmentReason = z.infer<
   typeof CompletionAcknowledgmentDetailSchema
 >['reasons'][number];
-export type CompletionScalarPin = z.infer<typeof CompletionScalarPinSchema>;
-export type CompletionScalarPinPage = z.infer<typeof CompletionScalarPinPageSchema>;
+export type CompletionScalarPin = Schemas['CompletionScalarPinRead'];
+export type CompletionScalarPinPage = Schemas['CompletionScalarPinPage'];
 export type ExperimentDuplicate = z.infer<typeof ExperimentDuplicateSchema>;
 export type ExecutionMoveBatch = z.infer<typeof ExecutionMoveBatchSchema>;
 export type ExperimentActionReceipt =
-  | z.infer<typeof ExperimentReceiptSchema>
-  | z.infer<typeof MoveReceiptSchema>;
-export type ExperimentExport = z.infer<typeof ExperimentExportSchema>;
+  | Schemas['CommandReceiptRead']
+  | Schemas['MoveCommandReceiptRead'];

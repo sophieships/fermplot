@@ -12,9 +12,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { humanizeCode, processStatusMeta } from '@/lib/status';
+import type { ArtifactRequestRead } from '@/lib/api/endpoints/artifacts';
+import { humanizeCode, NEUTRAL, processStatusMeta } from '@/lib/status';
+import { TerminalArtifactRequestStateSchema } from '@/lib/validation/artifacts.schema';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { isOpenRequest, type useArtifactRequests } from '../hooks/use-artifacts';
+
+function requestStatusMeta(request: ArtifactRequestRead) {
+  return isOpenRequest(request) ||
+    TerminalArtifactRequestStateSchema.safeParse(request.state).success
+    ? processStatusMeta(request.state)
+    : { ...NEUTRAL, label: 'Unknown status' };
+}
 
 /**
  * Durable materialization requests. A reload during a background preparation rediscovers
@@ -77,7 +86,7 @@ export function ArtifactJobs({
                   </span>
                 </TableCell>
                 <TableCell>
-                  <StatusMetaBadge meta={processStatusMeta(request.state)} />
+                  <StatusMetaBadge meta={requestStatusMeta(request)} />
                   {request.cancel_requested_at ? (
                     <span className="text-muted-foreground block text-xs">
                       cancellation requested

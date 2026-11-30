@@ -3,6 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import {
+  createReceipt,
+  ids,
+  kindsRead,
+  previewRead,
+} from '@/__tests__/fixtures/artifact-test-fixtures';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
@@ -12,7 +18,6 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
-import { createReceipt, ids, kindsRead, previewRead } from './artifact-test-fixtures';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',
@@ -82,8 +87,8 @@ beforeEach(() => {
       acquisitions: [],
     })
   );
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
-  vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [] } as never);
+  vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [], catalogue_epoch: '1' });
+  vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 });
 });
 
 async function previewTitledRun(user: ReturnType<typeof userEvent.setup>) {

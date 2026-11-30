@@ -76,9 +76,7 @@ export function SaveViewForm({
   // Preparation follows the catalogue, so a catalogue that did not load is not guessed at:
   // saving inline instead would quietly change how the artifact is built.
   const kinds = useArtifactKinds();
-  const background =
-    kinds.data?.kinds.find((entry) => entry.kind === initial.kind)?.supports_async_preparation ??
-    false;
+  const entry = kinds.data?.kinds.find((candidate) => candidate.kind === initial.kind);
 
   const titled = title.trim().length > 0;
 
@@ -94,8 +92,8 @@ export function SaveViewForm({
 
   const save = async () => {
     const spec = build();
-    if (!spec) return;
-    const saved = await command.save(spec, background ? 'async' : 'inline');
+    if (!spec || !entry) return;
+    const saved = await command.save(spec, entry.supports_async_preparation ? 'async' : 'inline');
     if (saved) onSaved(saved);
   };
 
@@ -141,6 +139,9 @@ export function SaveViewForm({
           previewError,
           command.error,
           kinds.isError ? 'This view cannot be saved: the server did not answer.' : null,
+          kinds.data && !entry
+            ? 'This view cannot be saved: the server does not list this kind of artifact. Reload the page.'
+            : null,
         ]
           .filter((message) => message !== null)
           .map((message) => (
@@ -195,9 +196,7 @@ export function SaveViewForm({
         <Button
           type="button"
           onClick={() => void save()}
-          disabled={
-            command.busy || command.committed || kinds.isPending || kinds.isError || !titled
-          }
+          disabled={command.busy || command.committed || entry === undefined || !titled}
         >
           {command.busy ? 'Saving…' : 'Save'}
         </Button>

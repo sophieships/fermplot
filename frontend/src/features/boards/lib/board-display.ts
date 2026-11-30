@@ -1,17 +1,16 @@
 import { z } from 'zod';
 import { refusalMessage as artifactRefusalMessage } from '@/features/artifacts/lib/artifact-refusals';
+import type { ArtifactAttribution } from '@/lib/api/endpoints/artifacts';
+import type {
+  Authorship,
+  BoardItemOrigin,
+  CitationState,
+  TemplateSlotType,
+} from '@/lib/api/endpoints/boards';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { CAUTION, NEUTRAL, type StatusMeta } from '@/lib/status';
-import type { TemplateSlotType } from '@/lib/validation/artifact-templates.schema';
-import type { ArtifactAttribution } from '@/lib/validation/artifacts.schema';
-import type {
-  Authorship,
-  BoardItemBinding,
-  BoardItemOrigin,
-  BoardMode,
-  CitationState,
-} from '@/lib/validation/boards.schema';
+import type { BoardItemBinding, BoardMode } from '@/lib/validation/boards.schema';
 
 export const MODE_LABELS: Record<BoardMode, string> = {
   grid: 'Grid',
@@ -43,7 +42,9 @@ export const AUTHORSHIP_LABELS: Record<Authorship, string> = {
 export function authorshipLabel(authorship: Authorship, author: ArtifactAttribution): string {
   return author.credential_kind === 'delegated'
     ? 'Drafted by an agent credential'
-    : AUTHORSHIP_LABELS[authorship];
+    : Object.hasOwn(AUTHORSHIP_LABELS, authorship)
+      ? AUTHORSHIP_LABELS[authorship]
+      : 'Authorship unknown';
 }
 
 export function authorshipNote(author: ArtifactAttribution): string | undefined {
@@ -67,11 +68,19 @@ export const SLOT_LABELS: Record<TemplateSlotType, string> = {
 };
 
 export function citationStateMeta(state: CitationState): StatusMeta {
-  return { ...(state === 'current' ? NEUTRAL : CAUTION), label: CITATION_STATE_LABELS[state] };
+  return {
+    ...(state === 'older' ? CAUTION : NEUTRAL),
+    label: Object.hasOwn(CITATION_STATE_LABELS, state)
+      ? CITATION_STATE_LABELS[state]
+      : 'Citation status unknown',
+  };
 }
 
 export function bindingMeta(binding: BoardItemBinding): StatusMeta {
-  return { ...NEUTRAL, label: BINDING_LABELS[binding] };
+  return {
+    ...NEUTRAL,
+    label: Object.hasOwn(BINDING_LABELS, binding) ? BINDING_LABELS[binding] : 'Binding unknown',
+  };
 }
 
 const BOARD_REFUSALS: Record<string, string> = {

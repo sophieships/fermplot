@@ -5,6 +5,8 @@ import { OptionSelect } from '@/components/option-select';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
+import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
+import type { CitationState } from '@/lib/api/endpoints/boards';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   EVIDENCE_CHART_HEIGHT_PX,
@@ -12,15 +14,11 @@ import {
 } from '@/lib/render/artifact-rendering';
 import { textareaClass } from '@/lib/textarea-class';
 import { cn } from '@/lib/utils';
-import {
-  type ArtifactMaterializationRead,
-  RENDERER_PROFILE,
-} from '@/lib/validation/artifacts.schema';
+import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
 import type {
   BoardCitationWrite,
   BoardItemBinding,
   BoardMode,
-  CitationState,
 } from '@/lib/validation/boards.schema';
 import {
   authorshipLabel,
@@ -102,9 +100,19 @@ function ItemBadges({ item }: { item: DraftItem }) {
       )}
       <StatusMetaBadge
         meta={bindingMeta(item.binding)}
-        title={BINDING_DESCRIPTIONS[item.binding]}
+        title={
+          Object.hasOwn(BINDING_DESCRIPTIONS, item.binding)
+            ? BINDING_DESCRIPTIONS[item.binding]
+            : undefined
+        }
       />
-      {shown ? <Badge variant="outline">{ORIGIN_LABELS[shown.origin]}</Badge> : null}
+      {shown ? (
+        <Badge variant="outline">
+          {Object.hasOwn(ORIGIN_LABELS, shown.origin)
+            ? ORIGIN_LABELS[shown.origin]
+            : 'Origin unknown'}
+        </Badge>
+      ) : null}
       {item.kind === NARRATIVE_KIND && shown ? (
         <Badge variant="outline" title={authorshipNote(shown.author)}>
           {authorshipLabel(shown.authorship, shown.author)}
@@ -275,7 +283,11 @@ export function BoardItemCard(props: ItemProps) {
               {item.title}
             </Link>
           </h3>
-          <span className="text-muted-foreground text-xs">{KIND_LABELS[item.kind]}</span>
+          <span className="text-muted-foreground text-xs">
+            {Object.hasOwn(KIND_LABELS, item.kind)
+              ? KIND_LABELS[item.kind]
+              : 'Unknown artifact kind'}
+          </span>
         </div>
         <ItemBadges item={item} />
       </header>

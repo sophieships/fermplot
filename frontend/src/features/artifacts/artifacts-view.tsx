@@ -18,13 +18,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
+import type { ArtifactRead, ArtifactState, DataState } from '@/lib/api/endpoints/artifacts';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
-import type {
-  ArtifactKindName,
-  ArtifactRead,
-  ArtifactState,
-  DataState,
-} from '@/lib/validation/artifacts.schema';
+import type { ArtifactKindName } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ArtifactAuthoring } from './components/artifact-authoring';
 import { useArtifactPages } from './hooks/use-artifacts';
@@ -83,6 +79,9 @@ function matchesCapture(artifact: ArtifactRead, filter: CaptureFilter): boolean 
 
 function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
   const covers = scopeLabel(artifact.scope);
+  const kind = Object.hasOwn(KIND_LABELS, artifact.kind)
+    ? KIND_LABELS[artifact.kind]
+    : 'Unknown artifact kind';
   return (
     <TableRow>
       <TableCell className="min-w-32 align-top break-words whitespace-normal">
@@ -93,14 +92,18 @@ function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
           {artifact.title}
         </Link>
         <span className="text-muted-foreground mt-0.5 block text-xs md:hidden">
-          {[KIND_LABELS[artifact.kind], covers].filter(Boolean).join(' · ')}
+          {[kind, covers].filter(Boolean).join(' · ')}
         </span>
       </TableCell>
-      <TableCell className="hidden align-top md:table-cell">{KIND_LABELS[artifact.kind]}</TableCell>
+      <TableCell className="hidden align-top md:table-cell">{kind}</TableCell>
       <TableCell className="hidden align-top whitespace-normal md:table-cell">{covers}</TableCell>
       <TableCell className="align-top">
         <span className="flex flex-wrap gap-1">
-          {artifact.state === 'archived' ? <Badge variant="outline">Archived</Badge> : null}
+          {artifact.state !== 'active' && (
+            <Badge variant="outline">
+              {artifact.state === 'archived' ? 'Archived' : 'Unknown status'}
+            </Badge>
+          )}
           {artifact.freshness ? (
             freshnessBadges(artifact.freshness).map((badge) => (
               <StatusMetaBadge key={badge.meta.label} meta={badge.meta} title={badge.title} />

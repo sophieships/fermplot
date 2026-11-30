@@ -1,11 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import { APIError } from '@/lib/api/errors';
-import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 import { AnalysisTab } from '../analysis-tab';
 import { fixtureSuggestedGrowth, SUGGESTION_RUN_ID as runId } from './growth-suggestion-fixtures';
 
@@ -39,6 +40,9 @@ function analysisRun(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunL
     run_id: runId,
     analysis_type: 'growth_rate',
     method_version: 'growth_rate.v2',
+    input_query: null,
+    parameters: null,
+    results: [],
     quality_filter: ['good', 'suspect'],
     warnings: null,
     status: 'completed',
@@ -92,6 +96,16 @@ describe('AnalysisTab', () => {
     expect(await screen.findByText('No analysis runs recorded yet.')).toBeInTheDocument();
   });
 
+  it('shows a neutral badge for a new analysis status', async () => {
+    const unfamiliar = analysisRun();
+    Reflect.set(unfamiliar, 'status', 'partial');
+    listRuns.mockResolvedValue(runsResponse([unfamiliar]));
+
+    renderTab();
+
+    expect(await screen.findByText('Unknown status')).toBeInTheDocument();
+  });
+
   it('lists each analysis run with its kind and quality filter', async () => {
     listRuns.mockResolvedValue(
       runsResponse([
@@ -115,6 +129,27 @@ describe('AnalysisTab', () => {
     expect(within(history).getByText('Study response: Last observation')).toBeInTheDocument();
     expect(within(history).getByText('quality good')).toBeInTheDocument();
     expect(within(history).getByText('quality good, suspect')).toBeInTheDocument();
+  });
+
+  it('shows quality filters that the client does not recognize', async () => {
+    const { analysisAPI: realAPI } = await vi.importActual<
+      typeof import('@/lib/api/endpoints/analysis')
+    >('@/lib/api/endpoints/analysis');
+    listRuns.mockImplementation(realAPI.list);
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(runsResponse([analysisRun({ quality_filter: ['good', 'great'] })]))
+      );
+    vi.stubGlobal('fetch', fetch);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    renderTab();
+
+    expect(await screen.findByText('quality good, great')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('expands the warnings an analysis run recorded', async () => {

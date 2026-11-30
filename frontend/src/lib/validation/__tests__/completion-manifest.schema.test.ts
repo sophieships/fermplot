@@ -1,13 +1,24 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment happy-dom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonResponse } from '@/__tests__/json-response';
 import { ids, run, study } from '@/features/experiments/__tests__/study-results-fixtures';
+import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import {
   CompletionAcknowledgmentDetailSchema,
-  CompletionSnapshotDetailSchema,
+  type CompletionSnapshotDetail,
 } from '../experiment-actions.schema';
+
+const mockFetch = vi.fn<typeof fetch>();
+beforeEach(() => {
+  mockFetch.mockReset();
+  vi.stubGlobal('fetch', mockFetch);
+});
+afterEach(() => vi.unstubAllGlobals());
 
 const snapshotId = ids.experiment;
 
-const detail = {
+const detail: Omit<CompletionSnapshotDetail, 'response_manifest'> = {
   id: snapshotId,
   experiment_id: ids.experiment,
   record_revision: '7',
@@ -40,53 +51,59 @@ const detail = {
 };
 
 describe('completion response manifest', () => {
-  it('reads a version 1 milestone as the unavailable state', () => {
-    const parsed = CompletionSnapshotDetailSchema.parse({
-      ...detail,
-      response_manifest: {
-        schema_version: 1,
-        availability: 'responses_unavailable',
-        responses: [],
-      },
-    });
+  it('reads a version 1 milestone as the unavailable state', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        ...detail,
+        response_manifest: {
+          schema_version: 1,
+          availability: 'responses_unavailable',
+          responses: [],
+        },
+      } satisfies CompletionSnapshotDetail)
+    );
+    const parsed = await experimentActionsAPI.snapshot(ids.experiment, snapshotId, 0);
     expect(parsed.response_manifest.availability).toBe('responses_unavailable');
   });
 
-  it('reads a version 2 milestone as the frozen matrix with its pinned lineage', () => {
-    const parsed = CompletionSnapshotDetailSchema.parse({
-      ...detail,
-      response_manifest: {
-        schema_version: 2,
-        availability: 'prepared',
-        acknowledge_incomplete: true,
-        incomplete_reasons: ['uncomputed_response'],
-        matrix: study({ rows: [run()] }),
-      },
-      scalar_pins: {
-        pins: [
-          {
-            snapshot_id: snapshotId,
-            response_id: ids.response,
-            run_id: ids.run,
-            spec_version_id: ids.specVersion,
-            analysis_run_id: ids.analysisRun,
-            analysis_result_id: ids.analysisResult,
-            input_manifest_id: ids.manifest,
-          },
-        ],
-        total: 1,
-        limit: 50,
-        offset: 0,
-      },
-    });
+  it('reads a version 2 milestone as the frozen matrix with its pinned lineage', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        ...detail,
+        response_manifest: {
+          schema_version: 2,
+          availability: 'prepared',
+          acknowledge_incomplete: true,
+          incomplete_reasons: ['uncomputed_response'],
+          matrix: study({ rows: [run()] }),
+        },
+        scalar_pins: {
+          pins: [
+            {
+              snapshot_id: snapshotId,
+              response_id: ids.response,
+              run_id: ids.run,
+              spec_version_id: ids.specVersion,
+              analysis_run_id: ids.analysisRun,
+              analysis_result_id: ids.analysisResult,
+              input_manifest_id: ids.manifest,
+            },
+          ],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        },
+      })
+    );
+    const parsed = await experimentActionsAPI.snapshot(ids.experiment, snapshotId, 0);
     if (parsed.response_manifest.schema_version !== 2) throw new Error('expected a v2 manifest');
     expect(parsed.response_manifest.matrix.rows[0].cells[0].analysis_run_id).toBe(ids.analysisRun);
     expect(parsed.scalar_pins.pins[0].input_manifest_id).toBe(ids.manifest);
   });
 
-  it('refuses a version 2 manifest carrying a matrix the server would not produce', () => {
-    expect(() =>
-      CompletionSnapshotDetailSchema.parse({
+  it('refuses a version 2 manifest carrying unknown stored reasons', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
         ...detail,
         response_manifest: {
           schema_version: 2,
@@ -96,7 +113,13 @@ describe('completion response manifest', () => {
           matrix: study(),
         },
       })
-    ).toThrow();
+    );
+    await expect(
+      experimentActionsAPI.snapshot(ids.experiment, snapshotId, 0)
+    ).rejects.toMatchObject({
+      name: 'ValidationError',
+      message: 'Response validation failed',
+    });
   });
 });
 

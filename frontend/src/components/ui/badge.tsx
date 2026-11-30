@@ -77,8 +77,15 @@ function QualityBadge({
   quality,
   className,
   ...props
-}: Omit<React.ComponentProps<typeof Badge>, 'variant' | 'children'> & { quality: Quality }) {
-  const meta = QUALITY_META[quality];
+}: Omit<React.ComponentProps<typeof Badge>, 'variant' | 'children'> & { quality: string }) {
+  if (!Object.hasOwn(QUALITY_META, quality)) {
+    return (
+      <Badge variant="secondary" className={className} {...props}>
+        Unknown quality
+      </Badge>
+    );
+  }
+  const meta = QUALITY_META[quality as Quality];
   return (
     <Badge
       variant="quality"

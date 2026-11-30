@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import {
-  PublicationManifestSchema,
-  type PublicationSourceStatus,
-  ReportPublicationDetailSchema,
-  ReportPublicationReceiptSchema,
-} from '@/lib/validation/reports.schema';
+import type {
+  PublicationSourceStatus,
+  ReportPublicationDetail,
+  ReportPublicationReceipt,
+} from '@/lib/api/endpoints/reports';
+import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
 
 const FIXTURES = path.resolve(
   __dirname,
@@ -44,7 +44,7 @@ export function manifestFixture(name = 'four-kinds') {
 export function reportDetail(status: Partial<PublicationSourceStatus> = {}) {
   const manifest = manifestFixture();
   const bytes = Buffer.from(JSON.stringify(manifest));
-  return ReportPublicationDetailSchema.parse({
+  return {
     schema_version: 1,
     manifest,
     publication: {
@@ -71,7 +71,7 @@ export function reportDetail(status: Partial<PublicationSourceStatus> = {}) {
         ...status,
       },
     },
-  });
+  } satisfies ReportPublicationDetail;
 }
 export function versionedReport(status: Partial<PublicationSourceStatus> = {}) {
   const data = reportDetail(status);
@@ -82,8 +82,8 @@ const RECEIPT = {
   idempotency_key: 'ui-test',
   committed_at: '2026-09-06T00:00:00Z',
 };
-export function publishReceipt() {
-  return ReportPublicationReceiptSchema.parse({
+export function publishReceipt(): ReportPublicationReceipt {
+  return {
     ...RECEIPT,
     operation: 'reports.publish',
     status_code: 201,
@@ -92,5 +92,5 @@ export function publishReceipt() {
       id: manifestFixture().publication_id,
       record_revision: '1',
     },
-  });
+  };
 }

@@ -16,7 +16,10 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { textareaClass } from '@/lib/textarea-class';
 import type { ExecutionMoveBatch } from '@/lib/validation/experiment-actions.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import {
+  type ExperimentDetail,
+  isKnownExperimentStatus,
+} from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useMoveReview } from '../hooks/use-move-review';
@@ -56,6 +59,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
   }, []);
   const command = useExperimentAction<ExecutionMoveBatch>({
     allowed: !unavailable,
+    resultKind: 'experiment_move',
     write: (body, key, revisions, signal) =>
       experimentActionsAPI.move({ ...body, expected_revisions: revisions }, key, { signal }),
     onDenied: revoke,
@@ -396,7 +400,9 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                       <ul className="space-y-1 text-xs">
                         {review.data.parents.map((parent) => (
                           <li key={parent.id} className="break-words">
-                            {parent.name} · {parent.status} · revision {parent.record_revision}
+                            {parent.name} ·{' '}
+                            {isKnownExperimentStatus(parent.status) ? parent.status : 'Unknown'} ·
+                            revision {parent.record_revision}
                           </li>
                         ))}
                       </ul>
@@ -444,6 +450,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                   Boolean(unavailable) ||
                   command.busy ||
                   command.conflict ||
+                  command.terminal ||
                   (!command.pending &&
                     (!review.data || Boolean(review.error) || review.isFetching || !rows.length))
                 }
