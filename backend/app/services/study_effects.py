@@ -1,7 +1,7 @@
 """Fit the study effects model to one response of one study: a value or a named refusal.
 
 Plain units in, no database. Ordinary least squares on the block, each factor as a
-categorical term and every two-factor interaction, over biological replicates in a
+categorical term and every two-factor interaction, over independent units in a
 canonical order (``docs/contracts/study-effects.md``).
 """
 
@@ -54,11 +54,11 @@ class LeftOutReason(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class StudyUnit:
-    """One biological replicate: its block, its level of each factor and its values.
+    """One independent unit: its block, its level of each factor and its values.
 
-    ``responses`` holds one value per technical replicate, or a single value; ``None``
+    ``responses`` holds one value per run the unit combines, or a single value; ``None``
     marks a missing value. ``replicates_declared`` is false when the study does not say
-    whether the unit is a biological replicate. Non-finite values are accepted here and
+    whether the unit is independent. Non-finite values are accepted here and
     refused by the fit.
     """
 
@@ -162,7 +162,7 @@ class UnitFit:
 
     unit_id: str
     response: float
-    technical_replicates: int
+    value_count: int
     standardised_residual: float | None
 
 

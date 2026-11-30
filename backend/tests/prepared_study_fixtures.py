@@ -66,7 +66,7 @@ def _run(values, levels=None, *, freshness="current", recorded=None, membership=
         unit = PreparedUnit(**{
             "id": uuid4(), "label": None, "position": 1, "placement": None,
             "sample_role": "treatment", "design_role": "factorial", "block_label": "1",
-            "replicate_group": None, "replicate_kind": "biological",
+            "replicate_group": None, "replicate_kind": "independent",
             "conditions": conditions, **declarations,
         })
     return PreparedRun(

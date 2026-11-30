@@ -57,7 +57,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
 
     write("POST", "/runs", {"bindings": [
         {"run_id": str(run_id), "unit": {"position": index + 1, "sample_role": "treatment",
-                                         "design_role": "factorial", "replicate_kind": "biological"}}
+                                         "design_role": "factorial", "replicate_kind": "independent"}}
         for index, run_id in enumerate(run_ids)
     ]})
     write("PUT", "/factors", {"factors": [
@@ -147,7 +147,7 @@ def test_the_digest_follows_replicate_declarations_and_run_revisions_but_not_lab
 
     relabelled = edit_unit(label="Renamed flask")
     undeclared = edit_unit(replicate_kind="unspecified")
-    redeclared = edit_unit(replicate_kind="biological")
+    redeclared = edit_unit(replicate_kind="independent")
 
     assert (fitted["outcome"], relabelled["outcome"]) == ("fitted", "fitted")
     assert relabelled["inputs_digest"] == fitted["inputs_digest"]

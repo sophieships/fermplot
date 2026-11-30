@@ -17,7 +17,7 @@ FactorKindInput = Literal["numeric", "categorical"]
 ConditionKindInput = Literal["planned", "recorded"]
 SampleRoleInput = Literal["treatment", "control", "blank"]
 DesignRoleInput = Literal["factorial", "center_point", "validation", "unspecified"]
-ReplicateKindInput = Literal["biological", "technical", "unspecified"]
+ReplicateKindInput = Literal["independent", "grouped", "unspecified"]
 
 
 def stored_decimal(value: str | None, what: str) -> str | None:

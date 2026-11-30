@@ -580,8 +580,15 @@ def test_ownership_refuses_a_second_run_reset_and_prune_before_mutation(guarded_
                     assert result.returncode == 2, result.stderr
                     assert "already has an active run" in result.stderr
                     assert not child_ran.exists()
+            # A stub Bun gets acceptance past its Bun check on runners without Bun, so the
+            # ownership refusal is what stops it.
+            stub_bin = tmp_path / "bin"
+            stub_bin.mkdir()
+            (stub_bin / "bun").write_text("#!/bin/sh\nexit 1\n")
+            (stub_bin / "bun").chmod(0o755)
             acceptance = subprocess.run(
-                [sys.executable, "-m", "scripts.run_acceptance"], env=environment,
+                [sys.executable, "-m", "scripts.run_acceptance"],
+                env=dict(environment, PATH=f"{stub_bin}{os.pathsep}{environment.get('PATH', '')}"),
                 cwd=BACKEND_ROOT, capture_output=True, check=False, text=True, timeout=10,
             )
             assert acceptance.returncode == 2, acceptance.stderr

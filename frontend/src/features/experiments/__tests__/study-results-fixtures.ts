@@ -160,7 +160,7 @@ export function run(overrides: Partial<PreparedRun> = {}): PreparedRun {
       design_role: 'factorial',
       block_label: 'Block A',
       replicate_group: 'R1',
-      replicate_kind: 'biological',
+      replicate_kind: 'independent',
       placement: 'A1',
       conditions: [],
     },
@@ -378,7 +378,7 @@ export function summary(overrides: Partial<PreparedSummary> = {}): PreparedSumma
         sample_role: 'treatment',
         block_label: 'Block A',
         replicate_group: 'R1',
-        replicate_kind: 'biological',
+        replicate_kind: 'independent',
       },
       {
         id: ids.secondRun,
@@ -391,7 +391,7 @@ export function summary(overrides: Partial<PreparedSummary> = {}): PreparedSumma
         sample_role: 'control',
         block_label: 'Block A',
         replicate_group: 'R1',
-        replicate_kind: 'biological',
+        replicate_kind: 'independent',
       },
     ],
     specs: [
