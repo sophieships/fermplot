@@ -48,8 +48,11 @@ import {
 export default function BoardEditorView({ boardId }: { boardId: string }) {
   const notesId = useId();
   const { principal } = useCurrentUser();
-  const canEdit = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const query = useBoard(boardId);
+  const boardState = query.data?.data.board.state;
+  const canEdit =
+    (boardState === 'active' || boardState === 'archived') &&
+    permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const command = useBoardCommand(boardId);
   const templateTitle = useTemplateTitle(Boolean(query.data?.data.board.template));
   const [draft, setDraft] = useState<BoardDraft | null>(null);
@@ -286,7 +289,11 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           }
         >
           <div className="mt-2 flex flex-wrap gap-1">
-            {archived ? <Badge variant="outline">Archived</Badge> : null}
+            {archived ? (
+              <Badge variant="outline">Archived</Badge>
+            ) : board.state !== 'active' ? (
+              <Badge variant="outline">Unknown status</Badge>
+            ) : null}
             {agentAuthored ? (
               <Badge variant="outline" title={authorshipNote(board.creator)}>
                 {authorshipLabel(board.authorship, board.creator)}

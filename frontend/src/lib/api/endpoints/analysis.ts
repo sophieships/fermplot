@@ -1,8 +1,5 @@
-import {
-  type AnalysisRunListResponse,
-  AnalysisRunListResponseSchema,
-} from '@/lib/validation/analysis.schema';
-import { apiClient } from '../client';
+import { openapiRequest } from '../openapi-client';
+import { readStoredWarnings } from '../stored-warnings';
 import type { RequestConfig } from '../types';
 
 interface AnalysisRunsListParams {
@@ -12,10 +9,23 @@ interface AnalysisRunsListParams {
 }
 
 export const analysisAPI = {
-  list: (params?: AnalysisRunsListParams, config: RequestConfig = {}) =>
-    apiClient.get<AnalysisRunListResponse>('/analysis-runs', {
-      ...config,
-      params: params ? { ...params } : undefined,
-      schema: AnalysisRunListResponseSchema,
-    }),
+  list: async (params?: AnalysisRunsListParams, config: RequestConfig = {}) => {
+    const page = await openapiRequest(
+      'get',
+      '/api/analysis-runs',
+      { params: { query: params } },
+      { ...config, params: undefined, schema: undefined }
+    );
+    return {
+      ...page,
+      analysis_runs: page.analysis_runs.map((run) => ({
+        ...run,
+        warnings: run.warnings ? readStoredWarnings(run.warnings) : null,
+      })),
+    };
+  },
 };
+
+export type AnalysisRunListItem = Awaited<
+  ReturnType<typeof analysisAPI.list>
+>['analysis_runs'][number];

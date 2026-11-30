@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
-import { analysisAPI } from '../analysis';
+import { type AnalysisRunListItem, analysisAPI } from '../analysis';
 
 global.fetch = vi.fn();
 
@@ -15,11 +15,13 @@ Object.defineProperty(window, 'location', {
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const analysisRunId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
-const analysisRunResponse = {
+const analysisRunResponse: AnalysisRunListItem = {
   id: analysisRunId,
   run_id: runId,
   analysis_type: 'growth_rate',
   method_version: 'growth_rate.v2',
+  input_query: null,
+  parameters: null,
   quality_filter: ['good', 'suspect'],
   warnings: [{ code: 'sparse_data', message: 'Too few points.', detail: { points: 2 } }],
   status: 'completed',
@@ -54,5 +56,21 @@ describe('analysis API client', () => {
       `http://localhost:3100/api/analysis-runs?run_id=${runId}&limit=50`,
       expect.any(Object)
     );
+  });
+
+  it('refuses a stored warning that lacks display text', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        analysis_runs: [{ ...analysisRunResponse, warnings: [{ code: 'sparse_data' }] }],
+        total: 1,
+        limit: 50,
+        offset: 0,
+        has_more: false,
+      })
+    );
+
+    await expect(analysisAPI.list()).rejects.toMatchObject({
+      message: 'Response validation failed',
+    });
   });
 });

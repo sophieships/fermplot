@@ -3,15 +3,18 @@ import type userEvent from '@testing-library/user-event';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { chooseOption } from '@/__tests__/select-option';
 import type {
+  ArtifactDependencyRead,
   ArtifactDetail,
   ArtifactFreshness,
   ArtifactKindsRead,
   ArtifactMaterializationRead,
+  ArtifactPage,
+  ArtifactPreviewRead,
   ArtifactRead,
+  ArtifactReceipt,
   ArtifactRequestRead,
   ArtifactVersionRead,
-} from '@/lib/validation/artifacts.schema';
-import { ArtifactDependencyReadSchema } from '@/lib/validation/artifacts.schema';
+} from '@/lib/api/endpoints/artifacts';
 
 export const ids = {
   artifact: '11111111-1111-4111-8111-111111111111',
@@ -98,6 +101,29 @@ export function versionRead(overrides: Partial<ArtifactVersionRead> = {}): Artif
   };
 }
 
+export function artifactDependency(
+  edge: Pick<ArtifactDependencyRead, 'edge_kind'> & Partial<ArtifactDependencyRead>
+): ArtifactDependencyRead {
+  return {
+    acquisition_id: null,
+    analysis_result_id: null,
+    analysis_run_id: null,
+    catalogue_epoch: null,
+    context_revision: null,
+    data_revision: null,
+    data_source_id: null,
+    digest: null,
+    experiment_id: null,
+    materialization_id: null,
+    response_id: null,
+    run_id: null,
+    scientific_input_manifest_id: null,
+    source_sha256: null,
+    spec_version_id: null,
+    ...edge,
+  };
+}
+
 export function materializationRead(
   overrides: Partial<ArtifactMaterializationRead> = {}
 ): ArtifactMaterializationRead {
@@ -129,7 +155,7 @@ export function materializationRead(
       reduction_algorithm: 'minmax',
       reduction_version: 1,
       dependencies: [
-        ArtifactDependencyReadSchema.parse({
+        artifactDependency({
           edge_kind: 'run',
           run_id: ids.run,
           data_revision: 0,
@@ -199,11 +225,11 @@ export function kindsRead(): ArtifactKindsRead {
   };
 }
 
-export function page(items: ArtifactRead[], next: string | null = null) {
+export function page(items: ArtifactRead[], next: string | null = null): ArtifactPage {
   return { schema_version: 1 as const, items, next_cursor: next };
 }
 
-export function createReceipt(kind: 'artifact' | 'artifact_request') {
+export function createReceipt(kind: ArtifactReceipt['result']['kind']): ArtifactReceipt {
   return {
     receipt_id: ids.manifest,
     operation: 'artifacts.create',
@@ -226,7 +252,7 @@ export async function saveInBackground(
   await user.click(within(scope).getByRole('button', { name: 'Save artifact' }));
 }
 
-export function previewRead(payload: unknown) {
+export function previewRead(payload: unknown): ArtifactPreviewRead {
   return {
     schema_version: 1 as const,
     kind: 'timeseries:v1' as const,

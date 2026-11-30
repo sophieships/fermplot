@@ -6,10 +6,10 @@ import {
   compareAlignmentOption,
 } from '@/features/comparison/lib/compare-alignment';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import { humanizeCode } from '@/lib/status';
-import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
 import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
 import {
   SERIES_MAX_POINT_BUDGET,

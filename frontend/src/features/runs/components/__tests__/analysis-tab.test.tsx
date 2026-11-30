@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import { APIError } from '@/lib/api/errors';
-import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 import { AnalysisTab } from '../analysis-tab';
 import { fixtureSuggestedGrowth, SUGGESTION_RUN_ID as runId } from './growth-suggestion-fixtures';
 
@@ -39,6 +39,9 @@ function analysisRun(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunL
     run_id: runId,
     analysis_type: 'growth_rate',
     method_version: 'growth_rate.v2',
+    input_query: null,
+    parameters: null,
+    results: [],
     quality_filter: ['good', 'suspect'],
     warnings: null,
     status: 'completed',
@@ -90,6 +93,16 @@ describe('AnalysisTab', () => {
     renderTab();
 
     expect(await screen.findByText('No analysis runs recorded yet.')).toBeInTheDocument();
+  });
+
+  it('shows a neutral badge for a new analysis status', async () => {
+    const unfamiliar = analysisRun();
+    Reflect.set(unfamiliar, 'status', 'partial');
+    listRuns.mockResolvedValue(runsResponse([unfamiliar]));
+
+    renderTab();
+
+    expect(await screen.findByText('Unknown status')).toBeInTheDocument();
   });
 
   it('lists each analysis run with its kind and quality filter', async () => {

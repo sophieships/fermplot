@@ -1,10 +1,4 @@
 import type { EChartsOption, ScatterSeriesOption } from 'echarts';
-import { baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
-import type { ChartTheme } from '@/lib/chart-theme';
-import { countLabel } from '@/lib/count-label';
-import { escapeHtml } from '@/lib/escape-html';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
-import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import type {
   FactorValueSummary,
   ResponseSummary,
@@ -12,7 +6,13 @@ import type {
   SummaryPlotCondition,
   SummaryPlotPoint,
   SummaryRunContext,
-} from '@/lib/validation/study-summary.schema';
+} from '@/lib/api/endpoints/study-results';
+import { baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
+import type { ChartTheme } from '@/lib/chart-theme';
+import { countLabel } from '@/lib/count-label';
+import { escapeHtml } from '@/lib/escape-html';
+import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { type FactorUnitLabels, factorUnitLabel } from './factor-unit-label';
 
 const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'roundRect', 'pin'] as const;
@@ -264,7 +264,7 @@ export function pointDescription(
     ...(options.second_factor_id
       ? [`${source}: ${conditionText(point.secondary, source, units)}`]
       : []),
-    `${run.sample_role ? SAMPLE_ROLE_LABELS[run.sample_role] : 'No planned unit'} · ${blockLabel(run.block_label)}`,
+    `${run.sample_role ? (SAMPLE_ROLE_LABELS[run.sample_role] ?? 'Unknown role') : 'No planned unit'} · ${blockLabel(run.block_label)}`,
     ...(run.replicate_group
       ? [`Replicate ${run.replicate_group} · ${run.replicate_kind ?? 'unspecified'}`]
       : []),

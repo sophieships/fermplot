@@ -9,7 +9,6 @@ import type {
   ReasonCode,
   RetainedScalarResult,
 } from '@/lib/validation/prepared-study.schema';
-import type { ExclusionReason } from '@/lib/validation/study-summary.schema';
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
   current: 'Current',
@@ -68,7 +67,7 @@ export function jobFailureText(code: ResponseFailureCode): string {
   return JOB_FAILURE_TEXT[code] ?? code;
 }
 
-export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
+export const EXCLUSION_LABELS = {
   reference: 'Reference runs',
   archived: 'Archived runs',
   unplanned: 'Runs with no planned unit',
@@ -81,6 +80,8 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
   incompatible: 'Incompatible',
   ambiguous: 'Ambiguous',
 };
+
+type ExclusionReason = keyof typeof EXCLUSION_LABELS;
 
 export const SAMPLE_ROLE_LABELS: Record<PreparedSampleRole, string> = {
   treatment: 'Treatment',
@@ -102,12 +103,16 @@ export type CellDisplay = {
  * reason text never guesses one it did not record.
  */
 export function scalarDisplay(
-  scalar: RetainedScalarResult,
+  scalar: Pick<RetainedScalarResult, 'outcome' | 'reason' | 'value'>,
   output: { symbol: string | null; dimensionless: boolean }
 ): CellDisplay {
-  const detail = scalar.reason === null ? null : REASON_LABELS[scalar.reason];
+  const detail = scalar.reason === null ? null : (REASON_LABELS[scalar.reason] ?? 'Reason unknown');
   if (scalar.outcome !== 'value')
-    return { outcome: scalar.outcome, text: OUTCOME_LABELS[scalar.outcome], detail };
+    return {
+      outcome: scalar.outcome,
+      text: OUTCOME_LABELS[scalar.outcome] ?? 'Unknown outcome',
+      detail,
+    };
   return {
     outcome: 'value',
     text: formatMeasurement(scalar.value, output.symbol),
@@ -115,7 +120,14 @@ export function scalarDisplay(
   };
 }
 
-export function cellDisplay(cell: PreparedCell): CellDisplay {
+export function cellDisplay(cell: {
+  freshness: PreparedCell['freshness'];
+  scalar: Pick<RetainedScalarResult, 'outcome' | 'reason' | 'value'> | null;
+  evidence: {
+    output_unit: { symbol: string } | null;
+    output: { dimensionless: boolean };
+  } | null;
+}): CellDisplay {
   if (cell.freshness === 'unavailable')
     return {
       outcome: null,
@@ -130,10 +142,12 @@ export function cellDisplay(cell: PreparedCell): CellDisplay {
   });
 }
 
-export function freshnessDetail(cell: PreparedCell): string {
-  const label = FRESHNESS_LABELS[cell.freshness];
+export function freshnessDetail(
+  cell: Pick<PreparedCell, 'freshness' | 'freshness_reasons'>
+): string {
+  const label = FRESHNESS_LABELS[cell.freshness] ?? 'Unknown freshness';
   if (!cell.freshness_reasons.length) return label;
-  return `${label}: ${cell.freshness_reasons.map((code) => FRESHNESS_REASON_LABELS[code]).join(', ')}`;
+  return `${label}: ${cell.freshness_reasons.map((code) => FRESHNESS_REASON_LABELS[code] ?? 'an input changed').join(', ')}`;
 }
 
 export function blockLabel(label: string | null): string {

@@ -6,21 +6,19 @@ import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import { designTextareaClass } from '@/features/experiments/lib/design-utils';
+import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
+import type { CitationState } from '@/lib/api/endpoints/boards';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   EVIDENCE_CHART_HEIGHT_PX,
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
 import { cn } from '@/lib/utils';
-import {
-  type ArtifactMaterializationRead,
-  RENDERER_PROFILE,
-} from '@/lib/validation/artifacts.schema';
+import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
 import type {
   BoardCitationWrite,
   BoardItemBinding,
   BoardMode,
-  CitationState,
 } from '@/lib/validation/boards.schema';
 import {
   authorshipLabel,
@@ -104,7 +102,9 @@ function ItemBadges({ item }: { item: DraftItem }) {
         meta={bindingMeta(item.binding)}
         title={BINDING_DESCRIPTIONS[item.binding]}
       />
-      {shown ? <Badge variant="outline">{ORIGIN_LABELS[shown.origin]}</Badge> : null}
+      {shown ? (
+        <Badge variant="outline">{ORIGIN_LABELS[shown.origin] ?? 'Origin unknown'}</Badge>
+      ) : null}
       {item.kind === NARRATIVE_KIND && shown ? (
         <Badge variant="outline" title={authorshipNote(shown.author)}>
           {authorshipLabel(shown.authorship, shown.author)}
@@ -275,7 +275,9 @@ export function BoardItemCard(props: ItemProps) {
               {item.title}
             </Link>
           </h3>
-          <span className="text-muted-foreground text-xs">{KIND_LABELS[item.kind]}</span>
+          <span className="text-muted-foreground text-xs">
+            {KIND_LABELS[item.kind] ?? 'Unknown artifact kind'}
+          </span>
         </div>
         <ItemBadges item={item} />
       </header>

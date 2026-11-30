@@ -1,6 +1,8 @@
+import type { StudyEffectsRead } from '@/lib/api/endpoints/study-results';
+
 import { logResponse } from './study-effects-log-fixtures';
 
-export const effectsPayload: unknown = {
+export const effectsPayload: StudyEffectsRead = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '7',
   context_revision: '3',

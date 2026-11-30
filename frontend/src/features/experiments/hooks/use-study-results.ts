@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
 import {
   type MatrixParams,
   type SummaryParams,
@@ -15,7 +16,6 @@ import {
   type MatrixSort,
   type MatrixValueFilter,
   OpenPreparedRefreshStatusSchema,
-  type PreparedStudy,
 } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { isJobActive } from './use-response-jobs';

@@ -5,14 +5,15 @@ import {
   freshness,
   materializationRead,
 } from '@/features/artifacts/__tests__/artifact-test-fixtures';
-import type { TemplateRead } from '@/lib/validation/artifact-templates.schema';
-import type { ArtifactMaterializationRead } from '@/lib/validation/artifacts.schema';
+import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type {
   BoardDetail,
   BoardItemRead,
   BoardRead,
   BoardReceipt,
-} from '@/lib/validation/boards.schema';
+  TemplatePreviewRead,
+  TemplateRead,
+} from '@/lib/api/endpoints/boards';
 
 /**
  * The chart artifact and materialization are the ones the shared `markdown-v1` payload
@@ -319,7 +320,7 @@ export function studyResponseTemplate(): TemplateRead {
   };
 }
 
-export function templatePreview() {
+export function templatePreview(): TemplatePreviewRead {
   return {
     schema_version: 1 as const,
     key: 'run-comparison:v1',

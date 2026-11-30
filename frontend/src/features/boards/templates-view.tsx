@@ -23,6 +23,12 @@ import { KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { useMatchingPreview } from '@/hooks/use-matching-preview';
+import type {
+  TemplatePreviewRead,
+  TemplateRead,
+  TemplateSlotRead,
+  TemplateSlotType,
+} from '@/lib/api/endpoints/boards';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { useChartTheme } from '@/lib/chart-theme';
 import { getApiErrorMessage } from '@/lib/error-utils';
@@ -31,13 +37,7 @@ import {
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
-import type {
-  TemplateBindings,
-  TemplatePreviewRead,
-  TemplateRead,
-  TemplateSlotRead,
-  TemplateSlotType,
-} from '@/lib/validation/artifact-templates.schema';
+import type { TemplateBindings } from '@/lib/validation/artifact-templates.schema';
 import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
@@ -117,7 +117,10 @@ function SlotField({
 }) {
   const value = values[slot.name] ?? '';
   const set = (next: string) => onChange({ [slot.name]: next });
-  const label = `${SLOT_LABELS[slot.slot_type]}${slot.required ? '' : ' (optional)'}`;
+  const slotLabel = SLOT_LABELS[slot.slot_type];
+  if (!Object.hasOwn(SLOT_LABELS, slot.slot_type))
+    return <p className="text-sm">Unsupported binding slot</p>;
+  const label = `${slotLabel}${slot.required ? '' : ' (optional)'}`;
 
   if (slot.slot_type === 'run_ids')
     return <RunChecklist legend={label} hint={slotHint(slot)} value={value} onChange={set} />;
@@ -160,9 +163,9 @@ function SlotField({
             value={value}
             onChange={(event) => set(event.target.value)}
           />
-        ) : (
+        ) : slot.slot_type === 'title' ? (
           <Input value={value} onChange={(event) => set(event.target.value)} />
-        )}
+        ) : null}
       </label>
       <p className="text-muted-foreground mt-1 text-xs">{slotHint(slot)}</p>
     </div>
@@ -191,7 +194,9 @@ function PreviewItem({
     >
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 className="font-medium">{item.title}</h3>
-        <span className="text-muted-foreground text-xs">{KIND_LABELS[item.kind]}</span>
+        <span className="text-muted-foreground text-xs">
+          {KIND_LABELS[item.kind] ?? 'Unknown artifact kind'}
+        </span>
       </header>
       {rendered?.supported ? (
         <ArtifactEvidence rendering={rendered.rendering} render={PREVIEW_RENDER} />
@@ -347,7 +352,7 @@ function TemplateCard({ template }: { template: TemplateRead }) {
         <h2 className="font-medium">{template.title}</h2>
         <p className="text-muted-foreground text-sm">{template.description}</p>
         <div className="flex flex-wrap gap-1">
-          <Badge variant="outline">{MODE_LABELS[template.mode]}</Badge>
+          <Badge variant="outline">{MODE_LABELS[template.mode] ?? 'Unknown mode'}</Badge>
         </div>
       </header>
 
@@ -357,7 +362,7 @@ function TemplateCard({ template }: { template: TemplateRead }) {
           <ul className="space-y-1 text-sm">
             {template.slots.map((slot) => (
               <li key={slot.name}>
-                {SLOT_LABELS[slot.slot_type]}
+                {SLOT_LABELS[slot.slot_type] ?? 'Unsupported binding slot'}
                 <span className="text-muted-foreground text-xs"> — {slotHint(slot)}</span>
               </li>
             ))}
@@ -369,7 +374,10 @@ function TemplateCard({ template }: { template: TemplateRead }) {
             {template.items.map((item) => (
               <li key={item.item_key}>
                 {item.position}. {item.title}
-                <span className="text-muted-foreground text-xs"> — {KIND_LABELS[item.kind]}</span>
+                <span className="text-muted-foreground text-xs">
+                  {' '}
+                  — {KIND_LABELS[item.kind] ?? 'Unknown artifact kind'}
+                </span>
                 {item.cites.length > 0 ? (
                   <span className="text-muted-foreground text-xs">
                     , cites {citedTitles(template, item.cites)}

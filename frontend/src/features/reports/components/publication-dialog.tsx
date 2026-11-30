@@ -171,14 +171,23 @@ function PublicationReview({
     );
   }, [review]);
 
-  if (command.receipt?.result.kind === 'report_publication')
+  const result = command.receipt?.result;
+  if (result)
     return (
       <>
         <div role="status" className="space-y-3 px-6 py-5">
-          <p>Published to Reports.</p>
-          <Link className="text-primary underline" href={`/reports/${command.receipt.result.id}`}>
-            Open the published report
-          </Link>
+          <p>
+            {result.kind === 'report_publication'
+              ? 'Published to Reports.'
+              : 'Publish request received.'}
+          </p>
+          {result.kind === 'report_publication' ? (
+            <Link className="text-primary underline" href={`/reports/${result.id}`}>
+              Open the published report
+            </Link>
+          ) : (
+            <p>The report link is unavailable.</p>
+          )}
         </div>
         <DialogFooter className="shrink-0 border-t px-6 py-4">
           <DialogClose asChild>
@@ -198,7 +207,9 @@ function PublicationReview({
   const boardProblem = !review
     ? null
     : review.data.board.state !== 'active'
-      ? 'This board is archived and cannot be published.'
+      ? review.data.board.state === 'archived'
+        ? 'This board is archived and cannot be published.'
+        : 'The board status is unknown.'
       : review.data.board.mode !== 'document'
         ? 'Only document boards can be published.'
         : review.data.items.length === 0

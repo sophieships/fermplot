@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { AnalyticsSummary } from '@/features/analytics/components/analytics-summary';
+import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import type {
   RunFacetField,
   RunFacets,
@@ -12,7 +13,6 @@ import type {
   RunListItem,
 } from '@/lib/api/endpoints/runs';
 import { RunStatus } from '@/lib/run-status';
-import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 
 vi.mock(
   '@/lib/api/endpoints/analysis',
@@ -105,6 +105,10 @@ function analysis(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunList
     run_id: 'run-1',
     analysis_type: 'growth_rate',
     method_version: 'growth_rate.v2',
+    quality_filter: null,
+    input_query: null,
+    parameters: null,
+    results: [],
     status: 'completed',
     warnings: null,
     created_at: '2026-08-10T09:00:00Z',

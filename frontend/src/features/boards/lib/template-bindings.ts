@@ -1,9 +1,8 @@
 import { idList } from '@/features/artifacts/lib/artifact-drafts';
+import type { TemplateRead, TemplateSlotRead } from '@/lib/api/endpoints/boards';
 import {
   type TemplateBindings,
   TemplateBindingsSchema,
-  type TemplateRead,
-  type TemplateSlotRead,
 } from '@/lib/validation/artifact-templates.schema';
 import { SLOT_LABELS } from './board-display';
 
@@ -37,6 +36,10 @@ export function buildBindings(template: TemplateRead, values: SlotValues): Bindi
   const supplied: Record<string, unknown> = {};
 
   for (const slot of template.slots) {
+    if (!Object.hasOwn(SLOT_LABELS, slot.slot_type)) {
+      errors.push('Unsupported binding slot.');
+      continue;
+    }
     const raw = (values[slot.name] ?? '').trim();
     if (isListSlot(slot)) {
       const ids = idList(raw);

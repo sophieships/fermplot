@@ -2,7 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { versionRead } from '@/features/artifacts/__tests__/artifact-test-fixtures';
+import {
+  artifactDependency,
+  versionRead,
+} from '@/features/artifacts/__tests__/artifact-test-fixtures';
 import {
   boardIds,
   chartMaterialization,
@@ -14,7 +17,6 @@ import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import { ArtifactDependencyReadSchema } from '@/lib/validation/artifacts.schema';
 import { PublicationDialog } from '../components/publication-dialog';
 import { publishReceipt } from './report-test-fixtures';
 
@@ -240,13 +242,13 @@ describe('publication dialog', () => {
       reasons: ['run_changed'],
     };
     chart.input_manifest.dependencies = [
-      ArtifactDependencyReadSchema.parse({
+      artifactDependency({
         edge_kind: 'run',
         run_id: boardIds.board,
         data_revision: 1,
         catalogue_epoch: 1,
       }),
-      ArtifactDependencyReadSchema.parse({
+      artifactDependency({
         edge_kind: 'data_source',
         data_source_id: boardIds.chartArtifact,
         source_sha256: null,
@@ -254,7 +256,7 @@ describe('publication dialog', () => {
     ];
     const narrative = narrativeMaterialization();
     narrative.input_manifest.dependencies = [
-      ArtifactDependencyReadSchema.parse({
+      artifactDependency({
         edge_kind: 'run',
         run_id: boardIds.board,
         data_revision: 2,
@@ -344,12 +346,12 @@ describe('publication dialog', () => {
   it('summarises the source files of an item outside the collapsed sections', async () => {
     const chart = chartMaterialization();
     chart.input_manifest.dependencies = [
-      ArtifactDependencyReadSchema.parse({
+      artifactDependency({
         edge_kind: 'data_source',
         data_source_id: boardIds.chartArtifact,
         source_sha256: 'a'.repeat(64),
       }),
-      ArtifactDependencyReadSchema.parse({
+      artifactDependency({
         edge_kind: 'data_source',
         data_source_id: boardIds.narrativeArtifact,
         source_sha256: 'b'.repeat(64),
@@ -448,6 +450,20 @@ describe('publication dialog', () => {
     expect(
       screen.queryByRole('link', { name: 'Open the published report' })
     ).not.toBeInTheDocument();
+  });
+
+  it('keeps the completed review closed for an unfamiliar receipt kind', async () => {
+    const receipt = publishReceipt();
+    Reflect.set(receipt.result, 'kind', 'scheduled_publication');
+    vi.mocked(reportsAPI.publish).mockResolvedValue(receipt);
+    const user = await openReview();
+    await confirm(user);
+    await user.click(publishButton());
+
+    expect(await screen.findByText('The report link is unavailable.')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('dialog')).queryByRole('button', { name: 'Publish' })
+    ).toBeNull();
   });
 
   it('starts a new review after closing a published receipt', async () => {

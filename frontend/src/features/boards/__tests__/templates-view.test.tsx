@@ -112,19 +112,19 @@ beforeEach(() => {
   vi.mocked(runsAPI.acquisitions).mockResolvedValue(
     runAcquisitionPageFixture({ acquisitions: [] })
   );
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+  vi.mocked(responseInputAPI.metrics, { partial: true, deep: true }).mockResolvedValue({
     metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
-  } as never);
-  vi.mocked(metricsAPI.list).mockResolvedValue({
+  });
+  vi.mocked(metricsAPI.list, { partial: true, deep: true }).mockResolvedValue({
     metrics: [{ id: METRIC, display_name: 'Titer' }],
-  } as never);
-  vi.mocked(experimentsAPI.list).mockResolvedValue({
+  });
+  vi.mocked(experimentsAPI.list, { partial: true, deep: true }).mockResolvedValue({
     experiments: [{ id: EXPERIMENT, name: 'Titer study' }],
-  } as never);
-  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+  });
+  vi.mocked(experimentResponsesAPI.list, { partial: true, deep: true }).mockResolvedValue({
     data: { responses: [{ id: RESPONSE, label: 'Final titer' }] },
     etag: '"experiment:1:1"',
-  } as never);
+  });
 });
 
 async function bind() {
@@ -133,6 +133,17 @@ async function bind() {
 }
 
 describe('starter template library', () => {
+  it('shows an unsupported slot without rendering an input for it', async () => {
+    const template = runComparisonTemplate();
+    Reflect.set(template.slots[0], 'slot_type', 'sample_ids');
+    list.mockResolvedValue({ schema_version: 1, templates: [template] });
+
+    await bind();
+
+    expect(screen.getAllByText('Unsupported binding slot')).toHaveLength(2);
+    expect(screen.queryByRole('checkbox', { name: 'Fed-batch 12' })).toBeNull();
+  });
+
   it('holds a skeleton while the catalogue is in flight', () => {
     list.mockReturnValue(new Promise(() => undefined));
     const { container } = renderWithProviders(<TemplatesView />);
@@ -272,12 +283,12 @@ describe('binding, preview and instantiation', () => {
   it('picks a response from the chosen experiment and clears it when the experiment changes', async () => {
     list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
     preview.mockResolvedValue(templatePreview());
-    vi.mocked(experimentsAPI.list).mockResolvedValue({
+    vi.mocked(experimentsAPI.list, { partial: true, deep: true }).mockResolvedValue({
       experiments: [
         { id: EXPERIMENT, name: 'Titer study' },
         { id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' },
       ],
-    } as never);
+    });
     await bind();
     const experiment = screen.getByRole('combobox', { name: /^Experiment/ });
     const response = screen.getByRole('combobox', { name: /^Response/ });

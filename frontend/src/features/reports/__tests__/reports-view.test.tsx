@@ -4,7 +4,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
-import { ReportPublicationPageSchema } from '@/lib/validation/reports.schema';
 import ReportsView from '../reports-view';
 import { reportDetail } from './report-test-fixtures';
 
@@ -23,9 +22,7 @@ beforeEach(() => {
 });
 
 it('shows an honest empty state and a keyboard-reachable board link', async () => {
-  vi.mocked(reportsAPI.list).mockResolvedValue(
-    ReportPublicationPageSchema.parse({ schema_version: 1, items: [], next_cursor: null })
-  );
+  vi.mocked(reportsAPI.list).mockResolvedValue({ schema_version: 1, items: [], next_cursor: null });
   renderWithProviders(<ReportsView />);
   expect(
     await screen.findByText('No report has been published in this workspace yet.')
@@ -37,16 +34,12 @@ it('pages by the returned cursor, with board, publisher, time and source status 
   const edition = reportDetail({ source_state: 'newer', reasons: ['run_changed'] }).publication;
   const next = { ...edition, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', edition_number: 2 };
   vi.mocked(reportsAPI.list)
-    .mockResolvedValueOnce(
-      ReportPublicationPageSchema.parse({
-        schema_version: 1,
-        items: [edition],
-        next_cursor: 'cursor-page-2',
-      })
-    )
-    .mockResolvedValueOnce(
-      ReportPublicationPageSchema.parse({ schema_version: 1, items: [next], next_cursor: null })
-    );
+    .mockResolvedValueOnce({
+      schema_version: 1,
+      items: [edition],
+      next_cursor: 'cursor-page-2',
+    })
+    .mockResolvedValueOnce({ schema_version: 1, items: [next], next_cursor: null });
   renderWithProviders(<ReportsView />);
   const link = await screen.findByRole('link', { name: 'Titer study, edition 1 · edition 1' });
   expect(link).not.toHaveTextContent('Sources newer');
@@ -73,4 +66,16 @@ it('pages by the returned cursor, with board, publisher, time and source status 
     { signal: expect.any(AbortSignal) }
   );
   expect(screen.queryByRole('button', { name: 'Load more reports' })).not.toBeInTheDocument();
+});
+
+it('shows a neutral label for an unfamiliar source status', async () => {
+  const edition = reportDetail().publication;
+  Reflect.set(edition.source_status, 'source_state', 'rebuilding');
+  vi.mocked(reportsAPI.list).mockResolvedValue({
+    schema_version: 1,
+    items: [edition],
+    next_cursor: null,
+  });
+  renderWithProviders(<ReportsView />);
+  expect(await screen.findByText('Source status unknown')).toBeInTheDocument();
 });

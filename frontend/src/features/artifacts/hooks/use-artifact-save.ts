@@ -1,14 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { logError } from '@/lib/error-utils';
-import { unhandledKind } from '@/lib/unhandled-kind';
-import type {
-  ArtifactReceipt,
-  ArtifactSpec,
-  PreparationMode,
-} from '@/lib/validation/artifacts.schema';
+import type { ArtifactSpec, PreparationMode } from '@/lib/validation/artifacts.schema';
 import { useArtifactCommand } from './use-artifact-command';
 
 export interface SavedArtifact {
@@ -17,7 +13,9 @@ export interface SavedArtifact {
   requestId: string | null;
 }
 
-export async function savedArtifact(result: ArtifactReceipt['result']): Promise<SavedArtifact> {
+export async function savedArtifact(
+  result: ArtifactReceipt['result']
+): Promise<SavedArtifact | null> {
   switch (result.kind) {
     case 'artifact':
       return { artifactId: result.id, requestId: null };
@@ -26,7 +24,7 @@ export async function savedArtifact(result: ArtifactReceipt['result']): Promise<
       return { artifactId: request.artifact_id, requestId: request.id };
     }
     default:
-      return unhandledKind(result.kind);
+      return null;
   }
 }
 
@@ -50,7 +48,9 @@ export function useArtifactSave() {
     setCommitted(true);
     setResolving(true);
     try {
-      return await savedArtifact(receipt.result);
+      const saved = await savedArtifact(receipt.result);
+      if (!saved) setLinkFailed(true);
+      return saved;
     } catch (error) {
       logError(error);
       setLinkFailed(true);

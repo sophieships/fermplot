@@ -1,27 +1,33 @@
 import {
   type TemplateBindings,
   TemplateBindingsSchema,
-  type TemplatePreviewRead,
-  TemplatePreviewReadSchema,
-  type TemplatesRead,
-  TemplatesReadSchema,
 } from '@/lib/validation/artifact-templates.schema';
 import {
   BOARD_PAGE_DEFAULT,
-  type BoardDetail,
-  BoardDetailSchema,
   type BoardDocument,
   BoardDocumentSchema,
-  type BoardPage,
-  BoardPageSchema,
-  type BoardReceipt,
-  BoardReceiptSchema,
-  type BoardState,
 } from '@/lib/validation/boards.schema';
 import { checked } from '../checked';
-import { apiClient } from '../client';
 import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
+import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+
+type Schemas = components['schemas'];
+
+export type BoardState = BoardRead['state'];
+export type BoardDetail = Schemas['BoardDetail'];
+export type BoardItemRead = Schemas['BoardItemRead'];
+export type BoardPage = Schemas['BoardPage'];
+export type BoardRead = Schemas['BoardRead'];
+export type TemplateRead = Schemas['TemplateRead'];
+export type TemplatePreviewRead = Schemas['TemplatePreviewRead'];
+export type TemplateSlotRead = Schemas['TemplateSlotRead'];
+export type BoardReceipt = Schemas['BoardReceiptRead'];
+export type BoardItemOrigin = BoardItemRead['origin'];
+export type CitationState = Schemas['BoardCitationRead']['state'];
+export type Authorship = BoardRead['authorship'];
+export type TemplateSlotType = TemplateSlotRead['slot_type'];
 
 type BoardListParams = { limit?: number; cursor?: string; state?: BoardState };
 
@@ -30,29 +36,27 @@ type VersionedBoard = { data: BoardDetail; etag: string };
 
 const ETAG = /^"board:[0-9a-f-]{36}:(0|[1-9][0-9]*)"$/;
 
-function command(key: string, etag?: string): RequestConfig {
-  return {
-    headers:
-      etag === undefined
-        ? { 'Idempotency-Key': key }
-        : { 'Idempotency-Key': key, 'If-Match': etag },
-    schema: BoardReceiptSchema,
-  };
+function command(key: string, etag?: string) {
+  return { 'Idempotency-Key': key, 'If-Match': etag };
 }
 
 export const boardsAPI = {
   list: (params: BoardListParams = {}, config: RequestConfig = {}) =>
-    apiClient.get<BoardPage>('/boards', {
-      ...config,
-      cache: 'no-store',
-      params: { limit: params.limit ?? BOARD_PAGE_DEFAULT, ...params },
-      schema: BoardPageSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/boards',
+      {
+        cache: 'no-store',
+        params: { query: { limit: params.limit ?? BOARD_PAGE_DEFAULT, ...params } },
+      },
+      { ...config, params: undefined, schema: undefined }
+    ),
 
   get: async (id: string, config: RequestConfig = {}): Promise<VersionedBoard> => {
-    const response = await apiClient.getConditional<BoardDetail>(
-      `/boards/${encodeURIComponent(id)}`,
-      { ...config, cache: 'no-store', schema: BoardDetailSchema }
+    const response = await openapiConditional(
+      '/api/boards/{board_id}',
+      { cache: 'no-store', params: { path: { board_id: id } } },
+      { ...config, schema: undefined }
     );
     if (response.notModified || !response.etag || !ETAG.test(response.etag)) {
       throw new ValidationError('The board response carried no current revision.', null);
@@ -61,10 +65,12 @@ export const boardsAPI = {
   },
 
   create: async (document: BoardDocument, key: string, config: RequestConfig = {}) =>
-    apiClient.post<BoardReceipt>('/boards', checked(BoardDocumentSchema, document), {
-      ...config,
-      ...command(key),
-    }),
+    openapiRequest(
+      'post',
+      '/api/boards',
+      { params: { header: command(key) }, body: checked(BoardDocumentSchema, document) },
+      { ...config, headers: undefined, schema: undefined }
+    ),
 
   update: async (
     id: string,
@@ -73,32 +79,44 @@ export const boardsAPI = {
     etag: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.put<BoardReceipt>(
-      `/boards/${encodeURIComponent(id)}`,
-      checked(BoardDocumentSchema, document),
-      { ...config, ...command(key, etag) }
+    openapiRequest(
+      'put',
+      '/api/boards/{board_id}',
+      {
+        params: { path: { board_id: id }, header: command(key, etag) },
+        body: checked(BoardDocumentSchema, document),
+      },
+      { ...config, headers: undefined, schema: undefined }
     ),
 
   archive: (id: string, key: string, etag: string, config: RequestConfig = {}) =>
-    apiClient.post<BoardReceipt>(`/boards/${encodeURIComponent(id)}/archive`, undefined, {
-      ...config,
-      ...command(key, etag),
-    }),
+    openapiRequest(
+      'post',
+      '/api/boards/{board_id}/archive',
+      { params: { path: { board_id: id }, header: command(key, etag) } },
+      { ...config, headers: undefined, body: undefined, schema: undefined }
+    ),
 };
 
 export const templatesAPI = {
   list: (config: RequestConfig = {}) =>
-    apiClient.get<TemplatesRead>('/templates', {
-      ...config,
-      cache: 'no-store',
-      schema: TemplatesReadSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/templates',
+      { cache: 'no-store' },
+      { ...config, schema: undefined }
+    ),
 
   preview: async (key: string, bindings: TemplateBindings, config: RequestConfig = {}) =>
-    apiClient.post<TemplatePreviewRead>(
-      `/templates/${encodeURIComponent(key)}/preview`,
-      { bindings: checked(TemplateBindingsSchema, bindings) },
-      { ...config, cache: 'no-store', schema: TemplatePreviewReadSchema }
+    openapiRequest(
+      'post',
+      '/api/templates/{key}/preview',
+      {
+        cache: 'no-store',
+        params: { path: { key } },
+        body: { bindings: checked(TemplateBindingsSchema, bindings) },
+      },
+      { ...config, schema: undefined }
     ),
 
   instantiate: async (
@@ -107,9 +125,13 @@ export const templatesAPI = {
     idempotencyKey: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.post<BoardReceipt>(
-      `/templates/${encodeURIComponent(key)}/instantiate`,
-      { bindings: checked(TemplateBindingsSchema, bindings) },
-      { ...config, ...command(idempotencyKey) }
+    openapiRequest(
+      'post',
+      '/api/templates/{key}/instantiate',
+      {
+        params: { path: { key }, header: command(idempotencyKey) },
+        body: { bindings: checked(TemplateBindingsSchema, bindings) },
+      },
+      { ...config, headers: undefined, schema: undefined }
     ),
 };

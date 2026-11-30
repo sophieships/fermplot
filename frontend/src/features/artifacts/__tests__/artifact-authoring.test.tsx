@@ -17,9 +17,11 @@ import { APIError } from '@/lib/api/errors';
 import { ArtifactAuthoring, ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
 import {
+  artifactRead,
   createReceipt,
   ids,
   kindsRead,
+  page,
   previewRead,
   requestRead,
   saveInBackground,
@@ -142,27 +144,25 @@ beforeEach(() => {
       ],
     })
   );
-  vi.mocked(artifactsAPI.list).mockResolvedValue({
-    schema_version: 1,
-    items: [
-      { id: ids.artifact, title: 'Growth curve', head_materialization_id: CITED_MATERIALIZATION },
-      { id: ids.version, title: 'Never prepared', head_materialization_id: null },
-    ],
-    next_cursor: null,
-  } as never);
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+  vi.mocked(artifactsAPI.list).mockResolvedValue(
+    page([
+      artifactRead({ title: 'Growth curve', head_materialization_id: CITED_MATERIALIZATION }),
+      artifactRead({ id: ids.version, title: 'Never prepared', head_materialization_id: null }),
+    ])
+  );
+  vi.mocked(responseInputAPI.metrics, { partial: true, deep: true }).mockResolvedValue({
     metrics: [{ id: METRIC_ID, code: 'titer', display_name: 'Titer' }],
-  } as never);
-  vi.mocked(metricsAPI.list).mockResolvedValue({
+  });
+  vi.mocked(metricsAPI.list, { partial: true, deep: true }).mockResolvedValue({
     metrics: [{ id: METRIC_ID, display_name: 'Titer' }],
-  } as never);
-  vi.mocked(experimentsAPI.list).mockResolvedValue({
+  });
+  vi.mocked(experimentsAPI.list, { partial: true, deep: true }).mockResolvedValue({
     experiments: [{ id: ids.experiment, name: 'Titer study' }],
-  } as never);
-  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+  });
+  vi.mocked(experimentResponsesAPI.list, { partial: true, deep: true }).mockResolvedValue({
     data: { responses: [{ id: ids.response, label: 'Final titer' }] },
     etag: '"experiment:1:1"',
-  } as never);
+  });
 });
 
 function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {
@@ -340,6 +340,22 @@ describe('artifact authoring', () => {
     expect(save).toBeDisabled();
     await user.click(save);
     expect(create).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('keeps Save closed when the server commits a new kind of receipt', async () => {
+    const receipt = createReceipt('artifact');
+    Reflect.set(receipt.result, 'kind', 'scheduled_artifact');
+    create.mockResolvedValue(receipt);
+    const user = userEvent.setup();
+    const onSaved = editor();
+    await titleRun(user);
+
+    const save = screen.getByRole('button', { name: 'Save artifact' });
+    await user.click(save);
+
+    expect(await screen.findByText(/link could not be loaded/)).toBeInTheDocument();
+    expect(save).toBeDisabled();
     expect(onSaved).not.toHaveBeenCalled();
   });
 

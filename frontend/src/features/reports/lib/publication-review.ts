@@ -1,12 +1,9 @@
 import { freshnessReasons } from '@/features/artifacts/lib/artifact-display';
 import { pinsDisagree } from '@/features/boards/lib/board-document';
+import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
+import type { BoardDetail } from '@/lib/api/endpoints/boards';
 import { formatCount, formatFileSize } from '@/lib/format-number';
-import {
-  type ArtifactMaterializationRead,
-  type ArtifactPayload,
-  ArtifactPayloadSchema,
-} from '@/lib/validation/artifacts.schema';
-import type { BoardDetail } from '@/lib/validation/boards.schema';
+import { type ArtifactPayload, ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
 import {
   CHART_PANEL_MAX,
   PAYLOAD_BYTES_MAX,

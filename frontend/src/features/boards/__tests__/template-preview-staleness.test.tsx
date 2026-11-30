@@ -85,12 +85,12 @@ beforeEach(() => {
   vi.mocked(runsAPI.acquisitions).mockResolvedValue(
     runAcquisitionPageFixture({ acquisitions: [] })
   );
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+  vi.mocked(responseInputAPI.metrics, { partial: true, deep: true }).mockResolvedValue({
     metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
-  } as never);
-  vi.mocked(metricsAPI.list).mockResolvedValue({
+  });
+  vi.mocked(metricsAPI.list, { partial: true, deep: true }).mockResolvedValue({
     metrics: [{ id: METRIC, display_name: 'Titer' }],
-  } as never);
+  });
 });
 
 async function previewCompleteBinding() {

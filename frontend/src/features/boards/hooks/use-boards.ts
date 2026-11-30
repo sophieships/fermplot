@@ -2,12 +2,9 @@
 
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import type { BoardPage, BoardState } from '@/lib/api/endpoints/boards';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
-import {
-  BOARD_PAGE_DEFAULT,
-  type BoardPage,
-  type BoardState,
-} from '@/lib/validation/boards.schema';
+import { BOARD_PAGE_DEFAULT } from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function useBoardPages(state: BoardState | undefined) {

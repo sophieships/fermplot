@@ -1,16 +1,34 @@
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import {
-  type PreparedStudy,
-  PreparedStudySchema,
+  PreparedReplicateKindSchema,
   type SortDirection,
 } from '@/lib/validation/prepared-study.schema';
-import {
-  type StudyEffectsRead,
-  StudyEffectsReadSchema,
-} from '@/lib/validation/study-effects.schema';
-import { type PreparedSummary, PreparedSummarySchema } from '@/lib/validation/study-summary.schema';
 import { apiClient } from '../client';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+
+type Schemas = components['schemas'];
+export type PreparedStudy = Schemas['PreparedStudy'];
+export type PreparedCell = Schemas['PreparedCell'];
+export type PreparedRun = Schemas['PreparedRun'];
+export type PreparedResponse = Schemas['PreparedResponse'];
+export type PreparedFactorColumn = Schemas['PreparedFactorColumn'];
+export type PreparedSummary = Schemas['PreparedSummary'];
+export type SummaryOptions = Schemas['SummaryOptions'];
+export type SummaryRunContext = Schemas['SummaryRunContext'];
+export type BlockSummary = Schemas['BlockSummary'];
+export type ResponseSummary = Schemas['ResponseSummary'];
+export type SummaryPlotPoint = Schemas['SummaryPlotPoint'];
+export type SummaryPlotCondition = Schemas['SummaryPlotCondition'];
+export type FactorValueSummary = Schemas['FactorValueSummary'];
+export type RunStatistics = Schemas['RunStatistics'];
+export type StudyEffectsRead = Schemas['StudyEffectsRead'];
+export type EffectsFit = Schemas['EffectsFit'];
+export type EffectsRefusal = Schemas['EffectsRefusal'];
+export type ResponseEffects = Schemas['ResponseEffects'];
+export type EffectsRefusalReason = EffectsRefusal['reason'];
+export type WithheldReason = NonNullable<ResponseEffects['withheld']>;
 
 export type MatrixParams = {
   run_ids?: readonly string[];
@@ -40,33 +58,58 @@ type MatrixExportParams = { format: 'csv' | 'json' } & (
   | { completion_snapshot_id: string }
 );
 
-function path(experimentId: string, resource: string) {
-  return `/experiments/${encodeURIComponent(experimentId)}/${resource}`;
+function selectionQuery<T extends SummaryParams | MatrixParams>(params: T) {
+  return {
+    ...params,
+    run_ids: params.run_ids?.slice(),
+    reference_run_ids: params.reference_run_ids?.slice(),
+    response_ids: params.response_ids?.slice(),
+  };
 }
 
 export const studyResultsAPI = {
-  matrix: (experimentId: string, params: MatrixParams, config: RequestConfig = {}) =>
-    apiClient.get<PreparedStudy>(path(experimentId, 'matrix'), {
-      ...config,
-      cache: 'no-store',
-      params,
-      schema: PreparedStudySchema,
-    }),
+  matrix: async (experimentId: string, params: MatrixParams, config: RequestConfig = {}) => {
+    const matrix = await openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/matrix',
+      {
+        cache: 'no-store',
+        params: { path: { experiment_id: experimentId }, query: selectionQuery(params) },
+      },
+      { ...config, params: undefined, schema: undefined }
+    );
+    return {
+      ...matrix,
+      rows: matrix.rows.map((row) => {
+        const unit = row.unit;
+        if (!unit) return row;
+        const kind = PreparedReplicateKindSchema.safeParse(unit.replicate_kind);
+        if (kind.success && kind.data !== unit.replicate_kind) {
+          return { ...row, unit: { ...unit, replicate_kind: kind.data } };
+        }
+        return row;
+      }),
+    };
+  },
   summary: (experimentId: string, params: SummaryParams, config: RequestConfig = {}) =>
-    apiClient.get<PreparedSummary>(path(experimentId, 'summary'), {
-      ...config,
-      cache: 'no-store',
-      params,
-      schema: PreparedSummarySchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/summary',
+      {
+        cache: 'no-store',
+        params: { path: { experiment_id: experimentId }, query: selectionQuery(params) },
+      },
+      { ...config, params: undefined, schema: undefined }
+    ),
   effects: (experimentId: string, config: RequestConfig = {}) =>
-    apiClient.get<StudyEffectsRead>(path(experimentId, 'effects'), {
-      ...config,
-      cache: 'no-store',
-      schema: StudyEffectsReadSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/effects',
+      { cache: 'no-store', params: { path: { experiment_id: experimentId } } },
+      { ...config, schema: undefined }
+    ),
   exportMatrix: (experimentId: string, params: MatrixExportParams, config: RequestConfig = {}) =>
-    apiClient.getBlob(path(experimentId, 'export'), {
+    apiClient.getBlob(`/experiments/${encodeURIComponent(experimentId)}/export`, {
       ...config,
       cache: 'no-store',
       params: { ...params, representation: 'matrix' },

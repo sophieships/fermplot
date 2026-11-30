@@ -1,13 +1,14 @@
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import type { ResponseJob } from '@/lib/validation/experiment-responses.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type {
   PreparedCell,
   PreparedRun,
   PreparedStudy,
-} from '@/lib/validation/prepared-study.schema';
+  PreparedSummary,
+} from '@/lib/api/endpoints/study-results';
+import type { ResponseJob } from '@/lib/validation/experiment-responses.schema';
+import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { RetainedScalarResultSchema } from '@/lib/validation/prepared-study.schema';
 import type { ResponseHistoryEntry } from '@/lib/validation/response-history.schema';
-import type { PreparedSummary } from '@/lib/validation/study-summary.schema';
 
 const uuid = (seed: string) => `${seed.padEnd(8, '0')}-1111-4222-8333-444444444444`;
 
@@ -246,7 +247,7 @@ export function historyEntry(overrides: Partial<ResponseHistoryEntry> = {}): Res
     science: {
       spec,
       input_evidence: { digest: digest('f'), observation_count: 8, provenance_count: 1 },
-      scalar: cell().scalar!,
+      scalar: RetainedScalarResultSchema.parse(cell().scalar),
       output_unit: outputUnit,
       units: [outputUnit],
       metric_id: ids.metric,

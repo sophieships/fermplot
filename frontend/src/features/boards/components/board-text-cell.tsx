@@ -50,6 +50,7 @@ export function BoardTextCell({
   const [source, setSource] = useState('');
   const [citations, setCitations] = useState<CitedEvidence[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
+  const [linkUnavailable, setLinkUnavailable] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const editor = useRef<HTMLTextAreaElement | null>(null);
@@ -148,7 +149,13 @@ export function BoardTextCell({
         if (artifactId === null) {
           const receipt = await command.create(built.spec, 'inline');
           if (!receipt) return;
-          ({ artifactId } = await savedArtifact(receipt.result));
+          const saved = await savedArtifact(receipt.result);
+          if (!saved) {
+            setLinkUnavailable(true);
+            setFailure('The text was saved, but its artifact could not be opened.');
+            return;
+          }
+          artifactId = saved.artifactId;
           created.current = { source, citations, artifactId };
         }
         const saved = await artifactsAPI.get(artifactId);
@@ -224,7 +231,7 @@ export function BoardTextCell({
             label: `${position} · ${item.title}`,
           }))}
         />
-        <Button onClick={() => void save()} disabled={saving || held}>
+        <Button onClick={() => void save()} disabled={saving || held || linkUnavailable}>
           {saving ? 'Saving…' : 'Add to board'}
         </Button>
         <Button variant="ghost" disabled={saving} onClick={onDiscard}>

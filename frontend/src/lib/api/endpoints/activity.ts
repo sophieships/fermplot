@@ -1,6 +1,9 @@
-import { type ActivityResponse, ActivityResponseSchema } from '@/lib/validation/activity.schema';
-import { apiClient } from '../client';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+
+export type ActivityEvent = components['schemas']['ActivityEvent'];
+export type ActivityResponse = components['schemas']['ActivityResponse'];
 
 interface ActivityParams {
   limit?: number;
@@ -8,9 +11,10 @@ interface ActivityParams {
 
 export const activityAPI = {
   get: (params?: ActivityParams, config: RequestConfig = {}) =>
-    apiClient.get<ActivityResponse>('/activity', {
-      ...config,
-      params: params ? { ...params } : undefined,
-      schema: ActivityResponseSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/activity',
+      { params: { query: params } },
+      { ...config, params: undefined, schema: undefined }
+    ),
 };

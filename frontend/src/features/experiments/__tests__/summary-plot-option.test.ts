@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { SummaryPlotCondition, SummaryPlotPoint } from '@/lib/api/endpoints/study-results';
 import { UNSTYLED_CHART_THEME as theme } from '@/lib/chart-theme';
-import {
-  PreparedSummarySchema,
-  type SummaryPlotCondition,
-  type SummaryPlotPoint,
-} from '@/lib/validation/study-summary.schema';
 import { emptyMatrixSelection, summaryParams } from '../hooks/use-study-results';
 import {
   conditionText,
@@ -226,24 +222,6 @@ describe('Summary plot projection', () => {
       data: ['Early'],
     });
     expect(model.bounds).toEqual([]);
-  });
-
-  it('validates new wire fields without injecting absent historical fields', () => {
-    const old = summary();
-    const historical = PreparedSummarySchema.parse(old);
-    expect(historical.options).not.toHaveProperty('second_factor_id');
-    expect(historical.responses[0]).not.toHaveProperty('plot');
-    const { response, runs } = fixture();
-    const current = { ...old, runs, options, responses: [response] };
-    expect(PreparedSummarySchema.parse(current).responses[0].plot!.points).toHaveLength(6);
-    expect(
-      PreparedSummarySchema.safeParse({
-        ...current,
-        responses: [
-          { ...response, plot: { points: [{ ...response.plot.points[0], value: Infinity }] } },
-        ],
-      }).success
-    ).toBe(false);
   });
 
   it('labels factor units from the catalogue without changing values or retained response units', () => {

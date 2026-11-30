@@ -82,8 +82,10 @@ beforeEach(() => {
       acquisitions: [],
     })
   );
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
-  vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [] } as never);
+  vi.mocked(responseInputAPI.metrics, { partial: true, deep: true }).mockResolvedValue({
+    metrics: [],
+  });
+  vi.mocked(metricsAPI.list, { partial: true, deep: true }).mockResolvedValue({ metrics: [] });
 });
 
 async function previewTitledRun(user: ReturnType<typeof userEvent.setup>) {

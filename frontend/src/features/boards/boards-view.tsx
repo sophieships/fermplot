@@ -28,8 +28,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
+import type { BoardRead, BoardState } from '@/lib/api/endpoints/boards';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { BoardMode, BoardRead, BoardState } from '@/lib/validation/boards.schema';
+import type { BoardMode } from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
 import { useBoardPages, useTemplateTitle } from './hooks/use-boards';
@@ -108,7 +109,7 @@ function BoardRow({
           {board.title}
         </Link>
       </TableCell>
-      <TableCell className="align-top">{MODE_LABELS[board.mode]}</TableCell>
+      <TableCell className="align-top">{MODE_LABELS[board.mode] ?? 'Unknown mode'}</TableCell>
       <TableCell className="text-right align-top font-mono tabular-nums">
         {board.item_count}
       </TableCell>
