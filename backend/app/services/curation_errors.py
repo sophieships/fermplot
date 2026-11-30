@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.models.domain import CurationAction
 
@@ -17,11 +19,19 @@ class CurationError(Refusal):
 
     refusal_kind = RefusalKind.INVALID
 
-    def __init__(self, message: str, code: str | None = None, /, **fields: object) -> None:
+    def __init__(
+        self,
+        message: str,
+        code: str | None = None,
+        /,
+        *,
+        headers: Mapping[str, str] | None = None,
+        **fields: object,
+    ) -> None:
         if code is None and self.refusal_kind is RefusalKind.INVALID:
             code = self.code if isinstance(self, CodedError) else INVALID_CURATION_REQUEST
             fields = {"message": message, **fields}
-        super().__init__(self.refusal_kind, code, text=message, **fields)
+        super().__init__(self.refusal_kind, code, text=message, headers=headers, **fields)
 
 
 class CurationNotFoundError(CurationError):
@@ -52,8 +62,16 @@ class CurationConflictError(CurationError):
 
     refusal_kind = RefusalKind.CONFLICT
 
-    def __init__(self, message: str, code: str, /, **fields: object) -> None:
-        super().__init__(message, code, **{"message": message, **fields})
+    def __init__(
+        self,
+        message: str,
+        code: str,
+        /,
+        *,
+        headers: Mapping[str, str] | None = None,
+        **fields: object,
+    ) -> None:
+        super().__init__(message, code, headers=headers, **{"message": message, **fields})
 
 
 class RemapMetricError(CurationError):
