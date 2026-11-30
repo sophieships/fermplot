@@ -16,6 +16,7 @@ LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models")
 GATE_DEFINITION = (
     "Makefile",
     "make/gates.mk",
+    "make/test-db.mk",
     ".github/workflows/",
     "scripts/ci_changed.py",
     "scripts/test_changed.py",

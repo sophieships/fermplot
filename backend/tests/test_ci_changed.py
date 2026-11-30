@@ -92,6 +92,7 @@ def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_chang
     [
         "Makefile",
         "make/gates.mk",
+        "make/test-db.mk",
         ".github/workflows/ci.yml",
         "scripts/ci_changed.py",
         "scripts/test_changed.py",
