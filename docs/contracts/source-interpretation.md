@@ -368,7 +368,7 @@ the file's unit text. When normalization uses a
 [profile metric rule](metric-identity.md#channel-rules), a conflicting unit refuses
 the file with `layout_unit_conflict`. When ingestion accepts a file, unresolved or
 incompatible units can produce a
-[`unit_unresolved` warning](run-data.md#unresolved-unit-warning-amendment-2026-09-04).
+[`unit_unresolved` warning](run-data.md#warnings).
 The affected readings stay out of curated data.
 
 ## Acquisition identity

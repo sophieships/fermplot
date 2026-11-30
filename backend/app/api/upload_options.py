@@ -99,19 +99,7 @@ _MEMBER_CODES = (
     "ambr_zip_member_encrypted",
     "ambr_zip_member_duplicate",
 )
-STATION_REFUSALS = (
-    refusals.coded_refusal("upload_timezone_invalid", message=TEXT),
-    refusals.coded_refusal("ambr_timezone_required", message=TEXT),
-    refusals.coded_refusal("ambr_options_invalid", message=TEXT),
-    refusals.coded_refusal("ambr_options_invalid", message=TEXT, errors=_TEXTS),
-    *(
-        refusals.coded_refusal(code, message=TEXT, refused_channels=_REFUSED_CHANNELS)
-        for code in _CHANNEL_CODES
-    ),
-    refusals.coded_refusal("ambr_no_channels", message=TEXT),
-    refusals.coded_refusal("ambr_no_channels", message=TEXT, refused_channels=_REFUSED_CHANNELS),
-    refusals.coded_refusal("ambr_channel_duplicate", message=TEXT, duplicates=_TEXTS),
-    refusals.coded_refusal("ambr_interval_invalid", message=TEXT, start=TEXT, end=TEXT),
+STATION_PACKAGE_REFUSALS = (
     refusals.coded_refusal("ambr_required_member_missing", message=TEXT, basename=TEXT),
     refusals.coded_refusal(
         "ambr_required_member_duplicate", message=TEXT, basename=TEXT, members=_TEXTS
@@ -143,6 +131,21 @@ STATION_REFUSALS = (
     refusals.coded_refusal(
         "ambr_record_invalid", message=TEXT, member=TEXT, line_number=INTEGER, limit=INTEGER
     ),
+)
+STATION_REFUSALS = (
+    refusals.coded_refusal("upload_timezone_invalid", message=TEXT),
+    refusals.coded_refusal("ambr_timezone_required", message=TEXT),
+    refusals.coded_refusal("ambr_options_invalid", message=TEXT),
+    refusals.coded_refusal("ambr_options_invalid", message=TEXT, errors=_TEXTS),
+    *(
+        refusals.coded_refusal(code, message=TEXT, refused_channels=_REFUSED_CHANNELS)
+        for code in _CHANNEL_CODES
+    ),
+    refusals.coded_refusal("ambr_no_channels", message=TEXT),
+    refusals.coded_refusal("ambr_no_channels", message=TEXT, refused_channels=_REFUSED_CHANNELS),
+    refusals.coded_refusal("ambr_channel_duplicate", message=TEXT, duplicates=_TEXTS),
+    refusals.coded_refusal("ambr_interval_invalid", message=TEXT, start=TEXT, end=TEXT),
+    *STATION_PACKAGE_REFUSALS,
 )
 _ReaderOptions = CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions
 AssayReader = Annotated[_ReaderOptions, Field(discriminator="reader")]

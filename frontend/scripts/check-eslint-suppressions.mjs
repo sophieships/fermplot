@@ -3,13 +3,14 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const frontend = new URL('../', import.meta.url);
 const suppressionsFile = new URL('eslint-suppressions.json', frontend);
 const metricsFile = new URL('../scripts/metrics-baseline.json', frontend);
-const metric = 'frontend.response_schema_suppressions';
-const rule = 'fermplot/no-handwritten-response-schema';
+const rulesByMetric = {
+  'frontend.response_schema_suppressions': 'fermplot/no-handwritten-response-schema',
+  'frontend.set_state_in_effect_suppressions': 'react-hooks/set-state-in-effect',
+};
 const prune = process.argv[2] === '--prune';
 const suppressions = JSON.parse(readFileSync(suppressionsFile, 'utf8'));
 const metrics = readFileSync(metricsFile, 'utf8');
-const recorded = JSON.parse(metrics).metrics[metric];
-if (!Number.isSafeInteger(recorded)) throw new Error(`Missing or invalid metric ${metric}.`);
+const recordedMetrics = JSON.parse(metrics).metrics;
 
 const missingPaths = Object.keys(suppressions).filter(
   (path) => !existsSync(new URL(path, frontend))
@@ -21,26 +22,29 @@ if (missingPaths.length && !prune) {
 }
 
 for (const path of missingPaths) delete suppressions[path];
-const count = Object.values(suppressions).reduce(
-  (total, rules) => total + (rules[rule]?.count ?? 0),
-  0
-);
-
-if (count > recorded) {
-  console.error(`${metric} increased from ${recorded} to ${count}. Fix the new response schemas.`);
-  process.exit(1);
-}
-if (count < recorded && !prune) {
-  console.error(`${metric} fell from ${recorded} to ${count}. Run bun run lint:prune-suppressions.`);
-  process.exit(1);
+let updated = metrics;
+for (const [metric, rule] of Object.entries(rulesByMetric)) {
+  const recorded = recordedMetrics[metric];
+  if (!Number.isSafeInteger(recorded)) throw new Error(`Missing or invalid metric ${metric}.`);
+  const count = Object.values(suppressions).reduce(
+    (total, rules) => total + (rules[rule]?.count ?? 0),
+    0
+  );
+  if (count > recorded) {
+    console.error(`${metric} increased from ${recorded} to ${count}. Fix the new ${rule} reports.`);
+    process.exit(1);
+  }
+  if (count === recorded) continue;
+  if (!prune) {
+    console.error(`${metric} fell from ${recorded} to ${count}. Run bun run lint:prune-suppressions.`);
+    process.exit(1);
+  }
+  // JSON serialization normalizes the numeric spelling of unrelated metrics.
+  const metricEntry = new RegExp(`("${metric.replaceAll('.', '\\.')}"\\s*:\\s*)[\\d.eE+-]+`);
+  updated = updated.replace(metricEntry, (_, key) => `${key}${count}`);
+  if (JSON.parse(updated).metrics[metric] !== count) throw new Error(`Could not update ${metric}.`);
+  console.log(`${metric}: ${recorded} -> ${count}`);
 }
 
 if (missingPaths.length) writeFileSync(suppressionsFile, JSON.stringify(suppressions, null, 2));
-if (count < recorded) {
-  // JSON serialization normalizes the numeric spelling of unrelated metrics.
-  const metricEntry = new RegExp(`("${metric.replaceAll('.', '\\.')}"\\s*:\\s*)[\\d.eE+-]+`);
-  const updated = metrics.replace(metricEntry, (_, key) => `${key}${count}`);
-  if (JSON.parse(updated).metrics[metric] !== count) throw new Error(`Could not update ${metric}.`);
-  writeFileSync(metricsFile, updated);
-  console.log(`${metric}: ${recorded} -> ${count}`);
-}
+if (updated !== metrics) writeFileSync(metricsFile, updated);

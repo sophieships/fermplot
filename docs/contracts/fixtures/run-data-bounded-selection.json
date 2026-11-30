@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "contract": "../run-data.md#bounded-query-and-deterministic-extrema-amendment-2026-08-28",
+  "contract": "../run-data.md#reduction",
   "row_fields": ["measurement_id", "time_hours", "value_numeric", "quality"],
   "row_order": "insertion order; selectors sort by time_hours ASC, measurement_id ASC",
   "value_numeric_encoding": {

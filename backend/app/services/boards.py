@@ -10,6 +10,7 @@ citation where its author put it until an explicit rebind moves it.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 from uuid import UUID, uuid4
@@ -20,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.board_limits import BoardItemOrigin
 from app.core.clock import utc_now
 from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.core.listing import keyset_page
@@ -148,14 +150,18 @@ def _read_items(db: Session, board_id: UUID) -> list[BoardItem]:
     )
 
 
+def _head_materialization_id(artifact: Artifact) -> UUID:
+    materialization_id = artifact.head_materialization_id
+    if materialization_id is None:
+        raise BoardRefused("board_item_evidence_missing")
+    return materialization_id
+
+
 def _shown_ids(items: list[BoardItem], artifacts: dict[UUID, Artifact]) -> dict[UUID, UUID]:
     """Name the materialization each item shows: its own pin, or its artifact's head."""
     return {
-        item.id: (
-            item.pinned_materialization_id
-            if item.binding == "pinned"
-            else artifacts[item.artifact_id].head_materialization_id
-        )
+        item.id: item.pinned_materialization_id
+        or _head_materialization_id(artifacts[item.artifact_id])
         for item in items
     }
 
@@ -287,14 +293,12 @@ def _shown_materialization(
         HTTPException: The pinned evidence is hidden or belongs to another artifact
             (404), or the artifact has no evidence to show yet (422).
     """
-    if item.binding == "pinned":
+    if item.pinned_materialization_id is not None:
         row = _visible_materialization(db, workspace_id, item.pinned_materialization_id)
         if row.artifact_id != artifact.id:
             raise workspace_not_found()
         return row
-    if artifact.head_materialization_id is None:
-        raise BoardRefused("board_item_evidence_missing")
-    return db.get(ArtifactMaterialization, artifact.head_materialization_id)
+    return db.get_one(ArtifactMaterialization, _head_materialization_id(artifact))
 
 
 def _narrative_pins(
@@ -318,7 +322,7 @@ def _resolve_citations(
     workspace_id: UUID,
     item: BoardItemWrite,
     narrative: ArtifactMaterialization,
-    kinds: dict[str, str],
+    kinds: Mapping[str, str],
     artifact_by_key: dict[str, UUID],
     ambiguous: frozenset[str],
 ) -> tuple[tuple[str, ArtifactMaterialization], ...]:
@@ -577,7 +581,7 @@ def create_board_command(
     )
 
 
-def _detached_origin(stored: BoardItem, item: ResolvedItem) -> str:
+def _detached_origin(stored: BoardItem, item: ResolvedItem) -> BoardItemOrigin:
     """Return the origin a retained item keeps, or the detach it explicitly asked for.
 
     Raises:

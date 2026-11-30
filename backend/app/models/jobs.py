@@ -19,7 +19,7 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
-from app.core.job_status import JOB, JobState
+from app.core.job_status import JOB, JobState, JobStateName
 from app.core.state_machine import guard_state_column
 from app.models.base import Base
 from app.models.core import vocabulary_check
@@ -160,7 +160,9 @@ class Job(Base):
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
     kind: Mapped[str] = mapped_column(String(40), nullable=False)
-    state: Mapped[str] = mapped_column(String(12), nullable=False, server_default=text("'queued'"))
+    state: Mapped[JobStateName] = mapped_column(
+        String(12), nullable=False, server_default=text("'queued'")
+    )
     payload: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     dedupe_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     enqueue_order: Mapped[int] = mapped_column(

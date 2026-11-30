@@ -20,6 +20,14 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
+from app.core.artifact_vocabulary import (
+    ArtifactEdgeKindName,
+    ArtifactKindName,
+    ArtifactManifestKindName,
+    ArtifactState,
+    AttributionCredentialKind,
+    AttributionPrincipalType,
+)
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as ARTIFACT_PAYLOAD_BYTES
 from app.models.base import Base
@@ -215,9 +223,11 @@ class Artifact(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    kind: Mapped[ArtifactKindName] = mapped_column(String(24), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
-    state: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'active'"))
+    state: Mapped[ArtifactState] = mapped_column(
+        String(10), nullable=False, server_default=text("'active'")
+    )
     record_revision: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("1")
     )
@@ -227,9 +237,9 @@ class Artifact(Base):
         UUID(as_uuid=True), nullable=True
     )
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    principal_type: Mapped[AttributionPrincipalType] = mapped_column(String(10), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    credential_kind: Mapped[AttributionCredentialKind] = mapped_column(String(12), nullable=False)
     session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
@@ -302,16 +312,16 @@ class ArtifactVersion(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    kind: Mapped[ArtifactKindName] = mapped_column(String(24), nullable=False)
     version_number: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     spec_schema_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     spec: Mapped[Any] = mapped_column(JSONB, nullable=False)
     definition_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    principal_type: Mapped[AttributionPrincipalType] = mapped_column(String(10), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    credential_kind: Mapped[AttributionCredentialKind] = mapped_column(String(12), nullable=False)
     session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
@@ -381,7 +391,7 @@ class ArtifactInputManifest(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    manifest_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    manifest_kind: Mapped[ArtifactManifestKindName] = mapped_column(String(32), nullable=False)
     schema_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     root_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     selection: Mapped[Any] = mapped_column(JSONB, nullable=False)
@@ -633,7 +643,7 @@ class ArtifactDependency(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    edge_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    edge_kind: Mapped[ArtifactEdgeKindName] = mapped_column(String(20), nullable=False)
     run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     acquisition_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     data_source_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
@@ -728,7 +738,7 @@ class ArtifactMaterializationRequest(Base):
     expected_head_materialization_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
-    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    kind: Mapped[ArtifactKindName] = mapped_column(String(24), nullable=False)
     request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     intent: Mapped[Any] = mapped_column(JSONB, nullable=False)
     materialization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)

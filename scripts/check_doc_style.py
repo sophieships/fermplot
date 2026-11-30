@@ -24,6 +24,7 @@ CHECKED = (
     "docs/contracts/ingestion-worker.md",
     "docs/contracts/measurement-rw.md",
     "docs/contracts/metric-identity.md",
+    "docs/contracts/run-data.md",
     "docs/contracts/scientific-response-jobs.md",
     "frontend/README.md",
 )

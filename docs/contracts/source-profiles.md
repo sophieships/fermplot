@@ -160,7 +160,7 @@ whose layout part is identical to the one the source was read under (`409
 channel_rules_layout_mismatch`: a different layout is a new upload), and newer than the
 pinned revision (`409 channel_rules_revision_not_newer`, naming the pinned revision as
 `channel_rules_revision_id`). A revision whose rules ignore every channel the source holds
-(its parser-column acquisition segments) that has no confirmed or `manual` mapping with a
+(its parser-column acquisition segments) that has no kept mapping with a
 metric is `409 channel_rules_ignore_every_channel`: the reprocess would curate nothing and
 keep the old readings. A source read under no profile is `409 channel_rules_source_unprofiled`, and a
 source with active ingestion work is `409 ingestion_already_active`. A source or a revision
@@ -174,8 +174,8 @@ the same profile with the same layout part, and a changed pin only to a revision
 profile that is not retired (`data_source_channel_rules_revision`). A reprocess that fails
 keeps the prior readings and mappings, and the pin names the rules the next reprocess
 reads. The command records the pin's before and after in an audit row on the data source. The
-reprocess keeps every confirmed or `manual` mapping and writes the others again under the
-new rules. A duplicate of a source already in the
+reprocess preserves kept mappings ("Metric mappings" in `metric-identity.md`) and
+writes the others again under the new rules. A duplicate of a source already in the
 target run under the same interpretation answers with that source, whichever revision or
 inline layout it was read under.
 
