@@ -1,7 +1,6 @@
 """Endpoint for reviewing a run's stored points."""
 
 import math
-from typing import cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -14,7 +13,7 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.quality import MeasurementQuality, quality_matches_filter, requested_quality_filter
+from app.core.quality import quality_matches_filter, requested_quality_filter
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType, Run
@@ -72,10 +71,9 @@ def _channel_points(
                 time_hours=time_hours,
                 ts_utc=None if instant == NO_INSTANT else EPOCH + instant * MICROSECOND,
                 value_numeric=None if unavailable else float(stored.stored_value[position]),
-                quality=cast(
-                    MeasurementQuality,
-                    CHANNEL_QUALITY_CODES[automatic_quality[position] if automatic_quality else 0],
-                ),
+                quality=CHANNEL_QUALITY_CODES[
+                    automatic_quality[position] if automatic_quality else 0
+                ],
                 validation_flags=(flag_detail or {}).get(str(row_index)),
                 curated_value_numeric=None if unavailable else float(stored.value[position]),
                 curated_quality=CHANNEL_QUALITY_CODES[stored.quality[position]],

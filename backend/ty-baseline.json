@@ -71,34 +71,6 @@
         "lineCount": 1
       }
     ],
-    "app/api/endpoints/access_requests.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 29,
-        "lineCount": 1
-      },
-      {
-        "rule": "deprecated",
-        "startColumn": 1,
-        "endColumn": 15,
-        "lineCount": 1
-      }
-    ],
-    "app/api/endpoints/api_tokens.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 25,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 29,
-        "endColumn": 83,
-        "lineCount": 1
-      }
-    ],
     "app/api/endpoints/artifact_requests.py": [
       {
         "rule": "invalid-argument-type",
@@ -179,54 +151,6 @@
         "lineCount": 1
       }
     ],
-    "app/api/endpoints/experiment_export.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 48,
-        "endColumn": 56,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 48,
-        "endColumn": 56,
-        "lineCount": 1
-      }
-    ],
-    "app/api/endpoints/experiment_moves.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 32,
-        "lineCount": 1
-      }
-    ],
-    "app/api/endpoints/experiment_responses.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 33,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 33,
-        "endColumn": 53,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 32,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 84,
-        "lineCount": 1
-      }
-    ],
     "app/api/endpoints/experiments.py": [
       {
         "rule": "invalid-argument-type",
@@ -249,14 +173,6 @@
         "lineCount": 1
       }
     ],
-    "app/api/endpoints/metric_mappings.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 78,
-        "lineCount": 1
-      }
-    ],
     "app/api/endpoints/metrics.py": [
       {
         "rule": "deprecated",
@@ -276,116 +192,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 88,
-        "lineCount": 1
-      }
-    ],
-    "app/api/endpoints/response_preview.py": [
-      {
-        "rule": "deprecated",
-        "startColumn": 1,
-        "endColumn": 15,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 30,
-        "endColumn": 38,
-        "lineCount": 1
-      }
-    ],
-    "app/api/endpoints/runs.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 12,
-        "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 20,
-        "endColumn": 96,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 61,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 32,
-        "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 46,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 56,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 32,
-        "endColumn": 49,
-        "lineCount": 1
-      }
-    ],
-    "app/api/endpoints/units.py": [
-      {
-        "rule": "deprecated",
-        "startColumn": 1,
-        "endColumn": 15,
-        "lineCount": 1
-      }
-    ],
-    "app/api/endpoints/users.py": [
-      {
-        "rule": "deprecated",
-        "startColumn": 1,
-        "endColumn": 15,
         "lineCount": 1
       }
     ],
@@ -1434,20 +1240,8 @@
       },
       {
         "rule": "invalid-argument-type",
-        "startColumn": 77,
-        "endColumn": 92,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 24,
         "endColumn": 64,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 80,
-        "endColumn": 95,
         "lineCount": 1
       },
       {
@@ -1669,14 +1463,6 @@
         "lineCount": 1
       }
     ],
-    "app/services/run_detail.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 35,
-        "lineCount": 1
-      }
-    ],
     "app/services/scientific_methods.py": [
       {
         "rule": "unsupported-operator",
@@ -1891,12 +1677,6 @@
         "lineCount": 7
       },
       {
-        "rule": "invalid-argument-type",
-        "startColumn": 24,
-        "endColumn": 95,
-        "lineCount": 1
-      },
-      {
         "rule": "missing-attribute",
         "startColumn": 17,
         "endColumn": 27,
@@ -1910,20 +1690,8 @@
       },
       {
         "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 56,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 48,
         "lineCount": 1
       }
     ],
