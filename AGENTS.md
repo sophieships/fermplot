@@ -78,9 +78,8 @@ needs fixing.
   comment from the train or a red `CI success` is yours to fix.
 - Dependabot and fork pull-request CI and train batches containing Dependabot changes
   run on GitHub-hosted runners. Same-repository agent pull requests, pushes, train
-  batches of agent changes, and scheduled jobs default to self-hosted runners on
-  the runner host. See [CI runner selection](docs/verification-commands.md#ci-runner-selection)
-  for train routing.
+  batches of agent changes, and scheduled jobs default to self-hosted runners. See
+  [CI runner selection](docs/verification-commands.md#ci-runner-selection) for train routing.
   Only Sophie sets or deletes the `CI_HOSTED` repository variable.
 - To check a change to a workflow that PR CI does not run, an agent starts that workflow
   by hand on its own PR branch, at most twice per change. Never on `main` or a `train/*`

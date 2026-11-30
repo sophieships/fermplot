@@ -173,7 +173,7 @@ All `pull_request` jobs for Dependabot and fork PRs run on GitHub's `ubuntu-24.0
 runners, the Ubuntu release of the self-hosted runners (`ubuntu-latest` is 26.04, where
 `pygraphviz` 1.14 does not build). Maintainer approval still applies to a new contributor's first workflow run.
 Same-repository agent PRs, pushes, merge-train batches of agent changes, and scheduled
-jobs default to self-hosted runners on the runner host. Only Sophie sets or deletes
+jobs default to the self-hosted runners on the runner host. Only Sophie sets or deletes
 `CI_HOSTED`, which selects GitHub-hosted runners for all jobs when set to `true`
 (`ubuntu-24.04` in `ci.yml`, `ubuntu-latest` elsewhere).
 

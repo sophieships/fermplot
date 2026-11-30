@@ -1,9 +1,9 @@
 # Species seed build for #2508 pull request B, 2026-11-27
 
 How the checked single-structure compounds became rows of `backend/app/db/seeds/species.csv`.
-The input is the research seed list in `<agent notes>`
-(`seed.csv`, `corrected.csv`, `not_yet.csv`, `README.md`). The build script and its report are in
-`<agent notes>`; the raw PubChem, Wikidata and
+The input is the research seed list `species-seed/` from the 2026-11-26 closure follow-up
+research, kept outside the repository (`seed.csv`, `corrected.csv`, `not_yet.csv`, `README.md`).
+The build script and its report sit beside it in `species-seed-b/`; the raw PubChem, Wikidata and
 CIAAW responses stay in `species-seed/raw/`. Nothing was fetched for this build.
 
 Built on branch `feat/2508-species-seed-compounds` from pull request A's head, `01d5c49a6`, on Sophie's laptop (macOS,
