@@ -44,6 +44,7 @@ from app.api.upload_options import (
     LAYOUT_CONFLICT,
     LAYOUT_FIELD_REFUSALS,
     LAYOUT_PROFILE_MAX_BYTES,
+    STATION_REFUSALS,
     UploadLayout,
     ambr_interpretation,
     coded_refusal,
@@ -268,6 +269,7 @@ def _upload_source(
             ),
             refusals.coded_refusal(LAYOUT_WORKBOOK_PROFILE_REQUIRED, message=TEXT),
             *ASSAY_READER_REFUSALS,
+            *STATION_REFUSALS,
         ),
     },
     dependencies=[

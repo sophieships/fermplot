@@ -68886,13 +68886,46 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "ambr_catalog_format_unsupported",
+                                      "ambr_catalog_invalid",
+                                      "ambr_channel_definition_conflict",
+                                      "ambr_channel_duplicate",
+                                      "ambr_channel_extend_points_forward",
+                                      "ambr_channel_mode_unsupported",
+                                      "ambr_channel_not_in_catalog",
+                                      "ambr_channel_not_in_package",
+                                      "ambr_channel_not_numeric",
+                                      "ambr_channel_not_present_value",
+                                      "ambr_channel_property",
+                                      "ambr_channel_setpoint",
+                                      "ambr_channel_text_payload",
+                                      "ambr_channel_unitless",
+                                      "ambr_experiment_format_unsupported",
+                                      "ambr_history_format_unsupported",
+                                      "ambr_history_invalid",
+                                      "ambr_interval_invalid",
+                                      "ambr_no_channels",
+                                      "ambr_options_invalid",
+                                      "ambr_record_invalid",
+                                      "ambr_required_member_duplicate",
+                                      "ambr_required_member_missing",
+                                      "ambr_station_mismatch",
+                                      "ambr_timezone_required",
+                                      "ambr_zip_invalid",
+                                      "ambr_zip_member_duplicate",
+                                      "ambr_zip_member_encrypted",
+                                      "ambr_zip_member_path_invalid",
+                                      "ambr_zip_member_symlink",
+                                      "ambr_zip_too_large",
+                                      "ambr_zip_too_many_members",
                                       "assay_reader_invalid",
                                       "layout_container_mismatch",
                                       "layout_profile_invalid",
                                       "layout_workbook_format_unsupported",
                                       "layout_workbook_profile_required",
                                       "upload_layout_conflict",
-                                      "upload_source_invalid"
+                                      "upload_source_invalid",
+                                      "upload_timezone_invalid"
                                     ]
                                   }
                                 }
@@ -69318,6 +69351,1301 @@
                             "code",
                             "message",
                             "errors"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "upload_timezone_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_timezone_required",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "errors"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "ambr_options_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_options_invalid",
+                              "type": "string"
+                            },
+                            "errors": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "errors"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_definition_conflict",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_not_in_catalog",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_property",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_setpoint",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_not_present_value",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_text_payload",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_not_numeric",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_extend_points_forward",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_mode_unsupported",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_unitless",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_not_in_package",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "refused_channels"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "ambr_no_channels",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_no_channels",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "refused_channels": {
+                              "items": {
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "variable_key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "variable_key",
+                                  "code"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "refused_channels"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_channel_duplicate",
+                              "type": "string"
+                            },
+                            "duplicates": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "duplicates"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_interval_invalid",
+                              "type": "string"
+                            },
+                            "end": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "start": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "start",
+                            "end"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "basename": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "ambr_required_member_missing",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "basename"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "basename": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "ambr_required_member_duplicate",
+                              "type": "string"
+                            },
+                            "members": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "basename",
+                            "members"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_member_path_invalid",
+                              "type": "string"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_member_symlink",
+                              "type": "string"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_member_encrypted",
+                              "type": "string"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_member_duplicate",
+                              "type": "string"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "member"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_invalid",
+                              "type": "string"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_too_many_members",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "members": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "members",
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "member"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_too_large",
+                              "type": "string"
+                            },
+                            "expanded_bytes": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "expanded_bytes",
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "expanded_bytes"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_too_large",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member",
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_station_mismatch",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "stations": {
+                              "additionalProperties": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "stations"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_catalog_format_unsupported",
+                              "type": "string"
+                            },
+                            "header": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "header"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_catalog_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_experiment_format_unsupported",
+                              "type": "string"
+                            },
+                            "header": {
+                              "type": "string"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member",
+                            "header"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_history_format_unsupported",
+                              "type": "string"
+                            },
+                            "header": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member",
+                            "header"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_history_invalid",
+                              "type": "string"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "offset": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member",
+                            "offset"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_record_invalid",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "line_number": {
+                              "type": "integer"
+                            },
+                            "member": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "member",
+                            "line_number",
+                            "limit"
                           ],
                           "type": "object"
                         }

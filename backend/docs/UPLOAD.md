@@ -22,8 +22,8 @@ station's `*.all.csv` history members. The route checks the ZIP structure (the l
 signature and a readable central directory, `validate_zip_upload`) instead of libmagic and
 answers `415` when it is not a ZIP. `timezone` is required and names the IANA zone of the
 station's naive clock; without it the upload is `422 ambr_timezone_required`, and a name
-that is not an IANA zone is `422 ambr_timezone_invalid`. The optional `ambr_options` form
-field is a JSON object of at most 64 KiB:
+that is not an IANA zone is `422 upload_timezone_invalid`, as for any upload. The optional
+`ambr_options` form field is a JSON object of at most 64 KiB:
 
 ```json
 {"channels": ["pH (pH)", "Temperature (°C)"],
@@ -42,8 +42,9 @@ package or option set creates none and answers `422` with a `detail` object hold
 (an `ambr_*` code), `message` and context fields that name what was refused, for example
 `member` or `basename` for a ZIP member, `refused_channels` (`[{"variable_key", "code"}]`,
 such as `ambr_channel_setpoint`) for requested channels, `duplicates` for a repeated
-channel, and `start` and `end` for an interval. The codes are raised in `backend/app/core/ambr/`. A
-refusal found while reading rows, such as `ambr_value_invalid`, fails the ingestion job
+channel, and `start` and `end` for an interval. The codes are raised in `backend/app/core/ambr/`,
+and the OpenAPI document declares each with its context fields among the route's `422`
+bodies. A refusal found while reading rows, such as `ambr_value_invalid`, fails the ingestion job
 permanently with that code as its `error_code`. The same ZIP with the same options on the
 same run is a duplicate (`is_duplicate: true`); the same ZIP with different options is
 `409 source_interpretation_conflict`.
