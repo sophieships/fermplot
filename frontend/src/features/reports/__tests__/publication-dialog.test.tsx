@@ -56,7 +56,9 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     error: caps.error,
   }),
 }));
-vi.mock('next/dynamic', () => ({ default: () => () => <div>Chart</div> }));
+vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
+  default: () => <div>Chart</div>,
+}));
 
 beforeEach(() => {
   vi.clearAllMocks();

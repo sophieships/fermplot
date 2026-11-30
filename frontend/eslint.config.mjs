@@ -109,6 +109,24 @@ const eslintConfig = [
     ignores: ['**/*.test.*', '**/__tests__/**'],
     rules: { 'fermplot/no-handwritten-response-schema': 'error' },
   },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/app/**', 'src/lib/navigation.tsx', 'src/proxy.ts', 'src/__tests__/proxy.test.ts'],
+    rules: {
+      // The base no-restricted-imports below holds the feature boundary; a second one would replace it.
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['next', 'next/*'],
+              message: "Import Link, dynamic and the router hooks from '@/lib/navigation' (#2684).",
+            },
+          ],
+        },
+      ],
+    },
+  },
   keyFactoryRule('runs', 'runKeys'),
   keyFactoryRule('reports', 'reportKeys'),
   {

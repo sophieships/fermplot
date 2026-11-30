@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { OptionSelect, type SelectOption } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
@@ -19,6 +18,7 @@ import {
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import type {
   ArtifactKindName,
   ArtifactRead,

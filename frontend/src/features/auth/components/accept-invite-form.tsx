@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { authAPI } from '@/lib/api/endpoints/auth';
+import { Link } from '@/lib/navigation';
 import { type SetPasswordCopy, SetPasswordForm } from './set-password-form';
 
 const COPY: SetPasswordCopy = {

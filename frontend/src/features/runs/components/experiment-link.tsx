@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
 import { useExperiment } from '@/hooks/use-experiment';
 import { countLabel } from '@/lib/count-label';
+import { Link } from '@/lib/navigation';
 
 export function ExperimentLink({ experimentId }: { experimentId: string }) {
   const { data: experiment } = useExperiment(experimentId);

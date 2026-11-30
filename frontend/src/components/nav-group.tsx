@@ -1,8 +1,6 @@
 'use client';
 
 import type { Icon } from '@tabler/icons-react';
-import Link from 'next/link';
-
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -12,6 +10,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
+import { Link } from '@/lib/navigation';
 
 export interface NavItem {
   title: string;
