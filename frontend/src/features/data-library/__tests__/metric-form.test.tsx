@@ -116,4 +116,39 @@ describe('MetricForm', () => {
       expect.objectContaining({ quantity_kind: 'volume', species: null })
     );
   });
+
+  it('shows bottle mass and submits it without a species', async () => {
+    renderForm({
+      ...glucose,
+      code: 'base_bottle_mass',
+      quantity_kind: 'bottle_mass',
+      species: null,
+    });
+
+    expect(screen.getByRole('combobox', { name: 'Quantity kind' })).toHaveTextContent(
+      'Bottle mass'
+    );
+    expect(screen.getByLabelText('Species')).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.update).toHaveBeenCalledWith(
+      'base_bottle_mass',
+      expect.objectContaining({ quantity_kind: 'bottle_mass', species: null })
+    );
+  });
+
+  it('requires a species for an outlet gas fraction', async () => {
+    renderForm({
+      ...glucose,
+      code: 'o2_percent',
+      quantity_kind: 'outlet_gas_fraction',
+      species: 'oxygen',
+    });
+
+    await userEvent.clear(screen.getByLabelText('Species'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(screen.getByText('Species is required for this quantity kind')).toBeInTheDocument();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
 });

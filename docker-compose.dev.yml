@@ -34,7 +34,7 @@ services:
       - ENV=development
       - AUTH_MODE=disabled
       - DEV_DATA_PROFILE=minimal
-      - DEV_CANONICAL_UNIT_PLANS=/opt/fermplot-ops/canonical-unit-plan-20260905.json /opt/fermplot-ops/canonical-unit-plan-20261027.json
+      - DEV_CANONICAL_UNIT_PLANS=/opt/fermplot-ops/canonical-unit-plan-20260905.json /opt/fermplot-ops/canonical-unit-plan-20261027.json /opt/fermplot-ops/canonical-unit-plan-20261127.json
       - REPAIR_APP_DB_ROLE=1
       - SYNC_DEV_VENV=1
       - UV_PROJECT_ENVIRONMENT=/opt/fermplot-venv

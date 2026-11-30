@@ -565,35 +565,44 @@ nobody could tell a reviewed "not wanted" from a channel nobody looked at.
 
 ## Quantity kind and species (2026-11-15)
 
-A metric states what **kind** of quantity it reports and, for an amount, the **species** it
-is a quantity of. Both are nullable columns of `measurement_types` (revision
-`metric_quantity_20261115_01`), edited like every other metric field: a platform command,
-a `metric_revisions` snapshot of the previous values and a version bump.
+A metric states what **kind** of quantity it reports. A species-specific kind also names
+the **species** it describes. Both are nullable columns of `measurement_types`, edited
+through a platform command that snapshots the previous values in `metric_revisions` and
+advances the metric version.
 
-`quantity_kind` is one of:
+These kinds require a species:
 
-- `concentration`: amount of a species per volume of broth;
-- `amount_in_vessel`: amount of a species in the vessel at that time;
-- `cumulative_amount_delivered`: amount of a species fed since the start of the record;
-- `volume`: working volume of broth;
+- `concentration`: amount per volume of broth.
+- `amount_in_vessel`: amount in the vessel at that time.
+- `cumulative_amount_delivered`: amount fed since the start of the record.
+- `cumulative_amount_removed`: amount withdrawn since the start of the record.
+- `cumulative_net_gas_exchange`: net amount taken up or released since the start of the record.
+- `inlet_gas_fraction` and `outlet_gas_fraction`: fraction of the inlet or outlet gas.
+- `volumetric_consumption_rate` and `volumetric_evolution_rate`: rate per volume of broth.
+- `vessel_consumption_rate` and `vessel_evolution_rate`: rate measured across the whole vessel.
+- `optical_density`: optical density of the culture as a proxy for the named species.
+
+These kinds carry no species:
+
+- `volume`: working volume of broth.
 - `cumulative_volume_withdrawn`: broth removed by sampling since the start of the record.
+- `vessel_mass` and `bottle_mass`: mass measured at the vessel or at a supply bottle.
+- `density`: density of the broth.
+- `cumulative_mass_delivered` and `cumulative_volume_delivered`: mass or volume of a
+  solution fed since the start of the record.
 
-`species` is the code of a row of the species catalogue ("Species (2026-11-27)"), such as
-`glucose`, `ethanol` or `biomass`.
+`species` is the code of a row in the species catalog, such as `glucose`, `biomass` or
+`argon`. An unclassified metric has neither a kind nor a species. Readers that require a
+classification skip it. The database enforces this pairing and the metrics API refuses an
+invalid pairing with `422 metric_species_required` or `422 metric_species_not_allowed`.
+The detail carries `field: "species"` and the `quantity_kind` used for the check. An
+edit checks the resulting pair, so changing a concentration to a volume also sends
+`species: null`. FastAPI reports an unknown kind or malformed species on that field.
 
-The database enforces the pairing with CHECK constraints: the three amount kinds require a
-species, the two volume kinds have none, and a metric with no kind has none. The metrics
-API refuses a write that breaks the pairing with `422 metric_species_required` or
-`422 metric_species_not_allowed`, whose detail carries `field: "species"` and the
-`quantity_kind` the species was checked against; an edit is checked against the stored
-half of the pair, so changing a concentration to a volume names `species: null` in the
-same request. A kind outside the vocabulary or a malformed species is FastAPI's
-validation error on that field.
-
-A metric with no kind is unclassified. That is the default and not an error: a reader of
-the classification does not read it. `od_600` (a proxy, not an amount), `feed_delivered`
-(a solution, not a species), the weights, the gas channels and the calculated metrics are
-unclassified in the seed. `rate` is not a kind.
+The seed classifies `od_600` as `optical_density` for `biomass` and classifies both
+`base_weight` and `feed_delivered` as `cumulative_mass_delivered`. A supply bottle
+that gets lighter belongs to a `bottle_mass` metric. A balance that receives decreasing
+values as a delivered counter refuses them with `decreasing_counter`.
 
 Two metrics may share a species and a kind, such as glucose by HPLC and by enzymatic
 assay. Nothing in the catalogue ranks them; choosing between two that both have data in

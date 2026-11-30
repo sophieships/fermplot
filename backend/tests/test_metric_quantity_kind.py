@@ -182,7 +182,12 @@ def _served_classification(client) -> dict[str, tuple[str | None, str]]:
 
 
 def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified(seeded, client):
-    assert _served_classification(client) == CLASSIFIED
+    served = _served_classification(client)
+    assert {code: served[code] for code in CLASSIFIED} == CLASSIFIED
+    assert served["od_600"] == ("biomass", "optical_density")
+    assert served["inlet_ar_percent"] == ("argon", "inlet_gas_fraction")
+    assert served["base_bottle_mass"] == (None, "bottle_mass")
+    assert "yield" not in served
 
     product = client.get("/api/metrics/product").json()
     assert product["display_name"] == "Product mass in vessel"
@@ -245,6 +250,37 @@ def test_an_invalid_classification_is_refused_naming_the_field_and_writes_nothin
     else:
         assert detail == refusal
     assert catalog_state() == before
+
+
+def test_new_species_and_plain_kinds_enforce_pairing_on_writes(client):
+    created = client.post(
+        "/api/metrics",
+        json={
+            "display_name": "Qk Argon Fraction",
+            "quantity_kind": "outlet_gas_fraction",
+            "species": "argon",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    path = "/api/metrics/qk_argon_fraction"
+    required = client.put(path, json={"species": None})
+    forbidden = client.put(path, json={"quantity_kind": "bottle_mass"})
+
+    assert (required.status_code, required.json()["detail"]) == (
+        422,
+        {
+            "code": "metric_species_required",
+            "field": "species",
+            "quantity_kind": "outlet_gas_fraction",
+        },
+    )
+    assert (forbidden.status_code, forbidden.json()["detail"]) == (
+        422,
+        {"code": "metric_species_not_allowed", "field": "species", "quantity_kind": "bottle_mass"},
+    )
+    stored = client.get(path).json()
+    assert (stored["quantity_kind"], stored["species"]) == ("outlet_gas_fraction", "argon")
 
 
 def test_an_edit_is_checked_against_the_stored_half_of_the_pair(client):

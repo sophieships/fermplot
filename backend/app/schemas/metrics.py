@@ -9,19 +9,10 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
+from app.core.quantity_kinds import QuantityKind
 from app.schemas.common import ResponseModel, StrictNumber
 from app.services.quality_rules import validate_rule_configs
 
-QuantityKind = Literal[
-    "concentration",
-    "amount_in_vessel",
-    "cumulative_amount_delivered",
-    "volume",
-    "cumulative_volume_withdrawn",
-]
-SPECIES_KINDS: frozenset[str] = frozenset(
-    {"concentration", "amount_in_vessel", "cumulative_amount_delivered"}
-)
 Species = Annotated[Optional[str], Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
 
 

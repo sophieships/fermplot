@@ -83,19 +83,21 @@ The first prints the `alpha-studies` workspace id that step 5 needs.
 ## 5. Settings
 
 **Canonical units.** The metric seed sets none, and without them the pilot plan does
-not validate. Copy `docs/ops/canonical-unit-plan-20260905.json` and
-`docs/ops/canonical-unit-plan-20261027.json` to the deploy directory, then preview and
+not validate. Copy `docs/ops/canonical-unit-plan-20260905.json`,
+`docs/ops/canonical-unit-plan-20261027.json` and
+`docs/ops/canonical-unit-plan-20261127.json` to the deploy directory, then preview and
 apply each, in that order:
 
 ```bash
-for plan in canonical-unit-plan-20260905.json canonical-unit-plan-20261027.json; do
+for plan in canonical-unit-plan-20260905.json canonical-unit-plan-20261027.json \
+  canonical-unit-plan-20261127.json; do
   docker cp "$plan" "$(fn ps -q backend)":/tmp/
   fn exec backend python -m app.db.adopt_canonical_units --plan "/tmp/$plan" --actor "Sophie"
   fn exec backend python -m app.db.adopt_canonical_units --plan "/tmp/$plan" --actor "Sophie" --apply
 done
 ```
 
-45 of the 46 metrics then have a canonical unit (`foam_proxy` has none).
+59 of the 60 metrics then have a canonical unit (`foam_proxy` has none).
 
 **Retained storage.** Uploads, corpus loads and response work refuse with
 `retained_capacity_unconfigured` until the capacity row exists. The plan for
@@ -137,7 +139,7 @@ fn exec backend python -m app.db.rate_activation --actor "Sophie" --reviewer "So
 fn exec backend python -m app.db.rate_activation --actor "Sophie" --reviewer "Sophie" --apply
 ```
 
-Alpha's plan approves the 45 metrics with a canonical unit, with pH and OD600 at
+Alpha's plan approves the metrics with a canonical unit, with pH and OD600 at
 `absent_unit: adopt_canonical`.
 
 ## 6. Corpus
