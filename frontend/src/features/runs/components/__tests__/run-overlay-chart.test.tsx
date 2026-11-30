@@ -161,8 +161,8 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     });
     await chart();
 
-    const shared = within(screen.getByRole('group', { name: NO_UNIT_AXIS }));
-    const titer = within(screen.getByRole('group', { name: TITER_AXIS }));
+    const shared = within(screen.getByRole('radiogroup', { name: NO_UNIT_AXIS }));
+    const titer = within(screen.getByRole('radiogroup', { name: TITER_AXIS }));
     expect(shared.getByRole('radio', { name: 'Log' })).toHaveAttribute('aria-checked', 'true');
     expect(titer.getByRole('radio', { name: 'Linear' })).toHaveAttribute('aria-checked', 'true');
   });
@@ -173,7 +173,7 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     await chart();
 
     await userEvent.setup().click(
-      within(screen.getByRole('group', { name: NO_UNIT_AXIS })).getByRole('radio', {
+      within(screen.getByRole('radiogroup', { name: NO_UNIT_AXIS })).getByRole('radio', {
         name: 'Log',
       })
     );
@@ -186,7 +186,7 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     threeMetrics({ logMetrics: new Set(['od_600']), onMetricScaleChange: vi.fn() });
     await chart();
 
-    const shared = screen.getByRole('group', { name: NO_UNIT_AXIS });
+    const shared = screen.getByRole('radiogroup', { name: NO_UNIT_AXIS });
     expect(within(shared).getByRole('radio', { name: 'Linear' })).toHaveAttribute(
       'aria-checked',
       'true'
@@ -201,6 +201,6 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     threeMetrics();
     await chart();
 
-    expect(screen.queryByRole('group', { name: NO_UNIT_AXIS })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: NO_UNIT_AXIS })).not.toBeInTheDocument();
   });
 });
