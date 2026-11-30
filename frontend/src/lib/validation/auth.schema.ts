@@ -1,29 +1,4 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
-
-const WorkspaceAccessSchema = z.object({
-  id: UuidSchema,
-  slug: z.string().min(1),
-  name: z.string().min(1),
-  role: z.string().min(1),
-});
-
-export const PrincipalSchema = z.object({
-  id: UuidSchema,
-  display_name: z.string().min(1),
-  principal_type: z.enum(['user', 'service']),
-  roles: z.array(z.string().min(1)),
-  email: z.string().email().nullable(),
-  platform_roles: z.array(z.string().min(1)),
-  workspaces: z.array(WorkspaceAccessSchema),
-  active_workspace: WorkspaceAccessSchema.nullable(),
-  example_workspace_id: UuidSchema.nullable(),
-  context_required: z.boolean(),
-  demo: z.boolean(),
-});
-
-export type WorkspaceAccess = z.infer<typeof WorkspaceAccessSchema>;
-export type Principal = z.infer<typeof PrincipalSchema>;
 
 export const MIN_PASSWORD_LENGTH = 12;
 const MAX_PASSWORD_LENGTH = 1024;
@@ -42,15 +17,6 @@ export const RequestAccessSchema = z.object({
   reason: z.string().trim().max(2000).nullable(),
 });
 
-export const RequestAccessResponseSchema = z.object({
-  status: z.literal('received'),
-});
-
-export const InvitePreviewSchema = z.object({
-  email: z.string().email(),
-  display_name: z.string().min(1),
-});
-
 export const AcceptInviteRequestSchema = z.object({
   token: z.string().min(1),
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
@@ -60,29 +26,13 @@ export const ForgotPasswordSchema = z.object({
   email: z.string().trim().email().max(255),
 });
 
-export const ForgotPasswordResponseSchema = z.object({
-  status: z.literal('received'),
-});
-
-export const DemoAvailabilitySchema = z.object({
-  available: z.boolean(),
-});
-
-export const PasswordResetPreviewSchema = z.object({
-  email: z.string().email(),
-  display_name: z.string().min(1),
-});
-
 export const PasswordResetRequestSchema = z.object({
   token: z.string().min(1),
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
 });
 
-export type DemoAvailability = z.infer<typeof DemoAvailabilitySchema>;
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 export type ForgotPassword = z.infer<typeof ForgotPasswordSchema>;
-export type PasswordResetPreview = z.infer<typeof PasswordResetPreviewSchema>;
 export type PasswordResetRequest = z.infer<typeof PasswordResetRequestSchema>;
 export type RequestAccess = z.infer<typeof RequestAccessSchema>;
-export type InvitePreview = z.infer<typeof InvitePreviewSchema>;
 export type AcceptInviteRequest = z.infer<typeof AcceptInviteRequestSchema>;

@@ -6,16 +6,15 @@ import { openRun, renderPage } from '@/__tests__/run-detail-page';
 import { toast } from '@/__tests__/toast-mock';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { apiClient } from '@/lib/api/client';
-import type { RunDetail } from '@/lib/api/endpoints/runs';
+import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError, TimeoutError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
 import { RunStatus } from '@/lib/run-status';
 
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  get: vi.fn(),
-  getEvents: vi.fn(),
+  get: vi.fn<typeof runsAPI.get>(),
+  getEvents: vi.fn<typeof runsAPI.getEvents>(),
   getBlob: vi.fn(),
   listAnalysisRuns: vi.fn(),
   downloadBlob: vi.fn(),
@@ -30,8 +29,8 @@ vi.mock(
     ({
       runsAPI: {
         get: state.get,
-        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-          notModified: false as const,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
           data: await state.get(id, config),
           etag: null,
         })),

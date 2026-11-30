@@ -133,7 +133,7 @@ jobs:
 
       - name: repo-gates
         if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
-        uses: sophieships/repo-gates@ddbed23c0a30c7b0a88c504a7823e570f443b4b1
+        uses: sophieships/repo-gates@54cac5050f00a8a2bae07c2655c6a42b97e36362
 
       # The backend audit runs where a pull request changes what is installed, and weekly in
       # dependency-audit.yml, so a newly published advisory never reddens unrelated work.
@@ -146,6 +146,10 @@ jobs:
         id: mode
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
+
+      - name: Plain-language documents
+        if: steps.mode.outputs.mode == 'full'
+        run: make ci-doc-style
 
   pr-gate:
     name: Pull-request gate (static, selected tests, core set)
@@ -524,7 +528,7 @@ jobs:
       # needs no credentials for the private repository; `make metrics-ratchet` installs
       # it with git.
       - name: Fail if an architecture metric regressed
-        uses: sophieships/repo-gates/metrics@ddbed23c0a30c7b0a88c504a7823e570f443b4b1
+        uses: sophieships/repo-gates/metrics@54cac5050f00a8a2bae07c2655c6a42b97e36362
 
       - name: Import contracts
         run: make lint-imports

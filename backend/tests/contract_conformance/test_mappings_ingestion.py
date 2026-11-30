@@ -5,11 +5,12 @@ from uuid import uuid4
 
 import pytest
 from hypothesis import given
-from sqlalchemy import select
+from sqlalchemy import String, cast, select
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
 from app.models.domain import DataSource, MetricMapping
+from app.models.source_profiles import SourceProfileRevision
 from app.workers.ingestion import IngestionWorker
 from tests.contract_conformance._harness import (
     assert_nul_refused,
@@ -71,6 +72,7 @@ def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
     client = authed_client(study)
     identifiers = ids(study, run_id=study.run_id, metric_id=study.metric_id)
     headers = authorized_headers(study.actor)
+    not_found = _missing_resource(identifiers, study.engine)
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
@@ -80,14 +82,14 @@ def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
     def valid(case):
         if operation.path == "/api/data/normalized":
             case.query = {**(case.query or {}), "run_id": identifiers["run_id"][0]}
-        check_case(case, client, prepare=prepare, not_found=_missing_resource(identifiers))
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         if operation.path == "/api/data/normalized":
             case.query = {**(case.query or {}), "run_id": identifiers["run_id"][1]}
-        check_case(case, client, prepare=prepare, not_found=_missing_resource(identifiers))
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
@@ -97,7 +99,7 @@ def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
             client,
             invalid_body=True,
             prepare=prepare,
-            not_found=_missing_resource(identifiers),
+            not_found=not_found,
         )
 
     valid()
@@ -120,7 +122,26 @@ LOOKED_UP_FIRST = {
 }
 
 
-def _missing_resource(identifiers):
+def _revision_absent(case, engine, workspace_id):
+    body = case.body if isinstance(case.body, dict) else {}
+    revision_id = body.get("source_profile_revision_id")
+    if case.operation.path != "/api/data-sources/{data_source_id}/channel-rules" or not isinstance(
+        revision_id, str
+    ):
+        return False
+    with Session(engine) as db:
+        return (
+            db.scalar(
+                select(SourceProfileRevision.id).where(
+                    cast(SourceProfileRevision.id, String) == revision_id,
+                    cast(SourceProfileRevision.workspace_id, String) == workspace_id,
+                )
+            )
+            is None
+        )
+
+
+def _missing_resource(identifiers, engine):
     def missing_resource(case, response):
         return (
             response.status_code == 404
@@ -134,6 +155,7 @@ def _missing_resource(identifiers):
                     case.operation.path == "/api/data/normalized"
                     and (case.query or {}).get("run_id") != identifiers["run_id"][0]
                 )
+                or _revision_absent(case, engine, identifiers["workspace_id"][0])
             )
         )
 

@@ -13,10 +13,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type {
-  AccessRequest,
-  ApproveAccessRequestBody,
-} from '@/lib/validation/access-request.schema';
+import type { AccessRequest } from '@/lib/api/endpoints/access-requests';
+import type { ApproveAccessRequestBody } from '@/lib/validation/access-request.schema';
 
 export function defaultWorkspaceName(request: AccessRequest): string {
   return request.organization?.trim() || `${request.display_name}'s Lab`;

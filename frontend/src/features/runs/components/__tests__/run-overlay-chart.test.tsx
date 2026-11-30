@@ -110,7 +110,7 @@ describe('RunOverlayChart colour order', () => {
     expect(rendered).toHaveAttribute('data-axes', ':od_600+dry_cell_weight | g/L:titer');
   });
 
-  it('hides what the one axis group could not take rather than dropping it', async () => {
+  it('uses two unit axes and names the series available in Panels', async () => {
     renderOverlay([
       variable('titer', 'g/L'),
       variable('viability', '%'),
@@ -120,7 +120,9 @@ describe('RunOverlayChart colour order', () => {
 
     const rendered = await chart();
     expect(rendered).toHaveAttribute('data-variables', 'titer,viability,temperature,feed_rate');
+    expect(rendered).toHaveAttribute('data-axes', 'g/L:titer+feed_rate | %:viability');
     expect(rendered).toHaveAttribute('data-hidden', 'temperature');
+    expect(screen.getByText('TEMPERATURE remain in Panels view.')).toBeVisible();
   });
 
   it('keys every plotted series in the legend, in the colour its chip and panel wear (#1266)', async () => {

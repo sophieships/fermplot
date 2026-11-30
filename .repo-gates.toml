@@ -1,10 +1,10 @@
-version = "ddbed23c0a30c7b0a88c504a7823e570f443b4b1"
+version = "54cac5050f00a8a2bae07c2655c6a42b97e36362"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
 
 [file_size.ceilings]
-"Makefile" = 31868
+"Makefile" = 29872
 "backend/app/api/endpoints/experiment_responses.py" = 23766
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
@@ -39,7 +39,7 @@ version = "ddbed23c0a30c7b0a88c504a7823e570f443b4b1"
 "backend/app/services/scientific_readiness.py" = 34870
 "backend/app/services/series_queries.py" = 30882
 "backend/app/workers/ingestion.py" = 64767
-"backend/docs/API.md" = 36923
+"backend/docs/API.md" = 34029
 "backend/scripts/retained_restore_rehearsal.py" = 39663
 "backend/scripts/synth_data/organisms/bacillus_secreted.py" = 36433
 "backend/scripts/synth_data/organisms/cho_fed_batch.py" = 34431
@@ -172,8 +172,12 @@ target = 0
 [metrics.metric."frontend.response_schema_suppressions"]
 tool = "recorded"
 target = 0
-due = 2026-12-13
-pace_start = { date = 2026-11-29, value = 135 }
+
+[metrics.metric."frontend.cross_feature_imports"]
+tool = "pattern"
+paths = ["frontend/scripts/fixtures/dependency-cruiser-known-violations.json"]
+pattern = '^\s*"from":'
+target = 0
 
 [metrics.metric."repo.over_cap_files"]
 tool = "over_cap"
@@ -208,6 +212,11 @@ removals_tighten = true
 kind = "pattern"
 file = "frontend/.dependency-cruiser.cjs"
 pattern = "pathNot"
+
+[metrics.ignore_list.cross_feature_import_edges]
+kind = "lines"
+file = "frontend/scripts/fixtures/dependency-cruiser-known-edges.txt"
+removals_tighten = true
 
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, integration, security, docs)" = 1686

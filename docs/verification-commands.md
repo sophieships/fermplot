@@ -10,9 +10,9 @@ root prints the same target list with one-line descriptions.
 | Full local gate | root | `make ci` | Standard CI lanes scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
-| Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, the backend core set and the tests the diff selects, up to 30 backend and 25 frontend test files; over the cap or unclassifiable runs static checks, core, the contract-conformance pins of the changed routes and the scientific regression and analysis scoring tests the diff reaches; migrations and the gate definition expand to full lanes |
+| Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, backend core and selected tests up to 30 backend and 25 frontend test files; backend fallback runs the full unit suite and bounded integration; migrations and the gate definition expand to full lanes |
 | Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything, a diff no lane reads runs nothing |
-| Inner loop | root | `make test-changed BASE_REF=origin/main` | The pull-request gate's bounded plan for the diff, including uncommitted work: the same selection, caps and core-only fallback (`scripts/test_changed.py`); migrations and the gate definition stay bounded. Not merge evidence |
+| Inner loop | root | `make test-changed BASE_REF=origin/main` | The pull-request gate's selection, caps and fallbacks for the diff, including uncommitted work (`scripts/test_changed.py`); migrations and the gate definition use the same plan. Not merge evidence |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration and not performance and not synth"` | Tests that need no PostgreSQL |
 | Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run nightly by `.github/workflows/synth-tests.yml` |
@@ -98,9 +98,11 @@ canceling each other.
 `CI success` is the required check.
 
 Pull requests run `make ci-pr`: static checks, the backend core set and the
-import-selected tests, up to 30 backend and 25 frontend test files. A diff whose
-selection exceeds the cap, or that the selection cannot classify, runs static checks and
-core only, and main validates the rest. Over the cap or not, every backend and frontend
+import-selected tests, up to 30 backend and 25 frontend test files. When backend
+selection exceeds its cap or cannot classify the diff, `test-unit` runs the full
+backend unit suite with `CI_UNIT_FALLBACK_WORKERS` (default 3) and `test-integration`
+keeps core plus its selected and changed test files. Frontend fallback runs static
+checks and the diff's own frontend tests. Over the cap or not, every backend and frontend
 test file the diff adds or edits runs, and an `app` change that a
 mounted router imports also runs the pins of the contract-conformance modules that
 cover that router's OpenAPI tags (`conformance_tests` in `scripts/test_sets.py`), so a
@@ -108,8 +110,8 @@ strict-xfail pin the change fixes fails before merge. When more than 6 modules c
 the changed routes, it runs every module in `backend/tests/contract_conformance/`.
 Only the `SENSITIVE` paths in
 `scripts/ci_changed.py` select full lanes: a migration, or a change to the files that
-define the gate (`GATE_DEFINITION`: the Makefile, the workflows and the lane-selection
-scripts), which runs every lane. Other root scripts run the lane holding their tests,
+define the gate (`GATE_DEFINITION`: the Makefile and its `make/` fragments, the workflows and the
+lane-selection scripts), which runs every lane. Other root scripts run the lane holding their tests,
 and paths no lane reads (agent configuration, prose outside `backend/docs/`, `infra/`,
 untested operations scripts) run none. When the diff can change a scientific result,
 full execution selects the backend lane, whose integration run executes the scientific
@@ -132,7 +134,7 @@ checks progress against configured due dates on Mondays at 15:00 UTC and on manu
 dispatch. It reports metrics behind pace or overdue in the `Weekly metrics report` issue.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
-Every push to main and every manual dispatch runs every lane. The
+Every push to main and every dispatch outside a merge-train batch runs every lane. The
 [agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
 `make publish-images` requires a green CI run on main for the exact commit, or the
 merge train's status on it.
@@ -144,7 +146,9 @@ Compose database already running.
 A pull request with the `queue` label lands through the merge train
 (`.github/workflows/merge-train.yml`, `repo-gates train`). The train merges the queued
 pull requests whose `CI success` passed, at most five, into a `train/<main sha>` branch
-and dispatches CI on it, which runs every lane. That run's last job, `Advance the merge
+and dispatches CI on it. The batch's diff from its base selects the Backend and
+Frontend jobs and the checks within Backend. An empty or unresolved diff or an
+unclassified path selects every lane. That run's last job, `Advance the merge
 train`, starts the train workflow again, because GitHub starts no `workflow_run` for a
 run the train dispatched. A green run merges them into main in
 order, checks that main's tree is the tree the run tested, and puts a `merge train`
@@ -153,6 +157,9 @@ pull request removes its label and comments with the run; with several it labels
 `queue-suspect` and retests them one per train. A pull request that conflicts with main
 is removed with a comment. A run that was cancelled, or failed only in jobs no runner
 picked up, rebuilds the train, as does a push to main or to a member while it ran.
+The `queue-priority` label queues a pull request like `queue` and puts it ahead of the
+others, lowest number first among priority pull requests; a suspect still rides alone
+before them. The train removes both labels when it lands or removes a pull request.
 
 ### CI runner selection
 

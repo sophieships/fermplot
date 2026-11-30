@@ -18,23 +18,22 @@ needs fixing.
   rerun them without asking. Each checkout has a default database; overlapping runs
   against the same base, including explicit DSNs, refuse before resetting it.
 - `CI success` on a pull request runs `make ci-pr`: static checks, the `core` set and
-  the tests the diff selects, up to 30 backend and 25 frontend test files. A diff over
-  that cap, or one the selection cannot classify, runs static checks, `core`, the
-  contract-conformance pins of the routes it changes and the scientific regression and
-  analysis scoring tests it reaches, and is validated by the merge train's run. Every
-  test file the diff adds or edits runs in both cases, outside the caps; a conftest or
-  helper module is not a test file. A
+  the tests the diff selects, up to 30 backend and 25 frontend test files. When backend
+  selection exceeds its cap or cannot classify the diff, `test-unit` runs the full backend
+  unit suite with `CI_UNIT_FALLBACK_WORKERS` (default 3) and `test-integration` keeps core,
+  the selected contract-conformance pins, scientific regression tests and analysis scoring
+  tests, and the test files the diff adds or edits. Every test file the diff adds or edits
+  runs outside the caps; a conftest or helper module is not a test file. A
   backend dependency file adds the backend dependency audit. Only a `SENSITIVE` prefix
   in `scripts/ci_changed.py` (migrations and the gate definition) runs the full lanes.
   Main keeps one active run and the newest pending snapshot; every main run runs every
   lane. `make publish-images` requires a green CI run on main for the exact commit, or
   the merge train's status on it.
-  When `make test-changed` reports a cap or a change it cannot classify, run the test
-  files that cover your change with `make test-integration`, `make test-unit` or
-  `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.
+  When `make test-changed` reports a cap or a change it cannot classify, run the
+  integration or frontend tests that cover your change with `make test-integration`
+  or `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.
   An invariant every pull request must keep is a test, class or module marked
-  `pytest.mark.core`; the gate runs the file's unmarked tests only when the diff selects
-  the file.
+  `pytest.mark.core`; bounded lanes run the file's unmarked tests when the diff selects it.
   When the train's run or main fails because of a pull request that passed its gate, add the narrowest
   missing `core` test, never a `SENSITIVE` prefix.
 - Main's state never blocks a pull request; a failing `CI success` means the pull
@@ -50,15 +49,16 @@ needs fixing.
   a gate failure or checking a risky change before pushing.
   Once only CI stands before the merge, add the `queue` label
   (`gh pr edit <n> --add-label queue`). The merge train takes the queued pull requests
-  whose `CI success` passed, at most five, runs every lane once on their combined tree
-  and merges them when that run is green. A pull request whose `CI success` is pending,
-  failed or `skipping` waits in the queue. If `skipping` is all `gh pr checks` shows
-  once `Detect changed areas` has finished, no run started for the ready PR;
-  `gh pr ready --undo` then `gh pr ready` starts one. The train removes the label and
+  whose `CI success` passed, at most five, runs the lanes their combined diff from
+  the batch base reaches and merges them when that run is green. A pull request whose
+  `CI success` is pending, failed or `skipping` waits in the queue. If `skipping` is
+  all `gh pr checks` shows once `Detect changed areas` has finished, no run started for
+  the ready PR. `gh pr ready --undo` then `gh pr ready` starts one. The train removes the label and
   comments with the reason when the pull request conflicts with main or fails the full
   run alone; fix it, push, and add the label again. Leave the label off while the PR's
   review is unfinished, its parent PR is unmerged or a decision of Sophie's is open, and
-  remove it before pushing a change that needs another review.
+  remove it before pushing a change that needs another review. `queue-priority` in place
+  of `queue` puts a pull request at the front of the train; a suspect still rides first.
   `gh pr merge --auto --merge` skips the train: main runs every lane after the merge.
   Use it only for a pull request that repairs the train or CI.
   Resolve overlapping edits against current main and rerun affected tests; keep
@@ -94,8 +94,9 @@ needs fixing.
 A migration replaces one form of code with another. Start one only when three things exist:
 a lint rule that rejects the old form in new and changed code; a count of the remaining old
 sites, kept by an ESLint suppressions file or a repo-gates metric, that can only fall; and a
-codemod or a finish date on the tracker. A pull request that removes old sites lowers the
-baseline in the same commit.
+codemod, or a tracker issue that lists the remaining sites and the session that removes them.
+Order a migration's steps by their dependencies, not by dates. A pull request that removes old
+sites lowers the baseline in the same commit.
 
 For #1996, `fermplot/no-handwritten-response-schema` rejects response schemas supplied to
 the API client in `frontend/src/lib/api/`. After removing a site, run
@@ -115,8 +116,9 @@ study and revision names, and timestamp column defaults.
 - Workspaces own private product data; metrics, units, organisms, roles and settings are global.
   `X-Workspace-ID` is the only workspace selector, and a request body never chooses an
   owner.
-- A workspace or object the caller cannot see is a generic `404`, so existence never
-  leaks. `403 workspace_permission_denied` is only for an object the caller can see.
+- A scoped lookup returns a generic `404` for a workspace or object the caller cannot
+  see. A route can return `403 workspace_permission_denied` for an insufficient role
+  before it looks up the object.
 - Same-workspace lineage is enforced in the database. App-level checks improve
   messages and are never the only enforcement.
 - Alpha's database is rebuildable until a first real user. A schema change is a new
@@ -181,4 +183,6 @@ Issues live in this repo's GitHub Issues; `docs/agents/issue-tracker.md` has the
 conventions. Triage labels are `needs-triage`, `needs-info`, `ready-for-agent`,
 `ready-for-human` and `wontfix` (`docs/agents/triage-labels.md`). Domain docs are
 single-context: `GLOSSARY.md` at the root and `docs/adr/` (`docs/agents/domain.md`).
-`docs/architecture.md` is the plain-words overview that names which ADR holds each rule.
+Each fact has one home: a word in `GLOSSARY.md`, a rule in its contract, the reason for a
+decision in its ADR, and how the parts connect in `docs/architecture.md`
+(`docs/README.md`).

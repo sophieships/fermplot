@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
+import { comparisonRequestFixture, comparisonResponseFixture } from '@/__tests__/fixtures/run';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import {
   FIXTURE_ACQUISITION_ID,
@@ -142,20 +143,11 @@ it('counts an eligible acquisition even when all its points are quality-excluded
     series_representation: 'acquisition-v1',
     fingerprint: 'b'.repeat(64),
     catalog_fingerprint: 'a'.repeat(64),
-    request: {
-      series_representation: 'acquisition-v1',
+    request: comparisonRequestFixture({
       run_ids: [RUN_A_ID],
       metrics: ['titer'],
-      alignment: 'relative',
-      max_points_per_series: 1000,
       quality: ['good'],
-      compatibility_mode: 'warn',
-      expected_revisions: null,
-      expected_catalog_fingerprint: null,
-      event_anchor: null,
-      phase_filter: null,
-      requested_unit: null,
-    },
+    }),
     input_revisions: [{ run_id: RUN_A_ID, data_revision: '1' }],
     events: {},
     alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
@@ -509,8 +501,18 @@ it('records the displayed revision map and fingerprint in comparison exports and
   expect(longCsv.split('\n')[0]).toBe(csv.split('\n')[0]);
   const url = comparisonShareUrl(
     'https://example.test/analytics/compare?runs=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-    { ...provenance, request: { quality: ['good', 'suspect', 'bad'] } } as never
+    comparisonResponseFixture({
+      ...provenance,
+      request: comparisonRequestFixture({ quality: ['good', 'suspect', 'bad'] }),
+    })
   );
   expect(new URL(url).searchParams.get('invalidated')).toBe('1');
-  expect(parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))).toEqual(provenance);
+  expect(parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))).toEqual({
+    series_representation: 'acquisition-v1',
+    catalog_fingerprint: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    fingerprint: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+    input_revisions: [
+      { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '9007199254740993' },
+    ],
+  });
 });

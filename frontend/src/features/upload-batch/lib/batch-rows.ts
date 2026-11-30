@@ -33,14 +33,6 @@ export const BATCH_ROW_MESSAGES: Readonly<Record<string, string>> = {
   staged_file_missing: 'The staged file is gone.',
 };
 
-export function batchHref(profileId: string, revisionId: string, batchId?: string): string {
-  const query = new URLSearchParams({
-    revision: revisionId,
-    ...(batchId ? { batch: batchId } : {}),
-  });
-  return `/data-library/source-profiles/${encodeURIComponent(profileId)}/batch?${query}`;
-}
-
 export function fileStem(name: string): string {
   return name.replace(/\.[^.]+$/, '');
 }
