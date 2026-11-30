@@ -1009,41 +1009,47 @@ describe('DataTab empty states', () => {
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });
 
-  it('says the upload is processing while its ingestion job runs, then refreshes', async () => {
-    const job = (status: IngestionJobStatus) => ({
-      run_id: RUN_ID,
-      jobs: [
-        {
-          id: 'job-1',
-          data_source_id: 'ds-1',
-          status,
-          current_step: null,
-          completed_at: null,
-          created_at: '2026-10-09T12:00:00Z',
-        },
-      ],
-    });
-    vi.mocked(ingestionsAPI.listForRun)
-      .mockResolvedValueOnce(job('running'))
-      .mockResolvedValue(job('completed'));
-    vi.mocked(runsAPI.getData).mockResolvedValue(runData({ unified_time: [], variables: [] }));
-    const onDataRevisionObserved = vi.fn();
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      renderTab({ onDataRevisionObserved });
+  it.each(['completed', 'archived_by_worker'])(
+    'refreshes when the running ingestion changes to %s',
+    async (nextStatus) => {
+      const job = (status: IngestionJobStatus) => ({
+        run_id: RUN_ID,
+        jobs: [
+          {
+            id: 'job-1',
+            data_source_id: 'ds-1',
+            status,
+            current_step: null,
+            completed_at: null,
+            created_at: '2026-10-09T12:00:00Z',
+          },
+        ],
+      });
+      const next = job('completed');
+      Reflect.set(next.jobs[0], 'status', nextStatus);
+      vi.mocked(ingestionsAPI.listForRun)
+        .mockResolvedValueOnce(job('running'))
+        .mockResolvedValue(next);
+      vi.mocked(runsAPI.getData).mockResolvedValue(runData({ unified_time: [], variables: [] }));
+      const onDataRevisionObserved = vi.fn();
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        renderTab({ onDataRevisionObserved });
 
-      const processing = await screen.findByTestId('run-data-processing-state');
-      expect(processing).toHaveTextContent('Processing upload');
-      expect(processing).toHaveTextContent('Running');
-      expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
+        const processing = await screen.findByTestId('run-data-processing-state');
+        expect(processing).toHaveTextContent('Processing upload');
+        expect(processing).toHaveTextContent('Running');
+        expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
 
-      await act(async () => vi.advanceTimersByTimeAsync(2000));
-      expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
-      expect(onDataRevisionObserved).toHaveBeenCalledWith();
-    } finally {
-      vi.useRealTimers();
+        await act(async () => vi.advanceTimersByTimeAsync(2000));
+        expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
+        expect(screen.queryByText('Processing upload')).toBeNull();
+        expect(onDataRevisionObserved).toHaveBeenCalledWith();
+      } finally {
+        vi.useRealTimers();
+      }
     }
-  });
+  );
 
   it('explains mapped columns that carried no plottable point', async () => {
     vi.mocked(runsAPI.getData).mockResolvedValue(

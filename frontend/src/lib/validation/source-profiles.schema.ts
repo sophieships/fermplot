@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
+import { DatetimeSchema, UuidSchema } from './common.schema';
 
 const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const RevisionNumberSchema = z.number().int().positive();
@@ -18,6 +18,16 @@ const ChannelRuleSchema = z.discriminatedUnion('action', [
 ]);
 
 export const ChannelRulesSchema = z.record(z.string(), ChannelRuleSchema);
+
+const ProfileCreatedAt = z.looseObject({ created_at: DatetimeSchema });
+export const SourceProfileRevisionOffsets = z.looseObject({
+  proposed_at: DatetimeSchema,
+  decided_at: DatetimeSchema.nullable(),
+});
+export const SourceProfilePageOffsets = z.looseObject({ items: z.array(ProfileCreatedAt) });
+export const SourceProfileOffsets = ProfileCreatedAt.extend({
+  revisions: z.array(SourceProfileRevisionOffsets),
+});
 
 export const SourceProfileReferenceSchema = z.object({
   id: UuidSchema,

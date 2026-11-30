@@ -1,5 +1,10 @@
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
-import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
+import {
+  type ChannelRules,
+  SourceProfileOffsets,
+  SourceProfilePageOffsets,
+  SourceProfileRevisionOffsets,
+} from '@/lib/validation/source-profiles.schema';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
@@ -30,7 +35,7 @@ export const sourceProfilesAPI = {
       'get',
       '/api/source-profiles',
       { params: { query: params }, cache: 'no-store' },
-      { ...config, params: undefined }
+      { ...config, params: undefined, schema: SourceProfilePageOffsets }
     ),
 
   get: (profileId: string, config: RequestConfig = {}) =>
@@ -38,7 +43,7 @@ export const sourceProfilesAPI = {
       'get',
       '/api/source-profiles/{profile_id}',
       { params: { path: { profile_id: profileId } }, cache: 'no-store' },
-      config
+      { ...config, schema: SourceProfileOffsets }
     ),
 
   revision: async (profileId: string, revisionId: string, config: RequestConfig = {}) => {
@@ -46,7 +51,7 @@ export const sourceProfilesAPI = {
       'get',
       '/api/source-profiles/{profile_id}/revisions/{revision_id}',
       { params: { path: { profile_id: profileId, revision_id: revisionId } } },
-      config
+      { ...config, schema: SourceProfileRevisionOffsets }
     );
     return revision && parseProfileDocument(revision);
   },

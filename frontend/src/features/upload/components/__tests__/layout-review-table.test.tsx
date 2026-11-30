@@ -307,3 +307,25 @@ it('shows an unrecognized sheet type as unavailable and describes an unrecognize
   expect(screen.getByRole('radio', { name: /^Readme/ })).toBeDisabled();
   expect(screen.getByText('Unknown sheet status')).toBeVisible();
 });
+
+it('clears the sheet selection and table choices for an unfamiliar container kind', async () => {
+  const unfamiliar = {
+    ...workbookInspection,
+    container: { ...workbookInspection.container },
+  };
+  Reflect.set(unfamiliar.container, 'kind', 'external_workbook');
+  api.inspect.mockImplementation((_id: string, choice: TableChoice) =>
+    choice.sheet === 'Vessel 2' ? Promise.resolve(unfamiliar) : inspected(choice)
+  );
+  openReview();
+
+  const sheets = within(await screen.findByRole('group', { name: 'Sheet' }));
+  expect(sheets.getByRole('radio', { name: /^Vessel 1/ })).toBeChecked();
+  expect(screen.getByRole('group', { name: 'Table' })).toBeVisible();
+  fireEvent.click(sheets.getByRole('radio', { name: /^Vessel 2/ }));
+
+  expect(await screen.findByText('Unknown file container type')).toBeVisible();
+  for (const radio of sheets.getAllByRole('radio')) expect(radio).not.toBeChecked();
+  expect(screen.queryByRole('group', { name: 'Table' })).toBeNull();
+  expect(screen.queryByRole('spinbutton', { name: 'Header row' })).toBeNull();
+});

@@ -75,7 +75,7 @@ describe('batch rows', () => {
     );
   });
 
-  it('sends every file in order with its zone and the tag of each study a unit is in', () => {
+  it('sends each ingestible file in order with its zone and the tag of each study a unit is in', () => {
     const rows = [
       row(1, { kind: 'new', name: ' F7 ' }, null, 'Asia/Tokyo'),
       row(2, { kind: 'run', run: RUN }),
@@ -93,7 +93,6 @@ describe('batch rows', () => {
           timezone: 'Europe/Berlin',
           destination: { experiment_id: UNIT.experimentId, unit_id: UNIT.unitId },
         },
-        { source_file_id: rows[3].file.id, timezone: null },
       ],
       experiment_etags: { [UNIT.experimentId]: UNIT.etag },
     });

@@ -35,7 +35,7 @@ it('counts the staged files again for the next outcome, after one was consumed',
 });
 
 it('shows an unrecognized ingestion job status without labeling it queued', () => {
-  const detail = job('running');
+  const detail = job('running', { current_step: null });
   Reflect.set(detail, 'status', 'paused_for_review');
   render(
     <UploadQueuedAlert
@@ -53,4 +53,6 @@ it('shows an unrecognized ingestion job status without labeling it queued', () =
 
   expect(screen.getByText('Upload status unavailable')).toBeVisible();
   expect(screen.getByText('Unknown')).toBeVisible();
+  expect(screen.getByText('Step unavailable')).toBeVisible();
+  expect(screen.queryByText('Waiting for a worker')).toBeNull();
 });

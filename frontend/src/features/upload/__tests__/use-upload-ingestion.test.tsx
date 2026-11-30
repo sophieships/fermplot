@@ -67,3 +67,33 @@ it.each(['completed', 'superseded'] as const)(
     expect(result.current.isUnreportedOutcome).toBe(true);
   }
 );
+
+it('stops scheduled reads and keeps the outcome unresolved for an unfamiliar job state', async () => {
+  const detail = ingestionJob({ id: run.job_id });
+  Reflect.set(detail, 'status', 'archived_by_worker');
+  get.mockResolvedValue(detail);
+  const onUploadComplete = vi.fn();
+  const { result } = renderHook(
+    () =>
+      useUploadIngestion({
+        scopeKey: 'principal:workspace',
+        initialUpload: {
+          job_id: run.job_id,
+          filename: run.filename,
+          status: 'pending',
+          run,
+          destination: null,
+          place: null,
+        },
+        onUploadComplete,
+        setUploadMessage: vi.fn(),
+      }),
+    { wrapper: testQueryWrapper() }
+  );
+
+  await act(async () => vi.advanceTimersByTimeAsync(60000));
+
+  expect(result.current.jobDetail?.status).toBe('archived_by_worker');
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(onUploadComplete).not.toHaveBeenCalled();
+});

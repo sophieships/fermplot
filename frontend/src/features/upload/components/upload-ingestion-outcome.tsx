@@ -99,9 +99,11 @@ export function UploadQueuedAlert({
           <dd className="font-medium capitalize">{knownStatus ? status : 'Unknown'}</dd>
           <dt className="text-current/75">Current step</dt>
           <dd>
-            {jobDetail?.current_step
-              ? humanizeCode(jobDetail.current_step)
-              : 'Waiting for a worker'}
+            {!knownStatus
+              ? 'Step unavailable'
+              : jobDetail?.current_step
+                ? humanizeCode(jobDetail.current_step)
+                : 'Waiting for a worker'}
           </dd>
           <dt className="text-current/75">Job</dt>
           <dd className="truncate font-mono">{acceptedUpload.job_id}</dd>

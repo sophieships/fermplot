@@ -63,7 +63,14 @@ it('sends a lost split once more under its key on the next mount and follows its
 
   api.split.mockResolvedValueOnce(splitReceipt);
   const second = renderSplit();
-  await waitFor(() => expect(second.result.current.outcome.data).toEqual(ended));
+  await waitFor(() =>
+    expect(
+      second.result.current.outcome.data?.series.map(({ series, status }) => [series, status])
+    ).toEqual([
+      ['R1', 'completed'],
+      ['R2', 'completed'],
+    ])
+  );
   expect(api.split).toHaveBeenCalledTimes(2);
   expect(api.split.mock.calls[1]).toEqual(api.split.mock.calls[0]);
 });

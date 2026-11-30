@@ -7,6 +7,7 @@ import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+import { type FileUploadOutcome, isCompletedPlainUpload } from '../upload-outcome';
 import { resolutionWithDefaults } from './ingestions';
 
 type Schemas = components['schemas'];
@@ -14,11 +15,16 @@ type Schemas = components['schemas'];
 export type UploadLimits = Schemas['UploadLimits'];
 export type FileUploadAcceptedResponse = Schemas['FileUploadAcceptedResponse'];
 export type FileUploadResponse = Schemas['FileUploadResponse'];
-export type FileUploadOutcome = FileUploadResponse | FileUploadAcceptedResponse;
 export type UploadDestinationAccepted = Schemas['UploadDestinationAccepted'];
 export type BoundUploadDestination = Schemas['BoundUploadDestination'];
 
 const FILE_KIND_SAMPLE_BYTES = 64 * 1024;
+
+function isDestinationUpload(
+  outcome: FileUploadOutcome | UploadDestinationAccepted
+): outcome is UploadDestinationAccepted {
+  return 'result_kind' in outcome && outcome.result_kind === 'ingestion_job';
+}
 
 export const uploadAPI = {
   limits: (config: RequestConfig = {}) => openapiRequest('get', '/api/upload/limits', {}, config),
@@ -42,10 +48,9 @@ export const uploadAPI = {
       config
     );
     if (!outcome) return outcome;
-    if (!('data_source_id' in outcome))
-      throw new ValidationError('Response validation failed', null);
+    if (isDestinationUpload(outcome)) throw new ValidationError('Response validation failed', null);
     const { is_duplicate = false } = outcome;
-    if ('resolution_status' in outcome && outcome.resolution_status) {
+    if (isCompletedPlainUpload(outcome) && outcome.resolution_status) {
       return {
         ...outcome,
         is_duplicate,
@@ -67,8 +72,7 @@ export const uploadAPI = {
       { body: formData, params: { header: { 'Idempotency-Key': key, 'If-Match': etag } } },
       config
     );
-    if (!outcome || ('result_kind' in outcome && outcome.result_kind === 'ingestion_job'))
-      return outcome;
+    if (!outcome || isDestinationUpload(outcome)) return outcome;
     throw new ValidationError('Response validation failed', null);
   },
 };

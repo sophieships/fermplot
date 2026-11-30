@@ -107,6 +107,38 @@ it('resumes the reversal the server holds open after a remount', async () => {
   expect(curationAPI.reverseAction).not.toHaveBeenCalled();
 });
 
+it.each(['history', 'detail'])(
+  'keeps reverse available when %s reports an unfamiliar ingestion state',
+  async (surface) => {
+    if (surface === 'history') {
+      const summary = ingestionSummary({ id: JOB_ID });
+      Reflect.set(summary, 'status', 'archived_by_worker');
+      vi.mocked(ingestionsAPI.listForRun).mockResolvedValueOnce({
+        run_id: RUN_ID,
+        jobs: [summary],
+      });
+    } else {
+      const detail = ingestionJob({ id: JOB_ID });
+      Reflect.set(detail, 'status', 'archived_by_worker');
+      vi.mocked(ingestionsAPI.get).mockResolvedValueOnce(detail);
+    }
+
+    mountWithOpenReversal();
+
+    const reverse = await screen.findByRole('button', { name: 'Reverse Remap metric' });
+    if (surface === 'detail') {
+      await waitFor(() =>
+        expect(ingestionsAPI.get).toHaveBeenCalledWith(JOB_ID, expect.any(Object))
+      );
+    }
+    await waitFor(() => expect(reverse).toBeEnabled());
+    await userEvent.click(reverse);
+    expect(await screen.findByRole('dialog', { name: 'Reverse curation action' })).toBeVisible();
+    expect(screen.queryByText('Reversal in progress.')).toBeNull();
+    if (surface === 'history') expect(ingestionsAPI.get).not.toHaveBeenCalled();
+  }
+);
+
 type ReplayOutcome = CurationAction['replay_outcomes'][number];
 
 const replayed: ReplayOutcome = {

@@ -3,10 +3,10 @@
 import { useCallback, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
-import type { FileUploadOutcome } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
+import type { FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
 import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';

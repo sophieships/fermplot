@@ -4,8 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo } from 'react';
 import {
   MAX_FAILED_STATUS_READS,
+  OPEN_JOB_STATUSES,
   pollingFailureDelay,
-  TERMINAL_JOB_STATUSES,
 } from '@/features/upload/ingestion-polling';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
@@ -66,7 +66,7 @@ export function useIngestionJobs({
       if (cadence.paused) return false;
       if (
         current.state.error ||
-        current.state.data?.jobs.some((job) => !TERMINAL_JOB_STATUSES.has(job.status))
+        current.state.data?.jobs.some((job) => OPEN_JOB_STATUSES.has(job.status))
       ) {
         return cadence.delay;
       }

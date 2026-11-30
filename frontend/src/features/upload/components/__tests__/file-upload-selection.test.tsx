@@ -259,6 +259,7 @@ describe('FileUpload without upload permission', () => {
 describe('FileUpload plain upload', () => {
   const completed = {
     file_id: null,
+    job_id: null,
     data_source_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
     run_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
     data_revision: '1',

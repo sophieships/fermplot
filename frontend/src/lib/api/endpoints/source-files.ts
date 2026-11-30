@@ -3,6 +3,7 @@ import type { SourceFileSplitBody } from '@/lib/validation/source-file-splits.sc
 import {
   type LayoutFields,
   LayoutFieldsSchema,
+  PreviewReadChecks,
   StagedSourceFileReceiptSchema,
 } from '@/lib/validation/source-files.schema';
 import { type ChannelRules, ChannelRulesSchema } from '@/lib/validation/source-profiles.schema';
@@ -105,12 +106,12 @@ export const sourceFilesAPI = {
     };
   },
 
-  preview: async (
+  preview: (
     id: string,
     body: { layout_profile: LayoutFields; channels: ChannelRules; timezone: string | null },
     config: RequestConfig = {}
-  ) => {
-    const preview = await openapiRequest(
+  ) =>
+    openapiRequest(
       'post',
       '/api/source-files/{source_file_id}/preview',
       {
@@ -118,21 +119,8 @@ export const sourceFilesAPI = {
         body,
         headers: { 'Content-Type': 'application/json' },
       },
-      config
-    );
-    const sample = preview?.accounting?.unread_sample;
-    if (sample?.some((line, index) => index > 0 && line.row <= sample[index - 1].row)) {
-      throw new ValidationError('Response validation failed', {
-        issues: [
-          {
-            path: ['accounting', 'unread_sample'],
-            message: 'unread_sample rows must be in file order, each once',
-          },
-        ],
-      });
-    }
-    return preview;
-  },
+      { ...config, schema: PreviewReadChecks }
+    ),
 
   series: (id: string, body: { layout_profile: LayoutFields }, config: RequestConfig = {}) =>
     openapiRequest(

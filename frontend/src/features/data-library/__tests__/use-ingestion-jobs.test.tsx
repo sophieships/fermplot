@@ -90,6 +90,19 @@ describe('durable ingestion list polling', () => {
     }
   );
 
+  it('shows the unfamiliar job state without scheduling another list read', async () => {
+    const page = listing(['running']);
+    Reflect.set(page.jobs[0], 'status', 'archived_by_worker');
+    mocks.list.mockResolvedValue(page);
+    const view = setup();
+
+    await advance();
+    await advance(60000);
+
+    expect(view.result.current.data?.jobs[0].status).toBe('archived_by_worker');
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+  });
+
   it('backs off unavailable reads while retaining data and resets after recovery', async () => {
     mocks.list
       .mockResolvedValueOnce(listing(['running']))

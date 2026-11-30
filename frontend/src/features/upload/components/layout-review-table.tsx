@@ -203,8 +203,15 @@ export function LayoutReviewTable({
   const id = useId();
   const { container } = inspection;
   const { choosing } = review;
-  const sheet = container?.kind === 'workbook' ? container.sheet : review.choice.sheet;
-  const entries = tableEntries(inspection, sheet, review.tableQuestion);
+  const unknownContainer =
+    container !== null && container.kind !== 'workbook' && container.kind !== 'delimited';
+  const sheet =
+    container?.kind === 'workbook'
+      ? container.sheet
+      : unknownContainer
+        ? null
+        : review.choice.sheet;
+  const entries = unknownContainer ? [] : tableEntries(inspection, sheet, review.tableQuestion);
   const refused = choiceRefusal(review.choiceError);
   const isChosen = (entry: TableEntry) =>
     choosing
@@ -217,9 +224,14 @@ export function LayoutReviewTable({
       {inspection.sheets.length > 0 && (
         <SheetPicker
           inspection={inspection}
-          selected={choosing?.sheet ?? sheet}
+          selected={unknownContainer ? null : (choosing?.sheet ?? sheet)}
           onChoose={(name) => review.choose({ sheet: name, headerRow: null })}
         />
+      )}
+      {unknownContainer && (
+        <Alert>
+          <AlertDescription>Unknown file container type</AlertDescription>
+        </Alert>
       )}
       {entries.length > 0 && (
         <fieldset className="space-y-1.5">
@@ -250,7 +262,7 @@ export function LayoutReviewTable({
           ))}
         </fieldset>
       )}
-      {(container !== null || sheet !== null) && (
+      {!unknownContainer && (container !== null || sheet !== null) && (
         <HeaderRowForm
           key={`${sheet}:${inspection.header_row}`}
           current={inspection.header_row}

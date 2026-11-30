@@ -2,7 +2,11 @@
 
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { boundedStatusRetry, TERMINAL_JOB_STATUSES } from '@/features/upload/ingestion-polling';
+import {
+  boundedStatusRetry,
+  OPEN_JOB_STATUSES,
+  TERMINAL_JOB_STATUSES,
+} from '@/features/upload/ingestion-polling';
 import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
@@ -25,7 +29,7 @@ export function useCurationJob(
     queryFn: jobId === null ? skipToken : ({ signal }) => ingestionsAPI.get(jobId, { signal }),
     ...boundedStatusRetry((error) => !isAccessRefusal(error)),
     refetchInterval: ({ state }) =>
-      state.status === 'error' || (state.data && TERMINAL_JOB_STATUSES.has(state.data.status))
+      state.status === 'error' || (state.data && !OPEN_JOB_STATUSES.has(state.data.status))
         ? false
         : POLL_MS,
   });
@@ -51,7 +55,10 @@ export function useCurationJob(
   }, [finished, jobId, refusal]);
 
   return {
-    active: jobId !== null && finished === null && refusal === null,
+    active:
+      jobId !== null &&
+      (job === undefined || OPEN_JOB_STATUSES.has(job.status)) &&
+      refusal === null,
     unreadable: jobId !== null && query.isError && refusal === null,
     rechecking: query.isFetching,
     recheck: () => void query.refetch(),
@@ -72,7 +79,7 @@ export function useReversalJob(runId: string, onSettled: (outcome: CurationJobOu
           { kind: 'reverse_remap', status: OpenIngestionJobStatusSchema.options },
           { signal }
         )
-      ).jobs[0]?.id ?? null,
+      ).jobs.find((job) => OPEN_JOB_STATUSES.has(job.status))?.id ?? null,
     // Read once per mount; a refetch that lands after the job ends would skip its settlement.
     staleTime: Infinity,
     gcTime: 0,

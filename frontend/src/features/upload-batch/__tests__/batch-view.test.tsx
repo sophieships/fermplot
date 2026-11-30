@@ -88,9 +88,14 @@ const CLOCK: LayoutFields = {
 
 function open(
   names: string[],
-  { layout = ELAPSED, batchId = null as string | null, page = staged(names, ['done.csv']) } = {}
+  {
+    layout = ELAPSED,
+    batchId = null as string | null,
+    page = staged(names, ['done.csv']),
+    revision = approvedRevision(layout),
+  } = {}
 ) {
-  profiles.revision.mockResolvedValue(approvedRevision(layout));
+  profiles.revision.mockResolvedValue(revision);
   files.list.mockResolvedValue(page);
   render(
     <QueryClientProvider client={createTestQueryClient()}>
@@ -397,14 +402,42 @@ describe('BatchView ingest', () => {
   });
 });
 
-it('skips a file with an unrecognized duplicate status and shows why', async () => {
-  const page = staged(['future.csv', 'new.csv']);
+it('submits only the ingestible file when the page also has known and unknown duplicates', async () => {
+  const page = staged(['future.csv', 'done.csv', 'new.csv'], ['done.csv']);
   Reflect.set(page.items[0], 'duplicate', 'reserved');
+  files.planBatch.mockResolvedValue(RECEIPT);
 
   open([], { page });
 
   expect(await screen.findByText('Skipped: Unknown duplicate status')).toBeVisible();
-  const row = screen.getByRole('row', { name: /future\.csv/ });
-  expect(within(row).queryByRole('combobox')).toBeNull();
-  expect(screen.getByRole('combobox', { name: 'Destination of new.csv' })).toBeVisible();
+  expect(screen.getByText('Skipped: Already ingested')).toBeVisible();
+  fireEvent.change(destination('new.csv'), { target: { value: 'new' } });
+  fireEvent.click(ingestButton());
+
+  await waitFor(() =>
+    expect(files.planBatch).toHaveBeenCalledWith(
+      {
+        source_profile_revision_id: '33333333-3333-4333-8333-333333333333',
+        rows: [
+          {
+            source_file_id: '11111111-1111-4111-8111-000000000002',
+            timezone: null,
+            new_run_name: 'new',
+          },
+        ],
+        experiment_etags: {},
+      },
+      expect.any(String)
+    )
+  );
+});
+
+it('shows a neutral state on a direct batch page with an unfamiliar revision state', async () => {
+  const revision = approvedRevision(ELAPSED);
+  Reflect.set(revision, 'state', 'reserved');
+
+  open(['new.csv'], { revision });
+
+  expect(await screen.findByText('Unknown revision state')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /^Ingest \d+ files?$/ })).toBeNull();
 });

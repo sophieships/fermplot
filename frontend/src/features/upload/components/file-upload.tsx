@@ -7,12 +7,9 @@ import { Button } from '@/components/ui/button';
 import { StageFiles } from '@/features/upload-batch/components/stage-files';
 import { useStageFiles } from '@/features/upload-batch/hooks/use-stage-files';
 import { apiClient } from '@/lib/api';
-import type {
-  BoundUploadDestination,
-  FileUploadOutcome,
-  FileUploadResponse,
-} from '@/lib/api/endpoints/upload';
+import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { type FileUploadOutcome, isCompletedPlainUpload } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
 import {
@@ -236,7 +233,7 @@ export default function FileUpload({
       return;
     }
     setSelectedFiles([]);
-    if ('data_revision' in data) {
+    if (isCompletedPlainUpload(data)) {
       setPlainUploads((prev) => [
         ...prev,
         { key: data.data_source_id, scope: scopeKey, response: data },

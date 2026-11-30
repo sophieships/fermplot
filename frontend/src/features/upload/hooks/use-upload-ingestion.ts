@@ -13,6 +13,7 @@ import type {
 import { isAccessRefusal } from '@/lib/api/errors';
 import {
   MAX_FAILED_STATUS_READS,
+  OPEN_JOB_STATUSES,
   pollingFailureDelay,
   TERMINAL_JOB_STATUSES,
 } from '../ingestion-polling';
@@ -150,6 +151,7 @@ export function useUploadIngestion({
           }
           return;
         }
+        if (!OPEN_JOB_STATUSES.has(job.status)) return;
         successDelay = Math.min(successDelay * 2, MAX_POLL_DELAY_MS);
         delay = successDelay;
       } catch (error: unknown) {
