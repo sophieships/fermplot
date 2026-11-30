@@ -2,8 +2,22 @@
 
 The schema baseline froze on 2026-08-27. Migration history is append-only from it.
 
-Alpha's database is rebuildable. It holds only Sophie's accounts and synthetic data, so a
-revision may drop or rebuild data, and alpha is reloaded from the corpus afterwards.
+Alpha's database is rebuildable. It holds only what a reload makes again, so a revision may
+drop or rebuild data, and alpha is reloaded from the corpus afterwards. That is:
+
+- **Sophie's accounts.**
+- **The shared demo account** (`DEMO_USER_EMAIL`, `backend/app/core/demo_access.py`). It
+  is a read-only viewer, writes nothing, and counts as Sophie's. Access requests on alpha
+  stay unapproved, because approving one creates an account that is not Sophie's.
+- **Corpus data**: the synthetic corpus, and public datasets that the corpus loader
+  rebuilds from a pinned source. A public dataset counts only when the loader reads it
+  from a manifest entry that names the deposit and its version, the file URL, the
+  SHA-256 and the licence (the fields of `backend/scripts/intake_public_set.jsonl`), and
+  stops when the file cannot be fetched or its checksum differs. A file uploaded by hand
+  never counts, even a public one.
+
+Work people add to corpus runs on alpha (corrections, events, notes, artifacts) is
+disposable: a reload drops it.
 
 ## The frozen baseline
 
@@ -57,8 +71,8 @@ Reloading alpha is Sophie's action.
 ## Rules that return with the first real user
 
 The rules in this section are suspended. They apply again, to every revision merged from
-then on, from the first account that is not Sophie's or the first dataset that is not
-synthetic, whichever comes first. Rule 2 above ends at the same moment.
+then on, from the first account or the first dataset that the list at the top of this
+page does not allow, whichever comes first. Rule 2 above ends at the same moment.
 
 - **Existing rows stay valid.** A new NOT NULL column ships with its backfill in the same
   revision (add nullable → `UPDATE` → `ALTER ... SET NOT NULL`). No revision may depend on a
