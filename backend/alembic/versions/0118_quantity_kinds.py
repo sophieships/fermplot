@@ -14,24 +14,14 @@ Create Date: 2026-11-27
 import sqlalchemy as sa
 from alembic import op
 
+from app.services.platform_commands import lock_catalog
+from app.services.species import CATALOG_LOCK
+
 revision = "quantity_kinds_20261127_01"
 down_revision = "mapping_unit_origin_20261129_01"
 branch_labels = None
 depends_on = None
 
-_OLD_SPECIES = ("concentration", "amount_in_vessel", "cumulative_amount_delivered")
-_OLD_PLAIN = ("volume", "cumulative_volume_withdrawn")
-_NEW_SPECIES = (
-    "cumulative_amount_removed", "cumulative_net_gas_exchange", "inlet_gas_fraction",
-    "outlet_gas_fraction", "volumetric_consumption_rate", "volumetric_evolution_rate",
-    "optical_density",
-)
-_NEW_PLAIN = (
-    "vessel_mass", "bottle_mass", "density", "cumulative_mass_delivered",
-    "cumulative_volume_delivered",
-)
-_KIND_CHECK = "chk_measurement_types_quantity_kind"
-_PAIRING_CHECK = "chk_measurement_types_species_pairing"
 _CLASSIFICATION = (
     ("od_600", "optical_density", "biomass"),
     ("base_weight", "cumulative_mass_delivered", None),
@@ -56,55 +46,34 @@ _CLASSIFICATION = (
     ("base_bottle_mass", "bottle_mass", None),
     ("acid_bottle_mass", "bottle_mass", None),
 )
-_SNAPSHOT_FIELDS = (
-    "code", "name", "description", "default_unit_id", "data_type", "valid_range_min",
-    "valid_range_max", "quality_rules", "metadata_schema", "method", "basis", "wavelength",
-    "assay_type", "is_timeseries", "alternative_names", "measurement_category", "is_active",
-    "is_reviewed", "analysis_role", "quantity_kind", "species", "reported_as",
-)
 
 
-def _listed(kinds: tuple[str, ...]) -> str:
-    return ",".join(f"'{kind}'" for kind in kinds)
-
-
-def _set_checks(species_kinds: tuple[str, ...], plain_kinds: tuple[str, ...]) -> None:
-    op.drop_constraint(_KIND_CHECK, "measurement_types", type_="check")
-    op.drop_constraint(_PAIRING_CHECK, "measurement_types", type_="check")
-    op.create_check_constraint(
-        _KIND_CHECK, "measurement_types",
-        f"quantity_kind IN ({_listed(species_kinds + plain_kinds)})",
-    )
-    op.create_check_constraint(
-        _PAIRING_CHECK, "measurement_types",
-        "(species IS NOT NULL) = "
-        f"(quantity_kind IS NOT NULL AND quantity_kind IN ({_listed(species_kinds)}))",
-    )
-
-
-def _edit(bind, metric_id, note: str, assignments: str, parameters: dict) -> None:
-    snapshot = ", ".join(f"'{field}', {field}" for field in _SNAPSHOT_FIELDS)
+def _record_revision(bind, metric_id, note: str) -> None:
     bind.execute(
-        sa.text(
-            "INSERT INTO metric_revisions "
-            "(measurement_type_id, version, changed_by, snapshot, change_note) "
-            f"SELECT id, current_version, :changed_by, jsonb_build_object({snapshot}, "
-            "'sub_metrics', COALESCE(("
-            "SELECT jsonb_agg(jsonb_build_object('code', child.code, 'priority', link.priority) "
-            "ORDER BY link.priority, child.code) FROM metric_hierarchies link "
-            "JOIN measurement_types child ON child.id = link.child_metric_id "
-            "WHERE link.parent_metric_id = parent.id), '[]'::jsonb)), :note "
-            "FROM measurement_types parent WHERE id = :id"
-        ),
+        sa.text("""
+            INSERT INTO metric_revisions
+                (measurement_type_id, version, changed_by, snapshot, change_note)
+            SELECT id, current_version, :changed_by, jsonb_build_object(
+                'code', code, 'name', name, 'description', description,
+                'default_unit_id', default_unit_id, 'data_type', data_type,
+                'valid_range_min', valid_range_min, 'valid_range_max', valid_range_max,
+                'quality_rules', quality_rules, 'metadata_schema', metadata_schema,
+                'method', method, 'basis', basis, 'wavelength', wavelength, 'assay_type', assay_type,
+                'is_timeseries', is_timeseries, 'alternative_names', alternative_names,
+                'measurement_category', measurement_category, 'is_active', is_active,
+                'is_reviewed', is_reviewed, 'analysis_role', analysis_role,
+                'quantity_kind', quantity_kind, 'species', species, 'reported_as', reported_as,
+                'sub_metrics', COALESCE((
+                    SELECT jsonb_agg(jsonb_build_object('code', child.code, 'priority', link.priority)
+                                     ORDER BY link.priority, child.code)
+                    FROM metric_hierarchies link
+                    JOIN measurement_types child ON child.id = link.child_metric_id
+                    WHERE link.parent_metric_id = parent.id
+                ), '[]'::jsonb)
+            ), :note
+            FROM measurement_types parent WHERE id = :id
+        """),
         {"id": metric_id, "changed_by": f"alembic {revision}", "note": note},
-    )
-    bind.execute(
-        sa.text(
-            f"UPDATE measurement_types SET {assignments}, "
-            "current_version = current_version + 1, updated_at = CURRENT_TIMESTAMP "
-            "WHERE id = :id"
-        ),
-        {**parameters, "id": metric_id},
     )
 
 
@@ -114,13 +83,20 @@ def _classify(bind, code: str, kind: str, species: str | None) -> None:
     ).scalar_one_or_none()
     if metric_id is None:
         return
-    assignments = (
-        "quantity_kind = :kind, species = CAST(:species AS varchar), reported_as = CASE "
-        "WHEN CAST(:species AS varchar) IS NULL OR reported_as = :species THEN NULL "
-        "ELSE reported_as END"
+    _record_revision(bind, metric_id, f"Quantity kind {kind} (revision {revision})")
+    bind.execute(
+        sa.text("""
+            UPDATE measurement_types
+            SET quantity_kind = :kind, species = CAST(:species AS varchar),
+                reported_as = CASE
+                    WHEN CAST(:species AS varchar) IS NULL OR reported_as = :species THEN NULL
+                    ELSE reported_as
+                END,
+                current_version = current_version + 1, updated_at = CURRENT_TIMESTAMP
+            WHERE id = :id
+        """),
+        {"id": metric_id, "kind": kind, "species": species},
     )
-    parameters = {"kind": kind, "species": species}
-    _edit(bind, metric_id, f"Quantity kind {kind} (revision {revision})", assignments, parameters)
 
 
 def _lock() -> None:
@@ -145,20 +121,55 @@ def _insert_argon(bind) -> None:
                     "reconcile the existing species before upgrading"
                 )
     bind.execute(
-        sa.text(
-            "INSERT INTO species (code, name, formula, formula_kind, charge, alternative_names, "
-            "inchikey, pubchem_cid, used_by_cells) VALUES ('argon', 'Argon', 'Ar', "
-            """'molecular', 0, '["Ar"]'::jsonb, 'XKRFYHLGVUSROY-UHFFFAOYSA-N', 23968, """
-            "'not_known')"
-        ),
+        sa.text("""
+            INSERT INTO species (
+                code, name, formula, formula_kind, charge, alternative_names,
+                inchikey, pubchem_cid, used_by_cells
+            ) VALUES (
+                :code, :name, :formula, :formula_kind, :charge, CAST(:alternative_names AS jsonb),
+                :inchikey, :pubchem_cid, :used_by_cells
+            )
+        """),
+        {
+            "code": "argon",
+            "name": "Argon",
+            "formula": "Ar",
+            "formula_kind": "molecular",
+            "charge": 0,
+            "alternative_names": '["Ar"]',
+            "inchikey": "XKRFYHLGVUSROY-UHFFFAOYSA-N",
+            "pubchem_cid": 23968,
+            "used_by_cells": "not_known",
+        },
     )
 
 
 def upgrade() -> None:
     """Add quantity kinds and argon and classify metrics that already exist."""
-    _lock()
     bind = op.get_bind()
-    _set_checks(_OLD_SPECIES + _NEW_SPECIES, _OLD_PLAIN + _NEW_PLAIN)
+    op.execute("SET LOCAL lock_timeout = '5s'")
+    lock_catalog(bind, CATALOG_LOCK)
+    op.execute("LOCK TABLE measurement_types IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        ALTER TABLE measurement_types
+            DROP CONSTRAINT chk_measurement_types_quantity_kind,
+            DROP CONSTRAINT chk_measurement_types_species_pairing,
+            ADD CONSTRAINT chk_measurement_types_quantity_kind CHECK (quantity_kind IN (
+                'concentration', 'amount_in_vessel', 'cumulative_amount_delivered',
+                'cumulative_amount_removed', 'cumulative_net_gas_exchange', 'inlet_gas_fraction',
+                'outlet_gas_fraction', 'volumetric_consumption_rate', 'volumetric_evolution_rate',
+                'optical_density', 'volume', 'cumulative_volume_withdrawn', 'vessel_mass',
+                'bottle_mass', 'density', 'cumulative_mass_delivered', 'cumulative_volume_delivered'
+            )),
+            ADD CONSTRAINT chk_measurement_types_species_pairing CHECK (
+                (species IS NOT NULL) = (quantity_kind IS NOT NULL AND quantity_kind IN (
+                    'concentration', 'amount_in_vessel', 'cumulative_amount_delivered',
+                    'cumulative_amount_removed', 'cumulative_net_gas_exchange', 'inlet_gas_fraction',
+                    'outlet_gas_fraction', 'volumetric_consumption_rate', 'volumetric_evolution_rate',
+                    'optical_density'
+                ))
+            )
+    """)
     _insert_argon(bind)
     for code, kind, species in _CLASSIFICATION:
         _classify(bind, code, kind, species)
@@ -169,17 +180,37 @@ def downgrade() -> None:
     _lock()
     bind = op.get_bind()
     rows = bind.execute(
-        sa.text(
-            "SELECT id FROM measurement_types "
-            f"WHERE quantity_kind IN ({_listed(_NEW_SPECIES + _NEW_PLAIN)}) ORDER BY code"
-        )
+        sa.text("""
+            SELECT id FROM measurement_types WHERE quantity_kind IN (
+                'cumulative_amount_removed', 'cumulative_net_gas_exchange', 'inlet_gas_fraction',
+                'outlet_gas_fraction', 'volumetric_consumption_rate', 'volumetric_evolution_rate',
+                'optical_density', 'vessel_mass', 'bottle_mass', 'density',
+                'cumulative_mass_delivered', 'cumulative_volume_delivered'
+            ) ORDER BY code
+        """)
     ).all()
     for row in rows:
-        _edit(
-            bind,
-            row.id,
-            f"Quantity kind cleared (revision {revision} downgrade)",
-            "quantity_kind = NULL, species = NULL, reported_as = NULL",
-            {},
+        _record_revision(bind, row.id, f"Quantity kind cleared (revision {revision} downgrade)")
+        bind.execute(
+            sa.text("""
+                UPDATE measurement_types
+                SET quantity_kind = NULL, species = NULL, reported_as = NULL,
+                    current_version = current_version + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id
+            """),
+            {"id": row.id},
         )
-    _set_checks(_OLD_SPECIES, _OLD_PLAIN)
+    op.execute("""
+        ALTER TABLE measurement_types
+            DROP CONSTRAINT chk_measurement_types_quantity_kind,
+            DROP CONSTRAINT chk_measurement_types_species_pairing,
+            ADD CONSTRAINT chk_measurement_types_quantity_kind CHECK (quantity_kind IN (
+                'concentration', 'amount_in_vessel', 'cumulative_amount_delivered',
+                'volume', 'cumulative_volume_withdrawn'
+            )),
+            ADD CONSTRAINT chk_measurement_types_species_pairing CHECK (
+                (species IS NOT NULL) = (quantity_kind IS NOT NULL AND quantity_kind IN (
+                    'concentration', 'amount_in_vessel', 'cumulative_amount_delivered'
+                ))
+            )
+    """)

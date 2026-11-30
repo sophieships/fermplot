@@ -1,10 +1,16 @@
 """The quantity catalog migration preserves metric history and species name ownership."""
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
-from tests.migration_fixtures import _alembic, prepared_target
+from app.services.platform_commands import lock_catalog
+from app.services.species import CATALOG_LOCK
+from tests.migration_fixtures import _alembic, alembic_config, prepared_target
 
 pytestmark = pytest.mark.integration
 
@@ -110,5 +116,62 @@ def test_upgrade_refuses_an_existing_owner_of_the_folded_argon_alias(guarded_dat
             assert connection.execute(
                 text("SELECT code FROM species WHERE code IN ('argon', 'custom_argon')")
             ).scalars().all() == ["custom_argon"]
+    finally:
+        engine.dispose()
+
+
+def test_upgrade_waits_for_the_species_writer_before_inserting_argon(guarded_database):
+    target = prepared_target(guarded_database, "argon_lock", PREVIOUS_REVISION)
+    engine = create_engine(target.migration_database_url)
+    try:
+        with Session(engine) as writer, writer.begin():
+            lock_catalog(writer, CATALOG_LOCK)
+            blocked = _alembic(target, "upgrade", "head")
+            assert blocked.returncode != 0
+            assert "canceling statement due to lock timeout" in blocked.stderr
+            assert (
+                writer.execute(text("SELECT code FROM species WHERE code = 'argon'"))
+                .scalars()
+                .all()
+                == []
+            )
+
+        upgraded = _alembic(target, "upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT alternative_names FROM species WHERE code = 'argon'")
+            ).scalar_one() == ["Ar"]
+    finally:
+        engine.dispose()
+
+
+def test_migration_replay_keeps_the_original_snapshot_fields(guarded_database, monkeypatch):
+    target = prepared_target(guarded_database, "frozen_snapshot", PREVIOUS_REVISION)
+    config = alembic_config(target.migration_database_url)
+    revision = ScriptDirectory.from_config(config).get_revision("quantity_kinds_20261127_01")
+    assert revision is not None
+    monkeypatch.setattr(revision.module, "_SNAPSHOT_FIELDS", ("code", "name"), raising=False)
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO measurement_types (code, name, description) "
+                    "VALUES ('o2_percent', 'Off-gas oxygen', 'Measured at the outlet')"
+                )
+            )
+            with Operations.context(MigrationContext.configure(connection)):
+                revision.module.upgrade()
+                revision.module.downgrade()
+            assert connection.execute(
+                text(
+                    "SELECT snapshot ->> 'description', snapshot ->> 'quantity_kind', "
+                    "snapshot ->> 'species' FROM metric_revisions ORDER BY version"
+                )
+            ).all() == [
+                ("Measured at the outlet", None, None),
+                ("Measured at the outlet", "outlet_gas_fraction", "oxygen"),
+            ]
     finally:
         engine.dispose()
