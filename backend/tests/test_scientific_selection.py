@@ -13,11 +13,6 @@ import test_changed  # noqa: E402
 SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 
 
-@pytest.fixture(scope="module")
-def graph():
-    return test_changed.backend_graph()
-
-
 def _over_the_cap():
     return {
         "app.core.units": set(),
@@ -58,8 +53,10 @@ def test_a_scientific_input_change_runs_the_scientific_regression_beyond_the_cap
         "backend/app/core/exact_ratio.py",
     ],
 )
-def test_a_module_the_resolver_or_evaluator_imports_runs_the_scientific_regression(graph, path):
-    _, selected, *_ = test_changed.gate_plan([path], graph, {})
+def test_a_module_the_resolver_or_evaluator_imports_runs_the_scientific_regression(
+    cached_backend_graph, path
+):
+    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
 
     assert SCIENTIFIC_REGRESSION in selected
 
@@ -79,7 +76,10 @@ HAND_KEPT_LIST = (
 )
 
 
-def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regression(graph):
+def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regression(
+    cached_backend_graph,
+):
+    graph = cached_backend_graph()
     tracked = subprocess.run(
         ["git", "ls-files", "backend/app", "backend/tests", "sample-data"],
         cwd=REPO_ROOT,
@@ -105,7 +105,9 @@ def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regres
         "backend/app/api/endpoints/runs.py",
     ],
 )
-def test_a_module_neither_imports_leaves_the_scientific_regression_to_the_import_graph(graph, path):
-    _, selected, *_ = test_changed.gate_plan([path], graph, {})
+def test_a_module_neither_imports_leaves_the_scientific_regression_to_the_import_graph(
+    cached_backend_graph, path
+):
+    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
 
     assert SCIENTIFIC_REGRESSION not in selected

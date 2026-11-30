@@ -220,8 +220,8 @@ A curation changes nothing else, so an override holds nothing else:
 - **Value condition.** An edit writes a finite number, and fermPlot refuses an edit of a
   reading with no number. Thus the value condition of a reading is always its channel's.
 - **Exclusion.** Quality alone excludes a reading: `bad` is outside the default quality
-  set (`docs/contracts/run-data.md`, "Delivered quality semantics (2026-09-04)"). There
-  is no second exclusion state.
+  set. See [Quality selection](run-data.md#quality-selection). There is no second
+  exclusion state.
 - **Text and JSON values.** Channel rows hold numbers only.
 - `add_deviation_note` and `remap_metric` set no field and hold no override.
 

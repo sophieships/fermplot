@@ -125,7 +125,7 @@ class StationPackage:
         self,
         exc_type: type[BaseException] | None,
         exc: BaseException | None,
-        traceback: TracebackType | None,
+        _traceback: TracebackType | None,
     ) -> None:
         """Close the archive."""
         self._archive.close()

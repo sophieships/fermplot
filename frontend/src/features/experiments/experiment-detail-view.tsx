@@ -1,7 +1,7 @@
 'use client';
 
 import { IconRoute2 } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
@@ -70,9 +70,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   // No tab and no read while the session does not advertise response reads; a hidden
   // capability leaves nothing behind, not even a placeholder.
   const showResults = capabilities.retains('responses.read');
-  useEffect(() => {
-    if (!showResults && tab === 'results') setTab('overview');
-  }, [showResults, tab]);
+  if (!showResults && tab === 'results') setTab('overview');
   const experiment = isAccessRefusal(query.error) ? undefined : query.data;
 
   usePublishBreadcrumbTitle(experiment ? experimentDisplayName(experiment) : null);

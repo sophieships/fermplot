@@ -9,7 +9,7 @@ from typing import ClassVar
 from pydantic import Field, field_validator
 
 from app.core.assay_reader_options import MetricCode, ReaderOptions, stored_options
-from app.core.assay_rows import AssayRead, Censoring, ParsedAssayRow
+from app.core.assay_rows import AssayRead, Censoring, ParsedAssayRow, ReaderKey
 from app.core.layout_profile.cells import CellRejected, read_result, read_value
 from app.core.layout_profile.container import NUL, decode, nul_refusal, split_lines
 from app.core.layout_profile.refusal import (
@@ -357,3 +357,15 @@ def read_report(
     return AssayRead(
         columns=tuple(line.key for line in lines), rows=read.rows(interpretation.timezone)
     )
+
+
+def report_keys(data: bytes, spec: ReportSpec) -> list[ReaderKey]:
+    """Return each result line a report holds, in file order, with the unit its spec states.
+
+    Raises:
+        LayoutRefusal: The file is not a report of the spec's format.
+    """
+    lines = spec.lines(_text_lines(data))
+    _markers(lines, spec)
+    keys = dict.fromkeys(line.key for line in lines if line.key in spec.results)
+    return [ReaderKey(key, spec.results[key]) for key in keys]

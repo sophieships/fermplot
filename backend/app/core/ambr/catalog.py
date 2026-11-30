@@ -48,12 +48,10 @@ class Catalog:
     Attributes:
         definitions: KEY to its single definition.
         conflicts: KEY to the defining fields on which its blocks disagree.
-        occurrences: KEY to the number of blocks that carry it.
     """
 
     definitions: dict[str, ChannelDefinition]
     conflicts: dict[str, tuple[str, ...]]
-    occurrences: dict[str, int]
 
 
 def _refuse(message: str, **context: object) -> AmbrRefusal:
@@ -187,8 +185,4 @@ def parse_catalog(data: bytes) -> Catalog:
             conflicts[key] = differing
         else:
             definitions[key] = variants[0]
-    return Catalog(
-        definitions=definitions,
-        conflicts=conflicts,
-        occurrences={key: len(variants) for key, variants in by_key.items()},
-    )
+    return Catalog(definitions=definitions, conflicts=conflicts)

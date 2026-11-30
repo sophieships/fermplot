@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,9 +38,11 @@ export function ArchiveRunsDialog({
   const reasonId = useId();
   const hintId = useId();
 
-  useEffect(() => {
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
     if (open) setReason('');
-  }, [open]);
+  }
 
   const count = runs.length;
   const overflow = count - ARCHIVE_NAMES_SHOWN;
