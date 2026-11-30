@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
+import type { AssayReaderOptions } from '@/lib/api/endpoints/source-files';
 import { type AmbrUploadOptions, type UploadFileKind, uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
@@ -30,7 +31,8 @@ const MESSAGES: Readonly<Record<string, string>> = { ...REJECTION_MESSAGES, ...P
 
 type StagedUploadFields =
   | { source_profile_revision_id: string }
-  | { ambr_options: AmbrUploadOptions };
+  | { ambr_options: AmbrUploadOptions }
+  | { assay_reader: AssayReaderOptions; run_id?: string };
 
 /** How a refused upload or profile command reads, logged under `operation`. */
 export function uploadRefusal(operation: string) {
