@@ -64,6 +64,10 @@ needs fixing.
   diff from that base, and the train leaves it waiting ("its base is ...") until its base
   is main. When the parent merges, GitHub retargets it to main once the parent's branch
   is deleted; if it still shows the parent's branch, run `gh pr edit <n> --base main`.
+  Change the base before pushing a merge of main into the child, never after: a base
+  change starts no `pull_request` run, so the run from that push measured the child
+  against the parent's branch (for #2738, 1,681 new lines, over the size block), and a
+  re-run reuses that base.
   `queue-priority` in place of `queue` puts a pull request at the front of the train; a
   suspect still rides first. A pull request that repairs the train or CI rides with
   `queue` and `queue-priority`. Merge one outside the train only when the train cannot
