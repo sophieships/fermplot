@@ -7,8 +7,17 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, Unit
-from app.services.scientific_catalog import stale_observation_count, unit_evidence_fingerprints, workspace_has_stale_catalogue
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, create_run, ingest, prepare_ingest_env
+from app.services.scientific_catalog import (
+    stale_observation_count,
+    unit_evidence_fingerprints,
+    workspace_has_stale_catalogue,
+)
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    create_run,
+    ingest,
+    prepare_ingest_env,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
@@ -17,19 +26,28 @@ pytestmark = [pytest.mark.integration, pytest.mark.core]
 def authored_run(requires_postgres, monkeypatch, tmp_path, client):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     with SessionLocal() as db:
-        temperature = db.scalar(select(MeasurementType).where(MeasurementType.code == "temperature"))
+        temperature = db.scalar(
+            select(MeasurementType).where(MeasurementType.code == "temperature")
+        )
         temperature.default_unit_id = db.execute(
             select(Unit.id).where(Unit.symbol == "C")
         ).scalar_one()
         db.commit()
     run_id = create_run("per-metric-evidence")
-    result = ingest(client, api_key, "metrics.csv",
-                    "Time (h),Glucose (mg/L),Temperature (°C)\n0,1000,20\n1,2000,25\n", run_id)
+    result = ingest(
+        client,
+        api_key,
+        "metrics.csv",
+        "Time (h),Glucose (mg/L),Temperature (°C)\n0,1000,20\n1,2000,25\n",
+        run_id,
+    )
     assert result["status"] == "completed"
     return run_id, {"X-Api-Key": api_key}
 
 
-@pytest.mark.parametrize("change", ["unrelated", "presentation", "factor", "default", "metric", "offset", "base"])
+@pytest.mark.parametrize(
+    "change", ["unrelated", "presentation", "factor", "default", "metric", "offset", "base"]
+)
 def test_catalogue_edits_only_exclude_affected_metric(authored_run, client, change):
     run_id, headers = authored_run
     remains_eligible = change in {"unrelated", "presentation"}
@@ -58,15 +76,21 @@ def test_catalogue_edits_only_exclude_affected_metric(authored_run, client, chan
         db.commit()
         assert workspace_has_stale_catalogue(db, INGEST_WORKSPACE_ID) is (not remains_eligible)
         assert stale_observation_count(db) == (0 if remains_eligible else 2)
-    response = client.get(f"/api/runs/{run_id}/data?series_representation=acquisition-v1", headers=headers)
+    response = client.get(
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v1", headers=headers
+    )
     assert response.status_code == 200, response.text
     data = response.json()
     values = {row["variable_name"]: row["values"] for row in data["variables"]}
-    assert values == ({"glucose": [1, 2], "temperature": [20, 25]}
-                      if remains_eligible else {"temperature": [20, 25]})
-    assert [(row["variable_name"], row["ineligibility_reason"], row["count"])
-            for row in data["eligibility_exclusions"]] == (
-                [] if remains_eligible else [("glucose", "unit_evidence_unreviewed", 2)])
+    assert values == (
+        {"glucose": [1, 2], "temperature": [20, 25]}
+        if remains_eligible
+        else {"temperature": [20, 25]}
+    )
+    assert [
+        (row["variable_name"], row["ineligibility_reason"], row["count"])
+        for row in data["eligibility_exclusions"]
+    ] == ([] if remains_eligible else [("glucose", "unit_evidence_unreviewed", 2)])
 
 
 def test_no_default_unit_ignores_unit_edits_but_rejects_cycles(requires_postgres):

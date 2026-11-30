@@ -9,14 +9,14 @@ from uuid import UUID
 
 from pydantic import JsonValue
 from sqlalchemy import (
+    CTE,
     BigInteger,
     ColumnElement,
-    CTE,
     Float,
     Numeric,
     Row,
-    SQLColumnExpression,
     Select,
+    SQLColumnExpression,
     String,
     and_,
     case,
@@ -32,8 +32,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSON, JSONB, JSONPATH
 from sqlalchemy.orm import Query, Session
-from sqlalchemy.types import TypeEngine
 from sqlalchemy.sql.elements import Case, TypeCoerce
+from sqlalchemy.types import TypeEngine
 
 from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
@@ -174,7 +174,8 @@ def validate_run_discovery_filters(
 
 
 def _metadata_value(
-    metadata: SQLColumnExpression[JsonValue], field: str,
+    metadata: SQLColumnExpression[JsonValue],
+    field: str,
 ) -> TypeCoerce[JsonValue]:
     # Read as JSON so the key renders as `->`: the runs metadata indexes are built on the
     # arrow form, and the planner does not match the JSONB subscript form to them.
@@ -182,7 +183,8 @@ def _metadata_value(
 
 
 def _metadata_text_expression(
-    metadata: SQLColumnExpression[JsonValue], field: str,
+    metadata: SQLColumnExpression[JsonValue],
+    field: str,
 ) -> Case[str | None]:
     text_value = metadata[field].astext
     return case(
@@ -202,7 +204,9 @@ def _metadata_text(field: str) -> Case[str | None]:
 
 
 def _metadata_number_expression[Number: int | float | Decimal](
-    metadata: SQLColumnExpression[JsonValue], field: str, numeric_type: type[TypeEngine[Number]],
+    metadata: SQLColumnExpression[JsonValue],
+    field: str,
+    numeric_type: type[TypeEngine[Number]],
 ) -> Case[Number | None]:
     text_value = metadata[field].astext
     valid = func.jsonb_typeof(_metadata_value(metadata, field)) == "number"
@@ -229,7 +233,8 @@ def _metadata_number_expression[Number: int | float | Decimal](
 
 
 def _metadata_number[Number: int | float | Decimal](
-    field: str, numeric_type: type[TypeEngine[Number]],
+    field: str,
+    numeric_type: type[TypeEngine[Number]],
 ) -> Case[Number | None]:
     return _metadata_number_expression(Run.run_metadata, field, numeric_type)
 
@@ -262,7 +267,8 @@ def _metadata_tags() -> Case[list[str] | None]:
 
 
 def apply_run_discovery_filters[Statement: Query[object] | Select[tuple[object, ...]]](
-    query: Statement, filters: RunDiscoveryFilters,
+    query: Statement,
+    filters: RunDiscoveryFilters,
 ) -> Statement:
     """Narrow a run query to the runs the filters select."""
     if filters.ids:
@@ -346,27 +352,29 @@ def run_sort_criteria(sort: RunSortField, order: RunSortOrder) -> list:
 
 def run_summary_query(db: Session) -> Query[Row[tuple[object, ...]]]:
     """Run-list rows with validated JSONB metadata fields and the experiment's name."""
-    return db.query(
-        Run.id.label("id"),
-        Run.name.label("name"),
-        Run.status.label("status"),
-        Run.data_revision.label("data_revision"),
-        Run.timezone.label("timezone"),
-        Run.origin_ts_utc.label("origin_ts_utc"),
-        Run.origin_kind.label("origin_kind"),
-        Run.run_start_ts_utc.label("run_start_ts_utc"),
-        Run.run_end_ts_utc.label("run_end_ts_utc"),
-        Run.duration_hours.label("duration_hours"),
-        Run.created_at.label("created_at"),
-        Run.experiment_id.label("experiment_id"),
-        *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
-        Organism.scientific_name.label("organism"),
-        _metadata_number("scale_l", Float).label("scale_l"),
-        _metadata_number("seed", BigInteger).label("seed"),
-        _metadata_tags().label("tags"),
-        Experiment.name.label("experiment_name"),
-    ).outerjoin(Experiment, Experiment.id == Run.experiment_id).outerjoin(
-        Organism, Organism.code == Run.organism_code
+    return (
+        db.query(
+            Run.id.label("id"),
+            Run.name.label("name"),
+            Run.status.label("status"),
+            Run.data_revision.label("data_revision"),
+            Run.timezone.label("timezone"),
+            Run.origin_ts_utc.label("origin_ts_utc"),
+            Run.origin_kind.label("origin_kind"),
+            Run.run_start_ts_utc.label("run_start_ts_utc"),
+            Run.run_end_ts_utc.label("run_end_ts_utc"),
+            Run.duration_hours.label("duration_hours"),
+            Run.created_at.label("created_at"),
+            Run.experiment_id.label("experiment_id"),
+            *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
+            Organism.scientific_name.label("organism"),
+            _metadata_number("scale_l", Float).label("scale_l"),
+            _metadata_number("seed", BigInteger).label("seed"),
+            _metadata_tags().label("tags"),
+            Experiment.name.label("experiment_name"),
+        )
+        .outerjoin(Experiment, Experiment.id == Run.experiment_id)
+        .outerjoin(Organism, Organism.code == Run.organism_code)
     )
 
 

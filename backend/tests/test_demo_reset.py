@@ -40,6 +40,8 @@ from tests.source_file_split_fixtures import (
     _plate,
     _split,
     _staged,
+)
+from tests.source_file_split_fixtures import (
     splitting as splitting,
 )
 

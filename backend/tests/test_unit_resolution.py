@@ -28,9 +28,7 @@ def _unit(symbol: str, *, base: Unit | None = None, factor: Fraction | None = No
 @pytest.fixture
 def catalog() -> dict[str, Unit]:
     grams_per_liter = _unit("g/L")
-    milligrams_per_liter = _unit(
-        "mg/L", base=grams_per_liter, factor=Fraction(1, 1000)
-    )
+    milligrams_per_liter = _unit("mg/L", base=grams_per_liter, factor=Fraction(1, 1000))
     micrograms_per_liter = _unit(
         f"{GREEK_MU}g/L", base=grams_per_liter, factor=Fraction(1, 1_000_000)
     )

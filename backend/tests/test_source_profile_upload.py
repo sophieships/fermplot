@@ -23,7 +23,11 @@ from tests.upload_fixtures import (
     _receipts,
     _row_counts,
     _staged,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
+)
+from tests.upload_fixtures import (
     profiling as profiling,
 )
 
@@ -134,9 +138,12 @@ def test_an_upload_refuses_a_revision_it_cannot_read_under(profiling, client):
     headers = profiling.session()
     example = _staged(client, headers, "reader.csv", PLAIN_CSV)
     retired_profile, retired = _approved_revision(client, headers, example)
-    assert client.post(
-        f"/api/source-profiles/{retired_profile}/retire", headers=keyed(headers)
-    ).status_code == 200
+    assert (
+        client.post(
+            f"/api/source-profiles/{retired_profile}/retire", headers=keyed(headers)
+        ).status_code
+        == 200
+    )
     proposed_profile = _propose(client, headers, example, name="Pending").json()["result"]["id"]
     proposed = _profile(client, headers, proposed_profile)["revisions"][0]["id"]
     rejected_profile = _propose(client, headers, example, name="Refused").json()["result"]["id"]
@@ -146,7 +153,9 @@ def test_an_upload_refuses_a_revision_it_cannot_read_under(profiling, client):
 
     refusals = [
         _upload(
-            client, headers, source_profile_revision_id=proposed,
+            client,
+            headers,
+            source_profile_revision_id=proposed,
             layout_profile=json.dumps(PROFILE_LAYOUT),
         ),
         _upload(client, headers, source_profile_revision_id=proposed),

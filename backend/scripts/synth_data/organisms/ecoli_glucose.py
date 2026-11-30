@@ -24,8 +24,8 @@ from scripts.synth_data.organisms.core import (
     Rates,
     State,
     biomass_yields,
-    fit_exponential_phase,
     clean_trajectory_carbon_audit,
+    fit_exponential_phase,
     label_modifier,
     microbial_reactor_config,
     monod,
@@ -34,8 +34,8 @@ from scripts.synth_data.organisms.core import (
     reporting_grid_rows,
     resolve_planned,
     rq_series,
-    scale_tier,
     run_reactor,
+    scale_tier,
 )
 from scripts.synth_data.organisms.parametric import (
     CleanSimulation,

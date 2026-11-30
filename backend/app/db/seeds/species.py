@@ -66,9 +66,7 @@ def seed_rows(path: Path = SEED) -> list[SeedRow]:
                 "carbon_fraction": _number(row["carbon_fraction"]),
                 "nitrogen_fraction": _number(row["nitrogen_fraction"]),
                 "fraction_source": row["fraction_source"] or None,
-                "alternative_names": [
-                    name for name in row["alternative_names"].split("|") if name
-                ],
+                "alternative_names": [name for name in row["alternative_names"].split("|") if name],
                 "inchikey": row["inchikey"] or None,
                 "pubchem_cid": int(row["pubchem_cid"]) if row["pubchem_cid"] else None,
                 "used_by_cells": row["used_by_cells"],

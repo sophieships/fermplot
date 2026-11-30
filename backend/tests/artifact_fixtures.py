@@ -36,10 +36,15 @@ from app.models.domain import (
 from app.services import artifact_templates as templates
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers import job_queue
-from app.workers.artifact_control import ARTIFACT_KIND, run_attempt as run_materialization
+from app.workers.artifact_control import ARTIFACT_KIND
+from app.workers.artifact_control import run_attempt as run_materialization
 from app.workers.job_queue import JobRefused, transact
 from tests.response_fixtures import (
-    IN_PROCESS_WALL_SECONDS, _plan, _spec, claim_response, run_claimed,
+    IN_PROCESS_WALL_SECONDS,
+    _plan,
+    _spec,
+    claim_response,
+    run_claimed,
 )
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
@@ -432,7 +437,9 @@ def materialize(claim, engine, stop=None) -> str | None:
     """Run one claimed materialization in this process; return the code it was refused with."""
     try:
         run_materialization(
-            claim, database_url=_database_url(engine), stop=stop or Event(),
+            claim,
+            database_url=_database_url(engine),
+            stop=stop or Event(),
             wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
         )
     except JobRefused as refused:
@@ -480,7 +487,6 @@ def _comparison_bindings(study, **overrides):
         "narrative": "The treatment block ran higher than the control.",
         **overrides,
     }
-
 
 
 def _review_bindings(study, **overrides):

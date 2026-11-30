@@ -11,18 +11,11 @@ from fastapi.dependencies.models import Dependant
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 from starlette.routing import BaseRoute
-from sqlalchemy.orm import Session
 
 from app.api.admission import PreparationSlot
-from app.core.authorization import (
-    active_workspace,
-    get_authorization_context,
-    parse_id_or_not_found,
-    require_platform_admin,
-)
-from app.core.capabilities import PLANNING_LIMITS
 from app.api.refusals import (
     BODY_PARSE_ERROR,
     REFUSED,
@@ -32,6 +25,13 @@ from app.api.refusals import (
     declare_refusal,
     refusal_body,
 )
+from app.core.authorization import (
+    active_workspace,
+    get_authorization_context,
+    parse_id_or_not_found,
+    require_platform_admin,
+)
+from app.core.capabilities import PLANNING_LIMITS
 from app.core.commands import (
     IDEMPOTENCY_KEY_HEADER,
     apply_receipt_headers,
@@ -47,11 +47,11 @@ from app.schemas.common import CommandReceiptRead
 from app.schemas.runs import RunCommandReceiptRead, RunCommandResultRead
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
-    _execute_command,
     CommandContext,
     CommandOutcome,
     CommandRequest,
     CommandResult,
+    _execute_command,
     replay_command,
 )
 from app.services.platform_commands import execute_platform_command, lock_catalog
@@ -121,6 +121,7 @@ def no_store_route(
     A body limit runs before parsing and dependencies; errors raised by streaming itself
     remain outside the endpoint's refusal policy.
     """
+
     def wrap(handler: RouteHandler) -> RouteHandler:
         async def no_store(request: Request) -> Response:
             if max_body is not None:
@@ -364,12 +365,15 @@ def versioned_command_response[ReceiptT: CommandReceiptRead, ResultT: BaseModel]
     """Return a versioned reference receipt with its retained result ETag and replay marker."""
     receipt = outcome.receipt
     apply_receipt_headers(
-        response, receipt, replayed=outcome.replayed,
+        response,
+        receipt,
+        replayed=outcome.replayed,
         etag=versioned_etag(receipt.result_kind, receipt.result_id, receipt.result_record_revision),
         location=location,
     )
     return command_receipt(
-        receipt, model,
+        receipt,
+        model,
         result=result_model(
             kind=receipt.result_kind,
             id=receipt.result_id,

@@ -247,9 +247,7 @@ def test_an_interval_keeps_its_start_row_drops_its_end_row_and_counts_each_row_o
     ]
 
 
-def test_the_same_zip_and_options_on_the_same_run_is_a_no_op(
-    ingest_env, client, ambr_station_zip
-):
+def test_the_same_zip_and_options_on_the_same_run_is_a_no_op(ingest_env, client, ambr_station_zip):
     run_id = create_run("ambr-duplicate")
     station = ambr_station_zip()
     options = {"channels": [TEMPERATURE_KEY]}

@@ -19,8 +19,20 @@ def resolve_cohort(
 ) -> tuple[
     Select[
         tuple[
-            UUID, str, int, bool, str, UUID | None, str | None, int | None,
-            str | None, str | None, str | None, str | None, str | None, str | None,
+            UUID,
+            str,
+            int,
+            bool,
+            str,
+            UUID | None,
+            str | None,
+            int | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
         ]
     ],
     dict[UUID, Row[tuple[UUID, str, datetime | None]]],

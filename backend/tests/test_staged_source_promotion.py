@@ -18,6 +18,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.retained_storage import reconcile_upload_reservations
+from tests.unit_resolution_support import adopt_default_units, create_run, keyed, prepare_ingest_env
 from tests.upload_fixtures import (
     PLAIN_CSV,
     _ingest,
@@ -28,7 +29,6 @@ from tests.upload_fixtures import (
     _stored_files,
     _upload_capacity,
 )
-from tests.unit_resolution_support import adopt_default_units, create_run, keyed, prepare_ingest_env
 from tests.workbook_fixtures import ELAPSED, one_sheet
 
 pytestmark = pytest.mark.integration
@@ -137,9 +137,7 @@ def test_a_consumed_staged_file_replays_its_promotion_and_refuses_a_second_one(p
 
 
 @pytest.mark.parametrize("form", [{}, {"force_reprocess": "true"}], ids=["plain", "reprocess"])
-def test_a_consumed_staged_file_is_refused_in_the_run_that_holds_its_bytes(
-    promoting, client, form
-):
+def test_a_consumed_staged_file_is_refused_in_the_run_that_holds_its_bytes(promoting, client, form):
     staged_id = _staged(client, promoting, "export.csv", PLAIN_CSV)
     run_id = create_run("holds the bytes")
     first = _promote(client, promoting, staged_id, run_id)

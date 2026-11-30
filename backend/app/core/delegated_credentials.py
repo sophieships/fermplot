@@ -14,8 +14,8 @@ from sqlalchemy.orm import InstrumentedAttribute, Query, Session
 from app.core.clock import statement_time
 from app.core.digests import sha256_hex
 from app.core.env import env_int
-from app.kernel.wire import DELEGATED_SECRET_PATTERN, DELEGATED_SECRET_PREFIX, NO_STORE
 from app.db.database import SessionLocal
+from app.kernel.wire import DELEGATED_SECRET_PATTERN, DELEGATED_SECRET_PREFIX, NO_STORE
 from app.models.domain import (
     DelegatedCredential,
     DelegatedCredentialRun,
@@ -58,11 +58,16 @@ def looks_delegated(value: str | None) -> bool:
 
 def last_use_interval() -> timedelta:
     """Return the minimum spacing between last-use writes from the environment."""
-    return timedelta(seconds=env_int(
-        "DELEGATED_LAST_USE_INTERVAL_SECONDS", default=DEFAULT_LAST_USE_INTERVAL_SECONDS,
-        minimum=0, blank="default", invalid="must be an integer number of seconds",
-        below_minimum="must be positive",
-    ))
+    return timedelta(
+        seconds=env_int(
+            "DELEGATED_LAST_USE_INTERVAL_SECONDS",
+            default=DEFAULT_LAST_USE_INTERVAL_SECONDS,
+            minimum=0,
+            blank="default",
+            invalid="must be an integer number of seconds",
+            below_minimum="must be positive",
+        )
+    )
 
 
 def bound_credential_session(db: Session) -> None:

@@ -8,9 +8,9 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import Run
+from tests import test_runs_api as runs_api
 from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
-from tests import test_runs_api as runs_api
 from tests.unit_resolution_support import authorize_ingest_api_key
 
 OUT_OF_RANGE_PH_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,15.0\n"
@@ -58,8 +58,10 @@ def test_flagged_follows_the_latest_quality_curation_set(
 @pytest.mark.integration
 def test_list_runs_flagged_keeps_runs_with_a_suspect_or_bad_measurement(guarded_database):
     from dataclasses import replace
+
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
+
     from app.api.endpoints.runs import list_runs
     from app.models.domain import Measurement, MeasurementType, Workspace
     from tests.scientific_read_fixtures import establish_scientific_read_fixture

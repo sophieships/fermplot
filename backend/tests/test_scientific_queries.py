@@ -23,17 +23,16 @@ from app.models.domain import (
     Workspace,
 )
 from app.schemas.scientific_queries import SERIES_MAX_POINT_BUDGET
-from app.services import scientific_queries as query_service, series_queries
+from app.services import scientific_queries as query_service
+from app.services import series_queries
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_admission import (
     PREPARATION_CONCURRENT_LIMITS,
     admit_preparation,
     finish_preparation,
 )
-
 from tests.scientific_query_fixtures import _seed_metrics, _seed_runs, seeded_query_fixture
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
-
 
 pytestmark = pytest.mark.integration
 
@@ -73,9 +72,7 @@ def _compare_body(fixture, codes, **overrides):
 
 def _metric_codes(fixture):
     with Session(fixture.engine) as db:
-        return [
-            db.get(MeasurementType, metric_id).code for metric_id in fixture.metric_ids
-        ]
+        return [db.get(MeasurementType, metric_id).code for metric_id in fixture.metric_ids]
 
 
 def test_series_query_and_legacy_comparison_agree_on_one_fixture(queries):
@@ -129,9 +126,7 @@ def test_series_follow_the_requested_metric_order(queries):
     for requested in (queries.metric_ids, list(reversed(queries.metric_ids))):
         response = queries.client.post(
             "/api/scientific-queries",
-            json=_series_body(
-                queries, metric_ids=[str(metric_id) for metric_id in requested]
-            ),
+            json=_series_body(queries, metric_ids=[str(metric_id) for metric_id in requested]),
         )
         assert response.status_code == 200, response.text
         wanted = [codes[queries.metric_ids.index(metric_id)] for metric_id in requested]
@@ -180,9 +175,7 @@ def _foreign_run(engine):
         workspace = Workspace(id=uuid4(), slug=f"other-{uuid4().hex}", name="Other workspace")
         db.add(workspace)
         db.flush()
-        run = Run(
-            id=uuid4(), workspace_id=workspace.id, name="Foreign run", status="completed"
-        )
+        run = Run(id=uuid4(), workspace_id=workspace.id, name="Foreign run", status="completed")
         db.add(run)
         db.commit()
         return run.id
@@ -193,9 +186,7 @@ def test_hidden_and_mixed_workspace_ids_return_a_generic_404(queries, path):
     foreign_run_id = _foreign_run(queries.engine)
     mixed = queries.client.post(
         path,
-        json=_series_body(
-            queries, run_ids=[str(queries.run_ids[0]), str(foreign_run_id)]
-        ),
+        json=_series_body(queries, run_ids=[str(queries.run_ids[0]), str(foreign_run_id)]),
     )
     assert mixed.status_code == 404
     assert mixed.json() == {"detail": {"code": "not_found"}}
@@ -210,9 +201,7 @@ def test_hidden_and_mixed_workspace_ids_return_a_generic_404(queries, path):
 
     hidden_run_and_unknown_metric = queries.client.post(
         path,
-        json=_series_body(
-            queries, run_ids=[str(foreign_run_id)], metric_ids=[str(uuid4())]
-        ),
+        json=_series_body(queries, run_ids=[str(foreign_run_id)], metric_ids=[str(uuid4())]),
     )
     assert hidden_run_and_unknown_metric.status_code == 404
     assert hidden_run_and_unknown_metric.json() == {"detail": {"code": "not_found"}}
@@ -276,9 +265,7 @@ def test_discovered_series_boundary_refuses_the_whole_operation(queries):
     assert over_limit.status_code == 422
     detail = over_limit.json()["detail"]
     assert detail["code"] == "scientific_query_refused"
-    assert detail["refusals"] == [
-        {"limit": "series_discovered", "requested": 49, "allowed": 48}
-    ]
+    assert detail["refusals"] == [{"limit": "series_discovered", "requested": 49, "allowed": 48}]
 
     over_estimate = queries.client.post(
         "/api/scientific-queries/estimate",
@@ -398,8 +385,7 @@ class ObservationTrap:
     def __call__(self, _conn, _cursor, statement, *_args):
         lowered = statement.lower()
         if any(
-            f"from {table}" in lowered or f"join {table}" in lowered
-            for table in OBSERVATION_TABLES
+            f"from {table}" in lowered or f"join {table}" in lowered for table in OBSERVATION_TABLES
         ):
             self.observation_statements.append(lowered)
             if self.strict:
@@ -482,9 +468,7 @@ def test_display_point_budget_never_changes_a_prepared_table_value(queries):
         assert series.status_code == 200, series.text
         body = series.json()
         assert body["point_budget"] == budget
-        originals.add(
-            tuple(sorted(item["original_point_count"] for item in body["series"]))
-        )
+        originals.add(tuple(sorted(item["original_point_count"] for item in body["series"])))
         assert all(
             item["retained_point_count"] <= budget
             and item["retained_point_count"] + item["excluded_point_count"]
@@ -548,9 +532,7 @@ def test_transaction_budget_deadline_refuses_the_typed_query(queries, monkeypatc
         db.execute(text("SELECT pg_sleep(0.5)"))
         return counted(db, *args, **kwargs)
 
-    monkeypatch.setattr(
-        query_service, "count_discovered_series", sleep_past_the_statement_deadline
-    )
+    monkeypatch.setattr(query_service, "count_discovered_series", sleep_past_the_statement_deadline)
     refused = queries.client.post("/api/scientific-queries", json=_series_body(queries))
     assert refused.status_code == 503
     assert refused.json() == {"detail": {"code": "scientific_read_unavailable"}}
@@ -630,9 +612,10 @@ def test_series_query_reads_data_definitions_and_overlays_in_one_snapshot(querie
 def test_prepared_queries_report_uncomputed_state_and_a_recompute_command(queries):
     with Session(queries.engine) as db:
         etag = queries.client.get(f"/api/experiments/{queries.experiment_id}").headers["ETag"]
-        metric_id, unit_id = queries.metric_ids[0], db.get(
-            MeasurementType, queries.metric_ids[0]
-        ).default_unit_id
+        metric_id, unit_id = (
+            queries.metric_ids[0],
+            db.get(MeasurementType, queries.metric_ids[0]).default_unit_id,
+        )
     authored = queries.client.put(
         f"/api/experiments/{queries.experiment_id}/responses",
         headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
@@ -668,12 +651,8 @@ def test_prepared_queries_report_uncomputed_state_and_a_recompute_command(querie
     assert body["recompute"]["path"] == (
         f"/api/experiments/{queries.experiment_id}/responses/recompute"
     )
-    assert sorted(body["recompute"]["run_ids"]) == sorted(
-        str(run_id) for run_id in queries.run_ids
-    )
-    assert body["recompute"]["spec_version_ids"] == [
-        body["responses"][0]["spec_version_id"]
-    ]
+    assert sorted(body["recompute"]["run_ids"]) == sorted(str(run_id) for run_id in queries.run_ids)
+    assert body["recompute"]["spec_version_ids"] == [body["responses"][0]["spec_version_id"]]
 
     with Session(queries.engine) as db:
         jobs = db.scalar(select(text("count(*)")).select_from(text("response_jobs")))
@@ -743,9 +722,7 @@ def test_query_admission_refuses_at_the_shared_principal_limit(queries, monkeypa
 
 def test_estimate_never_takes_a_preparation_slot(queries):
     _hold_preparation_slots(queries.engine, PREPARATION_CONCURRENT_LIMITS["principal"])
-    estimate = queries.client.post(
-        "/api/scientific-queries/estimate", json=_series_body(queries)
-    )
+    estimate = queries.client.post("/api/scientific-queries/estimate", json=_series_body(queries))
     assert estimate.status_code == 200, estimate.text
     assert len(_admissions(queries.engine)) == PREPARATION_CONCURRENT_LIMITS["principal"]
 
@@ -948,6 +925,4 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
         json={"series_representation": "acquisition-v1", "run_ids": [run_id]},
     )
     assert comparison.status_code == 200, comparison.text
-    assert [
-        item["descriptor"]["metric_version"] for item in comparison.json()["series"]
-    ] == [2, 10]
+    assert [item["descriptor"]["metric_version"] for item in comparison.json()["series"]] == [2, 10]

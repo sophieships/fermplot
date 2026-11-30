@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.endpoints.audit import get_workspace_audit_logs
 from app.schemas.auth import Principal, WorkspaceAccess
 
+
 def _platform_admin() -> Principal:
     return Principal(
         id=uuid4(),

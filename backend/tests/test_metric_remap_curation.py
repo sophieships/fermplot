@@ -48,11 +48,14 @@ def _remap(fixture, reason="Column was OD 600", **target):
     return job, _run(fixture, job)
 
 
-@pytest.mark.parametrize("target,refusal", [
-    ({"unit_symbol": "furlong"}, CurationNotFoundError),
-    ({"unit_symbol": "AU", "clear_unit": True}, CurationValidationError),
-    ({"confirm_mapping": False}, CurationValidationError),
-])
+@pytest.mark.parametrize(
+    "target,refusal",
+    [
+        ({"unit_symbol": "furlong"}, CurationNotFoundError),
+        ({"unit_symbol": "AU", "clear_unit": True}, CurationValidationError),
+        ({"confirm_mapping": False}, CurationValidationError),
+    ],
+)
 def test_queueing_refuses_a_remap_the_job_would_fail_on(target, refusal):
     fixture = _fixture()
 

@@ -6,9 +6,9 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.schemas.common import ResponseModel
 from app.core.listing import OffsetPage
 from app.models.domain import AnalysisRunStatus
+from app.schemas.common import ResponseModel
 
 
 class AnalysisResultRead(ResponseModel):

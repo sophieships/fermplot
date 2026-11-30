@@ -23,7 +23,11 @@ from tests.upload_fixtures import (
     _promoted,
     _staged,
     metric_rule,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
+)
+from tests.upload_fixtures import (
     profiling as profiling,
 )
 
@@ -61,21 +65,27 @@ def _stored_reasons(job_id: str) -> set[str | None]:
     # Curation keeps unresolved and incompatible rows out of measurements, so the case reads
     # each stored row as the measurement curation copies from it.
     with Session(engine) as db:
-        curated = select(
-            MeasurementNormalized.id,
-            MeasurementNormalized.measurement_type_id,
-            MeasurementNormalized.measurement_type_version,
-            MeasurementNormalized.unit_id,
-            cast(null(), JSONB).label("measurement_metadata"),
-        ).where(MeasurementNormalized.job_id == UUID(job_id)).subquery()
+        curated = (
+            select(
+                MeasurementNormalized.id,
+                MeasurementNormalized.measurement_type_id,
+                MeasurementNormalized.measurement_type_version,
+                MeasurementNormalized.unit_id,
+                cast(null(), JSONB).label("measurement_metadata"),
+            )
+            .where(MeasurementNormalized.job_id == UUID(job_id))
+            .subquery()
+        )
         reason = measurement_ineligibility_reason(
             curated.c, MeasurementNormalized, unit_fingerprints=unit_evidence_fingerprints(db)
         )
-        return set(db.scalars(
-            select(reason)
-            .select_from(curated)
-            .join(MeasurementNormalized, MeasurementNormalized.id == curated.c.id)
-        ))
+        return set(
+            db.scalars(
+                select(reason)
+                .select_from(curated)
+                .join(MeasurementNormalized, MeasurementNormalized.id == curated.c.id)
+            )
+        )
 
 
 def _previewed_ph(client, headers, staged_id) -> dict:
@@ -92,7 +102,9 @@ def test_a_preview_withholds_each_series_as_run_data_withholds_its_readings(
     if plan is not None:
         _review_ph()
         activate_ph_plan(plan)
-    staged_id = _staged(client, previewing, "withheld.csv", f"Time (h),{header}\n0,7\n1,8\n".encode())
+    staged_id = _staged(
+        client, previewing, "withheld.csv", f"Time (h),{header}\n0,7\n1,8\n".encode()
+    )
     layout = profile(["Time (h)", header], [HOURS, value()])
 
     (series,) = _previewed(client, previewing, staged_id, layout, "UTC")["series"]
@@ -127,9 +139,7 @@ def test_the_preview_digest_follows_whether_a_series_would_be_withheld(previewin
 
 
 @pytest.mark.parametrize("case", sorted(RULED))
-def test_a_channel_bound_by_its_rule_is_withheld_as_run_data_withholds_it(
-    profiling, client, case
-):
+def test_a_channel_bound_by_its_rule_is_withheld_as_run_data_withholds_it(profiling, client, case):
     header, (code, symbol), reason, curated = RULED[case]
     headers = profiling.session()
     staged_id = _staged(client, headers, "ruled.csv", f"Time (h),{header}\n0,7\n1,8\n".encode())

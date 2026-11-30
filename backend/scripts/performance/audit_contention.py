@@ -64,22 +64,32 @@ def _seed_sources(engine, directory: Path, *, rows: int, writers: int) -> list[U
             file_path.write_text(content)
             run = Run(workspace_id=workspace_id, name=f"Audit benchmark {index}", timezone="UTC")
             upload = UploadedFile(
-                workspace_id=workspace_id, filename=file_path.name,
-                file_path=str(file_path), file_size=file_path.stat().st_size,
+                workspace_id=workspace_id,
+                filename=file_path.name,
+                file_path=str(file_path),
+                file_size=file_path.stat().st_size,
                 status="processing",
             )
             db.add_all([run, upload])
             db.flush()
             source = DataSource(
-                workspace_id=workspace_id, run_id=run.id, uploaded_file_id=upload.id,
-                source_type="csv_upload", source_kind="timeseries", source_name=file_path.name,
+                workspace_id=workspace_id,
+                run_id=run.id,
+                uploaded_file_id=upload.id,
+                source_type="csv_upload",
+                source_kind="timeseries",
+                source_name=file_path.name,
                 checksum=sha256_hex(content.encode()),
             )
             db.add(source)
             db.flush()
             job = enqueue_ingestion_job(
-                db, file_path=str(file_path), data_source_id=str(source.id),
-                run_id=str(run.id), timezone_name="UTC", actor="audit-benchmark",
+                db,
+                file_path=str(file_path),
+                data_source_id=str(source.id),
+                run_id=str(run.id),
+                timezone_name="UTC",
+                actor="audit-benchmark",
                 workspace_id=workspace_id,
             )
             jobs.append(job.id)
@@ -128,7 +138,8 @@ def measure_scenario(database_url: str, *, rows: int, writers: int) -> dict[str,
     def ingest(index):
         with Session(engine) as db:
             worker = IngestionWorker(
-                db, worker_id=f"audit-benchmark-{index}",
+                db,
+                worker_id=f"audit-benchmark-{index}",
                 heartbeat_session_factory=sessionmaker(bind=engine),
             )
             ready.wait(timeout=30)
@@ -223,19 +234,24 @@ def main() -> int:
             engine.dispose()
         results = [
             measure_scenario(config.database_url, rows=rows, writers=writers)
-            for rows in args.rows for writers in args.writers
+            for rows in args.rows
+            for writers in args.writers
         ]
-    report = json.dumps({
-        "report_version": 1,
-        "captured_at_utc": datetime.now(UTC).isoformat(),
-        "client_platform": platform.platform(),
-        "client_cpu_count": os.cpu_count(),
-        "postgres_version": postgres_version,
-        "measurement": "production ingestion in threads with independent database sessions",
-        "audit_sampling_interval_seconds": 0.025,
-        "database_target_included": False,
-        "results": results,
-    }, indent=2, sort_keys=True)
+    report = json.dumps(
+        {
+            "report_version": 1,
+            "captured_at_utc": datetime.now(UTC).isoformat(),
+            "client_platform": platform.platform(),
+            "client_cpu_count": os.cpu_count(),
+            "postgres_version": postgres_version,
+            "measurement": "production ingestion in threads with independent database sessions",
+            "audit_sampling_interval_seconds": 0.025,
+            "database_target_included": False,
+            "results": results,
+        },
+        indent=2,
+        sort_keys=True,
+    )
     if args.output is None:
         print(report)
     else:

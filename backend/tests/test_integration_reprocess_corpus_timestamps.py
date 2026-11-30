@@ -16,7 +16,6 @@ from sqlalchemy.orm import sessionmaker
 from app.db.corpus.loader import load_corpus
 from app.models.domain import DataSource, Measurement, MeasurementNormalized, MeasurementRaw, Run
 from app.services.ingestion_pipeline import IngestionPipeline
-
 from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
 
 
@@ -30,9 +29,7 @@ def _layers(db, source_id, run_id) -> dict[str, list[tuple]]:
     return {
         "raw": sorted(
             (row.time_hours, row.ts_utc)
-            for row in db.query(MeasurementRaw).filter(
-                MeasurementRaw.data_source_id == source_id
-            )
+            for row in db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id)
         ),
         "normalized": sorted(
             (row.time_hours, row.ts_utc)

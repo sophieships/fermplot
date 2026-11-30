@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.engine import URL
 
-SECRET_QUERY_PARAMETERS = frozenset(
-    {"oauth_client_secret", "password", "sslpassword"}
-)
+SECRET_QUERY_PARAMETERS = frozenset({"oauth_client_secret", "password", "sslpassword"})
 
 
 class OperatorDatabaseError(RuntimeError):
@@ -19,14 +17,10 @@ def client_dbname(parsed: URL) -> str:
     Raises:
         OperatorDatabaseError: The query names a parameter in ``SECRET_QUERY_PARAMETERS``.
     """
-    secret_parameters = SECRET_QUERY_PARAMETERS.intersection(
-        key.lower() for key in parsed.query
-    )
+    secret_parameters = SECRET_QUERY_PARAMETERS.intersection(key.lower() for key in parsed.query)
     if secret_parameters:
         names = ", ".join(sorted(secret_parameters))
-        raise OperatorDatabaseError(
-            f"database URL query contains secret parameter(s): {names}"
-        )
+        raise OperatorDatabaseError(f"database URL query contains secret parameter(s): {names}")
     return URL.create(
         drivername="postgresql",
         username=parsed.username,

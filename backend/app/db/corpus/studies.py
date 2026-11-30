@@ -274,9 +274,7 @@ class StudyDefinition(_Closed):
     program: str | None = Field(default=None, max_length=120)
     objective: str | None = Field(default=None, max_length=10000)
     description: str | None = Field(default=None, max_length=10000)
-    factors: list[StudyFactor] = Field(
-        default_factory=list, max_length=PLANNING_LIMITS["factors"]
-    )
+    factors: list[StudyFactor] = Field(default_factory=list, max_length=PLANNING_LIMITS["factors"])
     units: list[StudyUnit] = Field(min_length=1, max_length=PLANNING_LIMITS["planned_units"])
     references: list[StudyReference] = Field(
         default_factory=list, max_length=PLANNING_LIMITS["reference_runs"]

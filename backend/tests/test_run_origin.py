@@ -524,12 +524,18 @@ def test_first_origin_projects_existing_timestamp_only_sample(
     run_id = _create_run("timestamp sample before origin")
     headers = {"X-Api-Key": API_KEY}
     response = client.post(
-        f"/api/runs/{run_id}/samples", headers=keyed(headers),
-        json={"sample_code": "timestamp-first", "sample_ts_utc": (T0 + timedelta(hours=2)).isoformat()},
+        f"/api/runs/{run_id}/samples",
+        headers=keyed(headers),
+        json={
+            "sample_code": "timestamp-first",
+            "sample_ts_utc": (T0 + timedelta(hours=2)).isoformat(),
+        },
     )
     assert response.status_code == 201, response.text
     sample_id = response.json()["result"]["id"]
-    assert client.get(f"/api/samples/{sample_id}", headers=headers).json()["sample_time_hours"] is None
+    assert (
+        client.get(f"/api/samples/{sample_id}", headers=headers).json()["sample_time_hours"] is None
+    )
     revision = int(response.json()["result"]["data_revision"])
     if origin_kind == "derived":
         _upload(client, run_id=run_id, filename="first-origin.csv", content=_timestamp_csv(0))
@@ -596,7 +602,9 @@ def test_relative_projection_matches_sql_before_and_after_origin_declaration(
     if predeclared:
         _declare_origin(client, run_id, T0)
     payload = _upload(
-        client, run_id=run_id, filename="projection.csv",
+        client,
+        run_id=run_id,
+        filename="projection.csv",
         content="Time (h),Glucose (g/L)\n" + "".join(f"{hour},30\n" for hour in PROJECTED_HOURS),
     )
     job = _run_next_job()
@@ -606,11 +614,11 @@ def test_relative_projection_matches_sql_before_and_after_origin_declaration(
         assert db.get(DataSource, source_id).origin_provenance == "relative_frame"
         [channel] = db.query(MeasurementChannel).filter_by(data_source_id=source_id)
         assert (channel.time_source, channel.ts_utc, channel.timezone) == (
-            "projected" if predeclared else "export", None, None
+            "projected" if predeclared else "export",
+            None,
+            None,
         )
-    assert _glucose_instants(client, run_id) == (
-        _sql_projection(T0) if predeclared else [None] * 3
-    )
+    assert _glucose_instants(client, run_id) == (_sql_projection(T0) if predeclared else [None] * 3)
 
     next_origin = T0 + timedelta(days=1)
     _declare_origin(client, run_id, next_origin)
@@ -754,6 +762,7 @@ def test_a_database_error_during_ingestion_is_recorded_as_itself(
     requires_postgres, client, monkeypatch
 ):
     """The failure audit must not run in the aborted transaction and mask the cause."""
+
     def divide_by_zero(self, job, data_source, parsed_origin):
         self._db.execute(text("SELECT 1 / 0"))
 

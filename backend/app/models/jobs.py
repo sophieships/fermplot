@@ -164,7 +164,8 @@ class Job(Base):
     payload: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     dedupe_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     enqueue_order: Mapped[int] = mapped_column(
-        BigInteger, nullable=False,
+        BigInteger,
+        nullable=False,
         server_default=text("nextval('jobs_enqueue_order_seq'::regclass)"),
     )
     attempt_count: Mapped[int] = mapped_column(

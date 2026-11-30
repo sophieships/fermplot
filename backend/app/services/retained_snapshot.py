@@ -6,12 +6,25 @@ import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, TypedDict, cast as type_cast
+from typing import Any, TypedDict
+from typing import cast as type_cast
 from uuid import UUID
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
-from sqlalchemy import Row, SQLColumnExpression, Select, String, Subquery
-from sqlalchemy import and_, case, cast, func, literal, null, select
+from sqlalchemy import (
+    Row,
+    Select,
+    SQLColumnExpression,
+    String,
+    Subquery,
+    and_,
+    case,
+    cast,
+    func,
+    literal,
+    null,
+    select,
+)
 from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.orm import Session, attributes
 from sqlalchemy.sql.elements import Case
@@ -39,22 +52,24 @@ from app.schemas.retained_inputs import (
 )
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
-from app.services.scientific_rate_units import (
-    load_rate_units, matching_rate_approval, rate_approval_error,
-)
-from app.services.clock_alignment import alignment_evidence, source_alignment
 from app.services.catalogue_readiness import (
     CatalogueTooLarge,
     _chain_identity,
     load_bounded_catalogue,
     validate_pilot_catalogue,
 )
+from app.services.clock_alignment import alignment_evidence, source_alignment
 from app.services.retained_reservation import text_bytes
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_windows import window_row
 from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.services.scientific_eligibility import RESULT_CENSORED, assay_ineligibility_reason
 from app.services.scientific_methods import ReasonCode
+from app.services.scientific_rate_units import (
+    load_rate_units,
+    matching_rate_approval,
+    rate_approval_error,
+)
 from app.services.unit_conversion import normalize_value
 
 MAX_RECORD_BYTES = 4 * 1024**2
@@ -79,7 +94,9 @@ class _CatalogueEvidence(TypedDict):
 
 
 def catalogue(
-    db: Session, plan: PilotCataloguePlan, metric_id: UUID,
+    db: Session,
+    plan: PilotCataloguePlan,
+    metric_id: UUID,
 ) -> tuple[MeasurementType, PilotMetricApproval, dict[UUID, Unit], _CatalogueEvidence, str]:
     """Validate the complete approved catalogue after bounding its database representation."""
     try:
@@ -87,8 +104,7 @@ def catalogue(
         rate_units = load_rate_units(db)
     except CatalogueTooLarge as exc:
         raise RetainedStorageError("retained_catalogue_limit") from exc
-    report = validate_pilot_catalogue(plan, metrics, units, aliases,
-                                      rate_units=rate_units)
+    report = validate_pilot_catalogue(plan, metrics, units, aliases, rate_units=rate_units)
     if not report["ready"]:
         raise RetainedStorageError("retained_catalogue_unapproved")
     approved = next((item for item in plan.metrics if item.metric_id == metric_id), None)
@@ -100,7 +116,10 @@ def catalogue(
         attributes.set_committed_value(unit, "base_unit", by_unit.get(unit.base_unit_id))
     metric = next(item for item in metrics if item.id == metric_id)
     return (
-        metric, approved, by_unit, type_cast(_CatalogueEvidence, report),
+        metric,
+        approved,
+        by_unit,
+        type_cast(_CatalogueEvidence, report),
         scientific_catalog_fingerprint(db),
     )
 
@@ -215,8 +234,11 @@ def assay_query(
 
 
 def eligibility(
-    base: Subquery, approval: PilotMetricApproval, unavailable: set[UUID],
-    *, log_incompatible: tuple[UUID, ...] = (),
+    base: Subquery,
+    approval: PilotMetricApproval,
+    unavailable: set[UUID],
+    *,
+    log_incompatible: tuple[UUID, ...] = (),
 ) -> Case[str | None]:
     """Choose one primary resolver exclusion before acquisition, quality and value reduction."""
     source_ok = base.c.source_unit_id.in_(approval.source_unit_ids)
@@ -282,8 +304,10 @@ def select_acquisition(
 
 
 def resolve_window(
-    db: Session, run: Row[tuple[UUID, int, datetime | None, str | None]],
-    acquisition: AcquisitionRead | None, spec: ScientificSpecV1,
+    db: Session,
+    run: Row[tuple[UUID, int, datetime | None, str | None]],
+    acquisition: AcquisitionRead | None,
+    spec: ScientificSpecV1,
 ) -> RetainedWindow:
     """Map physical events to a proved run clock without borrowing upload timestamps."""
     window = spec.selection.window
@@ -393,7 +417,9 @@ def resolve_window(
 
 
 def output_reason(
-    spec: ScientificSpecV1, approval: PilotMetricApproval, units: dict[UUID, Unit],
+    spec: ScientificSpecV1,
+    approval: PilotMetricApproval,
+    units: dict[UUID, Unit],
     rate_relation: RateUnitPin | None = None,
 ) -> ReasonCode | None:
     """Check output identity before converting any finite candidate."""
@@ -551,7 +577,9 @@ class AssayInputs:
         return int(results), int(size)
 
     def exclude(
-        self, approval: PilotMetricApproval, unavailable: set[UUID],
+        self,
+        approval: PilotMetricApproval,
+        unavailable: set[UUID],
         log_incompatible: tuple[UUID, ...] = (),
     ) -> None:
         """Choose each result's primary resolver exclusion."""

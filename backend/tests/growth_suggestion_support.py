@@ -28,9 +28,10 @@ FLAT = [1.0] * len(HOURS)
 def csv(**columns: list[float]) -> str:
     """Return a time-series file with one column per keyword, sampled at ``HOURS``."""
     rows = zip(HOURS, *columns.values(), strict=True)
-    return "\n".join(
-        [",".join(["Time (h)", *columns]), *(",".join(map(repr, row)) for row in rows)]
-    ) + "\n"
+    return (
+        "\n".join([",".join(["Time (h)", *columns]), *(",".join(map(repr, row)) for row in rows)])
+        + "\n"
+    )
 
 
 def prepare(monkeypatch, tmp_path) -> str:

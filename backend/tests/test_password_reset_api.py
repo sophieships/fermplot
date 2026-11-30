@@ -37,7 +37,9 @@ def test_issue_password_reset_binds_the_current_credential_for_an_hour():
     assert abs(issued.expires_at - claims.expires_at) < timedelta(seconds=2)
 
 
-@pytest.mark.parametrize("state", ["used", "superseded", "inactive", "unknown", "invite", "expired"])
+@pytest.mark.parametrize(
+    "state", ["used", "superseded", "inactive", "unknown", "invite", "expired"]
+)
 def test_resolve_password_reset_refuses_an_unusable_link(state):
     user = make_user(password_hash=STORED_HASH, is_active=state != "inactive")
     token = issue_password_reset(user).token
@@ -46,9 +48,16 @@ def test_resolve_password_reset_refuses_an_unusable_link(state):
     elif state == "superseded":
         user.reset_generation += 1
     elif state == "invite":
-        token = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT, link_generation=0)
+        token = issue_invite_token(
+            user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT, link_generation=0
+        )
     elif state == "expired":
-        token = issue_password_reset_token(user.id, password_fingerprint=STORED_HASH_FINGERPRINT, link_generation=0, ttl=timedelta(seconds=-1))
+        token = issue_password_reset_token(
+            user.id,
+            password_fingerprint=STORED_HASH_FINGERPRINT,
+            link_generation=0,
+            ttl=timedelta(seconds=-1),
+        )
     with pytest.raises(InvalidPasswordResetError):
         resolve_password_reset(FakeIdentityDB(users=[] if state == "unknown" else [user]), token)
 
@@ -65,7 +74,9 @@ def test_issue_password_reset_works_for_an_account_without_a_password():
     "users",
     [
         pytest.param([], id="unknown address"),
-        pytest.param([make_user(password_hash=STORED_HASH, is_active=False)], id="deactivated account"),
+        pytest.param(
+            [make_user(password_hash=STORED_HASH, is_active=False)], id="deactivated account"
+        ),
     ],
 )
 def test_forgot_password_answers_202_and_sends_nothing_for_unusable_addresses(
@@ -126,7 +137,9 @@ def test_get_password_reset_previews_the_account(api_client):
 def test_get_password_reset_refuses_a_bad_token(api_client):
     user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
-    invite = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT, link_generation=0)
+    invite = issue_invite_token(
+        user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT, link_generation=0
+    )
 
     for token in ("garbage", invite):
         response = client.get("/api/auth/password-reset", params={"token": token})
@@ -156,9 +169,7 @@ def test_password_reset_routes_need_session_mode(api_client, monkeypatch: pytest
     client = api_client(db=FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)
 
-    assert (
-        client.post("/api/auth/forgot-password", json={"email": user.email}).status_code == 503
-    )
+    assert client.post("/api/auth/forgot-password", json={"email": user.email}).status_code == 503
     assert client.get("/api/auth/password-reset", params={"token": reset.token}).status_code == 503
     assert (
         client.post(

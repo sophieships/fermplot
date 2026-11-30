@@ -5,12 +5,12 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import ResponseModel
 from app.core.ingestion_status import IngestionJobStatus
 from app.core.listing import OffsetPage
 from app.schemas.bioprocess import ResolutionStatus
-from app.schemas.upload_destination import BoundUploadDestination
+from app.schemas.common import ResponseModel
 from app.schemas.data_revision import DataRevision
+from app.schemas.upload_destination import BoundUploadDestination
 
 
 class IngestionJobSummary(ResponseModel):

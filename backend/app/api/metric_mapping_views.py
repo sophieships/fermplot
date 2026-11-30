@@ -150,9 +150,7 @@ def _sample_values(
             value_numeric=value,
             unit_raw=unit,
         )
-        for row_index, time_hours, value in zip(
-            row_indices, times, reported, strict=True
-        )
+        for row_index, time_hours, value in zip(row_indices, times, reported, strict=True)
     ]
 
 
@@ -307,9 +305,7 @@ def _load_related(
         else []
     )
     candidate_metrics = (
-        db.query(MeasurementType).filter(MeasurementType.code.in_(codes)).all()
-        if codes
-        else []
+        db.query(MeasurementType).filter(MeasurementType.code.in_(codes)).all() if codes else []
     )
     return (
         data_sources_by_id,

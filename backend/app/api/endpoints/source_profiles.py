@@ -23,10 +23,10 @@ from app.core.commands import (
     optional_idempotency_key,
     require_idempotency_key,
 )
-from app.kernel.wire import versioned_etag
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.wire import versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.source_files import PREVIEW_BODY_BYTES
 from app.schemas.source_profiles import (
@@ -53,13 +53,13 @@ from app.services.staged_source_files import visible_staged_file
 
 TOO_LARGE_CODE = "source_profile_request_too_large"
 
-router = APIRouter(route_class=no_store_route(
-    "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
-))
+router = APIRouter(
+    route_class=no_store_route(
+        "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
+    )
+)
 
-_CODED: dict[str, object] = {
-    "type": "object", "required": ["code"], "properties": {"code": TEXT}
-}
+_CODED: dict[str, object] = {"type": "object", "required": ["code"], "properties": {"code": TEXT}}
 _INVALID = coded_refusal("invalid_source_profile_request")
 _NOT_FOUND = refusal_responses(
     404,
@@ -238,9 +238,7 @@ def create_source_profile(
             db,
             actor,
             command,
-            lambda context: service.create_profile(
-                db, context, body.name, layout, rules, example
-            ),
+            lambda context: service.create_profile(db, context, body.name, layout, rules, example),
         )
     return profile_receipt(
         response, outcome, location=lambda created: f"/api/source-profiles/{created}"

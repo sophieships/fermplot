@@ -41,7 +41,9 @@ def _decisions(engine, ids) -> dict[str, tuple[str, bool]]:
     with engine.connect() as connection:
         rows = {
             row.id: (row.status, row.decided_at is not None)
-            for row in connection.execute(text("SELECT id, status, decided_at FROM access_requests"))
+            for row in connection.execute(
+                text("SELECT id, status, decided_at FROM access_requests")
+            )
         }
     return {name: rows[request_id] for name, request_id in ids.items()}
 
@@ -66,8 +68,12 @@ def test_older_duplicate_pending_requests_are_declined_and_a_new_one_is_refused(
         assert _refused(
             engine,
             _INSERT,
-            {"id": uuid4(), "email": "ada@example.com ", "status": "pending",
-             "created_at": "2026-10-04T00:00:00Z"},
+            {
+                "id": uuid4(),
+                "email": "ada@example.com ",
+                "status": "pending",
+                "created_at": "2026-10-04T00:00:00Z",
+            },
         ) == ("23505", "uq_access_requests_pending_email")
 
         downgrade = _alembic(target, "downgrade", PREVIOUS_REVISION)

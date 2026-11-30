@@ -7,14 +7,19 @@ from sqlalchemy import create_engine, text
 
 from app.db.database import SessionLocal
 from app.services.users import lock_identity_writes
-
 from tests.factories.access_requests import (
     APPROVE,
     DECLINE,
-    admin as admin,
-    admin_client as admin_client,
     commit_access_request,
     decision_state,
+)
+from tests.factories.access_requests import (
+    admin as admin,
+)
+from tests.factories.access_requests import (
+    admin_client as admin_client,
+)
+from tests.factories.access_requests import (
     mail as mail,
 )
 from tests.platform_route_support import (

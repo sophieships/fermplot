@@ -6,7 +6,6 @@ import json
 from types import SimpleNamespace
 from uuid import uuid4
 
-
 from app.kernel.refusals import Refusal
 from app.main import app
 from app.services.curation_errors import (

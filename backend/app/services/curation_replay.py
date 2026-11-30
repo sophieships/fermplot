@@ -235,8 +235,7 @@ def _after_snapshots(
         by_cell.get((str(cell.data_source_id), cell.column_name, cell.row_index)) for cell in cells
     ]
     if not all(
-        snapshot is not None and isinstance(snapshot.get("quality"), str)
-        for snapshot in snapshots
+        snapshot is not None and isinstance(snapshot.get("quality"), str) for snapshot in snapshots
     ):
         return None
     return cast(list[MeasurementSnapshot], snapshots)

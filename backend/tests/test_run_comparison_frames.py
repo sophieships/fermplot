@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -16,6 +14,7 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import Measurement, MeasurementType, Run, RunEvent
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 METRIC_CODE = "frame_alpha"
 ANCHOR = "inoculation"

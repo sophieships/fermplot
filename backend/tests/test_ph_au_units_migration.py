@@ -133,12 +133,18 @@ def test_an_existing_root_unit_is_reused(guarded_database):
         upgrade = _alembic(target, "upgrade", UNITS_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT count(*) FROM units WHERE symbol = 'AU'")
-            ).scalar_one() == 1
-            assert connection.execute(
-                text("SELECT default_unit_id FROM measurement_types WHERE code = 'od_600'")
-            ).scalar_one() == absorbance
+            assert (
+                connection.execute(
+                    text("SELECT count(*) FROM units WHERE symbol = 'AU'")
+                ).scalar_one()
+                == 1
+            )
+            assert (
+                connection.execute(
+                    text("SELECT default_unit_id FROM measurement_types WHERE code = 'od_600'")
+                ).scalar_one()
+                == absorbance
+            )
             assert _alias_target(connection, "OD") == "AU"
     finally:
         engine.dispose()
@@ -187,9 +193,10 @@ def test_a_spelling_the_catalogue_already_gives_another_meaning_refuses_the_upgr
         assert upgrade.returncode != 0
         assert refusal in upgrade.stderr
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT version_num FROM alembic_version")
-            ).scalar_one() == PREVIOUS_REVISION
+            assert (
+                connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+                == PREVIOUS_REVISION
+            )
             assert _metrics(connection) == {"ph": (None, 1)}
     finally:
         engine.dispose()

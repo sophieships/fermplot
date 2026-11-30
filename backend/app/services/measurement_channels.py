@@ -110,9 +110,7 @@ def _channel_row(
         unit_review=with_point_reviews(None, reviews, rows),
         time_hours=times,
         value=values,
-        source_value=[normalized.original_value for _, normalized in points]
-        if converted
-        else None,
+        source_value=[normalized.original_value for _, normalized in points] if converted else None,
         row_index=rows,
         ts_utc=None if projected or all(stamp is None for stamp in stamps) else stamps,
         quality=qualities if any(qualities) else None,
@@ -190,7 +188,7 @@ def _without_rows(ranges: list[list[int]], rows: list[int]) -> list[list[int]]:
     kept = []
     for first, last in ranges:
         start = first
-        for row in rows[bisect_left(rows, first):bisect_right(rows, last)]:
+        for row in rows[bisect_left(rows, first) : bisect_right(rows, last)]:
             if row > start:
                 kept.append([start, row - 1])
             start = row + 1
@@ -232,7 +230,9 @@ def with_point_reviews(
         rows = _without_rows(group["rows"], named)
         if rows:
             groups[_content_key(group, _GROUP_ONLY)] = {
-                **group, "manifest_digests": list(group["manifest_digests"]), "rows": rows,
+                **group,
+                "manifest_digests": list(group["manifest_digests"]),
+                "rows": rows,
             }
     for row, review in reviews.items():
         group = groups.setdefault(

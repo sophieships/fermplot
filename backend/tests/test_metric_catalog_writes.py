@@ -52,7 +52,10 @@ def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
     assert response.status_code == 201, response.text
     body = response.json()
     assert (body["code"], body["version"], body["method"], body["basis"]) == (
-        "glucose_method_hplc_basis_dry", 1, "HPLC", "dry"
+        "glucose_method_hplc_basis_dry",
+        1,
+        "HPLC",
+        "dry",
     )
     assert body["sub_metrics"] == [
         {"code": "cw_child_b", "display_name": "Cw Child B", "priority": 1},
@@ -62,7 +65,9 @@ def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
     assert after.revisions == before.revisions
     (row,) = _audit(after, "create")
     assert (row.target_type, row.target_id, row.after_json["code"]) == (
-        "metric", body["id"], body["code"]
+        "metric",
+        body["id"],
+        body["code"],
     )
     assert after.epoch > before.epoch
 
@@ -70,38 +75,114 @@ def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
 @pytest.mark.parametrize(
     "method, path, payload, expected",
     [
-        ("post", "/api/metrics", {"display_name": "Cw Existing"},
-         (409, {"code": "metric_code_taken", "message": "Metric with code 'cw_existing' already exists"})),
-        ("post", "/api/metrics", {"display_name": "-"},
-         (422, {"code": "metric_code_empty"})),
-        ("post", "/api/metrics", {"display_name": "Cw Fresh", "default_unit_id": str(UNKNOWN)},
-         (409, {"code": "metric_code_taken", "message": "Metric with code 'cw_fresh' already exists"})),
-        ("post", "/api/metrics", {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_parent"}]},
-         (422, {"code": "sub_metric_self_reference",
-                "message": "A metric cannot be its own sub-metric."})),
-        ("post", "/api/metrics", {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_none"}]},
-         (422, {"code": "sub_metric_unknown",
-                "message": "Unknown or inactive sub-metric codes: cw_none"})),
-        ("post", "/api/metrics", {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_off"}]},
-         (422, {"code": "sub_metric_unknown",
-                "message": "Unknown or inactive sub-metric codes: cw_off"})),
-        ("put", "/api/metrics/cw_existing", {"default_unit_id": str(UNKNOWN)},
-         (409, {"code": "metric_catalog_conflict", "message": "Concurrent metric update detected; please retry"})),
-        ("put", "/api/metrics/cw_existing",
-         {"default_unit_id": str(UNKNOWN), "sub_metrics": [{"code": "cw_child"}]},
-         (409, {"code": "metric_catalog_conflict",
-                "message": "Failed to update sub-metrics. Please refresh and try again."})),
-        ("put", "/api/metrics/cw_none", {"display_name": "X"},
-         (404, {"code": "metric_not_found"})),
+        (
+            "post",
+            "/api/metrics",
+            {"display_name": "Cw Existing"},
+            (
+                409,
+                {
+                    "code": "metric_code_taken",
+                    "message": "Metric with code 'cw_existing' already exists",
+                },
+            ),
+        ),
+        ("post", "/api/metrics", {"display_name": "-"}, (422, {"code": "metric_code_empty"})),
+        (
+            "post",
+            "/api/metrics",
+            {"display_name": "Cw Fresh", "default_unit_id": str(UNKNOWN)},
+            (
+                409,
+                {
+                    "code": "metric_code_taken",
+                    "message": "Metric with code 'cw_fresh' already exists",
+                },
+            ),
+        ),
+        (
+            "post",
+            "/api/metrics",
+            {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_parent"}]},
+            (
+                422,
+                {
+                    "code": "sub_metric_self_reference",
+                    "message": "A metric cannot be its own sub-metric.",
+                },
+            ),
+        ),
+        (
+            "post",
+            "/api/metrics",
+            {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_none"}]},
+            (
+                422,
+                {
+                    "code": "sub_metric_unknown",
+                    "message": "Unknown or inactive sub-metric codes: cw_none",
+                },
+            ),
+        ),
+        (
+            "post",
+            "/api/metrics",
+            {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_off"}]},
+            (
+                422,
+                {
+                    "code": "sub_metric_unknown",
+                    "message": "Unknown or inactive sub-metric codes: cw_off",
+                },
+            ),
+        ),
+        (
+            "put",
+            "/api/metrics/cw_existing",
+            {"default_unit_id": str(UNKNOWN)},
+            (
+                409,
+                {
+                    "code": "metric_catalog_conflict",
+                    "message": "Concurrent metric update detected; please retry",
+                },
+            ),
+        ),
+        (
+            "put",
+            "/api/metrics/cw_existing",
+            {"default_unit_id": str(UNKNOWN), "sub_metrics": [{"code": "cw_child"}]},
+            (
+                409,
+                {
+                    "code": "metric_catalog_conflict",
+                    "message": "Failed to update sub-metrics. Please refresh and try again.",
+                },
+            ),
+        ),
+        ("put", "/api/metrics/cw_none", {"display_name": "X"}, (404, {"code": "metric_not_found"})),
         ("delete", "/api/metrics/cw_none", None, (404, {"code": "metric_not_found"})),
         ("post", "/api/metrics/cw_none/review", None, (404, {"code": "metric_not_found"})),
-        ("put", f"/api/metric-types/{UNKNOWN}/quality-rules", {"quality_rules": RULES},
-         (404, {"code": "metric_not_found"})),
+        (
+            "put",
+            f"/api/metric-types/{UNKNOWN}/quality-rules",
+            {"quality_rules": RULES},
+            (404, {"code": "metric_not_found"}),
+        ),
     ],
     ids=[
-        "duplicate", "empty_slug", "create_unknown_unit", "self_sub_metric", "unknown_sub_metric",
-        "inactive_sub_metric", "update_unknown_unit", "update_unknown_unit_with_sub_metrics",
-        "update_unknown", "delete_unknown", "review_unknown", "quality_rules_unknown",
+        "duplicate",
+        "empty_slug",
+        "create_unknown_unit",
+        "self_sub_metric",
+        "unknown_sub_metric",
+        "inactive_sub_metric",
+        "update_unknown_unit",
+        "update_unknown_unit_with_sub_metrics",
+        "update_unknown",
+        "delete_unknown",
+        "review_unknown",
+        "quality_rules_unknown",
     ],
 )
 def test_refused_metric_write_leaves_catalog_epoch_revisions_and_audit_unchanged(
@@ -120,8 +201,14 @@ def test_refused_metric_write_leaves_catalog_epoch_revisions_and_audit_unchanged
 
 def test_update_records_the_pre_change_revision_and_audit(client):
     create_metric(
-        "cw_glucose", name="Glucose", description="Original", method="HPLC", basis="dry_weight",
-        alternative_names=["Dextrose"], valid_range_min=0.0, valid_range_max=10.0,
+        "cw_glucose",
+        name="Glucose",
+        description="Original",
+        method="HPLC",
+        basis="dry_weight",
+        alternative_names=["Dextrose"],
+        valid_range_min=0.0,
+        valid_range_max=10.0,
     )
     unit = create_unit("cw-g")
     before = catalog_state()
@@ -129,20 +216,41 @@ def test_update_records_the_pre_change_revision_and_audit(client):
     response = client.put(
         "/api/metrics/cw_glucose",
         json={
-            "display_name": "Glucose Feed", "method": None, "basis": None,
-            "default_unit_id": str(unit), "validation_max": 20.0,
+            "display_name": "Glucose Feed",
+            "method": None,
+            "basis": None,
+            "default_unit_id": str(unit),
+            "validation_max": 20.0,
         },
     )
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert {key: body[key] for key in (
-        "display_name", "version", "description", "method", "basis", "default_unit_id",
-        "is_timeseries", "alternative_names", "validation_min", "validation_max",
-    )} == {
-        "display_name": "Glucose Feed", "version": 2, "description": "Original", "method": None,
-        "basis": None, "default_unit_id": str(unit), "is_timeseries": True,
-        "alternative_names": ["Dextrose"], "validation_min": 0.0, "validation_max": 20.0,
+    assert {
+        key: body[key]
+        for key in (
+            "display_name",
+            "version",
+            "description",
+            "method",
+            "basis",
+            "default_unit_id",
+            "is_timeseries",
+            "alternative_names",
+            "validation_min",
+            "validation_max",
+        )
+    } == {
+        "display_name": "Glucose Feed",
+        "version": 2,
+        "description": "Original",
+        "method": None,
+        "basis": None,
+        "default_unit_id": str(unit),
+        "is_timeseries": True,
+        "alternative_names": ["Dextrose"],
+        "validation_min": 0.0,
+        "validation_max": 20.0,
     }
     after = catalog_state()
     (revision,) = after.revisions
@@ -173,12 +281,18 @@ def test_update_replaces_sub_metrics(client):
 
     response = client.put(
         "/api/metrics/cw_parent",
-        json={"sub_metrics": [{"code": "cw_other", "priority": 2}, {"code": "cw_child", "priority": 1}]},
+        json={
+            "sub_metrics": [
+                {"code": "cw_other", "priority": 2},
+                {"code": "cw_child", "priority": 1},
+            ]
+        },
     )
 
     assert response.status_code == 200, response.text
     assert [(item["code"], item["priority"]) for item in response.json()["sub_metrics"]] == [
-        ("cw_child", 1), ("cw_other", 2)
+        ("cw_child", 1),
+        ("cw_other", 2),
     ]
     after = catalog_state()
     assert [revision.version for revision in after.revisions] == [1]
@@ -192,7 +306,12 @@ def test_a_sub_metric_only_edit_records_the_hierarchy_before_and_after(client):
 
     response = client.put(
         "/api/metrics/cw_parent",
-        json={"sub_metrics": [{"code": "cw_other", "priority": 1}, {"code": "cw_child", "priority": 2}]},
+        json={
+            "sub_metrics": [
+                {"code": "cw_other", "priority": 1},
+                {"code": "cw_child", "priority": 2},
+            ]
+        },
     )
 
     assert response.status_code == 200, response.text
@@ -201,7 +320,8 @@ def test_a_sub_metric_only_edit_records_the_hierarchy_before_and_after(client):
     assert revision["snapshot"]["sub_metrics"] == [{"code": "cw_child", "priority": 1}]
     assert row.before_json == revision["snapshot"]
     assert row.after_json["sub_metrics"] == [
-        {"code": "cw_other", "priority": 1}, {"code": "cw_child", "priority": 2}
+        {"code": "cw_other", "priority": 1},
+        {"code": "cw_child", "priority": 2},
     ]
     assert {k: v for k, v in row.after_json.items() if k != "sub_metrics"} == {
         k: v for k, v in row.before_json.items() if k != "sub_metrics"
@@ -264,7 +384,9 @@ def test_review_marks_reviewed_and_a_repeat_writes_nothing(client):
     twice = catalog_state()
 
     assert (first.status_code, first.json()["is_reviewed"], first.json()["version"]) == (
-        200, True, 2
+        200,
+        True,
+        2,
     )
     (revision,) = once.revisions
     assert (revision.version, revision.change_note) == (1, "Marked as reviewed")
@@ -276,15 +398,21 @@ def test_review_marks_reviewed_and_a_repeat_writes_nothing(client):
 def test_quality_rules_round_trip_with_a_revision_and_audit(client):
     metric = create_metric("cw_rules")
 
-    response = client.put(f"/api/metric-types/{metric}/quality-rules", json={"quality_rules": RULES})
+    response = client.put(
+        f"/api/metric-types/{metric}/quality-rules", json={"quality_rules": RULES}
+    )
 
     assert (response.status_code, response.json()) == (200, {"quality_rules": RULES})
-    assert client.get(f"/api/metric-types/{metric}/quality-rules").json() == {"quality_rules": RULES}
+    assert client.get(f"/api/metric-types/{metric}/quality-rules").json() == {
+        "quality_rules": RULES
+    }
     after = catalog_state()
     assert [revision.version for revision in after.revisions] == [1]
     (row,) = _audit(after, "update")
     assert (row.target_type, row.target_id, row.after_json) == (
-        "metric_quality_rules", str(metric), {"quality_rules": RULES}
+        "metric_quality_rules",
+        str(metric),
+        {"quality_rules": RULES},
     )
 
 
@@ -296,7 +424,8 @@ def test_history_lists_revisions_newest_first(client):
     history = client.get("/api/metrics/cw_history/history").json()
 
     assert [(item["version"], item["snapshot"]["name"]) for item in history] == [
-        (2, "V2"), (1, "V1")
+        (2, "V2"),
+        (1, "V1"),
     ]
 
 

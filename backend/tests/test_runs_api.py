@@ -1,29 +1,32 @@
 """Tests for run-centric API endpoints and authentication."""
 
-import inspect
-import os
 import hashlib
+import inspect
 import math
-import numpy as np
-import pytest
+import os
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
-from uuid import uuid5, NAMESPACE_URL, uuid4
-from datetime import datetime, timedelta, timezone
+from uuid import NAMESPACE_URL, uuid4, uuid5
+
+import numpy as np
+import pytest
 from fastapi import HTTPException, Response
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
 
+from app.api.endpoints.runs import get_run
 from app.core import performance
 from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.kernel.refusals import Refusal
 from app.main import app
-from app.models.domain import Measurement, Run
+from app.models.domain import CHANNEL_QUALITY_CODES, Measurement, Run
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.data_revision import parse_data_revision_wire
 from app.schemas.runs import (
     RunComparisonAlignment,
     RunComparisonRequest,
@@ -33,9 +36,7 @@ from app.schemas.runs import (
     RunSummary,
     RunUpdate,
 )
-from app.api.endpoints.runs import get_run
-from app.schemas.data_revision import parse_data_revision_wire
-from app.models.domain import CHANNEL_QUALITY_CODES
+from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.channel_fetch import NO_INSTANT
 from app.services.channel_series import (
     ChannelPoints,
@@ -44,9 +45,6 @@ from app.services.channel_series import (
     ChannelSeriesRead,
     ChannelSource,
 )
-
-
-from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from tests.db_doubles import FakeQuery, metric_identity
 
 
@@ -640,9 +638,7 @@ class TestRunEndpointsWithMocks:
                             ),
                             source=np.zeros(len(rows), dtype=np.intp),
                             row_index=np.arange(len(rows), dtype=np.int64),
-                            time_hours=np.array(
-                                [row.time_hours for row in rows], dtype=np.float64
-                            ),
+                            time_hours=np.array([row.time_hours for row in rows], dtype=np.float64),
                             value=np.array([row.value_numeric for row in rows], dtype=np.float64),
                             quality=np.array(
                                 [
@@ -882,7 +878,9 @@ class TestRunEndpointsWithMocks:
         "query_string",
         ["sort=metadata", "sort=workspace_id", "sort=", "order=sideways", "order=DESC"],
     )
-    def test_list_runs_rejects_sort_outside_the_allowlist(self, query_string, api_client, principal_factory):
+    def test_list_runs_rejects_sort_outside_the_allowlist(
+        self, query_string, api_client, principal_factory
+    ):
         mock_db = MagicMock()
         client = self._client_with_db(api_client, principal_factory, mock_db)
         response = client.get(f"/api/runs?{query_string}")
@@ -1211,7 +1209,9 @@ class TestRunEndpointsWithMocks:
         assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
 
     @pytest.mark.parametrize("component", [None, "acquisition-v0"])
-    def test_scientific_reads_reject_unaddressed_series_representation(self, component, api_client, principal_factory):
+    def test_scientific_reads_reject_unaddressed_series_representation(
+        self, component, api_client, principal_factory
+    ):
         mock_db = MagicMock()
         params = {} if component is None else {"series_representation": component}
         payload = {"run_ids": [RUN_A_ID], **params}
@@ -1236,7 +1236,9 @@ class TestRunEndpointsWithMocks:
     ):
         mock_db = MagicMock()
         run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.first.return_value = self._create_mock_run()
+        run_query.filter.return_value.filter.return_value.first.return_value = (
+            self._create_mock_run()
+        )
         mock_db.query.return_value = run_query
         client = self._client_with_db(api_client, principal_factory, mock_db)
         response = client.get(
@@ -1266,7 +1268,9 @@ class TestRunEndpointsWithMocks:
         run_id = uuid4()
         mock_db = MagicMock()
         run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.first.return_value = self._create_mock_run(id=run_id)
+        run_query.filter.return_value.filter.return_value.first.return_value = (
+            self._create_mock_run(id=run_id)
+        )
         mock_db.query.return_value = run_query
 
         client = self._client_with_db(api_client, principal_factory, mock_db)
@@ -1489,9 +1493,7 @@ class TestRunEndpointsWithMocks:
         ]
         assert [
             (warning.code, warning.detail.get("variable_name")) for warning in result.warnings
-        ] == [
-            ("series_downsampled", "OD600")
-        ]
+        ] == [("series_downsampled", "OD600")]
 
     def test_compare_runs_absolute_warning_uses_full_series(self):
         from app.api.endpoints.runs import compare_runs
@@ -1839,9 +1841,9 @@ class TestRunEndpointsWithMocks:
 
         assert result.alignment.x_field == x_field
         assert result.series == []
-        assert [
-            (item.reason, item.descriptor.view.frame) for item in result.missing_series
-        ] == [("missing_absolute_timestamps", frame)]
+        assert [(item.reason, item.descriptor.view.frame) for item in result.missing_series] == [
+            ("missing_absolute_timestamps", frame)
+        ]
         assert [
             (warning.code, warning.detail["missing_point_count"]) for warning in result.warnings
         ] == [("missing_absolute_timestamps", 1)]
@@ -2079,6 +2081,7 @@ def _read_run(db, actor, run_id):
 
 class TestRunRenameAndArchive:
     """Tests for the run rename and archive writers added for #473."""
+
     def test_reading_a_run_takes_no_row_lock(self):
         run = _stored_run()
         db = FakeRunMutationDB(run)
@@ -2120,13 +2123,21 @@ def test_immutable_dataset_fields_have_declared_freshness_owners():
     import json
     from pathlib import Path
 
-    ownership = json.loads((Path(__file__).parents[2] / "docs/contracts/run-data-field-ownership.json").read_text())
+    ownership = json.loads(
+        (Path(__file__).parents[2] / "docs/contracts/run-data-field-ownership.json").read_text()
+    )
     schema = RunDataResponse.model_json_schema(mode="serialization")
     objects = {schema["title"]: schema, **schema.get("$defs", {})}
-    fields = {name: set(model["properties"]) for name, model in objects.items() if "properties" in model}
+    fields = {
+        name: set(model["properties"]) for name, model in objects.items() if "properties" in model
+    }
     assert fields == {name: set(declared) for name, declared in ownership.items()}
-    assert all(owner and set(owner.split("+")) <= {"run_id", "data_revision", "catalog_fingerprint", "request"}
-               for declared in ownership.values() for owner in declared.values())
+    assert all(
+        owner
+        and set(owner.split("+")) <= {"run_id", "data_revision", "catalog_fingerprint", "request"}
+        for declared in ownership.values()
+        for owner in declared.values()
+    )
     assert not {"run_name", "metadata", "status", "description"} & fields["RunDataResponse"]
 
 
@@ -2211,8 +2222,10 @@ def test_series_identity_tracks_scientific_meaning_and_ignores_descriptive_label
 @pytest.mark.integration
 def test_list_runs_filters_unassigned_in_count_and_page(guarded_database):
     from dataclasses import replace
+
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
+
     from app.api.endpoints.runs import list_runs
     from app.models.domain import Experiment, Workspace
 
@@ -2225,24 +2238,41 @@ def test_list_runs_filters_unassigned_in_count_and_page(guarded_database):
             db.flush()
             db.add(Experiment(id=experiment_id, workspace_id=workspace_id, name="Assigned study"))
             db.flush()
-            db.add_all([
-                Run(id=selected_ids[0], workspace_id=workspace_id, name="A unassigned"),
-                Run(id=selected_ids[1], workspace_id=workspace_id, name="B assigned",
-                    experiment_id=experiment_id),
-                Run(id=selected_ids[2], workspace_id=workspace_id, name="C unassigned"),
-                Run(id=uuid4(), workspace_id=workspace_id, name="D outside selection"),
-            ])
+            db.add_all(
+                [
+                    Run(id=selected_ids[0], workspace_id=workspace_id, name="A unassigned"),
+                    Run(
+                        id=selected_ids[1],
+                        workspace_id=workspace_id,
+                        name="B assigned",
+                        experiment_id=experiment_id,
+                    ),
+                    Run(id=selected_ids[2], workspace_id=workspace_id, name="C unassigned"),
+                    Run(id=uuid4(), workspace_id=workspace_id, name="D outside selection"),
+                ]
+            )
             db.commit()
             filters = replace(
                 TestRunEndpointsWithMocks._no_filters(), unassigned=True, ids=tuple(selected_ids)
             )
-            pages = [list_runs(
-                request=make_mock_request(), filters=filters, sort="name", order="asc",
-                limit=1, offset=offset, actor=_workspace_actor(workspace_id, "viewer"), db=db,
-            ) for offset in range(3)]
+            pages = [
+                list_runs(
+                    request=make_mock_request(),
+                    filters=filters,
+                    sort="name",
+                    order="asc",
+                    limit=1,
+                    offset=offset,
+                    actor=_workspace_actor(workspace_id, "viewer"),
+                    db=db,
+                )
+                for offset in range(3)
+            ]
             assert [page.total for page in pages] == [2, 2, 2]
             assert [[run.id for run in page.runs] for page in pages] == [
-                [str(selected_ids[0])], [str(selected_ids[2])], [],
+                [str(selected_ids[0])],
+                [str(selected_ids[2])],
+                [],
             ]
             assert all(run.experiment_id is None for page in pages for run in page.runs)
     finally:
@@ -2253,6 +2283,7 @@ def test_list_runs_filters_unassigned_in_count_and_page(guarded_database):
 def test_list_runs_names_each_run_experiment_on_every_page(guarded_database):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
+
     from app.api.endpoints.runs import list_runs
     from app.models.domain import Experiment, Workspace
 
@@ -2261,33 +2292,57 @@ def test_list_runs_names_each_run_experiment_on_every_page(guarded_database):
     feed_id, strain_id = uuid4(), uuid4()
     try:
         with Session(engine) as db:
-            db.add_all([
-                Workspace(id=workspace_id, slug=str(workspace_id), name="Named runs"),
-                Workspace(id=other_workspace_id, slug=str(other_workspace_id), name="Elsewhere"),
-            ])
+            db.add_all(
+                [
+                    Workspace(id=workspace_id, slug=str(workspace_id), name="Named runs"),
+                    Workspace(
+                        id=other_workspace_id, slug=str(other_workspace_id), name="Elsewhere"
+                    ),
+                ]
+            )
             db.flush()
-            db.add_all([
-                Experiment(id=feed_id, workspace_id=workspace_id, name="Feed study"),
-                Experiment(id=strain_id, workspace_id=workspace_id, name="Strain screen"),
-                Experiment(id=uuid4(), workspace_id=other_workspace_id, name="Not listed"),
-            ])
+            db.add_all(
+                [
+                    Experiment(id=feed_id, workspace_id=workspace_id, name="Feed study"),
+                    Experiment(id=strain_id, workspace_id=workspace_id, name="Strain screen"),
+                    Experiment(id=uuid4(), workspace_id=other_workspace_id, name="Not listed"),
+                ]
+            )
             db.flush()
-            db.add_all([
-                Run(id=uuid4(), workspace_id=workspace_id, name="A feed", experiment_id=feed_id),
-                Run(id=uuid4(), workspace_id=workspace_id, name="B unassigned"),
-                Run(id=uuid4(), workspace_id=workspace_id, name="C strain",
-                    experiment_id=strain_id),
-            ])
+            db.add_all(
+                [
+                    Run(
+                        id=uuid4(), workspace_id=workspace_id, name="A feed", experiment_id=feed_id
+                    ),
+                    Run(id=uuid4(), workspace_id=workspace_id, name="B unassigned"),
+                    Run(
+                        id=uuid4(),
+                        workspace_id=workspace_id,
+                        name="C strain",
+                        experiment_id=strain_id,
+                    ),
+                ]
+            )
             db.commit()
-            pages = [list_runs(
-                request=make_mock_request(), filters=TestRunEndpointsWithMocks._no_filters(),
-                sort="name", order="asc", limit=2, offset=offset,
-                actor=_workspace_actor(workspace_id, "viewer"), db=db,
-            ) for offset in (0, 2)]
+            pages = [
+                list_runs(
+                    request=make_mock_request(),
+                    filters=TestRunEndpointsWithMocks._no_filters(),
+                    sort="name",
+                    order="asc",
+                    limit=2,
+                    offset=offset,
+                    actor=_workspace_actor(workspace_id, "viewer"),
+                    db=db,
+                )
+                for offset in (0, 2)
+            ]
             assert [page.total for page in pages] == [3, 3]
-            assert [
-                (run.name, run.experiment_name) for page in pages for run in page.runs
-            ] == [("A feed", "Feed study"), ("B unassigned", None), ("C strain", "Strain screen")]
+            assert [(run.name, run.experiment_name) for page in pages for run in page.runs] == [
+                ("A feed", "Feed study"),
+                ("B unassigned", None),
+                ("C strain", "Strain screen"),
+            ]
     finally:
         engine.dispose()
 

@@ -191,7 +191,9 @@ def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
         with Session(engine) as db:
             seed_development(db)
             metric = MeasurementType(
-                id=uuid4(), code="review_filter_metric", name="Review Filter Metric",
+                id=uuid4(),
+                code="review_filter_metric",
+                name="Review Filter Metric",
                 current_version=1,
             )
             run = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Review Run")
@@ -200,14 +202,20 @@ def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
             sources = []
             for label in ("reviewed", "sibling"):
                 uploaded = UploadedFile(
-                    id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, filename=f"{label}.csv",
-                    file_size=0, status="completed",
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    filename=f"{label}.csv",
+                    file_size=0,
+                    status="completed",
                 )
                 db.add(uploaded)
                 db.flush()
                 source = DataSource(
-                    id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=run.id,
-                    uploaded_file_id=uploaded.id, source_type="csv_upload",
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    uploaded_file_id=uploaded.id,
+                    source_type="csv_upload",
                     source_name=f"{label}.csv",
                 )
                 db.add(source)
@@ -252,9 +260,9 @@ def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
                     assert {
                         mapping["original_column"] for mapping in body["mappings"]
                     } == expected, params
-                    assert {
-                        mapping["data_source"]["id"] for mapping in body["mappings"]
-                    } == {str(reviewed_id)}, params
+                    assert {mapping["data_source"]["id"] for mapping in body["mappings"]} == {
+                        str(reviewed_id)
+                    }, params
     finally:
         engine.dispose()
 

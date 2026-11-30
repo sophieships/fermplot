@@ -5,9 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.schemas.common import ResponseModel
 from app.api.command_routes import run_platform_command
-
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
@@ -16,6 +14,7 @@ from app.db.database import get_db
 from app.models.domain import AuditAction, TargetType
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
+from app.schemas.common import ResponseModel
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 

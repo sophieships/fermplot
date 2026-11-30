@@ -1,12 +1,12 @@
 """Shared planning command setup and authored request helpers."""
 
+import json
 from datetime import datetime, timezone
 from uuid import uuid4
-import json
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-import pytest
 
 from app.api.endpoints import upload
 from app.core.rate_limit import limiter
@@ -18,9 +18,9 @@ from app.models.domain import (
     Experiment,
     ExperimentChange,
     Role,
-    WorkspaceMembership,
     Run,
     RunEvent,
+    WorkspaceMembership,
 )
 
 
@@ -174,7 +174,8 @@ def _transition(client, experiment_id, body, *, key=None, etag=None):
     if etag is None:
         etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
     return client.post(
-        f"/api/experiments/{experiment_id}/transitions", json=body,
+        f"/api/experiments/{experiment_id}/transitions",
+        json=body,
         headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag},
     )
 
@@ -191,7 +192,8 @@ def _planning_role(engine, actor, role):
 def _move_request(client, moves, *, revisions=None, key=None):
     if revisions is None:
         parents = {
-            value for item in moves
+            value
+            for item in moves
             for value in (item["experiment_id"], item["expected_home_experiment_id"])
             if value is not None
         }
@@ -201,7 +203,8 @@ def _move_request(client, moves, *, revisions=None, key=None):
         }
     body = {"reason": "Correct study membership", "moves": moves, "expected_revisions": revisions}
     response = client.post(
-        "/api/experiments/move-runs", json=body,
+        "/api/experiments/move-runs",
+        json=body,
         headers={"Idempotency-Key": key or str(uuid4())},
     )
     return response, body
@@ -210,19 +213,27 @@ def _move_request(client, moves, *, revisions=None, key=None):
 def _duplicate_command(client, source, body, *, key=None, etag=None):
     if etag is None:
         etag = client.get(f"/api/experiments/{source}").headers["ETag"]
-    return client.post(f"/api/experiments/{source}/duplicate", json=body,
-                       headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag})
+    return client.post(
+        f"/api/experiments/{source}/duplicate",
+        json=body,
+        headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag},
+    )
 
 
-def _destination_upload(client, experiment_id, unit_id, *, key=None, etag=None, content=None, **data):
+def _destination_upload(
+    client, experiment_id, unit_id, *, key=None, etag=None, content=None, **data
+):
 
     if etag is None:
         etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
     return client.post(
         "/api/upload",
         headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag},
-        data={"destination": json.dumps({"experiment_id": experiment_id, "unit_id": unit_id}),
-              "timezone": "UTC", **data},
+        data={
+            "destination": json.dumps({"experiment_id": experiment_id, "unit_id": unit_id}),
+            "timezone": "UTC",
+            **data,
+        },
         files={"file": ("planned.csv", content or b"Time (h),OD 600\n0,0.1\n1,0.2\n", "text/csv")},
     )
 

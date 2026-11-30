@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from tests.ops_host_fixtures import (
+    SLOT_SCRIPT,
     calls,
     image_tag,
     registry_digest,
     run_script,
     set_revisions,
     slot,
-    SLOT_SCRIPT,
     stub_host,
     stub_slot,
 )

@@ -46,7 +46,10 @@ def test_downgrade_rebuilds_a_verifiable_chain_and_the_upgrade_keeps_every_row(
         assert head == connection.execute(text("SELECT max(id) FROM audit_logs")).scalar_one()
     chained = _audit_rows(migrated_engine)
     assert [row.target_id for row in chained] == [
-        "before-0", "before-1", "before-2", "while-chained",
+        "before-0",
+        "before-1",
+        "before-2",
+        "while-chained",
     ]
 
     upgraded = _alembic(guarded_database, "upgrade", "head")

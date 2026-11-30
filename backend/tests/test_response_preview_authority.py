@@ -18,7 +18,6 @@ from app.models.domain import (
     UserSession,
 )
 from app.schemas.auth import Principal
-
 from tests.factories.users import revoke_family
 from tests.preview_fixtures import (
     _consume_on_first_poll,
@@ -26,6 +25,8 @@ from tests.preview_fixtures import (
     _post,
     _rows,
     _set_membership,
+)
+from tests.preview_fixtures import (
     previewable as previewable,
 )
 from tests.response_fixtures import responses as responses
@@ -93,18 +94,22 @@ def test_release_withholds_output_when_the_session_signs_out_after_the_child_pre
         db.commit()
 
     def session_principal(actor: Principal = Depends(_admitted)) -> Principal:
-        return actor.model_copy(update={
-            "credential_type": "session",
-            "session_id": session_id,
-            "credential_expires_at": utc_now() + timedelta(hours=1),
-        })
+        return actor.model_copy(
+            update={
+                "credential_type": "session",
+                "session_id": session_id,
+                "credential_expires_at": utc_now() + timedelta(hours=1),
+            }
+        )
 
     def sign_out():
         with Session(previewable.engine) as db:
             revoke_family(db, session_id)
             db.commit()
 
-    api_client(overrides={require_workspace_scientist: session_principal}, client=previewable.client)
+    api_client(
+        overrides={require_workspace_scientist: session_principal}, client=previewable.client
+    )
     _consume_on_first_poll(monkeypatch, previewable, tmp_path, then=sign_out)
     response = _post(previewable)
 

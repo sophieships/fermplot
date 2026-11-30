@@ -18,73 +18,77 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.types import ASGIApp
 
+from app.api.command_routes import declare_idempotency_keys, declare_shared_refusals
 from app.api.endpoints import (
     access_requests,
     activity,
-    api_tokens,
     analysis,
+    api_tokens,
     artifact_requests,
     artifact_templates,
     artifacts,
-    boards,
-    browser_errors,
-    report_publications,
     audit,
     auth,
     auth_recovery,
-    curation,
+    boards,
+    browser_errors,
     capabilities,
     catalogue_status,
     channel_rules,
     clock_alignment,
+    curation,
     data,
     docs,
-    experiments,
     experiment_design,
     experiment_duplicate,
     experiment_export,
+    experiment_lifecycle,
     experiment_membership,
     experiment_moves,
-    experiment_lifecycle,
-    experiment_responses,
-    experiment_response_history,
     experiment_references,
+    experiment_response_history,
+    experiment_responses,
+    experiments,
     growth_suggestion,
-    response_input_discovery,
-    response_preview,
     ingestion,
     metric_mappings,
     metric_reads,
     metrics,
     organisms,
     profile_library,
+    report_publications,
+    response_input_discovery,
+    response_preview,
     runs,
-    scientific_queries,
     samples,
+    scientific_queries,
     settings,
-    species,
-    source_file_preview,
     source_file_batches,
+    source_file_preview,
     source_file_split,
     source_files,
     source_profiles,
+    species,
     units,
     upload,
     users,
 )
-from app.api.command_routes import declare_idempotency_keys, declare_shared_refusals
 from app.api.nul_characters import refuse_nul_characters
 from app.api.refusals import (
-    BODY_PARSE_ERROR, UNPROCESSABLE, declare_bodies, refusal_handler, refusal_response,
+    BODY_PARSE_ERROR,
+    UNPROCESSABLE,
+    declare_bodies,
+    refusal_handler,
+    refusal_response,
 )
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import get_auth_mode
 from app.core.capabilities import configured_capabilities
 from app.core.delegated_policy import enforce_delegated_policy
-from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
-from app.core.origins import allowed_origins
 from app.core.mail import email_backend
+from app.core.origins import allowed_origins
 from app.core.passwords import warm_password_hasher
+from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
@@ -102,6 +106,7 @@ from app.middleware import (
 
 logger = logging.getLogger(__name__)
 install_access_log_redaction()
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -135,7 +140,8 @@ app = _AuditedAPI(
     # scope="function": the guard's exit re-reads the credential and may refuse, and only
     # a function-scoped generator exits before FastAPI sends the response it would refuse.
     dependencies=[
-        Depends(enforce_delegated_policy, scope="function"), Depends(refuse_nul_characters),
+        Depends(enforce_delegated_policy, scope="function"),
+        Depends(refuse_nul_characters),
     ],
     responses=UNPROCESSABLE,
 )
@@ -237,9 +243,7 @@ def _redacted_input(value: object, *, whole_body: bool) -> object:
         return repr(value)
     if isinstance(value, dict):
         return {
-            key: (
-                REDACTED if _is_secret_field(key) else _redacted_input(item, whole_body=False)
-            )
+            key: (REDACTED if _is_secret_field(key) else _redacted_input(item, whole_body=False))
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
@@ -308,7 +312,11 @@ else:
     }
 
 cors_config["expose_headers"] = [
-    "ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"
+    "ETag",
+    RECEIPT_ID_HEADER,
+    REPLAYED_HEADER,
+    "Location",
+    "Retry-After",
 ]
 app.add_middleware(CORSMiddleware, **cors_config)
 

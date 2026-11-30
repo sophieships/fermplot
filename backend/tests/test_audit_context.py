@@ -67,9 +67,13 @@ def test_system_context_uses_system_actor():
     assert ctx.request_id is None
 
 
-def test_worker_audit_row_matches_http_business_payload_except_context_metadata(curation_request, principal_factory):
+def test_worker_audit_row_matches_http_business_payload_except_context_metadata(
+    curation_request, principal_factory
+):
     target_id = str(uuid4())
-    http_ctx = AuditContext.from_request(curation_request, principal_factory(display_name="same-actor"))
+    http_ctx = AuditContext.from_request(
+        curation_request, principal_factory(display_name="same-actor")
+    )
     worker_ctx = AuditContext.from_worker("same-actor", job_id=uuid4())
 
     http_db = FakeAuditDb()

@@ -53,6 +53,7 @@ class ResponseModel(BaseModel):
 
 def allow_omitted_response_fields(*fields: str) -> Callable[[dict[str, Any]], None]:
     """Keep fields omitted by a wrap serializer optional in the schema."""
+
     def update_schema(schema: dict[str, Any]) -> None:
         if "required" in schema:
             schema["required"] = [name for name in schema["required"] if name not in fields]

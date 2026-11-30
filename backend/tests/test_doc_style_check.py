@@ -9,7 +9,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "check_doc_style.py"
-SPEC = importlib.util.spec_from_file_location("test_changed_doc_style", REPO_ROOT / "scripts" / "test_changed.py")
+SPEC = importlib.util.spec_from_file_location(
+    "test_changed_doc_style", REPO_ROOT / "scripts" / "test_changed.py"
+)
 assert SPEC is not None and SPEC.loader is not None
 test_changed = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = test_changed
@@ -47,7 +49,9 @@ def _check(tmp_path: Path, name: str, text: str) -> subprocess.CompletedProcess[
     path.write_text(text)
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--root", str(tmp_path), str(path)],
-        capture_output=True, check=False, text=True,
+        capture_output=True,
+        check=False,
+        text=True,
     )
 
 
@@ -76,14 +80,19 @@ def test_a_document_in_plain_sentences_passes(tmp_path: Path) -> None:
     ],
 )
 def test_each_kind_of_fault_fails_with_its_line(tmp_path: Path, sentence: str, fault: str) -> None:
-    result = _check(tmp_path, "0042-one-vessel.md", ADR.replace("Two vessels shared one run.", sentence))
+    result = _check(
+        tmp_path, "0042-one-vessel.md", ADR.replace("Two vessels shared one run.", sentence)
+    )
 
     assert result.returncode == 1
     assert fault in result.stdout
 
 
 def test_a_code_name_and_an_avoid_line_are_not_prose(tmp_path: Path) -> None:
-    text = ADR.replace("Two vessels shared one run.", "The column `audit_ledger_is_stamped` holds it.\n_Avoid_: ledger")
+    text = ADR.replace(
+        "Two vessels shared one run.",
+        "The column `audit_ledger_is_stamped` holds it.\n_Avoid_: ledger",
+    )
 
     assert _check(tmp_path, "0042-one-vessel.md", text).returncode == 0
 
@@ -136,11 +145,16 @@ def test_an_empty_adr_reports_a_missing_title(tmp_path: Path) -> None:
     result = _check(tmp_path, "0042-one-vessel.md", "")
 
     assert result.returncode == 1
-    assert "docs/adr/0042-one-vessel.md:1: title is not '# ADR-NNNN: <the decision as one sentence>'" in result.stdout
+    assert (
+        "docs/adr/0042-one-vessel.md:1: title is not '# ADR-NNNN: <the decision as one sentence>'"
+        in result.stdout
+    )
 
 
 def test_a_dated_heading_fails(tmp_path: Path) -> None:
-    result = _check(tmp_path, "0042-one-vessel.md", ADR.replace("## Problem", "## Problem (2026-08-29)"))
+    result = _check(
+        tmp_path, "0042-one-vessel.md", ADR.replace("## Problem", "## Problem (2026-08-29)")
+    )
 
     assert result.returncode == 1
     assert "docs/adr/0042-one-vessel.md:3: heading holds a date or says amendment" in result.stdout
@@ -162,7 +176,11 @@ def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
             return 0
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--root", str(tmp_path)],
-            cwd=cwd, env=env, capture_output=True, check=False, text=True,
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            check=False,
+            text=True,
         )
         print(result.stdout, end="")
         return result.returncode

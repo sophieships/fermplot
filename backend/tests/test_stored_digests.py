@@ -13,11 +13,11 @@ from pydantic import BaseModel
 
 from app.core.ambr.options import channel_token, manifest_digest
 from app.core.source_interpretation import SourceInterpretation
-from app.db.study_api import Journal
 from app.db.corpus.fingerprint import entry_fingerprint
 from app.db.corpus.loader import _source_identity, _validate_manifest_identity
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.workspace_lock import workspace_lock_key
+from app.db.study_api import Journal
 from app.mcp.journal import command_identity
 from app.models.domain import MeasurementType, Unit
 from app.schemas.retained_inputs import (
@@ -39,7 +39,10 @@ from app.services.response_jobs import job_request_hash
 from app.services.retained_backup import CopiedFile, file_sha256, write_file_inventory
 from app.services.retained_execution import _ChunkWriter, _root_digest
 from app.services.retained_storage_operations import document_digest
-from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
+from app.services.scientific_catalog import (
+    scientific_catalog_fingerprint,
+    unit_evidence_fingerprints,
+)
 from app.services.scientific_methods import version_digest
 from app.services.scientific_readiness import readiness_digest
 from app.services.starter_templates import StarterTemplate, TemplateItem, TemplateSlot
@@ -50,7 +53,10 @@ IDENTITY = UUID("3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51")
 WHEN = datetime(2026, 10, 22, 9, 30, tzinfo=UTC)
 PREVIEW_MANIFEST = (
     Path(__file__).resolve().parents[1]
-    / "sample-data" / "v3" / "company_history_preview" / "manifest.jsonl"
+    / "sample-data"
+    / "v3"
+    / "company_history_preview"
+    / "manifest.jsonl"
 )
 
 
@@ -75,12 +81,14 @@ def test_a_response_spec_digest_is_unchanged():
 
 def test_a_response_job_request_hash_is_unchanged():
     digest = job_request_hash(
-        run_id=IDENTITY, spec_version_id=IDENTITY, spec_digest="spec", method="method",
-        implementation_digest="implementation", plan_digest="plan",
+        run_id=IDENTITY,
+        spec_version_id=IDENTITY,
+        spec_digest="spec",
+        method="method",
+        implementation_digest="implementation",
+        plan_digest="plan",
     )
-    assert digest == (
-        "43bd772647ea1d8395f733ff7da28d34af2e01ff31d5d3dff7888746e5290d64"
-    )
+    assert digest == ("43bd772647ea1d8395f733ff7da28d34af2e01ff31d5d3dff7888746e5290d64")
 
 
 def test_a_readiness_digest_is_unchanged():
@@ -175,15 +183,31 @@ class _Snapshot:
 
 def _observation():
     return RetainedObservation(
-        assay_result_id=IDENTITY, acquisition_id=None, origin=None,
-        reported_value=RetainedNumber.encode(-0.0), normalized_value=RetainedNumber.encode(1e20),
-        canonical_value=RetainedNumber.encode(math.nan), output_value=RetainedNumber.encode(None),
-        native_time_hours=RetainedNumber.encode(0.1), evaluation_time_hours=RetainedNumber.encode(2.5),
-        timestamp_utc=WHEN, quality="good", nonnumeric_kind=None, value_text="µ", exclusion=None,
-        metric_mapping_id=None, sample_id=None,
-        assay_method=None, ingestion_job_id=None, data_source_id=None, metric_version=2,
-        source_unit_id=None, canonical_unit_id=None, unit_resolution="direct",
-        unit_evidence={"µ": [1, 2.5, None]}, unit_review=None,
+        assay_result_id=IDENTITY,
+        acquisition_id=None,
+        origin=None,
+        reported_value=RetainedNumber.encode(-0.0),
+        normalized_value=RetainedNumber.encode(1e20),
+        canonical_value=RetainedNumber.encode(math.nan),
+        output_value=RetainedNumber.encode(None),
+        native_time_hours=RetainedNumber.encode(0.1),
+        evaluation_time_hours=RetainedNumber.encode(2.5),
+        timestamp_utc=WHEN,
+        quality="good",
+        nonnumeric_kind=None,
+        value_text="µ",
+        exclusion=None,
+        metric_mapping_id=None,
+        sample_id=None,
+        assay_method=None,
+        ingestion_job_id=None,
+        data_source_id=None,
+        metric_version=2,
+        source_unit_id=None,
+        canonical_unit_id=None,
+        unit_resolution="direct",
+        unit_evidence={"µ": [1, 2.5, None]},
+        unit_review=None,
     )
 
 
@@ -223,13 +247,23 @@ def test_a_stored_retained_provenance_line_is_unchanged():
 
 def test_a_retained_root_digest_is_unchanged():
     chunk = RetainedChunkReference(
-        ordinal=0, blob_id=IDENTITY, storage_key="chunks/µ", sha256="a" * 64,
-        byte_length=10, record_count=1, kind="observations",
+        ordinal=0,
+        blob_id=IDENTITY,
+        storage_key="chunks/µ",
+        sha256="a" * 64,
+        byte_length=10,
+        record_count=1,
+        kind="observations",
     )
     source = RetainedSourceReference(
-        data_source_id=IDENTITY, uploaded_file_id=IDENTITY, role="original_upload",
-        original_storage_key="uploads/µ.csv", storage_key="sources/µ.csv", sha256="b" * 64,
-        byte_length=0, provenance_chunk_ordinal=0,
+        data_source_id=IDENTITY,
+        uploaded_file_id=IDENTITY,
+        role="original_upload",
+        original_storage_key="uploads/µ.csv",
+        storage_key="sources/µ.csv",
+        sha256="b" * 64,
+        byte_length=0,
+        provenance_chunk_ordinal=0,
     )
     context = _Document(name="µ", value=1e20, nested={"b": -0.0, "a": None})
     assert _root_digest(context, [chunk], [source]) == (
@@ -248,16 +282,20 @@ def test_an_experiment_change_digest_is_unchanged(monkeypatch):
         raise _Staged
 
     monkeypatch.setattr(experiments, "stage_required_audit", capture)
-    context = SimpleNamespace(request=SimpleNamespace(operation="update"), audit=None, workspace_id=IDENTITY)
+    context = SimpleNamespace(
+        request=SimpleNamespace(operation="update"), audit=None, workspace_id=IDENTITY
+    )
     experiment = SimpleNamespace(id=IDENTITY, record_revision=3, context_revision=2)
     with pytest.raises(_Staged):
         experiments.record_experiment_change(
-            None, context, experiment, {"µ": Decimal("1.20")}, {"when": WHEN, "v": [-0.0, 1e20]},
+            None,
+            context,
+            experiment,
+            {"µ": Decimal("1.20")},
+            {"when": WHEN, "v": [-0.0, 1e20]},
             reason="µ",
         )
-    assert staged["digest"] == (
-        "3b414b92dd30e66fb6e2bfa7f240cb92f4378cdbbe489bfec7c2091bf632104b"
-    )
+    assert staged["digest"] == ("3b414b92dd30e66fb6e2bfa7f240cb92f4378cdbbe489bfec7c2091bf632104b")
 
 
 def test_the_scientific_catalogue_fingerprint_is_unchanged():
@@ -274,28 +312,64 @@ def test_unit_evidence_fingerprints_are_unchanged():
     root = UUID("00000000-0000-4000-8000-000000000001")
     derived = UUID("00000000-0000-4000-8000-000000000002")
     snapshot = _Snapshot(
-        [{"id": 7, "code": "glucose", "default_unit_id": derived, "data_type": "numeric",
-          "method": None, "basis": "µ", "wavelength": None,
-          "assay_type": None}],
-        [{"id": root, "symbol": "g/L", "unit_type": "concentration",
-          "conversion_factor_numerator": 1, "conversion_factor_denominator": 1,
-          "conversion_offset_numerator": 0, "conversion_offset_denominator": 1, "base_unit_id": None},
-         {"id": derived, "symbol": "mg/L", "unit_type": "concentration",
-          "conversion_factor_numerator": 1, "conversion_factor_denominator": 1000,
-          "conversion_offset_numerator": 0, "conversion_offset_denominator": 1, "base_unit_id": root}],
+        [
+            {
+                "id": 7,
+                "code": "glucose",
+                "default_unit_id": derived,
+                "data_type": "numeric",
+                "method": None,
+                "basis": "µ",
+                "wavelength": None,
+                "assay_type": None,
+            }
+        ],
+        [
+            {
+                "id": root,
+                "symbol": "g/L",
+                "unit_type": "concentration",
+                "conversion_factor_numerator": 1,
+                "conversion_factor_denominator": 1,
+                "conversion_offset_numerator": 0,
+                "conversion_offset_denominator": 1,
+                "base_unit_id": None,
+            },
+            {
+                "id": derived,
+                "symbol": "mg/L",
+                "unit_type": "concentration",
+                "conversion_factor_numerator": 1,
+                "conversion_factor_denominator": 1000,
+                "conversion_offset_numerator": 0,
+                "conversion_offset_denominator": 1,
+                "base_unit_id": root,
+            },
+        ],
         [],
     )
-    assert unit_evidence_fingerprints(snapshot) == {"7": "3f95f0469148f79b9bc5a0fd9172a333ed12976123e4f5c0905d18bb826c77b2"}
+    assert unit_evidence_fingerprints(snapshot) == {
+        "7": "3f95f0469148f79b9bc5a0fd9172a333ed12976123e4f5c0905d18bb826c77b2"
+    }
 
 
 def test_a_series_id_is_unchanged():
     descriptor = SeriesDescriptor(
         acquisition=AcquisitionRead(
-            id=IDENTITY, run_id=IDENTITY, source_kind="timeseries", identity_status="recorded",
-            native_origin={"schema_version": 1, "kind": "absolute_utc"}, instrument_label="µ",
+            id=IDENTITY,
+            run_id=IDENTITY,
+            source_kind="timeseries",
+            identity_status="recorded",
+            native_origin={"schema_version": 1, "kind": "absolute_utc"},
+            instrument_label="µ",
         ),
-        metric_id=IDENTITY, metric_version=2, unit_id=None, unit_symbol="µg/L", method=None,
-        basis=None, catalog_fingerprint="c" * 64,
+        metric_id=IDENTITY,
+        metric_version=2,
+        unit_id=None,
+        unit_symbol="µg/L",
+        method=None,
+        basis=None,
+        catalog_fingerprint="c" * 64,
         view=SeriesView(frame="run_relative", run_origin_ts_utc=WHEN, run_origin_kind="declared"),
     )
     assert descriptor.series_id() == (
@@ -318,14 +392,22 @@ def test_a_corpus_source_identity_marker_is_unchanged():
 
 def test_retained_backup_inventory_framing_is_unchanged(tmp_path):
     copied = [
-        CopiedFile(key="uploads/µ.csv", role="original_upload", sha256="a" * 64, bytes=12,
-                   expected_sha256=None),
-        CopiedFile(key="chunks/0", role="chunk", sha256="b" * 64, bytes=3,
-                   expected_sha256="b" * 64),
+        CopiedFile(
+            key="uploads/µ.csv",
+            role="original_upload",
+            sha256="a" * 64,
+            bytes=12,
+            expected_sha256=None,
+        ),
+        CopiedFile(
+            key="chunks/0", role="chunk", sha256="b" * 64, bytes=3, expected_sha256="b" * 64
+        ),
     ]
     inventory = tmp_path / "inventory.jsonl"
     assert write_file_inventory(copied, inventory, checkpoint=lambda: None) == (
-        "53b5faaa1cc3ab101f108fe05adf931d4f33f49dec55bc627cfcccb705d01964", 2, 15
+        "53b5faaa1cc3ab101f108fe05adf931d4f33f49dec55bc627cfcccb705d01964",
+        2,
+        15,
     )
     assert inventory.read_bytes() == (
         b'{"bytes":12,"expected_sha256":null,"key":"uploads/\\u00b5.csv",'
@@ -334,17 +416,26 @@ def test_retained_backup_inventory_framing_is_unchanged(tmp_path):
         b'"sha256":"' + b"b" * 64 + b'"}\n'
     )
     assert file_sha256(inventory) == (
-        "53b5faaa1cc3ab101f108fe05adf931d4f33f49dec55bc627cfcccb705d01964", 369
+        "53b5faaa1cc3ab101f108fe05adf931d4f33f49dec55bc627cfcccb705d01964",
+        369,
     )
 
 
 def test_a_treatment_identity_is_unchanged():
     assignment = SimpleNamespace(
-        kind="factor", factor_id=IDENTITY, factor_version_id=IDENTITY, value_numeric="1.20",
-        value_categorical="µ", unit_id=None, dimensionless=True,
+        kind="factor",
+        factor_id=IDENTITY,
+        factor_version_id=IDENTITY,
+        value_numeric="1.20",
+        value_categorical="µ",
+        unit_id=None,
+        dimensionless=True,
     )
     unit = SimpleNamespace(
-        conditions=[assignment], sample_role="test", design_role="treatment", block_label="B1",
+        conditions=[assignment],
+        sample_role="test",
+        design_role="treatment",
+        block_label="B1",
         replicate_group="R1",
     )
     row = SimpleNamespace(id=IDENTITY, unit=unit, membership="member")
@@ -358,21 +449,32 @@ def test_a_treatment_identity_is_unchanged():
 
 def test_a_starter_template_hash_is_unchanged():
     template = StarterTemplate(
-        key="µ-template", version=2, title="µ", description="ignored", mode="study",
+        key="µ-template",
+        version=2,
+        title="µ",
+        description="ignored",
+        mode="study",
         slots=(TemplateSlot(name="runs", slot_type="run_ids", minimum=1, maximum=4),),
-        items=(TemplateItem(item_key="a", kind="kpi", title="µ", spec={"z": -0.0, "a": 1e20},
-                            cites=("b",)),),
+        items=(
+            TemplateItem(
+                item_key="a", kind="kpi", title="µ", spec={"z": -0.0, "a": 1e20}, cites=("b",)
+            ),
+        ),
     )
-    assert template.hash == (
-        "c87ae6300a35d5476ca03e82caf2751f37ee0275976d7cbcf96c1c4117e15d6b"
-    )
+    assert template.hash == ("c87ae6300a35d5476ca03e82caf2751f37ee0275976d7cbcf96c1c4117e15d6b")
 
 
 def test_a_catalogue_snapshot_digest_is_unchanged():
-    metric = MeasurementType(id=IDENTITY, code="µ", name="Glucose", wavelength=Decimal("180.16"),
-                             created_at=WHEN)
-    unit = Unit(id=UUID("00000000-0000-4000-8000-000000000001"), symbol="°C", name="Celsius",
-                conversion_factor_numerator=1, conversion_factor_denominator=1)
+    metric = MeasurementType(
+        id=IDENTITY, code="µ", name="Glucose", wavelength=Decimal("180.16"), created_at=WHEN
+    )
+    unit = Unit(
+        id=UUID("00000000-0000-4000-8000-000000000001"),
+        symbol="°C",
+        name="Celsius",
+        conversion_factor_numerator=1,
+        conversion_factor_denominator=1,
+    )
     assert catalogue_snapshot([metric], [unit], [])["catalogue_digest"] == (
         "648d4f2c6a8e06e11024729e8ae0cc7c182b1c880653696b12035e95f988404a"
     )
@@ -383,10 +485,11 @@ def test_an_alpha_study_journal_keeps_its_idempotency_keys(tmp_path):
     api = SimpleNamespace(request=lambda method, path, body, headers: sent.append(headers) or {})
     journal = Journal(tmp_path / "journal.json", {"workspace_id": str(IDENTITY), "µ": [1e20]})
     journal.command(api, "µ:create", "POST", "/api/experiments", {"name": "µ"})
-    assert sent == [{
-        "Idempotency-Key":
-            "alpha-study-de02ea88641fdff500209e62d1ff403be02f14401336959c8286de16e563cc6a"
-    }]
+    assert sent == [
+        {
+            "Idempotency-Key": "alpha-study-de02ea88641fdff500209e62d1ff403be02f14401336959c8286de16e563cc6a"
+        }
+    ]
 
 
 def test_the_checked_in_corpus_manifest_verifies_its_corpus_fingerprint():

@@ -9,6 +9,8 @@ from tests.response_fixtures import (
     _activate_plan,
     _recompute,
     _titer_selection,
+)
+from tests.response_fixtures import (
     responses as responses,
 )
 
@@ -21,15 +23,20 @@ def _state(engine):
     with engine.connect() as connection:
         return (
             connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one(),
-            connection.execute(text(
-                "SELECT admission_kind, job_count FROM response_job_batches ORDER BY created_at"
-            )).all(),
+            connection.execute(
+                text(
+                    "SELECT admission_kind, job_count FROM response_job_batches ORDER BY created_at"
+                )
+            ).all(),
         )
 
 
 @pytest.mark.parametrize("skipped", [False, True])
 def test_downgrade_refuses_only_while_a_recompute_batch_skipped_a_pair(
-    responses, guarded_database, migrated_engine, skipped,
+    responses,
+    guarded_database,
+    migrated_engine,
+    skipped,
 ):
     client, engine, _, catalogue = responses
     _activate_plan(engine, catalogue)

@@ -44,9 +44,11 @@ from app.services.staged_source_files import visible_staged_file
 
 TOO_LARGE_CODE = "source_file_preview_too_large"
 
-router = APIRouter(route_class=no_store_route(
-    "invalid_source_file_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
-))
+router = APIRouter(
+    route_class=no_store_route(
+        "invalid_source_file_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
+    )
+)
 
 _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")

@@ -1,9 +1,8 @@
 """Literal CSV and manual fixtures for contracts the company corpus cannot express."""
 
-from uuid import UUID, uuid4
-from datetime import timedelta
 import json
-from tests.scientific_regression.profile import FIXTURES
+from datetime import timedelta
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
@@ -11,14 +10,15 @@ from app.models.domain import (
     AssayResult,
     Measurement,
     MeasurementNormalized,
-    RunEvent,
     ProcessPhase,
+    RunEvent,
     Unit,
 )
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
+from tests.scientific_regression.profile import FIXTURES
 
 ABSENT_RUN = UUID("10000000-0000-4000-8000-000000000001")
 ABSENT_ACQUISITION = UUID("10000000-0000-4000-8000-000000000002")

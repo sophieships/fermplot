@@ -8,8 +8,14 @@ import pytest
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.prepared_study import (
-    PreparedCell, PreparedCondition, PreparedResponse, PreparedRun, PreparedSelection,
-    PreparedStudy, PreparedTotals, PreparedUnit,
+    PreparedCell,
+    PreparedCondition,
+    PreparedResponse,
+    PreparedRun,
+    PreparedSelection,
+    PreparedStudy,
+    PreparedTotals,
+    PreparedUnit,
 )
 from app.schemas.retained_inputs import RetainedAccounting, RetainedScalarResult
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, Outcome, ReasonCode
@@ -18,8 +24,14 @@ from app.services.study_effects import Scale
 
 def _response(label="Titer"):
     return PreparedResponse(
-        id=uuid4(), label=label, position=1, objective=ResponseObjective.MAXIMIZE,
-        target_value=None, range_low=None, range_high=None, is_primary=True,
+        id=uuid4(),
+        label=label,
+        position=1,
+        objective=ResponseObjective.MAXIMIZE,
+        target_value=None,
+        range_low=None,
+        range_high=None,
+        is_primary=True,
         spec_version_id=uuid4(),
     )
 
@@ -28,17 +40,27 @@ def _cell(response_id, run_id, value, freshness):
     if freshness == "uncomputed":
         return PreparedCell(response_id=response_id, freshness=freshness)
     scalar = RetainedScalarResult(
-        run_id=run_id, method="last:v1",
+        run_id=run_id,
+        method="last:v1",
         outcome=Outcome.MISSING if value is None else Outcome.VALUE,
         accounting=RetainedAccounting(
-            quality_excluded=0, missing_value=0, untimed=0, outside_window=0,
-            non_finite=0, included=int(value is not None),
+            quality_excluded=0,
+            missing_value=0,
+            untimed=0,
+            outside_window=0,
+            non_finite=0,
+            included=int(value is not None),
         ),
-        value=value, reason=ReasonCode.ACQUISITION_NONE_ELIGIBLE if value is None else None,
-        origin_ids=(), evaluator_version=1, implementation_digest=IMPLEMENTATION_DIGEST,
+        value=value,
+        reason=ReasonCode.ACQUISITION_NONE_ELIGIBLE if value is None else None,
+        origin_ids=(),
+        evaluator_version=1,
+        implementation_digest=IMPLEMENTATION_DIGEST,
     )
     return PreparedCell(
-        response_id=response_id, analysis_result_id=uuid4(), freshness=freshness,
+        response_id=response_id,
+        analysis_result_id=uuid4(),
+        freshness=freshness,
         scalar=scalar,
     )
 
@@ -49,45 +71,95 @@ def _condition(factor_id, value, kind):
     except InvalidOperation:
         numeric = False
     return PreparedCondition(
-        id=uuid4(), factor_id=factor_id, factor_version_id=uuid4(), factor_name="authored",
-        kind=kind, value_numeric=value if numeric else None,
-        value_categorical=None if numeric else value, unit_id=None, dimensionless=True,
-        provenance=None, reason=None,
+        id=uuid4(),
+        factor_id=factor_id,
+        factor_version_id=uuid4(),
+        factor_name="authored",
+        kind=kind,
+        value_numeric=value if numeric else None,
+        value_categorical=None if numeric else value,
+        unit_id=None,
+        dimensionless=True,
+        provenance=None,
+        reason=None,
     )
 
 
-def _run(values, levels=None, *, freshness="current", recorded=None, membership="home",
-         archived=False, planned=True, **declarations):
+def _run(
+    values,
+    levels=None,
+    *,
+    freshness="current",
+    recorded=None,
+    membership="home",
+    archived=False,
+    planned=True,
+    **declarations,
+):
     run_id = uuid4()
     unit = None
     if planned:
-        conditions = [_condition(factor, value, "planned") for factor, value in (levels or {}).items()]
-        conditions += [_condition(factor, value, "recorded") for factor, value in (recorded or {}).items()]
-        unit = PreparedUnit(**{
-            "id": uuid4(), "label": None, "position": 1, "placement": None,
-            "sample_role": "treatment", "design_role": "factorial", "block_label": "1",
-            "replicate_group": None, "replicate_kind": "independent",
-            "conditions": conditions, **declarations,
-        })
+        conditions = [
+            _condition(factor, value, "planned") for factor, value in (levels or {}).items()
+        ]
+        conditions += [
+            _condition(factor, value, "recorded") for factor, value in (recorded or {}).items()
+        ]
+        unit = PreparedUnit(
+            **{
+                "id": uuid4(),
+                "label": None,
+                "position": 1,
+                "placement": None,
+                "sample_role": "treatment",
+                "design_role": "factorial",
+                "block_label": "1",
+                "replicate_group": None,
+                "replicate_kind": "independent",
+                "conditions": conditions,
+                **declarations,
+            }
+        )
     return PreparedRun(
-        id=run_id, name="Run", data_revision="1", archived=archived, membership=membership,
-        reference_label=None, reference_removed_at=None, unit=unit,
-        cells=[_cell(response_id, run_id, value, freshness) for response_id, value in values.items()],
+        id=run_id,
+        name="Run",
+        data_revision="1",
+        archived=archived,
+        membership=membership,
+        reference_label=None,
+        reference_removed_at=None,
+        unit=unit,
+        cells=[
+            _cell(response_id, run_id, value, freshness) for response_id, value in values.items()
+        ],
     )
 
 
 def _study(responses, runs, **changes):
     references = sum(row.membership == "reference" for row in runs)
     return PreparedStudy(
-        experiment_id=uuid4(), experiment_name="Study", record_revision="3",
-        context_revision="2", catalogue_epoch="1", active_plan_id=None,
-        active_plan_digest=None, selection=PreparedSelection(),
-        resolved_run_ids=[row.id for row in runs], cohort_complete=True, over_capacity=False,
+        experiment_id=uuid4(),
+        experiment_name="Study",
+        record_revision="3",
+        context_revision="2",
+        catalogue_epoch="1",
+        active_plan_id=None,
+        active_plan_digest=None,
+        selection=PreparedSelection(),
+        resolved_run_ids=[row.id for row in runs],
+        cohort_complete=True,
+        over_capacity=False,
         totals=PreparedTotals(
-            home_runs=len(runs) - references, references=references, runs=len(runs),
-            active_responses=len(responses), unexecuted_units=0, groups=[],
+            home_runs=len(runs) - references,
+            references=references,
+            runs=len(runs),
+            active_responses=len(responses),
+            unexecuted_units=0,
+            groups=[],
         ),
-        responses=responses, specs=[], rows=runs,
+        responses=responses,
+        specs=[],
+        rows=runs,
     ).model_copy(update=changes)
 
 

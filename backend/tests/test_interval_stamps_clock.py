@@ -12,6 +12,8 @@ from tests.planning_fixtures import (
     _execution_rows,
     _move_request,
     _unassign_command,
+)
+from tests.planning_fixtures import (
     planning as planning,
 )
 from tests.response_fixtures import (
@@ -39,9 +41,12 @@ def _lagging(monkeypatch, engine):
 
 def _closed_interval(engine, run):
     with Session(engine) as db:
-        return db.query(ExperimentUnitBinding).filter_by(run_id=run).filter(
-            ExperimentUnitBinding.unbound_at.is_not(None)
-        ).one()
+        return (
+            db.query(ExperimentUnitBinding)
+            .filter_by(run_id=run)
+            .filter(ExperimentUnitBinding.unbound_at.is_not(None))
+            .one()
+        )
 
 
 def test_an_unassign_on_a_lagging_host_closes_the_interval_on_the_database_clock(
@@ -75,10 +80,18 @@ def test_a_move_on_a_lagging_host_stamps_both_intervals_and_the_reference_on_the
     assert reference.status_code == 200, reference.text
     before = _lagging(monkeypatch, engine)
 
-    moved, _ = _move_request(client, [{
-        "run_id": run, "expected_home_experiment_id": source, "experiment_id": destination,
-        "unit": {"sample_role": "blank"}, "acknowledge_reference_removal": True,
-    }])
+    moved, _ = _move_request(
+        client,
+        [
+            {
+                "run_id": run,
+                "expected_home_experiment_id": source,
+                "experiment_id": destination,
+                "unit": {"sample_role": "blank"},
+                "acknowledge_reference_removal": True,
+            }
+        ],
+    )
 
     assert moved.status_code == 200, moved.text
     after = database_clock(engine)
@@ -99,11 +112,14 @@ def test_a_reference_removed_on_a_lagging_host_is_stamped_on_the_database_clock(
     path = f"/api/experiments/{parent}/reference-runs"
 
     def etag():
-        return {"Idempotency-Key": str(uuid4()),
-                "If-Match": client.get(f"/api/experiments/{parent}").headers["ETag"]}
+        return {
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": client.get(f"/api/experiments/{parent}").headers["ETag"],
+        }
 
-    added = client.post(path, json={"run_id": run, "label": "Benchmark", "position": 1},
-                        headers=etag())
+    added = client.post(
+        path, json={"run_id": run, "label": "Benchmark", "position": 1}, headers=etag()
+    )
     assert added.status_code == 200, added.text
     before = _lagging(monkeypatch, engine)
 

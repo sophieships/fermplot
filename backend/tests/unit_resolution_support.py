@@ -319,11 +319,15 @@ def activate_ph_plan(absent_unit: str) -> None:
             )["catalogue_digest"],
             reviewer="Synthetic absent-unit fixture",
             reviewed_at=datetime.now(timezone.utc),
-            metrics=[{
-                "metric_id": ph.id, "canonical_unit_id": ph.default_unit_id,
-                "absent_unit": absent_unit, "source_unit_ids": [ph.default_unit_id],
-                "rationale": "pH is its own scale; a pH column has no other unit",
-            }],
+            metrics=[
+                {
+                    "metric_id": ph.id,
+                    "canonical_unit_id": ph.default_unit_id,
+                    "absent_unit": absent_unit,
+                    "source_unit_ids": [ph.default_unit_id],
+                    "rationale": "pH is its own scale; a pH column has no other unit",
+                }
+            ],
         )
         register_pilot_plan(db, plan=plan, operator="absent unit test", activate=True)
         db.commit()
@@ -383,13 +387,27 @@ def glucose_plan(db) -> PilotCataloguePlan:
     units = db.scalars(select(Unit)).all()
     metric = next(row for row in metrics if row.code == "glucose")
     source = next(row for row in units if row.symbol == "mg/L")
-    return PilotCataloguePlan.model_validate_json(json.dumps({
-        "schema_version": 2,
-        "expected_catalogue_digest": catalogue_snapshot(
-            metrics, units, db.scalars(select(UnitAlias)).all(),
-        )["catalogue_digest"],
-        "reviewer": "Synthetic test fixture", "reviewed_at": datetime.now(timezone.utc).isoformat(),
-        "metrics": [{"metric_id": str(metric.id), "canonical_unit_id": str(metric.default_unit_id),
-                     "absent_unit": "withhold", "source_unit_ids": [str(source.id)],
-                     "rationale": "Synthetic conversion oracle", "conversions": []}],
-    }))
+    return PilotCataloguePlan.model_validate_json(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "expected_catalogue_digest": catalogue_snapshot(
+                    metrics,
+                    units,
+                    db.scalars(select(UnitAlias)).all(),
+                )["catalogue_digest"],
+                "reviewer": "Synthetic test fixture",
+                "reviewed_at": datetime.now(timezone.utc).isoformat(),
+                "metrics": [
+                    {
+                        "metric_id": str(metric.id),
+                        "canonical_unit_id": str(metric.default_unit_id),
+                        "absent_unit": "withhold",
+                        "source_unit_ids": [str(source.id)],
+                        "rationale": "Synthetic conversion oracle",
+                        "conversions": [],
+                    }
+                ],
+            }
+        )
+    )

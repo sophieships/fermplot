@@ -10,9 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.endpoints import docs
 
 
-def test_get_table_summary_quotes_table_identifiers(
-    monkeypatch, http_request, principal_factory
-):
+def test_get_table_summary_quotes_table_identifiers(monkeypatch, http_request, principal_factory):
     table_name = "metrics; DROP TABLE runs--"
     engine = create_engine(
         "sqlite+pysqlite://",

@@ -12,12 +12,11 @@ from app.mcp.settings import (
     API_ORIGIN,
     API_TOKEN,
     APP_ORIGIN,
+    WORKSPACE_ID,
     AdapterConfigurationError,
     AdapterSettings,
     DelegatedCredential,
-    WORKSPACE_ID,
 )
-
 from tests.mcp_adapter_fixtures import BACKEND, BOARD_ID, ENVIRONMENT, SECRET, WORKSPACE, _settings
 
 

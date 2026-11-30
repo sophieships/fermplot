@@ -37,8 +37,8 @@ from scripts.synth_data.demo_recipes import (
     SANDBOX_MANIFEST,
     build_sandbox_manifest,
 )
-from scripts.synth_data.load_corpus import load_corpus, read_manifest
 from scripts.synth_data.demo_reset import reset_workspace
+from scripts.synth_data.load_corpus import load_corpus, read_manifest
 
 
 def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):

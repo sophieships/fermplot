@@ -9,8 +9,8 @@ from app.core.ingestion_status import IngestionJobStatus, UploadedFileStatus
 from app.core.quality import MeasurementQuality
 from app.models.domain import UnitResolutionState
 from app.schemas.common import FiniteFloat, ResponseModel
-from app.schemas.source_profile_matches import SourceProfileReference
 from app.schemas.data_revision import DataRevision
+from app.schemas.source_profile_matches import SourceProfileReference
 
 
 class AmbiguousResolution(BaseModel):

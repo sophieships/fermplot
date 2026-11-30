@@ -42,13 +42,20 @@ def matching_response_jobs(
 ) -> dict[str, MatchingResponseJob]:
     """Resolve one bounded matching job per dependency identity without exposing authority."""
     subject = ResponseJob
-    query = select(subject.id, Job.state, subject.dependency_digest).join(
-        Job, Job.id == subject.id
-    ).where(
-        subject.workspace_id == workspace_id, subject.experiment_id == experiment_id,
-        subject.dependency_digest.in_(digests),
-    ).distinct(subject.dependency_digest).order_by(
-        subject.dependency_digest, JOB_TERMINAL.sql(Job.state), Job.enqueue_order.desc(),
+    query = (
+        select(subject.id, Job.state, subject.dependency_digest)
+        .join(Job, Job.id == subject.id)
+        .where(
+            subject.workspace_id == workspace_id,
+            subject.experiment_id == experiment_id,
+            subject.dependency_digest.in_(digests),
+        )
+        .distinct(subject.dependency_digest)
+        .order_by(
+            subject.dependency_digest,
+            JOB_TERMINAL.sql(Job.state),
+            Job.enqueue_order.desc(),
+        )
     )
     return {
         row.dependency_digest: MatchingResponseJob(row.id, row.state, row.dependency_digest)
@@ -123,8 +130,12 @@ def current_response_dependencies(
 def prepared_refresh_plan(db: Session) -> Row[tuple[UUID, str, int, JsonValue]] | None:
     """Load the active plan identity and the document needed for response admission."""
     plan = db.execute(
-        select(PilotCatalogueRegistration.id, PilotCatalogueRegistration.plan_digest,
-               PilotCatalogueRegistration.catalogue_epoch, PilotCatalogueRegistration.plan)
+        select(
+            PilotCatalogueRegistration.id,
+            PilotCatalogueRegistration.plan_digest,
+            PilotCatalogueRegistration.catalogue_epoch,
+            PilotCatalogueRegistration.plan,
+        )
         .join(
             ActivePilotCataloguePlan,
             ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
@@ -147,25 +158,35 @@ def prepared_refresh_dependencies(
     references: dict[UUID, Row[tuple[UUID, str, datetime | None]]],
 ) -> dict[tuple[UUID, UUID], ResponseDependencies]:
     """Identify the refresh jobs a prepared cohort can admit for the active plan."""
-    if (not experiment_editable(experiment.status) or plan is None
-            or plan.catalogue_epoch != epoch):
+    if not experiment_editable(experiment.status) or plan is None or plan.catalogue_epoch != epoch:
         return {}
     result = {}
     for response in responses:
         spec = specs[response.id]
-        if plan_admission_refusal(
-            plan.plan, spec=spec.spec,
-        ) is not None:
+        if (
+            plan_admission_refusal(
+                plan.plan,
+                spec=spec.spec,
+            )
+            is not None
+        ):
             continue
         for run in runs:
             reference = references.get(run["id"]) if run["membership"] == "reference" else None
             if run["archived"] or (reference is not None and reference.removed_at is not None):
                 continue
             result[run["id"], response.id] = current_response_dependencies(
-                workspace_id=workspace_id, experiment_id=experiment.id, run_id=run["id"],
-                response_id=response.id, spec_version_id=spec.id, spec_digest=spec.spec_digest,
-                method=spec.spec.calculation.method, run_data_revision=run["data_revision"],
-                catalogue_epoch=epoch, plan_registration_id=plan.id, plan_digest=plan.plan_digest,
+                workspace_id=workspace_id,
+                experiment_id=experiment.id,
+                run_id=run["id"],
+                response_id=response.id,
+                spec_version_id=spec.id,
+                spec_digest=spec.spec_digest,
+                method=spec.spec.calculation.method,
+                run_data_revision=run["data_revision"],
+                catalogue_epoch=epoch,
+                plan_registration_id=plan.id,
+                plan_digest=plan.plan_digest,
             )
     return result
 
@@ -234,10 +255,7 @@ def stale_reasons(
         or consumed.evaluator_implementation_digest != scientific_methods.IMPLEMENTATION_DIGEST
     ):
         reasons.append("method_changed")
-    if (
-        consumed.resolver_implementation_digest
-        != retained_execution.RESOLVER_IMPLEMENTATION_DIGEST
-    ):
+    if consumed.resolver_implementation_digest != retained_execution.RESOLVER_IMPLEMENTATION_DIGEST:
         reasons.append("resolver_changed")
     if consumed.run_data_revision != current.run_data_revision:
         reasons.append("run_changed")

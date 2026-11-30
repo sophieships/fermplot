@@ -53,7 +53,11 @@ def test_curation_write_is_refused_when_membership_is_removed_before_commit(
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Curation live authority")
     source_id = ingest(
-        client, api_key, "live-authority.csv", "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n", run_id,
+        client,
+        api_key,
+        "live-authority.csv",
+        "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n",
+        run_id,
     )["data_source_id"]
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
     assert listing.status_code == 200, listing.text

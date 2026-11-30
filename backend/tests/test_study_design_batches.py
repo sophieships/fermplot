@@ -3,10 +3,12 @@
 import pytest
 
 from tests.planning_fixtures import (
-    planning as planning,
     _counts,
     _design_edit,
     _design_seed,
+)
+from tests.planning_fixtures import (
+    planning as planning,
 )
 
 pytestmark = pytest.mark.integration

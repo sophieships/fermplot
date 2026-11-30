@@ -45,9 +45,7 @@ def stop_registered_backend(db: Session, row: RegisteredBackend, *, terminate: b
     bound_control_session(db)
     # A cached activity snapshot cannot prove that the registered backend is now absent.
     db.execute(text("SELECT pg_stat_clear_snapshot()"))
-    function = (
-        "pg_terminate_backend(pid, :wait_ms)" if terminate else "pg_cancel_backend(pid)"
-    )
+    function = "pg_terminate_backend(pid, :wait_ms)" if terminate else "pg_cancel_backend(pid)"
     result = db.execute(
         text(
             f"SELECT {function} FROM pg_stat_activity"

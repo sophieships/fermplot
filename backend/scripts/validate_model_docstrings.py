@@ -28,9 +28,7 @@ def find_docstring_errors(
                 continue
             length = len(doc.strip())
             if length < min_length:
-                errors.append(
-                    f"{name}: Docstring too short ({length} chars, min {min_length})"
-                )
+                errors.append(f"{name}: Docstring too short ({length} chars, min {min_length})")
     return errors
 
 

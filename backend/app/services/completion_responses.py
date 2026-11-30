@@ -80,7 +80,9 @@ def freeze_completion_responses(
     ).all()
     plan = active_plan(db, lock=True)
     matrix = prepare_study(
-        db, experiment.workspace_id, experiment.id,
+        db,
+        experiment.workspace_id,
+        experiment.id,
         PreparedSelection(
             response_ids=response_ids or None,
             reference_run_ids=[UUID(row["run_id"]) for row in frozen_context["references"]],
@@ -122,9 +124,14 @@ def completion_scalar_pins(
         return []
     return [
         ExperimentCompletionScalarPin(
-            snapshot_id=snapshot_id, experiment_id=experiment_id, workspace_id=workspace_id,
-            run_id=run.id, response_id=cell.response_id, spec_version_id=cell.spec_version_id,
-            analysis_run_id=cell.analysis_run_id, analysis_result_id=cell.analysis_result_id,
+            snapshot_id=snapshot_id,
+            experiment_id=experiment_id,
+            workspace_id=workspace_id,
+            run_id=run.id,
+            response_id=cell.response_id,
+            spec_version_id=cell.spec_version_id,
+            analysis_run_id=cell.analysis_run_id,
+            analysis_result_id=cell.analysis_result_id,
             input_manifest_id=cell.input_manifest_id,
         )
         for run in manifest.matrix.rows

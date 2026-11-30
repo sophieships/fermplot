@@ -31,19 +31,19 @@ from app.models.domain import (
     Run,
     UploadedFile,
 )
-from app.services.curation.points import CurationPoint, read_points
-from app.services.curation_target_identity import SourceCell, cell_target_identities
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
-from app.services.curation_errors import (
-    CurationNotFoundError, CurationValidationError,
-)
+from app.services.curation.points import CurationPoint, read_points
 from app.services.curation.remap_handler import RemapTarget
+from app.services.curation_errors import (
+    CurationNotFoundError,
+    CurationValidationError,
+)
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
+from app.services.curation_target_identity import SourceCell, cell_target_identities
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
-
 
 SOURCE_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,6.8\n"
 
@@ -142,9 +142,7 @@ def _mapping_rows(db: Session, source_id: UUID) -> list[tuple[str, str | None, b
             str(mapping.measurement_type_id) if mapping.measurement_type_id else None,
             mapping.is_confirmed,
         )
-        for mapping in db.query(MetricMapping).filter(
-            MetricMapping.data_source_id == source_id
-        )
+        for mapping in db.query(MetricMapping).filter(MetricMapping.data_source_id == source_id)
     )
 
 
@@ -426,7 +424,9 @@ def test_removed_target_column_completes_with_orphan_warning_and_audit(
         action_id = str(action.id)
         db.commit()
 
-    _replace_stored_source(payload["data_source_id"], "Time (h),OD 600,pH\n0,0.10,7.0\n2,0.25,6.8\n")
+    _replace_stored_source(
+        payload["data_source_id"], "Time (h),OD 600,pH\n0,0.10,7.0\n2,0.25,6.8\n"
+    )
     replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
     completed = _run_reprocess()
     assert completed.id == replacement_job_id
@@ -507,9 +507,14 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
         db.commit()
         rows_before = _generation_rows(db, initial_job_id)
         mappings_before = _mapping_rows(db, source_id)
-        acquisition_segments_before = db.query(AcquisitionSourceSegment.id).filter(
-            AcquisitionSourceSegment.data_source_id == source_id,
-        ).order_by(AcquisitionSourceSegment.id).all()
+        acquisition_segments_before = (
+            db.query(AcquisitionSourceSegment.id)
+            .filter(
+                AcquisitionSourceSegment.data_source_id == source_id,
+            )
+            .order_by(AcquisitionSourceSegment.id)
+            .all()
+        )
         uploaded_before = db.get(UploadedFile, file_id)
         upload_status_before = uploaded_before.status
         upload_metadata_before = dict(uploaded_before.upload_metadata or {})
@@ -524,9 +529,15 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
 
     with SessionLocal() as db:
         replacement = db.get(IngestionJob, replacement_job_id)
-        assert db.query(AcquisitionSourceSegment.id).filter(
-            AcquisitionSourceSegment.data_source_id == source_id,
-        ).order_by(AcquisitionSourceSegment.id).all() == acquisition_segments_before
+        assert (
+            db.query(AcquisitionSourceSegment.id)
+            .filter(
+                AcquisitionSourceSegment.data_source_id == source_id,
+            )
+            .order_by(AcquisitionSourceSegment.id)
+            .all()
+            == acquisition_segments_before
+        )
         assert replacement.status == "dead_letter"
         assert replacement.failure_kind == "permanent"
         assert replacement.error_detail["code"] == expected_code
@@ -571,12 +582,15 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
         )
         db.commit()
         assert reversal.target_identity == cell_target_identities([surviving.cell])
-        assert _measurement_for_source_cell(
-            db,
-            source_id=source_id,
-            column_name="Glucose (g/L)",
-            row_index=0,
-        ).quality == "good"
+        assert (
+            _measurement_for_source_cell(
+                db,
+                source_id=source_id,
+                column_name="Glucose (g/L)",
+                row_index=0,
+            ).quality
+            == "good"
+        )
 
     # The source is still fully operable: a surviving column can still be remapped,
     # which the lost mapping lineage would have refused.
@@ -761,12 +775,15 @@ def test_multi_source_action_replays_only_one_source_and_reverses_both(
         )
         assert replayed_a.quality == "bad"
         assert untouched_a.quality == "good"
-        assert _measurement_for_source_cell(
-            db,
-            source_id=source_b["data_source_id"],
-            column_name="Glucose (g/L)",
-            row_index=1,
-        ).quality == "bad"
+        assert (
+            _measurement_for_source_cell(
+                db,
+                source_id=source_b["data_source_id"],
+                column_name="Glucose (g/L)",
+                row_index=1,
+            ).quality
+            == "bad"
+        )
 
         reversal = CorrectionService(
             db,
@@ -778,9 +795,7 @@ def test_multi_source_action_replays_only_one_source_and_reverses_both(
         )
         db.commit()
 
-        assert reversal.target_identity == cell_target_identities(
-            [replayed_a.cell, target_b.cell]
-        )
+        assert reversal.target_identity == cell_target_identities([replayed_a.cell, target_b.cell])
         assert [
             _measurement_for_source_cell(
                 db,
@@ -843,12 +858,15 @@ def test_reverse_action_does_not_fallback_across_primary_source(
                 ctx=_ctx(),
                 reason="Missing source A point cannot target source B",
             )
-        assert _measurement_for_source_cell(
-            db,
-            source_id=source_b["data_source_id"],
-            column_name="Glucose (g/L)",
-            row_index=0,
-        ).quality == "good"
+        assert (
+            _measurement_for_source_cell(
+                db,
+                source_id=source_b["data_source_id"],
+                column_name="Glucose (g/L)",
+                row_index=0,
+            ).quality
+            == "good"
+        )
 
 
 @pytest.mark.integration
@@ -1063,6 +1081,7 @@ def test_correction_waiting_behind_reprocess_applies_to_the_new_generation(
 
     engine = create_engine(guarded_database.database_url)
     try:
+
         def run_worker() -> tuple[UUID, str]:
             with Session(engine) as worker_db:
                 result = IngestionWorker(
@@ -1107,9 +1126,12 @@ def test_correction_waiting_behind_reprocess_applies_to_the_new_generation(
                 row_index=0,
             )
             assert current.quality == "bad"
-            assert verification_db.query(MeasurementPointOverride).filter(
-                MeasurementPointOverride.data_source_id == waiting_cell.data_source_id
-            ).count() == 1
+            assert (
+                verification_db.query(MeasurementPointOverride)
+                .filter(MeasurementPointOverride.data_source_id == waiting_cell.data_source_id)
+                .count()
+                == 1
+            )
     finally:
         release_commit.set()
         engine.dispose()
@@ -1170,12 +1192,19 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("content", [
-    "Time (h),OD 600\n",
-    "Time (h),OD 600\n0,n/a\n",
-])
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Time (h),OD 600\n",
+        "Time (h),OD 600\n0,n/a\n",
+    ],
+)
 def test_initial_ingestion_without_parsed_rows_is_terminal(
-    requires_postgres, client, monkeypatch, tmp_path, content,
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path,
+    content,
 ):
     payload = _upload_and_ingest(client, monkeypatch, tmp_path, content=content)
     with SessionLocal() as db:
@@ -1190,9 +1219,7 @@ def test_initial_ingestion_without_parsed_rows_is_terminal(
         assert run.status == "draft"
         assert uploaded.status == "failed"
         assert uploaded.upload_metadata["ingestion_error_code"] == "no_rows_parsed"
-        assert (
-            db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).count() == 0
-        )
+        assert db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).count() == 0
 
 
 @pytest.mark.integration

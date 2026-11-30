@@ -18,8 +18,8 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.layout_profile_fixtures import CONTROLLER_GERMAN
-from tests.upload_fixtures import PLAIN_CSV, _plain_upload, _profile, _propose, _upload_capacity
 from tests.unit_resolution_support import keyed
+from tests.upload_fixtures import PLAIN_CSV, _plain_upload, _profile, _propose, _upload_capacity
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="upload")
@@ -27,7 +27,9 @@ OPERATIONS = operations(tag="upload")
 
 def _staged_source(client):
     response = client.post(
-        "/api/source-files", headers=keyed({}), files={"file": ("staged.csv", PLAIN_CSV, "text/csv")}
+        "/api/source-files",
+        headers=keyed({}),
+        files={"file": ("staged.csv", PLAIN_CSV, "text/csv")},
     )
     assert response.status_code == 201, response.text
     return response.json()["result"]["id"]
@@ -57,8 +59,10 @@ def uploaded_sources(upload_environment, ambr_station_zip, write_csv):
     ):
         response = (
             _plain_upload(client, content=path.read_bytes(), filename=path.name)
-            if kind == "timeseries" else client.post(
-                "/api/upload", headers=keyed({}),
+            if kind == "timeseries"
+            else client.post(
+                "/api/upload",
+                headers=keyed({}),
                 files={"file": (path.name, path.read_bytes(), media)},
                 data={"file_kind": kind, "timezone": "UTC"},
             )
@@ -80,18 +84,26 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         revision_id = _profile(client, {}, profile_id)["revisions"][0]["id"]
         profiled = {"profile_id": profile_id, "revision_id": revision_id}
     identifiers = ids(
-        series_study, source_file_id=staged, entry="chibio-40-columns", batch_id=uuid4(),
-        split_id=uuid4(), **profiled,
+        series_study,
+        source_file_id=staged,
+        entry="chibio-40-columns",
+        batch_id=uuid4(),
+        split_id=uuid4(),
+        **profiled,
     )
     if operation.path == "/api/upload":
         client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)
 
     def known_extension(case, response):
-        return (operation.path == "/api/upload" and response.status_code == 400
-                and response.json().get("detail") == "Only CSV files are supported"
-                and isinstance(case.body, dict) and "file" in case.body
-                and case.body.get("file_kind", "timeseries") != "ambr250_station")
+        return (
+            operation.path == "/api/upload"
+            and response.status_code == 400
+            and response.json().get("detail") == "Only CSV files are supported"
+            and isinstance(case.body, dict)
+            and "file" in case.body
+            and case.body.get("file_kind", "timeseries") != "ambr250_station"
+        )
 
     def known_body(case, response):
         if response.status_code != 422:
@@ -99,8 +111,11 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         detail = response.json().get("detail")
         if not isinstance(detail, dict):
             return False
-        codes = ({"invalid_upload_destination", "ambr_options_invalid", "ambr_timezone_required"}
-                 if operation.path == "/api/upload" else set())
+        codes = (
+            {"invalid_upload_destination", "ambr_options_invalid", "ambr_timezone_required"}
+            if operation.path == "/api/upload"
+            else set()
+        )
         if detail.get("code") not in codes or not isinstance(case.body, dict):
             return False
         code = detail["code"]
@@ -139,41 +154,83 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         invalid()
 
 
-@pytest.mark.parametrize("body", [
-    pytest.param({"file": b""}, id="extension", marks=pytest.mark.xfail(
-        strict=True, reason="contract-conformance body-schema: upload extension; #1680")),
-    pytest.param({"file": b"", "destination": "0"}, id="destination"),
-    pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries"),
-    pytest.param({"file": b"", "file_kind": "ambr250_station"}, id="ambr-timezone"),
-    pytest.param({"file": b"", "file_kind": "ambr250_station", "ambr_options": "0"},
-                 id="ambr-options-station"),
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            {"file": b""},
+            id="extension",
+            marks=pytest.mark.xfail(
+                strict=True, reason="contract-conformance body-schema: upload extension; #1680"
+            ),
+        ),
+        pytest.param({"file": b"", "destination": "0"}, id="destination"),
+        pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries"),
+        pytest.param({"file": b"", "file_kind": "ambr250_station"}, id="ambr-timezone"),
+        pytest.param(
+            {"file": b"", "file_kind": "ambr250_station", "ambr_options": "0"},
+            id="ambr-options-station",
+        ),
+    ],
+)
 def test_pin_upload_refusals(upload_environment, body):
     operation = next(op for op in OPERATIONS if op.path == "/api/upload")
-    check_case(operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})), upload_environment)
+    check_case(
+        operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})),
+        upload_environment,
+    )
 
 
 def test_pin_upload_layout_refusal(upload_environment):
     operation = next(op for op in OPERATIONS if op.path == "/api/upload")
-    case = operation.Case(body={"file": PLAIN_CSV, "layout_profile": "null"},
-                          media_type="multipart/form-data", headers=keyed({}))
+    case = operation.Case(
+        body={"file": PLAIN_CSV, "layout_profile": "null"},
+        media_type="multipart/form-data",
+        headers=keyed({}),
+    )
 
     response = check_case(case, upload_environment)
 
-    assert (response.status_code, response.json()["detail"]["code"]) == (422, "layout_profile_invalid")
+    assert (response.status_code, response.json()["detail"]["code"]) == (
+        422,
+        "layout_profile_invalid",
+    )
 
 
 STAGED_PINS = {
-    "stage-type": ("POST", "/api/source-files", {"file": b"%PDF-1.7"}, 422, "source_file_type_unsupported"),
+    "stage-type": (
+        "POST",
+        "/api/source-files",
+        {"file": b"%PDF-1.7"},
+        422,
+        "source_file_type_unsupported",
+    ),
     "stage-signature": ("POST", "/api/source-files", {"file": b"PK\x03\x04 not a zip"}, 415, None),
-    "stage-too-large": ("POST", "/api/source-files", {"file": b"PK\x03\x04 not a zip"}, 413, "upload_too_large"),
+    "stage-too-large": (
+        "POST",
+        "/api/source-files",
+        {"file": b"PK\x03\x04 not a zip"},
+        413,
+        "upload_too_large",
+    ),
     "list-cursor": ("GET", "/api/source-files", None, 422, "invalid_cursor"),
     "read-missing": ("GET", "/api/source-files/{source_file_id}", None, 404, "not_found"),
     "delete-missing": ("DELETE", "/api/source-files/{source_file_id}", None, 404, "not_found"),
     "promote-missing": ("POST", "/api/upload", {"staged_file_id": "missing"}, 404, "not_found"),
-    "promote-both": ("POST", "/api/upload", {"staged_file_id": "staged", "file": PLAIN_CSV}, 422,
-                     "upload_source_invalid"),
-    "promote-consumed": ("POST", "/api/upload", {"staged_file_id": "consumed"}, 409, "staged_file_consumed"),
+    "promote-both": (
+        "POST",
+        "/api/upload",
+        {"staged_file_id": "staged", "file": PLAIN_CSV},
+        422,
+        "upload_source_invalid",
+    ),
+    "promote-consumed": (
+        "POST",
+        "/api/upload",
+        {"staged_file_id": "consumed"},
+        409,
+        "staged_file_consumed",
+    ),
 }
 
 
@@ -182,9 +239,16 @@ def test_pin_staged_source_refusals(upload_environment, monkeypatch, kind):
     client = upload_environment
     method, path, body, status, code = STAGED_PINS[kind]
     operation = next(op for op in OPERATIONS if (op.method.upper(), op.path) == (method, path))
-    staged = {"missing": str(uuid4()), "staged": _staged_source(client), "consumed": _staged_source(client)}
-    promoted = client.post("/api/upload", headers=keyed({}), files={
-        "staged_file_id": (None, staged["consumed"]), "timezone": (None, "UTC")})
+    staged = {
+        "missing": str(uuid4()),
+        "staged": _staged_source(client),
+        "consumed": _staged_source(client),
+    }
+    promoted = client.post(
+        "/api/upload",
+        headers=keyed({}),
+        files={"staged_file_id": (None, staged["consumed"]), "timezone": (None, "UTC")},
+    )
     assert promoted.status_code == 202, promoted.text
     if kind == "stage-too-large":
         monkeypatch.setattr(upload_endpoint, "MAX_FILE_SIZE", 2)
@@ -210,13 +274,31 @@ INSPECTION = "/api/source-files/{source_file_id}/inspection"
 PREVIEW_PINS = {
     "inspect-missing": ("GET", INSPECTION, False, None, 404, "not_found"),
     "inspect-bound": ("GET", INSPECTION, True, None, 413, "preview_bound_exceeded"),
-    "preview-bound": ("POST", PREVIEW, True, {"layout_profile": CONTROLLER_GERMAN}, 413,
-                      "preview_bound_exceeded"),
+    "preview-bound": (
+        "POST",
+        PREVIEW,
+        True,
+        {"layout_profile": CONTROLLER_GERMAN},
+        413,
+        "preview_bound_exceeded",
+    ),
     "preview-missing": ("POST", PREVIEW, False, {"layout_profile": {}}, 404, "not_found"),
-    "preview-profile": ("POST", PREVIEW, True, {"layout_profile": {"grammar_version": 1}}, 422,
-                        "layout_profile_invalid"),
-    "preview-too-large": ("POST", PREVIEW, True, {"layout_profile": {"pad": "x" * PREVIEW_BODY_BYTES}}, 413,
-                          "source_file_preview_too_large"),
+    "preview-profile": (
+        "POST",
+        PREVIEW,
+        True,
+        {"layout_profile": {"grammar_version": 1}},
+        422,
+        "layout_profile_invalid",
+    ),
+    "preview-too-large": (
+        "POST",
+        PREVIEW,
+        True,
+        {"layout_profile": {"pad": "x" * PREVIEW_BODY_BYTES}},
+        413,
+        "source_file_preview_too_large",
+    ),
 }
 
 

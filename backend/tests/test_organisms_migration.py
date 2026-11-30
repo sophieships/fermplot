@@ -74,7 +74,9 @@ def test_upgrade_moves_each_corpus_string_and_downgrade_writes_it_back(guarded_d
         after = _runs(engine, "organism_code", "strain")
         for run_id, organism in corpus.items():
             assert after[run_id] == (
-                _OTHER_KEYS, *before[run_id][1:], *CORPUS_ORGANISMS[organism]
+                _OTHER_KEYS,
+                *before[run_id][1:],
+                *CORPUS_ORGANISMS[organism],
             ), organism
         assert after[unknown] == (_OTHER_KEYS, *before[unknown][1:], None, None)
         for run_id in (keyless, *not_objects):
@@ -83,10 +85,14 @@ def test_upgrade_moves_each_corpus_string_and_downgrade_writes_it_back(guarded_d
             assert connection.execute(text("SELECT count(*) FROM organisms")).scalar_one() == 21
             other_pairs = {
                 _insert_run(connection, workspace_id, "Yarrowia", _OTHER_KEYS): (
-                    "yarrowia_lipolytica", "W29", "Yarrowia lipolytica W29"
+                    "yarrowia_lipolytica",
+                    "W29",
+                    "Yarrowia lipolytica W29",
                 ),
                 _insert_run(connection, workspace_id, "Bare coli", _OTHER_KEYS): (
-                    "escherichia_coli", None, "Escherichia coli"
+                    "escherichia_coli",
+                    None,
+                    "Escherichia coli",
                 ),
             }
             for run_id, (code, strain, _string) in other_pairs.items():

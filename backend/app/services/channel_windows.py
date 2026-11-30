@@ -16,6 +16,7 @@ from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, StoredCha
 
 PhaseWindow = tuple[float | None, float | None, int | None, int | None]
 
+
 def _microseconds(instant: datetime) -> int:
     return (instant - EPOCH) // MICROSECOND
 
