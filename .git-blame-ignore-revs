@@ -1,0 +1,8 @@
+# Formatting-only commits. `git blame` skips them with
+# git config blame.ignoreRevsFile .git-blame-ignore-revs (GitHub does this on its own).
+# The "# reformat:" line above each commit is the command that produced it, run from the
+# repository root; scripts/reformat-branch replays it to bring an open branch across.
+
+# ruff import sorting and ruff format over backend/ (#1002)
+# reformat: cd backend && uvx -q ruff@0.16.5 check -q --select I --fix --exclude 'alembic/versions/*.py' app tests scripts alembic && uvx -q ruff@0.16.5 format -q --exclude 'alembic/versions/*.py' app tests scripts alembic
+43d1fc6994b539bf9256d6d740bf2b9a49153a4b
