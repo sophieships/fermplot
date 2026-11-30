@@ -199,6 +199,10 @@ target = 0
 tool = "recorded"
 target = 0
 
+[metrics.metric."frontend.route_js_budget_bytes"]
+tool = "recorded"
+target = 0
+
 [metrics.ignore_list.vulture_whitelist]
 kind = "lines"
 file = "backend/vulture_whitelist.py"

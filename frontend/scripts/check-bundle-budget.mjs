@@ -2,6 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
 const budgetFile = 'bundle-budget.json';
+const metricsFile = '../scripts/metrics-baseline.json';
+const metric = 'frontend.route_js_budget_bytes';
 const manifest = JSON.parse(readFileSync('dist/.vite/manifest.json', 'utf8'));
 const entryKey = Object.keys(manifest).find((key) => manifest[key].isEntry);
 const gzipBytes = new Map();
@@ -29,10 +31,21 @@ for (const route of manifest[entryKey].dynamicImports ?? []) {
 }
 
 const budget = JSON.parse(readFileSync(budgetFile, 'utf8'));
+const sum = (routes) => Object.values(routes).reduce((total, bytes) => total + bytes, 0);
+const metrics = readFileSync(metricsFile, 'utf8');
 if (process.argv[2] === '--update') {
   const routes = Object.fromEntries(Object.entries(measured).sort(([a], [b]) => a.localeCompare(b)));
   writeFileSync(budgetFile, `${JSON.stringify({ ...budget, routes }, null, 2)}\n`);
+  // A regex, not JSON.stringify: serialization respells the other metrics' numbers.
+  const updated = metrics.replace(new RegExp(`("${metric.replaceAll('.', '\\.')}"\\s*:\\s*)\\d+`), `$1${sum(routes)}`);
+  if (JSON.parse(updated).metrics[metric] !== sum(routes)) throw new Error(`Could not update ${metric}.`);
+  writeFileSync(metricsFile, updated);
   process.exit(0);
+}
+
+if (JSON.parse(metrics).metrics[metric] !== sum(budget.routes)) {
+  console.error(`${metric} does not match the sum of ${budgetFile}. Run make frontend-bundle-budget.`);
+  process.exit(1);
 }
 
 const failures = [];
