@@ -8,7 +8,7 @@ import {
   IconPlus,
 } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { QualityBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -222,14 +222,11 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
 
   const showReported = useMemo(() => rows.some(hasReportedProvenance), [rows]);
   const tablePageCount = Math.max(1, Math.ceil(rows.length / TABLE_PAGE_SIZE));
+  if (tablePage > tablePageCount) setTablePage(tablePageCount);
   const displayedRows = useMemo(() => {
     const start = (tablePage - 1) * TABLE_PAGE_SIZE;
     return rows.slice(start, start + TABLE_PAGE_SIZE);
   }, [rows, tablePage]);
-
-  useEffect(() => {
-    setTablePage((current) => Math.min(current, tablePageCount));
-  }, [tablePageCount]);
 
   function toggleSort(key: SortKey) {
     setTablePage(1);

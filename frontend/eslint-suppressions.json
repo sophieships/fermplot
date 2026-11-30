@@ -64,27 +64,12 @@
       "count": 1
     }
   },
-  "src/features/runs/components/archive-runs-dialog.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/runs/components/assays-tab.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/features/runs/components/data-tab.tsx": {
     "react-hooks/set-state-in-effect": {
-      "count": 3
+      "count": 2
     }
   },
   "src/features/runs/components/mapping-review-panel.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/runs/hooks/use-runs-summary.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
