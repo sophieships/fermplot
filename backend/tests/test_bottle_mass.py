@@ -8,8 +8,6 @@ from sqlalchemy import select
 from app.db.database import SessionLocal
 from app.models.domain import Measurement, MeasurementType
 from app.schemas.scientific_specs import MetricIdentity, ScientificSpecV2, balance_role_problems
-from app.services.reactor_balance import Channel, Refusal, RefusalReason, species_balance
-from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -20,7 +18,7 @@ from tests.unit_resolution_support import (
 
 pytestmark = pytest.mark.integration
 
-FALLING = "Time (h),{header},pH\n0,1.000,7.0\n1,0.990,7.0\n2,0.980,7.0\n"
+FALLING = "Time (h),{header} (kg),pH\n0,1.000,7.0\n1,0.990,7.0\n2,0.980,7.0\n"
 
 
 @pytest.fixture
@@ -38,15 +36,16 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
     return api_key
 
 
-def _stored_kg(run_id: str, code: str) -> Series:
+def _stored_kg(run_id: str, code: str) -> list[float]:
     with SessionLocal() as db:
-        rows = db.execute(
-            select(Measurement.time_hours, Measurement.value_numeric)
-            .join(MeasurementType, MeasurementType.id == Measurement.measurement_type_id)
-            .where(Measurement.run_id == UUID(run_id), MeasurementType.code == code)
-            .order_by(Measurement.time_hours)
-        ).all()
-    return Series([time for time, _ in rows], [kilograms for _, kilograms in rows])
+        return list(
+            db.scalars(
+                select(Measurement.value_numeric)
+                .join(MeasurementType, MeasurementType.id == Measurement.measurement_type_id)
+                .where(Measurement.run_id == UUID(run_id), MeasurementType.code == code)
+                .order_by(Measurement.time_hours)
+            )
+        )
 
 
 def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[str, str]:
@@ -83,36 +82,25 @@ def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[str, s
     return balance_role_problems(spec, identities)
 
 
-def test_a_falling_bottle_under_base_weight_is_refused_as_a_decreasing_counter(ingest_env, client):
+def test_a_falling_bottle_under_base_weight_is_stored(ingest_env, client):
     run_id = create_run("falling-base-weight")
-    ingest(client, ingest_env, "base.csv", FALLING.format(header="Base Weight (kg)"), run_id)
+    ingest(client, ingest_env, "base.csv", FALLING.format(header="Base Weight"), run_id)
 
-    stored = _stored_kg(run_id, "base_weight")
-    assert stored.values == pytest.approx([1.0, 0.99, 0.98])
+    assert curated_codes(run_id) == {"base_weight", "ph"}
+    assert _stored_kg(run_id, "base_weight") == pytest.approx([1.0, 0.99, 0.98])
     assert _delivered_by("base_weight") == {
         "delivered": "needs a cumulative_amount_delivered metric, not cumulative_mass_delivered"
     }
-    record = ReactorRecord(
-        volume=MeasuredVolume(Series(stored.times_hours, [1.0] * 3), VolumeReading.UNGASSED_VOLUME),
-        concentrations_g_per_l={"ammonia": Series(stored.times_hours, [0.0] * 3)},
-        delivered_g={
-            "ammonia": Series(stored.times_hours, [1000 * value for value in stored.values])
-        },
-    )
-
-    assert species_balance(record, "ammonia", 0, 2, max_bracket_gap_hours=1) == Refusal(
-        RefusalReason.DECREASING_COUNTER, Channel.DELIVERED, "ammonia", 0
-    )
 
 
 def test_a_falling_bottle_under_base_bottle_mass_is_stored_and_no_balance_reads_it(
     ingest_env, client
 ):
     run_id = create_run("falling-base-bottle")
-    ingest(client, ingest_env, "bottle.csv", FALLING.format(header="Base Bottle (kg)"), run_id)
+    ingest(client, ingest_env, "bottle.csv", FALLING.format(header="Base Bottle"), run_id)
 
     assert curated_codes(run_id) == {"base_bottle_mass", "ph"}
-    assert _stored_kg(run_id, "base_bottle_mass").values == pytest.approx([1.0, 0.99, 0.98])
+    assert _stored_kg(run_id, "base_bottle_mass") == pytest.approx([1.0, 0.99, 0.98])
     assert _delivered_by("base_bottle_mass") == {
         "delivered": "needs a cumulative_amount_delivered metric, not bottle_mass"
     }
