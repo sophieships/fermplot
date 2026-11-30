@@ -327,6 +327,69 @@ describe('run detail tab addressing', () => {
   });
 });
 
+describe('run detail header', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
+    state.listAnalysisRuns.mockResolvedValue({
+      analysis_runs: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+      has_more: false,
+    });
+  });
+
+  it('contains the run detail tabs in a mobile-safe scroll region', async () => {
+    const longMetadataKey = 'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
+    state.get.mockResolvedValue({
+      ...run(),
+      name: 'uploadedfermentationrunwithaverylongunbrokenfilenamethatmustwraponnarrowscreens',
+      experiment_id: 'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage',
+      metadata: {
+        [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
+      },
+    });
+    renderOverview();
+
+    const page = await screen.findByTestId('run-detail-page');
+    expect(page).not.toHaveClass('overflow-x-hidden');
+    expect(screen.getByTestId('run-detail-title')).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
+    expect(screen.queryByTestId('run-detail-breadcrumb-page')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('[data-slot="breadcrumb"]')).toHaveLength(0);
+    expect(screen.getByTestId('run-detail-experiment-summary')).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Provenance' }));
+    expect(screen.getByText(new RegExp(`^${longMetadataKey}$`, 'i'))).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
+    const tabsScroll = await screen.findByTestId('run-detail-tabs-scroll');
+    expect(tabsScroll).toHaveClass('overflow-x-auto');
+    expect(tabsScroll.querySelector('[data-slot="tabs-list"]')).toHaveClass('w-max');
+    for (const trigger of tabsScroll.querySelectorAll('[data-slot="tabs-trigger"]')) {
+      expect(trigger).toHaveClass('flex-none');
+    }
+  });
+
+  it('opens a comparison of this run from its Compare button', async () => {
+    state.get.mockResolvedValue(run());
+    renderPage();
+
+    await userEvent.click(await screen.findByTestId('compare-run-button'));
+
+    expect(navigation.push).toHaveBeenCalledWith(`/analytics/compare?runs=${runId}`);
+  });
+});
+
 describe('run detail overview corpus details', () => {
   const CORPUS_METADATA = {
     program: 'Upstream',
