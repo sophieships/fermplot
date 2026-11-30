@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useCallback, useId, useMemo, useState } from 'react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { PageContainer } from '@/components/page-container';
@@ -31,6 +30,7 @@ import type {
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { useChartTheme } from '@/lib/chart-theme';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { useRouter } from '@/lib/navigation';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   type EvidenceRenderOptions,

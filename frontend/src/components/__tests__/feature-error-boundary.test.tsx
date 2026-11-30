@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { navigation } from '@/__tests__/navigation-mock';
 import { FeatureErrorBoundary } from '../feature-error-boundary';
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const originalError = console.error;
 beforeEach(() => {

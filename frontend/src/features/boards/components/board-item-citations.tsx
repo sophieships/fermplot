@@ -1,12 +1,12 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type { CitationState } from '@/lib/api/endpoints/boards';
+import { Link } from '@/lib/navigation';
 import { ArtifactPayloadSchema, type ResolvedCitation } from '@/lib/validation/artifacts.schema';
 import type { BoardCitationWrite } from '@/lib/validation/boards.schema';
 import { citationStateMeta } from '../lib/board-display';

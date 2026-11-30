@@ -17,7 +17,12 @@ ERROR = {"rule": "invalid-argument-type", "startColumn": 1, "endColumn": 9, "lin
 
 
 def _check(
-    tmp_path: Path, *, errors: dict[str, int], recorded: int, extra: tuple[str, ...] = ()
+    tmp_path: Path,
+    *,
+    errors: dict[str, int],
+    recorded: int,
+    recorded_tests: int = 0,
+    extra: tuple[str, ...] = (),
 ) -> int:
     baseline = tmp_path / check_type_baseline.BASELINE
     baseline.parent.mkdir(parents=True)
@@ -25,12 +30,23 @@ def _check(
     baseline.write_text(json.dumps({"version": 0, "files": files}))
     metrics = tmp_path / check_type_baseline.RECORDED
     metrics.parent.mkdir(parents=True)
-    metrics.write_text(json.dumps({"metrics": {check_type_baseline.METRIC: recorded}}))
+    metrics.write_text(
+        json.dumps(
+            {
+                "metrics": {
+                    "backend.type_errors": recorded,
+                    "backend.test_type_errors": recorded_tests,
+                }
+            }
+        )
+    )
     return check_type_baseline.main(["--root", str(tmp_path), *extra])
 
 
 def test_a_baseline_at_the_recorded_count_passes(tmp_path):
-    assert _check(tmp_path, errors={"app/a.py": 2, "app/b.py": 1}, recorded=3) == 0
+    assert (
+        _check(tmp_path, errors={"app/a.py": 2, "tests/a.py": 3}, recorded=2, recorded_tests=3) == 0
+    )
 
 
 def test_a_baseline_with_fewer_errors_than_recorded_passes(tmp_path):
@@ -38,12 +54,26 @@ def test_a_baseline_with_fewer_errors_than_recorded_passes(tmp_path):
 
 
 def test_a_baseline_that_grew_past_the_recorded_count_fails(tmp_path, capsys):
-    assert _check(tmp_path, errors={"app/a.py": 2, "app/b.py": 2}, recorded=3) == 1
-    assert "holds 4 type errors" in capsys.readouterr().err
+    assert _check(tmp_path, errors={"app/a.py": 4}, recorded=3, recorded_tests=2) == 1
+    assert "holds 4 type errors for backend.type_errors" in capsys.readouterr().err
+
+
+def test_a_test_baseline_that_grew_past_the_recorded_count_fails(tmp_path, capsys):
+    assert _check(tmp_path, errors={"tests/a.py": 4}, recorded=2, recorded_tests=3) == 1
+    assert "holds 4 type errors for backend.test_type_errors" in capsys.readouterr().err
 
 
 def test_count_prints_the_number_of_errors_for_recording(tmp_path, capsys):
     assert (
-        _check(tmp_path, errors={"app/a.py": 2, "app/b.py": 2}, recorded=0, extra=("--count",)) == 0
+        _check(
+            tmp_path,
+            errors={"app/a.py": 2, "app/b.py": 2, "tests/a.py": 3},
+            recorded=0,
+            extra=("--count",),
+        )
+        == 0
     )
-    assert capsys.readouterr().out.strip() == "4"
+    assert capsys.readouterr().out.splitlines() == [
+        "backend.type_errors=4",
+        "backend.test_type_errors=3",
+    ]

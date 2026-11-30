@@ -1,7 +1,6 @@
 'use client';
 
 import { IconRoute2 } from '@tabler/icons-react';
-import Link from 'next/link';
 import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
@@ -17,6 +16,7 @@ import { pluralize } from '@/lib/count-label';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import { ExperimentActivity } from './components/experiment-activity';

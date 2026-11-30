@@ -1,7 +1,6 @@
 'use client';
 
 import { IconChevronRight } from '@tabler/icons-react';
-import Link from 'next/link';
 import type * as React from 'react';
 import { useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
@@ -22,6 +21,7 @@ import { countLabel } from '@/lib/count-label';
 import { formatFieldValue } from '@/lib/format-field';
 import { NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { cn } from '@/lib/utils';
 

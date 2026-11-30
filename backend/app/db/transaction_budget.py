@@ -75,7 +75,7 @@ def transaction_budget(
         statement: str,
         parameters: Sequence[object] | Mapping[str, object],
         context: ExecutionContext,
-        executemany: bool,
+        _executemany: bool,
     ) -> None:
         # Settings cannot precede recovery from an aborted savepoint: they hide the
         # original SQLSTATE and prevent the rollback that the transaction needs.

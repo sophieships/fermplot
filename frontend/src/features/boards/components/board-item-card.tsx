@@ -1,12 +1,12 @@
 'use client';
 
-import Link from 'next/link';
 import { OptionSelect } from '@/components/option-select';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type { CitationState } from '@/lib/api/endpoints/boards';
+import { Link } from '@/lib/navigation';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   EVIDENCE_CHART_HEIGHT_PX,
