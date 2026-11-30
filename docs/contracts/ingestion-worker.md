@@ -166,13 +166,15 @@ A metric remap or a remap reversal runs once:
   `max_attempts = 1`. A failed attempt moves it to `dead_letter` with
   `remap_metric_reprocess_failed`, whatever the cause of the failure. When its only
   lease expires, the reaper moves it to `dead_letter` with `attempt_lease_expired`. An
-  operator retry refuses both.
+  operator retry returns `409 ingestion_not_retryable` for either outcome. The job
+  reports `retry_allowed: false`.
 - A failure inside the remap handler's savepoint commits the failed curation action with
   the job. The job records the action ID as `curation_action_id`.
 - A database error outside the savepoint rolls the attempt back. The worker then
   attempts the audit entry with key `<job>:<attempt>:failed`.
   If the insert fails and `AUDIT_STRICT` is false, the dead letter can still commit.
-  See the remap failure rule in the [measurement contract](measurement-rw.md).
+  See [Metric remap](measurement-rw.md#metric-remap) for the admission receipt and the
+  job status that reports the failure.
 - The curation action records the person who asked for the remap (`job.actor`), not the
   worker.
 
