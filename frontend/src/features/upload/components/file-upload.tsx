@@ -15,9 +15,11 @@ import {
   useDestinationUploadSection,
 } from '../hooks/use-destination-upload-section';
 import { usePlainUpload } from '../hooks/use-plain-upload';
+import { useReadChoices } from '../hooks/use-read-choices';
 import { useStageFiles } from '../hooks/use-stage-files';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { fileIdentity } from '../lib/upload-destination';
+import { AmbrStationOptions } from './ambr-station-options';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { LayoutReview } from './layout-review';
@@ -34,12 +36,7 @@ import {
   UploadIngestionFailureAlert,
   UploadQueuedAlert,
 } from './upload-ingestion-outcome';
-import {
-  type ReadAs,
-  readsPlain,
-  type TimezoneStatus,
-  UploadReadOptions,
-} from './upload-read-options';
+import { type ReadAs, type TimezoneStatus, UploadReadOptions } from './upload-read-options';
 
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
 
@@ -163,11 +160,12 @@ export default function FileUpload({
   }, []);
 
   const firstFile = selectedFiles[0] ?? null;
+  const readChoices = useReadChoices(firstFile);
   useEffect(() => {
     setReadAs(null);
     if (!firstFile) return;
-    if (!readsPlain(firstFile)) {
-      setReadAs('layout');
+    if (!readChoices.includes('timeseries')) {
+      setReadAs(readChoices[0] ?? 'layout');
       return;
     }
     const controller = new AbortController();
@@ -182,7 +180,7 @@ export default function FileUpload({
         if (!controller.signal.aborted) setFileKindInferring(false);
       });
     return () => controller.abort();
-  }, [firstFile]);
+  }, [firstFile, readChoices]);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>): void {
     if (!event.target.files) return;
@@ -275,7 +273,7 @@ export default function FileUpload({
       setUploadMessage('Select a data timezone before uploading.');
       return;
     }
-    if (!readAs || readAs === 'layout') {
+    if (!readAs || readAs === 'layout' || readAs === 'ambr250_station') {
       setUploadMessage('Choose how to read the file before uploading.');
       return;
     }
@@ -379,7 +377,7 @@ export default function FileUpload({
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 space-y-4">
           <UploadReadOptions
-            file={selectedFiles[0]}
+            choices={readChoices}
             readAs={readAs}
             onReadAsChange={setReadAs}
             inferring={fileKindInferring}
@@ -388,7 +386,22 @@ export default function FileUpload({
             onTimezoneChange={setSelectedTimezone}
             timezoneStatus={timezoneStatus}
           />
-          {readAs !== 'layout' && (
+          {firstFile && readAs === 'ambr250_station' && (
+            <AmbrStationOptions
+              key={`${scopeKey}:${fileIdentity(firstFile)}`}
+              timezone={selectedTimezone}
+              timezoneStatus={timezoneStatus}
+              onTimezoneChange={setSelectedTimezone}
+              busy={isUploading}
+              blocked={destinationActive}
+              onUpload={(options) =>
+                void sendPlain(firstFile.name, () =>
+                  plainUpload.upload(firstFile, 'ambr250_station', selectedTimezone, options)
+                )
+              }
+            />
+          )}
+          {readAs !== 'layout' && readAs !== 'ambr250_station' && (
             <div className="text-center">
               <Button
                 type="button"

@@ -3,12 +3,13 @@
 import { useCallback, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
-import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { type AmbrUploadOptions, type UploadFileKind, uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import type { FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
+import { ambrRefusalText } from '../lib/ambr-refusals';
 import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';
 
 const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
@@ -35,7 +36,8 @@ export function uploadRefusal(operation: string) {
     if (!isAPIError(failure) || failure.status >= 500) return null;
     const code = problemCode(failure.body);
     const message =
-      code && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : getApiErrorMessage(failure);
+      ambrRefusalText(failure.body) ??
+      (code && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : getApiErrorMessage(failure));
     return { error: message, retain: code === 'command_busy' || failure.status === 429 };
   };
 }
@@ -50,14 +52,25 @@ export function usePlainUpload() {
     refusal: plainUploadRefusal,
   });
 
-  function upload(file: File, fileKind: FileKind, timezone: string) {
+  function upload(
+    file: File,
+    fileKind: UploadFileKind,
+    timezone: string,
+    ambrOptions: AmbrUploadOptions | null = null
+  ) {
     setFailedFile(file.name);
-    const signature = commandSignature('uploads.create', [fileIdentity(file), fileKind, timezone]);
+    const signature = commandSignature('uploads.create', [
+      fileIdentity(file),
+      fileKind,
+      timezone,
+      ambrOptions,
+    ]);
     return run(signature, (key) => {
       const formData = new FormData();
       formData.append('file', file);
       formData.append('timezone', timezone);
       formData.append('file_kind', fileKind);
+      if (ambrOptions) formData.append('ambr_options', JSON.stringify(ambrOptions));
       return uploadAPI.plain(formData, key);
     });
   }
