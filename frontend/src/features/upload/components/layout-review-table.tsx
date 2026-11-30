@@ -202,9 +202,7 @@ export function LayoutReviewTable({
 }) {
   const id = useId();
   const { container } = inspection;
-  const { choosing } = review;
-  const unknownContainer =
-    container !== null && container.kind !== 'workbook' && container.kind !== 'delimited';
+  const { choosing, unknownContainer } = review;
   const sheet =
     container?.kind === 'workbook'
       ? container.sheet

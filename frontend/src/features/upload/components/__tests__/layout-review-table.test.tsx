@@ -308,24 +308,32 @@ it('shows an unrecognized sheet type as unavailable and describes an unrecognize
   expect(screen.getByText('Unknown sheet status')).toBeVisible();
 });
 
-it('clears the sheet selection and table choices for an unfamiliar container kind', async () => {
-  const unfamiliar = {
-    ...workbookInspection,
-    container: { ...workbookInspection.container },
-  };
-  Reflect.set(unfamiliar.container, 'kind', 'external_workbook');
-  api.inspect.mockImplementation((_id: string, choice: TableChoice) =>
-    choice.sheet === 'Vessel 2' ? Promise.resolve(unfamiliar) : inspected(choice)
-  );
-  openReview();
+it.each(['__proto__', 'external_workbook'])(
+  'clears table choices and blocks approval when the container kind is %s',
+  async (kind) => {
+    const unfamiliar = structuredClone(offlineTableInspection);
+    if (unfamiliar.container === null) throw new Error('Workbook container missing');
+    Reflect.set(unfamiliar.container, 'kind', kind);
+    api.inspect.mockImplementation((_id: string, choice: TableChoice) =>
+      choice.sheet === 'Vessel 2' ? Promise.resolve(unfamiliar) : inspected(choice)
+    );
+    openReview();
 
-  const sheets = within(await screen.findByRole('group', { name: 'Sheet' }));
-  expect(sheets.getByRole('radio', { name: /^Vessel 1/ })).toBeChecked();
-  expect(screen.getByRole('group', { name: 'Table' })).toBeVisible();
-  fireEvent.click(sheets.getByRole('radio', { name: /^Vessel 2/ }));
+    const sheets = within(await screen.findByRole('group', { name: 'Sheet' }));
+    expect(sheets.getByRole('radio', { name: /^Vessel 1/ })).toBeChecked();
+    expect(screen.getByRole('group', { name: 'Table' })).toBeVisible();
+    fireEvent.click(sheets.getByRole('radio', { name: /^Vessel 2/ }));
 
-  expect(await screen.findByText('Unknown file container type')).toBeVisible();
-  for (const radio of sheets.getAllByRole('radio')) expect(radio).not.toBeChecked();
-  expect(screen.queryByRole('group', { name: 'Table' })).toBeNull();
-  expect(screen.queryByRole('spinbutton', { name: 'Header row' })).toBeNull();
-});
+    expect(await screen.findByText('Unknown file container type')).toBeVisible();
+    const currentSheets = within(screen.getByRole('group', { name: 'Sheet' }));
+    for (const radio of currentSheets.getAllByRole('radio')) expect(radio).not.toBeChecked();
+    expect(screen.queryByRole('group', { name: 'Table' })).toBeNull();
+    expect(screen.queryByRole('spinbutton', { name: 'Header row' })).toBeNull();
+    const approve = approveButton();
+    expect(approve).toBeDisabled();
+    fireEvent.click(approve);
+    expect(api.preview).not.toHaveBeenCalled();
+    expect(profiles.create).not.toHaveBeenCalled();
+    expect(onUpload).not.toHaveBeenCalled();
+  }
+);

@@ -59,11 +59,17 @@ export function useLayoutReview(file: File, timezone: string) {
   const choiceKey = JSON.stringify([choice.sheet, choice.headerRow]);
   const answers = answered[choiceKey] ?? NO_ANSWERS;
   const proposal = inspection.data?.proposal ?? null;
-  const draft = proposal ? draftLayout(proposal, answers) : null;
+  const container = inspection.data?.container ?? null;
+  const unknownContainer =
+    container !== null && container.kind !== 'workbook' && container.kind !== 'delimited';
+  const draft = !unknownContainer && proposal ? draftLayout(proposal, answers) : null;
   const profile = draft?.profile ?? null;
   const zone = timezone || null;
 
-  const opened = inspection.data ? opening(route, inspection.data.matches) : null;
+  const opened =
+    !unknownContainer && !draft?.unknownQuestion && inspection.data
+      ? opening(route, inspection.data.matches)
+      : null;
   const rules = useRulePreview(stagedId, opened === null ? profile : null, zone);
 
   const answer = (key: string, optionId: string) =>
@@ -94,6 +100,7 @@ export function useLayoutReview(file: File, timezone: string) {
     stageError: stage.error,
     stagedId,
     inspection,
+    unknownContainer,
     choice,
     choosing: reinspect.isPending ? reinspect.variables : null,
     choiceError: reinspect.error,

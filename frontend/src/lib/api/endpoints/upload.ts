@@ -7,7 +7,7 @@ import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
-import { type FileUploadOutcome, isCompletedPlainUpload } from '../upload-outcome';
+import { classifyPlainUpload, type FileUploadOutcome } from '../upload-outcome';
 import { resolutionWithDefaults } from './ingestions';
 
 type Schemas = components['schemas'];
@@ -50,11 +50,12 @@ export const uploadAPI = {
     if (!outcome) return outcome;
     if (isDestinationUpload(outcome)) throw new ValidationError('Response validation failed', null);
     const { is_duplicate = false } = outcome;
-    if (isCompletedPlainUpload(outcome) && outcome.resolution_status) {
+    const result = classifyPlainUpload(outcome);
+    if (result.kind === 'file' && result.response.resolution_status) {
       return {
-        ...outcome,
+        ...result.response,
         is_duplicate,
-        resolution_status: resolutionWithDefaults(outcome.resolution_status),
+        resolution_status: resolutionWithDefaults(result.response.resolution_status),
       };
     }
     return { ...outcome, is_duplicate };

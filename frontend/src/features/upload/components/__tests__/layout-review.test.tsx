@@ -15,8 +15,9 @@ import {
   PROFILE_ID,
   REVISION_ID,
 } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
-import type { SourceFileInspection } from '@/lib/api/endpoints/source-files';
+import type { LayoutProposal, SourceFileInspection } from '@/lib/api/endpoints/source-files';
 import { APIError } from '@/lib/api/errors';
+import { draftLayout } from '../../lib/layout-answers';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({
@@ -63,7 +64,7 @@ const delimited = {
   matches: [],
 } satisfies Partial<SourceFileInspection>;
 
-const semicolon = {
+const semicolon: SourceFileInspection & { proposal: LayoutProposal } = {
   ...delimited,
   header_row: 3,
   sample: [
@@ -105,7 +106,7 @@ const semicolon = {
     ],
   },
   refusal: null,
-} satisfies SourceFileInspection;
+};
 
 const readings = previewOf({
   series: [
@@ -530,14 +531,29 @@ it('marks no row unread while another header is being inspected', async () => {
   await act(async () => inspected(fed));
 });
 
-it('uses a neutral legend for an unrecognized layout question and shows its options', async () => {
-  const inspection = structuredClone(semicolon);
-  const question = inspection.proposal?.questions[0];
-  if (!question) throw new Error('Date order question missing');
-  Reflect.set(question, 'kind', '__proto__');
+it.each(['__proto__', 'future_question'])(
+  'keeps answers and approval disabled when the question kind is %s',
+  async (kind) => {
+    const inspection = structuredClone(semicolon);
+    Reflect.set(inspection.proposal.questions[0], 'kind', kind);
 
-  openReview(inspection);
+    openReview(inspection);
 
-  const group = await screen.findByRole('group', { name: 'Layout question: Timestamp' });
-  expect(within(group).getByRole('radio', { name: 'Day first' })).toBeVisible();
-});
+    const group = await screen.findByRole('group', { name: 'Layout question: Timestamp' });
+    const dayFirst = within(group).getByRole('radio', { name: 'Day first' });
+    expect(dayFirst).toBeVisible();
+    for (const option of within(group).getAllByRole('radio')) expect(option).toBeDisabled();
+    fireEvent.click(dayFirst);
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAccessibleDescription('Unknown layout question');
+    fireEvent.click(approve);
+    expect(api.preview).not.toHaveBeenCalled();
+    expect(profiles.create).not.toHaveBeenCalled();
+    expect(onUpload).not.toHaveBeenCalled();
+
+    const stale = draftLayout(inspection.proposal, { 'q1:0': 'day_first' });
+    expect(stale.fields['columns.0']).toBeUndefined();
+    expect(stale.profile).toBeNull();
+  }
+);

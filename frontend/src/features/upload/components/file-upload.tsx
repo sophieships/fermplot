@@ -9,7 +9,7 @@ import { useStageFiles } from '@/features/upload-batch/hooks/use-stage-files';
 import { apiClient } from '@/lib/api';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
-import { type FileUploadOutcome, isCompletedPlainUpload } from '@/lib/api/upload-outcome';
+import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
 import {
@@ -64,6 +64,7 @@ interface FileUploadProps {
 type PlainUploadEntry = { key: string; scope: string } & (
   | { upload: QueuedUpload }
   | { response: FileUploadResponse }
+  | { unavailable: true }
 );
 
 export default function FileUpload({
@@ -233,23 +234,31 @@ export default function FileUpload({
       return;
     }
     setSelectedFiles([]);
-    if (isCompletedPlainUpload(data)) {
+    const result = classifyPlainUpload(data);
+    if (result.kind === 'file') {
+      const { response } = result;
       setPlainUploads((prev) => [
         ...prev,
-        { key: data.data_source_id, scope: scopeKey, response: data },
+        { key: response.data_source_id, scope: scopeKey, response },
       ]);
-      onUploadCompleteRef.current?.(true, data.filename);
-    } else {
+      onUploadCompleteRef.current?.(true, response.filename);
+    } else if (result.kind === 'job') {
+      const { receipt } = result;
       const upload: QueuedUpload = {
-        job_id: data.job_id,
-        filename: data.filename,
-        status: data.status,
-        run: data,
+        job_id: receipt.job_id,
+        filename: receipt.filename,
+        status: receipt.status,
+        run: receipt,
         destination: null,
         place: null,
       };
-      setPlainUploads((prev) => [...prev, { key: data.job_id, scope: scopeKey, upload }]);
-      onUploadQueuedRef.current?.(data.filename);
+      setPlainUploads((prev) => [...prev, { key: receipt.job_id, scope: scopeKey, upload }]);
+      onUploadQueuedRef.current?.(receipt.filename);
+    } else {
+      setPlainUploads((prev) => [
+        ...prev,
+        { key: `unavailable-${data.data_source_id}`, scope: scopeKey, unavailable: true },
+      ]);
     }
   }
 
@@ -496,7 +505,7 @@ export default function FileUpload({
               response={entry.response}
               profile={entry.response.source_profile}
             />
-          ) : (
+          ) : 'upload' in entry ? (
             <PlainUploadTracker
               key={entry.key}
               scopeKey={scopeKey}
@@ -505,6 +514,10 @@ export default function FileUpload({
               onStatusUnavailableChange={onStatusUnavailableChange}
               setUploadMessage={setUploadMessage}
             />
+          ) : (
+            <Alert key={entry.key} variant="warning" role="status">
+              <AlertDescription>Upload status unavailable</AlertDescription>
+            </Alert>
           )
         )}
 

@@ -7,23 +7,11 @@ import {
   type ElapsedSpan,
   formatSpan,
   type LayoutAnswers,
+  questionHeading,
   readDate,
   slotOptions,
   UNIT_HOURS,
 } from '../lib/layout-answers';
-
-const HEADINGS: Readonly<Record<LayoutQuestion['kind'], string>> = {
-  table: 'Table',
-  decimal: 'Decimal separator',
-  time_encoding: 'Time encoding',
-  date_order: 'Date order',
-  elapsed_unit: 'Elapsed time unit',
-  time_column: 'Time column',
-  identifier: 'Constant column',
-  series: 'Series',
-  shape: 'Table shape',
-  unread_rows: 'Rows with no time',
-};
 
 type Evidence = LayoutQuestion['evidence'];
 
@@ -64,14 +52,16 @@ export function LayoutReviewQuestion({
   onAnswer: (key: string, optionId: string) => void;
   spanOf: (column: number) => ElapsedSpan | null;
 }) {
-  return answerSlots(question).map((column) => {
+  const heading = questionHeading(question.kind);
+  const slots = answerSlots(question);
+  return (heading === undefined && slots.length === 0 ? [null] : slots).map((column) => {
     const key = answerKey(question, column);
     const evidence = question.evidence.filter((cell) => column === null || cell.column === column);
     const span = question.kind === 'elapsed_unit' && column !== null ? spanOf(column) : null;
     return (
-      <fieldset key={key} className="space-y-1.5">
+      <fieldset key={key} disabled={heading === undefined} className="space-y-1.5">
         <legend className="text-sm font-medium">
-          {Object.hasOwn(HEADINGS, question.kind) ? HEADINGS[question.kind] : 'Layout question'}
+          {heading ?? 'Layout question'}
           {column !== null && `: ${header[column] ?? column}`}
         </legend>
         {question.kind !== 'date_order' && evidence.length > 0 && (
@@ -90,8 +80,10 @@ export function LayoutReviewQuestion({
               type="radio"
               name={key}
               value={option.id}
-              checked={answers[key] === option.id}
-              onChange={() => onAnswer(key, option.id)}
+              checked={heading !== undefined && answers[key] === option.id}
+              onChange={() => {
+                if (heading !== undefined) onAnswer(key, option.id);
+              }}
               className="accent-primary mt-1"
             />
             <span>

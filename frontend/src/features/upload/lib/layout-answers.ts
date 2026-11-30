@@ -15,6 +15,7 @@ export interface LayoutDraft {
   fields: LayoutFields;
   profile: LayoutFields | null;
   unreadable: string | null;
+  unknownQuestion: boolean;
 }
 
 export interface ElapsedSpan {
@@ -22,6 +23,19 @@ export interface ElapsedSpan {
   lastRow: number;
   length: number;
 }
+
+const QUESTION_HEADINGS: Readonly<Record<LayoutQuestion['kind'], string>> = {
+  table: 'Table',
+  decimal: 'Decimal separator',
+  time_encoding: 'Time encoding',
+  date_order: 'Date order',
+  elapsed_unit: 'Elapsed time unit',
+  time_column: 'Time column',
+  identifier: 'Constant column',
+  series: 'Series',
+  shape: 'Table shape',
+  unread_rows: 'Rows with no time',
+};
 
 const TIME_KINDS: ReadonlySet<LayoutQuestion['kind']> = new Set([
   'time_encoding',
@@ -52,6 +66,10 @@ function columnRole(fields: LayoutFields, position: number): LayoutFields | null
 
 export function answerSlots(question: LayoutQuestion): (number | null)[] {
   return question.per_column ? question.columns : [null];
+}
+
+export function questionHeading(kind: LayoutQuestion['kind']): string | undefined {
+  return Object.hasOwn(QUESTION_HEADINGS, kind) ? QUESTION_HEADINGS[kind] : undefined;
 }
 
 export function answerKey(question: LayoutQuestion, column: number | null): string {
@@ -90,7 +108,12 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   const fields: LayoutFields = { ...proposal.fields };
   let unanswered = false;
   let unreadable: string | null = null;
+  let unknownQuestion = false;
   for (const question of proposal.questions) {
+    if (questionHeading(question.kind) === undefined) {
+      unknownQuestion = true;
+      continue;
+    }
     for (const column of answerSlots(question)) {
       const chosen = answers[answerKey(question, column)];
       const option = question.options.find((candidate) => candidate.id === chosen);
@@ -109,8 +132,9 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
       Object.assign(fields, sets);
     }
   }
-  const profile = unanswered || unreadable !== null ? null : profileDocument(fields);
-  return { fields, profile, unreadable };
+  const profile =
+    unknownQuestion || unanswered || unreadable !== null ? null : profileDocument(fields);
+  return { fields, profile, unreadable, unknownQuestion };
 }
 
 export function timeColumns(draft: LayoutDraft, proposal: LayoutProposal): ReadonlySet<number> {
