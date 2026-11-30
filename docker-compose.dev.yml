@@ -51,8 +51,9 @@ services:
 
   worker:
     image: fermplot-backend:dev
-    build:
-      target: development
+    # The backend builds this image. Two services building one tag race on a fresh
+    # builder, and the second fails with "image already exists".
+    build: !reset null
     depends_on:
       backend:
         condition: service_healthy
