@@ -861,7 +861,7 @@ describe('CompareView', () => {
     const view = renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     const presetNames = () =>
-      within(screen.getByRole('group', { name: 'Metric preset' }))
+      within(screen.getByRole('radiogroup', { name: 'Metric preset' }))
         .getAllByRole('radio')
         .map((radio) => radio.textContent);
     expect(presetNames()).toEqual(['Growth', 'Metabolites', 'Process', 'Gases']);

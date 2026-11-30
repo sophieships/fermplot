@@ -38,7 +38,7 @@ jobs:
            (github.event_name == 'pull_request' &&
             (github.event.pull_request.user.login == 'dependabot[bot]' ||
              github.event.pull_request.head.repo.full_name != github.repository)))
-          && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+          && 'ubuntu-24.04' || fromJSON('["self-hosted"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -227,9 +227,10 @@ jobs:
     # build run as conditional steps below, so 10-40 seconds of work does not pay for its
     # own checkout, uv install and billed minute.
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
-    runs-on: ${{ needs.detect-changes.outputs.hosted == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted", "fermplot-full"]') }}
-    # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
-    timeout-minutes: 45
+    runs-on: ${{ needs.detect-changes.outputs.hosted == 'true' && 'ubuntu-24.04' || fromJSON('["self-hosted", "fermplot-full"]') }}
+    # A hosted run gives integration 2 workers instead of 4, and the suite has outgrown 45
+    # minutes there: run 46313167798 was still in integration at 39m26s when it timed out.
+    timeout-minutes: ${{ needs.detect-changes.outputs.hosted == 'true' && 90 || 45 }}
     defaults:
       run:
         working-directory: backend

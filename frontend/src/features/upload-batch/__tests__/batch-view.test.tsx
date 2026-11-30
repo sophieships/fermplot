@@ -132,7 +132,7 @@ beforeEach(() => {
           position: 1,
           sample_role: 'treatment',
           design_role: 'factorial',
-          replicate_kind: 'biological',
+          replicate_kind: 'independent',
           block_label: null,
           replicate_group: null,
           placement: null,

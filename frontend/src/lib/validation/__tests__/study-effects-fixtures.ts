@@ -183,7 +183,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 1',
             run_ids: ['00000000-0000-0000-0000-000000001001'],
             response: 4.1,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: -0.6428243465332655,
           },
           {
@@ -191,7 +191,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 2',
             run_ids: ['00000000-0000-0000-0000-000000001002'],
             response: 4.4,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: 0.8999540851465,
           },
           {
@@ -199,7 +199,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 3',
             run_ids: ['00000000-0000-0000-0000-000000001003'],
             response: 5.2,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: 0.38569460791992194,
           },
           {
@@ -207,7 +207,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 4',
             run_ids: ['00000000-0000-0000-0000-000000001004'],
             response: 5.0,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: -0.6428243465332337,
           },
           {
@@ -215,7 +215,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 5',
             run_ids: ['00000000-0000-0000-0000-000000001005'],
             response: 3.6,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: 0.5142594772265642,
           },
           {
@@ -223,7 +223,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 6',
             run_ids: ['00000000-0000-0000-0000-000000001006'],
             response: 3.3,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: -1.028518954453176,
           },
           {
@@ -231,7 +231,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 7',
             run_ids: ['00000000-0000-0000-0000-000000001007'],
             response: 6.9,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: 1.5427784316797246,
           },
           {
@@ -239,7 +239,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 8',
             run_ids: ['00000000-0000-0000-0000-000000001008'],
             response: 6.4,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: -1.028518954453174,
           },
           {
@@ -247,7 +247,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 9',
             run_ids: ['00000000-0000-0000-0000-000000001009'],
             response: 3.9,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: -0.385694607919938,
           },
           {
@@ -255,7 +255,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 10',
             run_ids: ['00000000-0000-0000-0000-00000000100a'],
             response: 4.0,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: 0.12856486930664218,
           },
           {
@@ -263,7 +263,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 11',
             run_ids: ['00000000-0000-0000-0000-00000000100b'],
             response: 4.7,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: -0.8999540851465134,
           },
           {
@@ -271,7 +271,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 12',
             run_ids: ['00000000-0000-0000-0000-00000000100c'],
             response: 5.1,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: 1.1570838237598025,
           },
           {
@@ -279,7 +279,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 13',
             run_ids: ['00000000-0000-0000-0000-00000000100d'],
             response: 3.1,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: -0.7713892158398691,
           },
           {
@@ -287,7 +287,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 14',
             run_ids: ['00000000-0000-0000-0000-00000000100e'],
             response: 3.5,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: 1.2856486930664492,
           },
           {
@@ -295,7 +295,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 15',
             run_ids: ['00000000-0000-0000-0000-00000000100f'],
             response: 6.0,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: -1.7999081702930269,
           },
           {
@@ -303,7 +303,7 @@ export const effectsPayload: unknown = {
             unit_name: 'Flask 16',
             run_ids: ['00000000-0000-0000-0000-000000001010'],
             response: 6.6,
-            technical_replicates: 1,
+            value_count: 1,
             standardised_residual: 1.285648693066449,
           },
         ],
@@ -320,7 +320,7 @@ export const effectsPayload: unknown = {
           unit_name: 'Flask 15',
           run_ids: ['00000000-0000-0000-0000-00000000100f'],
           response: 6.0,
-          technical_replicates: 1,
+          value_count: 1,
           standardised_residual: -1.7999081702930269,
         },
       },

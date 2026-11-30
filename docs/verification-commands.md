@@ -147,17 +147,19 @@ picked up, rebuilds the train, as does a push to main or to a member while it ra
 
 ### CI runner selection
 
-All `pull_request` jobs for Dependabot and fork PRs run on GitHub's `ubuntu-latest`
-runners. Maintainer approval still applies to a new contributor's first workflow run.
+All `pull_request` jobs for Dependabot and fork PRs run on GitHub's `ubuntu-24.04`
+runners, the Ubuntu release of the self-hosted runners (`ubuntu-latest` is 26.04, where
+`pygraphviz` 1.14 does not build). Maintainer approval still applies to a new contributor's first workflow run.
 Same-repository agent PRs, pushes, merge-train batches of agent changes, and scheduled
 jobs default to self-hosted runners on the runner host. Only Sophie sets or deletes
-`CI_HOSTED`, which selects `ubuntu-latest` for all jobs when set to `true`.
+`CI_HOSTED`, which selects GitHub-hosted runners for all jobs when set to `true`
+(`ubuntu-24.04` in `ci.yml`, `ubuntu-latest` elsewhere).
 
 The merge train accepts only branches in this repository. Its `repo-gates` action
 sets CI's `use_hosted` input for batches that include a Dependabot PR, including
 redispatches of the same batch. If the train dispatches recovery CI on the default
 branch after a partial landing, it uses the authors of the members that landed.
-Every CI job uses `ubuntu-latest` when the input is true.
+Every CI job uses `ubuntu-24.04` when the input is true.
 
 On the self-hosted runners, the Backend lane uses `fermplot-full` and waits for one of
 the host's two heavy-command slots (`ci-slot`) before running integration tests. Jobs

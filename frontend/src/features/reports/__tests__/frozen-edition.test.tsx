@@ -4,6 +4,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
+import { ResponseTablePayloadSchema } from '@/lib/validation/artifacts.schema';
 import ReportDetailView, { FrozenEdition } from '../report-detail-view';
 import { SourceStatus } from '../components/source-status';
 import { manifestFixture, versionedReport } from './report-test-fixtures';
@@ -58,6 +59,34 @@ describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) 
     expect(artifactsAPI.materialization).not.toHaveBeenCalled();
   });
 });
+it.each([
+  ['biological', 'independent'],
+  ['technical', 'grouped'],
+])('renders a published response table with a %s replicate', (legacy, current) => {
+  const manifest = manifestFixture();
+  const item = manifest.items[1];
+  const table = ResponseTablePayloadSchema.parse(item.payload);
+  const [first, ...rest] = table.matrix.rows;
+  const payload = {
+    ...table,
+    matrix: {
+      ...table.matrix,
+      rows: [{ ...first, unit: { ...first.unit, replicate_kind: legacy } }, ...rest],
+    },
+  };
+  const edition = PublicationManifestSchema.parse({
+    ...manifest,
+    items: [manifest.items[0], { ...item, payload }, ...manifest.items.slice(2)],
+  });
+  renderWithProviders(<FrozenEdition manifest={edition} />);
+
+  const evidence = within(screen.getByRole('region', { name: 'response-table-v1 1' }));
+  const matrix = within(evidence.getByRole('table'));
+  expect(matrix.getByText('3 g/L-artifact')).toBeInTheDocument();
+  expect(matrix.getByText('6 g/L-artifact')).toBeInTheDocument();
+  expect(ResponseTablePayloadSchema.parse(payload).matrix.rows[0].unit?.replicate_kind).toBe(current);
+});
+
 it.each([
   'current',
   'newer',

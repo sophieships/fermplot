@@ -27,7 +27,7 @@ export function comparisonWarningLabel(code: string): string {
   return COMPARISON_WARNING_LABELS[code as RunComparisonWarningCode] ?? code;
 }
 
-/** Warning codes caused by a control the reader can change, mapped to that control. */
+/** Warning codes that mean points were dropped, mapped to the hint shown for each. */
 const FILTER_HINTS: Partial<Record<RunComparisonWarningCode, string>> = {
   missing_anchor: 'Clear the event anchor in Context, or add that event to these runs.',
   missing_phase: 'Clear the phase filter in Context, or define that phase on these runs.',
@@ -53,8 +53,8 @@ export type ComparisonEmptyCause = {
 
 export type ComparisonEmptyState = {
   /**
-   * `no-data`: nothing was ingested. `filtered`: points exist but the alignment or a
-   * filter dropped them. `no-match`: neither applies.
+   * `no-data`: some or all runs have no measurements and nothing was dropped. `filtered`: a
+   * warning reports dropped points. `no-match`: neither applies.
    */
   kind: 'no-data' | 'filtered' | 'no-match';
   title: string;
