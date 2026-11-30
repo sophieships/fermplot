@@ -6,7 +6,7 @@
 
 set -euo pipefail
 
-BUCKET="${FERMPLOT_BACKUP_BUCKET:-fermplot-backups-695259538164}"
+BUCKET="${FERMPLOT_BACKUP_BUCKET:-}"
 PREFIX="${FERMPLOT_BACKUP_PREFIX:-alpha}"
 CONTAINER="${FERMPLOT_REHEARSAL_CONTAINER:-fermplot-restore-rehearsal}"
 POSTGRES_IMAGE="${FERMPLOT_REHEARSAL_IMAGE:-postgres:16-alpine}"
@@ -38,6 +38,13 @@ if [ -n "${FERMPLOT_BACKUP_FILE:-}" ]; then
     log "using local dump $FERMPLOT_BACKUP_FILE"
     cp "$FERMPLOT_BACKUP_FILE" "$DUMP"
 else
+    account="$(aws sts get-caller-identity --query Account --output text)" \
+        || { echo "aws sts get-caller-identity failed" >&2; exit 1; }
+    [[ "$account" =~ ^[0-9]{12}$ ]] || { echo "aws sts get-caller-identity returned no account id" >&2; exit 1; }
+    BUCKET="${BUCKET:-fermplot-backups-$account}"
+    # s3 cp and s3 ls cannot check the bucket owner, so check it before the first read.
+    aws s3api head-bucket --bucket "$BUCKET" --expected-bucket-owner "$account" \
+        || { echo "bucket $BUCKET is missing or not owned by the caller's account" >&2; exit 1; }
     # Keys are <prefix>/YYYY-MM-DD.sql.gz, so lexical order is chronological order.
     log "finding the newest object under s3://$BUCKET/$PREFIX/"
     latest="$(aws s3 ls "s3://$BUCKET/$PREFIX/" | awk '{print $4}' | grep -E '\.sql\.gz$' | sort | tail -n 1)"
