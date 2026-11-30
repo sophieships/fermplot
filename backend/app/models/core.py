@@ -123,7 +123,7 @@ class UnitResolutionState(StrEnum):
     ingestion policy's records of what was done with a resolution: a metric default was
     adopted because the source supplied no unit, and a resolved unit shares no base-unit
     root with the metric's canonical unit (``docs/contracts/metric-identity.md``, "Unit
-    resolution amendment (2026-08-30)" and its 2026-09-04 delivery amendment).
+    resolution").
     """
 
     ABSENT = "absent"
@@ -377,7 +377,7 @@ class UnitAlias(Base):
 
     The resolution service matches a supplied symbol against ``Unit.symbol`` and these
     aliases case-sensitively, so an alias is how a second spelling of a unit is admitted
-    (``docs/contracts/metric-identity.md``, "Unit resolution amendment (2026-08-30)").
+    (``docs/contracts/metric-identity.md``, "Unit resolution").
 
     Attributes:
         id: Primary key UUID, auto-generated.

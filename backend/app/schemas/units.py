@@ -55,8 +55,9 @@ class UnitUpdate(BaseModel):
     """Editable conversion fields for a unit.
 
     A factor or offset is a JSON string holding a ratio (``"5/9"``) or decimal text
-    (``"0.001"``), or a JSON number read as its shortest round-trip decimal. The parsed
-    ratios are available as :attr:`factor_ratio` and :attr:`offset_ratio`.
+    (``"0.001"``), a JSON integer read exactly, or a JSON floating-point number read as
+    its shortest round-trip decimal. The parsed ratios are available as :attr:`factor_ratio`
+    and :attr:`offset_ratio`.
     """
 
     conversion_factor: Optional[int | float | str] = None

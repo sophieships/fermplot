@@ -361,19 +361,15 @@ upload requests an anchor, so both read `frame: run_relative` with no
 `anchor_event_type`; every observed value, count, unit and flag the oracle pinned
 before is unchanged.
 
-## Unit resolution amendment (2026-09-04)
+## Channel units
 
-A column header's parenthetical unit text is interpreted by one service, not by
-the parser: `docs/contracts/metric-identity.md`, "Unit resolution delivery
-amendment (2026-09-04)". A symbol that matches no unit and no alias is an
-`explicit_unresolved` column, and a symbol that resolves to a unit on another
-dimension than the metric's canonical unit is an `incompatible` one. The rows of
-both are staged and normalized with the reported symbol intact, are never curated,
-and are reported as the `unit_unresolved` warning defined in
-`docs/contracts/run-data.md`, each with its reason. Unlike the duplicate-timestamp
-rejections above this is not a parse-time refusal of the file: the reading is real
-and only its unit is wrong, so the file is ingested and the column waits for a
-technician to name the unit through the metric-mapping API.
+[Unit resolution](metric-identity.md#unit-resolution) defines how ingestion resolves
+the file's unit text. When normalization uses a
+[profile metric rule](metric-identity.md#channel-rules), a conflicting unit refuses
+the file with `layout_unit_conflict`. When ingestion accepts a file, unresolved or
+incompatible units can produce a
+[`unit_unresolved` warning](run-data.md#unresolved-unit-warning-amendment-2026-09-04).
+The affected readings stay out of curated data.
 
 ## Acquisition identity
 

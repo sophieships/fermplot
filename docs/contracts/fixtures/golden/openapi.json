@@ -32519,7 +32519,7 @@
         "type": "object"
       },
       "UnitResolutionState": {
-        "description": "Persisted outcome of resolving one supplied unit symbol.\n\n``ABSENT``, ``RESOLVED`` and ``EXPLICIT_UNRESOLVED`` are the three outcomes the\nresolution service returns. ``ABSENT_DEFAULT`` and ``INCOMPATIBLE`` are the\ningestion policy's records of what was done with a resolution: a metric default was\nadopted because the source supplied no unit, and a resolved unit shares no base-unit\nroot with the metric's canonical unit (``docs/contracts/metric-identity.md``, \"Unit\nresolution amendment (2026-08-30)\" and its 2026-09-04 delivery amendment).",
+        "description": "Persisted outcome of resolving one supplied unit symbol.\n\n``ABSENT``, ``RESOLVED`` and ``EXPLICIT_UNRESOLVED`` are the three outcomes the\nresolution service returns. ``ABSENT_DEFAULT`` and ``INCOMPATIBLE`` are the\ningestion policy's records of what was done with a resolution: a metric default was\nadopted because the source supplied no unit, and a resolved unit shares no base-unit\nroot with the metric's canonical unit (``docs/contracts/metric-identity.md``, \"Unit\nresolution\").",
         "enum": [
           "absent",
           "absent_default",
@@ -32637,7 +32637,7 @@
         "type": "object"
       },
       "UnitUpdate": {
-        "description": "Editable conversion fields for a unit.\n\nA factor or offset is a JSON string holding a ratio (``\"5/9\"``) or decimal text\n(``\"0.001\"``), or a JSON number read as its shortest round-trip decimal. The parsed\nratios are available as :attr:`factor_ratio` and :attr:`offset_ratio`.",
+        "description": "Editable conversion fields for a unit.\n\nA factor or offset is a JSON string holding a ratio (``\"5/9\"``) or decimal text\n(``\"0.001\"``), a JSON integer read exactly, or a JSON floating-point number read as\nits shortest round-trip decimal. The parsed ratios are available as :attr:`factor_ratio`\nand :attr:`offset_ratio`.",
         "properties": {
           "base_unit_id": {
             "anyOf": [
