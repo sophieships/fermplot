@@ -19,11 +19,16 @@ const CHANNEL_REASONS: Readonly<Record<string, string>> = {
   ambr_channel_not_in_package: 'no history file in the ZIP',
 };
 
-function channelReason(code: string): string {
+/** Why a station channel with this `ambr_channel_*` code is not imported. */
+export function channelReason(code: string): string {
   return Object.hasOwn(CHANNEL_REASONS, code) ? CHANNEL_REASONS[code] : humanizeCode(code);
 }
 
-/** The text of an `ambr_*` refusal of a station upload, or null for any other body. */
+function named(message: string, name: string): string {
+  return message.includes(name) ? `${message}.` : `${message}: ${name}.`;
+}
+
+/** The text of an `ambr_*` refusal of a station upload or read, or null for any other body. */
 export function ambrRefusalText(body: unknown): string | null {
   if (!problemCode(body)?.startsWith('ambr_')) return null;
   const detail = (body as { detail: AmbrRefusal }).detail;
@@ -34,5 +39,7 @@ export function ambrRefusalText(body: unknown): string | null {
     return `${detail.message}. Refused: ${channels.join('; ')}.`;
   }
   if ('duplicates' in detail) return `${detail.message}: ${detail.duplicates.join(', ')}.`;
+  if ('member' in detail) return named(detail.message, detail.member);
+  if ('basename' in detail) return named(detail.message, detail.basename);
   return `${detail.message}.`;
 }

@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { STAGED_ID, stagedReceipt } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import type { StationChannel } from '@/lib/api/endpoints/source-files';
 import { APIError } from '@/lib/api/errors';
 import FileUpload from '../file-upload';
 
@@ -10,6 +12,8 @@ const getTimezone = vi.hoisted(() => vi.fn());
 const inferFileKind = vi.hoisted(() => vi.fn());
 const limits = vi.hoisted(() => vi.fn());
 const plainUpload = vi.hoisted(() => vi.fn());
+const stage = vi.hoisted(() => vi.fn());
+const ambrChannels = vi.hoisted(() => vi.fn());
 
 vi.mock(
   '@/lib/api',
@@ -36,12 +40,35 @@ vi.mock(
   '@/lib/api/endpoints/source-files',
   () =>
     ({
-      sourceFilesAPI: { stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() },
+      sourceFilesAPI: { stage, ambrChannels, inspect: vi.fn(), preview: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-files')>
 );
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
 }));
+
+function channel(variable_key: string, patch: Partial<StationChannel> = {}): StationChannel {
+  return {
+    variable_key,
+    name: variable_key,
+    units: null,
+    role: 'PresentValue',
+    mode: 'Continuous',
+    datatype: 'double',
+    code: null,
+    default: false,
+    ...patch,
+  };
+}
+
+const CHANNELS = [
+  channel('pH (pH)', { default: true }),
+  channel('Temperature (°C)', { default: true }),
+  channel('DO (% air sat.)', { default: true }),
+  channel('Feed#1 volume pumped (mL)', { code: 'ambr_channel_not_in_package' }),
+  channel('Glucose (g/L)'),
+  channel('pH SP (pH)', { role: 'Setpoint', code: 'ambr_channel_setpoint' }),
+];
 
 async function settle(): Promise<void> {
   await act(async () => {});
@@ -57,7 +84,7 @@ async function choose(name: string): Promise<File> {
   await settle();
   const input = document.getElementById('file-browse-input') as HTMLInputElement;
   fireEvent.change(input, { target: { files: [file] } });
-  await settle();
+  for (let round = 0; round < 3; round += 1) await settle();
   return file;
 }
 
@@ -65,8 +92,17 @@ function confirmClock(): void {
   fireEvent.click(screen.getByRole('checkbox', { name: 'The station clock reads UTC' }));
 }
 
+async function upload(): Promise<void> {
+  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  await settle();
+}
+
 function sent(): FormData {
   return plainUpload.mock.calls[0][0] as FormData;
+}
+
+function sentOptions(): unknown {
+  return JSON.parse(sent().get('ambr_options') as string);
 }
 
 beforeEach(() => {
@@ -83,6 +119,8 @@ beforeEach(() => {
     max_file_size_bytes: 50 * 1024 * 1024,
     station_extensions: ['.zip'],
   });
+  stage.mockResolvedValue(stagedReceipt());
+  ambrChannels.mockResolvedValue({ id: STAGED_ID, station: 'B01', channels: CHANNELS });
   plainUpload.mockReturnValue(new Promise(() => undefined));
 });
 
@@ -99,14 +137,101 @@ it('reads a ZIP as a station and holds the upload until its clock is confirmed',
   expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
 
   confirmClock();
-  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-  await settle();
+  await upload();
 
-  expect(sent().get('file')).toBe(file);
+  expect(stage).toHaveBeenCalledWith(file, expect.any(String));
+  expect(ambrChannels).toHaveBeenCalledWith(STAGED_ID, expect.anything());
+  expect(sent().get('file')).toBeNull();
+  expect(sent().get('staged_file_id')).toBe(STAGED_ID);
   expect(sent().get('file_kind')).toBe('ambr250_station');
   expect(sent().get('timezone')).toBe('UTC');
-  expect(sent().get('ambr_options')).toBeNull();
   expect(inferFileKind).not.toHaveBeenCalled();
+});
+
+it('checks the default channels and disables each excluded one with its reason', async () => {
+  await choose('station.zip');
+  await screen.findByRole('group', { name: 'Channels' });
+
+  for (const name of ['pH (pH)', 'Temperature (°C)', 'DO (% air sat.)']) {
+    const box = screen.getByRole('checkbox', { name });
+    expect(box).toBeChecked();
+    expect(box).toBeEnabled();
+  }
+  expect(screen.getByRole('checkbox', { name: 'Glucose (g/L)' })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Glucose (g/L)' })).toBeEnabled();
+  const setpoint = screen.getByRole('checkbox', { name: 'pH SP (pH)' });
+  expect(setpoint).toBeDisabled();
+  expect(setpoint).not.toBeChecked();
+  expect(setpoint).toHaveAccessibleDescription('a setpoint, not a measurement');
+  expect(screen.getByRole('checkbox', { name: 'Feed#1 volume pumped (mL)' })).toBeDisabled();
+  expect(
+    screen.getByRole('checkbox', { name: 'Feed#1 volume pumped (mL)' })
+  ).toHaveAccessibleDescription('no history file in the ZIP');
+});
+
+it('sends the checked channels in list order with the interval', async () => {
+  await choose('station.zip');
+  confirmClock();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Glucose (g/L)' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Temperature (°C)' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Start' }), {
+    target: { value: '2024-03-10T01:00' },
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: 'End' }), {
+    target: { value: '2024-03-10T04:30:15.5' },
+  });
+  await upload();
+
+  expect(sentOptions()).toEqual({
+    channels: ['pH (pH)', 'DO (% air sat.)', 'Glucose (g/L)'],
+    interval: { start: '2024-03-10T01:00', end: '2024-03-10T04:30:15.5' },
+  });
+});
+
+it('sends the default channels and no interval when none is given', async () => {
+  await choose('station.zip');
+  confirmClock();
+  await upload();
+
+  expect(sentOptions()).toEqual({ channels: ['pH (pH)', 'Temperature (°C)', 'DO (% air sat.)'] });
+});
+
+it('disables the upload when every channel is unchecked', async () => {
+  await choose('station.zip');
+  confirmClock();
+  for (const name of ['pH (pH)', 'Temperature (°C)', 'DO (% air sat.)']) {
+    fireEvent.click(screen.getByRole('checkbox', { name }));
+  }
+
+  expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+  expect(screen.getByText('Choose at least one channel.')).toBeInTheDocument();
+});
+
+it.each([
+  [
+    {
+      code: 'ambr_required_member_missing',
+      message: "The station ZIP has no 'ExperimentData.csv'",
+      basename: 'ExperimentData.csv',
+    },
+    "The station ZIP has no 'ExperimentData.csv'.",
+  ],
+  [
+    {
+      code: 'ambr_zip_invalid',
+      message: 'The ZIP cannot be read',
+      member: 'B01/pH.all.csv',
+    },
+    'The ZIP cannot be read: B01/pH.all.csv.',
+  ],
+])('renders a package refusal of the channel read with its member', async (detail, text) => {
+  ambrChannels.mockRejectedValue(new APIError(422, 'Unprocessable Entity', { detail }));
+  await choose('station.zip');
+  confirmClock();
+
+  expect(screen.getByText(text)).toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Channels' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
 });
 
 it('asks again when the confirmed timezone changes', async () => {
@@ -121,23 +246,6 @@ it('asks again when the confirmed timezone changes', async () => {
     screen.getByRole('checkbox', { name: 'The station clock reads America/Los_Angeles' })
   ).not.toBeChecked();
   expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
-});
-
-it('sends the interval in the station options', async () => {
-  await choose('station.zip');
-  confirmClock();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Start' }), {
-    target: { value: '2024-03-10T01:00' },
-  });
-  fireEvent.change(screen.getByRole('textbox', { name: 'End' }), {
-    target: { value: '2024-03-10T04:30:15.5' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-  await settle();
-
-  expect(JSON.parse(sent().get('ambr_options') as string)).toEqual({
-    interval: { start: '2024-03-10T01:00', end: '2024-03-10T04:30:15.5' },
-  });
 });
 
 it.each([
@@ -158,7 +266,7 @@ it.each([
   expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
 });
 
-it('names each refused channel with its reason', async () => {
+it('names each refused channel with its reason and keeps the staged choice', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   plainUpload.mockRejectedValue(
     new APIError(422, 'Unprocessable Entity', {
@@ -171,14 +279,16 @@ it('names each refused channel with its reason', async () => {
   );
   await choose('station.zip');
   confirmClock();
-  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-  await settle();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Glucose (g/L)' }));
+  await upload();
 
   expect(
     screen.getByText(
       'Failed to upload station.zip: 1 of 1 requested channels cannot be imported. Refused: pH SP (pH): a setpoint, not a measurement.'
     )
   ).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'Glucose (g/L)' })).toBeChecked();
+  expect(stage).toHaveBeenCalledTimes(1);
 });
 
 it('does not offer the station for a CSV', async () => {
@@ -189,4 +299,5 @@ it('does not offer the station for a CSV', async () => {
   );
   expect(screen.queryByRole('option', { name: 'ambr 250 station' })).toBeNull();
   expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(stage).not.toHaveBeenCalled();
 });

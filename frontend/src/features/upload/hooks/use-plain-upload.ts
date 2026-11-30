@@ -28,6 +28,10 @@ const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
 
 const MESSAGES: Readonly<Record<string, string>> = { ...REJECTION_MESSAGES, ...PROFILE_REFUSALS };
 
+type StagedUploadFields =
+  | { source_profile_revision_id: string }
+  | { ambr_options: AmbrUploadOptions };
+
 /** How a refused upload or profile command reads, logged under `operation`. */
 export function uploadRefusal(operation: string) {
   return (failure: unknown): CommandRefusal | null => {
@@ -52,52 +56,46 @@ export function usePlainUpload() {
     refusal: plainUploadRefusal,
   });
 
-  function upload(
-    file: File,
-    fileKind: UploadFileKind,
-    timezone: string,
-    ambrOptions: AmbrUploadOptions | null = null
-  ) {
+  function upload(file: File, fileKind: UploadFileKind, timezone: string) {
     setFailedFile(file.name);
-    const signature = commandSignature('uploads.create', [
-      fileIdentity(file),
-      fileKind,
-      timezone,
-      ambrOptions,
-    ]);
+    const signature = commandSignature('uploads.create', [fileIdentity(file), fileKind, timezone]);
     return run(signature, (key) => {
       const formData = new FormData();
       formData.append('file', file);
       formData.append('timezone', timezone);
       formData.append('file_kind', fileKind);
-      if (ambrOptions) formData.append('ambr_options', JSON.stringify(ambrOptions));
       return uploadAPI.plain(formData, key);
     });
   }
 
-  function promote(
+  function uploadStaged(
+    file: File,
+    stagedId: string,
+    fileKind: UploadFileKind,
+    timezone: string,
+    fields: StagedUploadFields
+  ) {
+    setFailedFile(file.name);
+    const signature = commandSignature('uploads.promote', [stagedId, fileKind, timezone, fields]);
+    return run(signature, (key) => {
+      const formData = new FormData();
+      formData.append('staged_file_id', stagedId);
+      if (timezone) formData.append('timezone', timezone);
+      formData.append('file_kind', fileKind);
+      for (const [name, value] of Object.entries(fields)) {
+        formData.append(name, typeof value === 'string' ? value : JSON.stringify(value));
+      }
+      return uploadAPI.plain(formData, key);
+    });
+  }
+
+  const promote = (
     file: File,
     stagedId: string,
     revisionId: string,
     fileKind: FileKind,
     timezone: string
-  ) {
-    setFailedFile(file.name);
-    const signature = commandSignature('uploads.promote', [
-      stagedId,
-      revisionId,
-      fileKind,
-      timezone,
-    ]);
-    return run(signature, (key) => {
-      const formData = new FormData();
-      formData.append('staged_file_id', stagedId);
-      formData.append('source_profile_revision_id', revisionId);
-      if (timezone) formData.append('timezone', timezone);
-      formData.append('file_kind', fileKind);
-      return uploadAPI.plain(formData, key);
-    });
-  }
+  ) => uploadStaged(file, stagedId, fileKind, timezone, { source_profile_revision_id: revisionId });
 
   const dismiss = useCallback(() => setFailedFile(null), []);
 
@@ -105,6 +103,7 @@ export function usePlainUpload() {
     error: error && failedFile ? `Failed to upload ${failedFile}: ${error}` : null,
     dismiss,
     upload,
+    uploadStaged,
     promote,
   };
 }
