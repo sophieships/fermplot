@@ -57,6 +57,7 @@ export function useRunDetail(runId: string): UseRunDetailResult {
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
+    meta: { handledErrorStatus: 404 },
   });
 
   const discardOlderRunData = useCallback(
