@@ -32,6 +32,7 @@ def upgrade() -> None:
             SET unit_origin = CASE
                 WHEN m.unit_resolution = 'absent_default' THEN 'metric_default'
                 WHEN m.resolution_method = 'profile' THEN 'profile'
+                WHEN char_length(m.unit_symbol_raw) >= 50 THEN 'mapping'
                 WHEN {key(expr='m.unit_symbol_raw')} = {key(expr='u.symbol')}
                     OR EXISTS (
                         SELECT 1 FROM unit_aliases AS a

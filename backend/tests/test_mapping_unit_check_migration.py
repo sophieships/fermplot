@@ -120,17 +120,25 @@ def test_mapping_origins_are_backfilled_and_downgrade_drops_the_column(guarded_d
     parent = "replicate_vocab_20261123_01"
     target = migration_fixtures.prepared_target(guarded_database, "map_origin", parent)
     engine = create_engine(target.migration_database_url)
+    cut_unit = "mg/L" + " " * 46
+    cut_header = f"Glucose [{cut_unit}x]"
     try:
         with engine.begin() as connection:
             source_id, _ = _source_and_unit(connection)
-            grams = connection.execute(
-                text("SELECT id FROM units WHERE symbol = 'g/L'")
-            ).scalar_one()
+            units = dict(
+                connection.execute(
+                    text("SELECT symbol, id FROM units WHERE symbol IN ('g/L', 'mg/L')")
+                )
+                .tuples()
+                .all()
+            )
+            grams = units["g/L"]
             connection.execute(
                 text("INSERT INTO unit_aliases (alias, unit_id) VALUES ('μ-g/L', :unit_id)"),
                 {"unit_id": grams},
             )
             _insert(connection, source_id, "Glucose [g/L]", "resolved", grams, raw="g/L")
+            _insert(connection, source_id, cut_header, "resolved", units["mg/L"], raw=cut_unit)
             _insert(connection, source_id, "Default", "absent_default", grams)
             _insert(connection, source_id, "Unmatched", "resolved", grams, raw="gram per liter")
             _insert(
@@ -147,6 +155,7 @@ def test_mapping_origins_are_backfilled_and_downgrade_drops_the_column(guarded_d
         with engine.connect() as connection:
             assert dict(connection.execute(query, {"id": source_id}).tuples().all()) == {
                 "Glucose [g/L]": "header",
+                cut_header: "mapping",
                 "Default": "metric_default",
                 "Unmatched": "mapping",
                 "Profile": "profile",

@@ -221,8 +221,10 @@ def test_reversing_a_legacy_remap_returns_a_deleted_header_alias_to_review(remap
     assert "glucose" not in curated_codes(env.run_id)
 
 
-@pytest.mark.parametrize("selection", ["patch", "remap"])
-def test_a_legacy_reversal_restores_the_audited_operator_unit(remap_env, monkeypatch, selection):
+@pytest.mark.parametrize(("selection", "reversals"), [("patch", 1), ("remap", 1), ("patch", 2)])
+def test_a_legacy_reversal_restores_the_audited_operator_unit(
+    remap_env, monkeypatch, selection, reversals
+):
     env = remap_env
     column = "Glucose (g/L)"
     snapshot = audit_snapshots.mapping_snapshot
@@ -254,24 +256,20 @@ def test_a_legacy_reversal_restores_the_audited_operator_unit(remap_env, monkeyp
         assert response.status_code == 202, response.text
         _run_worker()
 
-    remap = _applied_remap(
-        env, column_name=column, measurement_type_code="glucose", unit_symbol="g/L"
-    )
-    assert remap["status"] == "completed", remap
-    assert [row.value_numeric for row in normalized_rows(env.run_id, column)] == [13.0, 15.0]
-    action_id = UUID(remap["curation_action_id"])
-    with SessionLocal() as db:
-        channels = db.query(MeasurementChannel).filter_by(
-            data_source_id=env.source_id, column_name=column
+    monkeypatch.setattr(audit_snapshots, "mapping_snapshot", legacy_snapshot)
+    for _ in range(reversals):
+        remap = _applied_remap(
+            env, column_name=column, measurement_type_code="glucose", unit_symbol="g/L"
         )
-        assert {str(row.ingestion_job_id) for row in channels} == {remap["id"]}
-        action = db.get(CurationAction, action_id)
-        before = dict(action.before_state["mapping"])
-        del before["unit_origin"]
-        action.before_state = {**action.before_state, "mapping": before}
-        db.commit()
+        assert remap["status"] == "completed", remap
+        assert [row.value_numeric for row in normalized_rows(env.run_id, column)] == [13.0, 15.0]
+        with SessionLocal() as db:
+            channels = db.query(MeasurementChannel).filter_by(
+                data_source_id=env.source_id, column_name=column
+            )
+            assert {str(row.ingestion_job_id) for row in channels} == {remap["id"]}
+        assert _reverse_remap(env, remap["curation_action_id"])["status"] == "completed"
 
-    assert _reverse_remap(env, action_id)["status"] == "completed"
     mapping = mapping_for(env.run_id, column)
     assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "mapping")
     with SessionLocal() as db:
