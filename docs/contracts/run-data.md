@@ -872,6 +872,14 @@ Chips, panels, the panel export and the overlay take colours from one assignment
 chip takes the colour of its metric's first series. The overlay lists every plotted series
 or marker group in its legend.
 
+## Run charts
+
+The run's Data tab groups series by coordinate view in both Panels and Overlay.
+Panels shows each selected series or manual assay marker group in its own panel.
+Within each coordinate view, Overlay uses the first two unit groups in its series order,
+one y-axis per group. The unit ID and symbol in the series descriptor identify the
+group. Overlay names the remaining series, which are available in Panels.
+
 ## Unavailable observation amendment (2026-10-15)
 
 A source can report an observation without a usable value. Raw and normalized

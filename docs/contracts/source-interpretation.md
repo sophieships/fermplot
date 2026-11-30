@@ -363,9 +363,10 @@ before is unchanged.
 ## Channel units
 
 [Unit resolution](metric-identity.md#unit-resolution) defines how ingestion resolves
-the file's unit text. A conflict with a metric rule refuses the file with
-`layout_unit_conflict`. See [source profile channel rules](source-profiles.md#channel-rules).
-Without a conflicting rule, unresolved or incompatible units can produce a
+the file's unit text. When normalization uses a
+[profile metric rule](metric-identity.md#channel-rules), a conflicting unit refuses
+the file with `layout_unit_conflict`. When ingestion accepts a file, unresolved or
+incompatible units can produce a
 [`unit_unresolved` warning](run-data.md#unresolved-unit-warning-amendment-2026-09-04).
 The affected readings stay out of curated data.
 

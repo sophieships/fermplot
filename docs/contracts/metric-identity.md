@@ -127,9 +127,10 @@ needs a classification skips such a metric. Examples include the optical density
 `od_600` and the mass of feed solution `feed_delivered`.
 
 Two metrics can share a species and a kind, such as glucose by HPLC and by enzymatic
-assay. The catalog does not rank them. When both have data on one run, a reader that
-needs one of them asks the caller to choose. Example: the growth suggestion answers
-`metric_choice_required` with both metrics (`services/growth_suggestion_read.py`).
+assay. The catalog does not rank them. Dry cell weight and viable cell density can both
+qualify for the [growth suggestion](run-data.md#growth-rate-window-2026-11-16). If both
+qualify and the caller omits `metric_id`, it returns `metric_choice_required` with both
+candidates.
 
 The metric history records the classification and reporting basis. Changes to
 either advance the catalog epoch and change `scientific_catalog_fingerprint` and
@@ -333,15 +334,14 @@ It returns the state, the unit and the reported text. Mapping edits, curation re
 and manual assay writes use it when they name a symbol. A request that names a unit
 UUID selects that catalog row directly.
 
-The service compares the text with `units.symbol` and with `unit_aliases`, which pairs
-one alias text with one unit. A catalog symbol wins over an alias, so an alias cannot
-hide a unit.
+The service matches symbols and aliases already in the catalog (`units.symbol` and
+`unit_aliases`). Each alias identifies one unit. A catalog symbol wins over an alias.
+The platform unit API edits conversion metadata.
 
 - The service trims the surrounding whitespace of the text.
 - It turns the micro sign U+00B5 into the Greek small letter mu U+03BC, so `µg/L` and
   `μg/L` are one symbol.
-- It never folds case. `mS` and `ms`, `Pa` and `pA`, `RPM` and `rpm` are different
-  symbols. A platform admin adds a spelling that must match as an alias.
+- It never folds case. `mS` and `ms`, `Pa` and `pA`, `RPM` and `rpm` are different symbols.
 
 A column header gives its unit in parentheses or in square brackets: `pH [pH]` and
 `OD600 [AU]` give `pH` and `AU`. The first such text is the unit text of the column. The
@@ -354,10 +354,10 @@ The unit text is one of three outcomes:
 - `resolved`: the text matched a catalog symbol or an alias.
 - `explicit_unresolved`: the source gave unit text, and nothing matched it.
 
-A [metric rule](source-profiles.md#channel-rules) refuses a file that gives an unknown
-unit or a unit that resolves to a different catalog entry. Without a rule,
-normalization keeps the source text of an `explicit_unresolved` reading and leaves its
-unit unset. Curation excludes the reading from plots and calculations.
+When the metric resolver binds the channel, normalization keeps the source text of an
+`explicit_unresolved` reading and leaves its unit unset. Curation excludes the reading
+from plots and calculations. See [Channel rules](#channel-rules) for files bound by a
+profile metric rule.
 
 ### Where the state is persisted
 
@@ -390,9 +390,6 @@ which trims to `C`. Thus unit text of 50 characters or more is always
 unit evidence all read the text through that function.
 
 - Neither a metric default nor the unit of a channel rule replaces such text.
-- With no channel rule, ingestion withholds the readings as unresolved.
-- Under a metric rule, ingestion refuses the file with `layout_unit_conflict`
-  (`source-profiles.md`).
 - A unit that a person sets on such a mapping belongs to the mapping. The header keeps
   its text.
 
@@ -552,6 +549,12 @@ Normalization gives each channel of a source its binding in this order:
    pins (`data_sources.channel_rules_revision_id`, `source-profiles.md`);
 3. the metric resolver.
 
+When normalization uses a profile metric rule, a nonblank file unit must resolve to the
+rule's unit. An unknown unit, text that reaches the 50-character lookup limit, or a unit
+that resolves to another catalog entry causes `layout_unit_conflict`. A kept mapping
+bypasses this check. See [Source profiles](source-profiles.md#channel-rules) for how
+preview reports the conflict.
+
 A rule becomes an ordinary unconfirmed `metric_mappings` row with `resolution_method =
 'profile'` (`bind_channel`, `services/channel_rules.py`). The mapping of a metric rule
 names the metric and unit of the rule, `resolved`, with confidence 100.
@@ -660,8 +663,9 @@ plotted line an observation belongs to.
   keeps a source value and unit when the metric has no canonical unit.
 
 [Run data](run-data.md) states the `series_id`, the descriptor and the `unit_mismatch`
-warning. [Run comparison](run-comparison.md) states how the comparison API handles
-several units. The comparison page has two unit modes
+warning. The [run chart rules](run-data.md#run-charts) describe how Overlay and Panels
+display series with different units. [Run comparison](run-comparison.md) states how
+the comparison API handles several units. The comparison page has two unit modes
 (`frontend/src/features/comparison/lib/compare-cohort.ts`):
 
 - Warn draws different units in separate panels. Series of one unit can also split
