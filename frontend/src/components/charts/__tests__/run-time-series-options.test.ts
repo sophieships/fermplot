@@ -1,15 +1,15 @@
-import {
-  fixtureRunReadFields,
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
+import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
+import type { RunAssayResult, RunDataResponse } from '@/lib/api/endpoints/runs';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
-import { defaultAxisAssignment } from './fixtures/axis-assignment';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import type { YAxisScale } from '../metric-panel-option';
 import {
   buildRunAssayScatterSeries,
@@ -17,6 +17,7 @@ import {
   buildRunTimeSeriesSeries,
   runTimeSeriesLogOmissions,
 } from '../run-time-series-options';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
@@ -27,6 +28,7 @@ function layoutFor(data: RunDataResponse) {
 const runData: RunDataResponse = {
   ...fixtureRunReadFields,
   run_id: 'run-1',
+  downsampled: false,
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
   origin_ts_utc: '2026-01-01T00:00:00Z',
@@ -50,11 +52,15 @@ const runData: RunDataResponse = {
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
+      terminal_gap_reason: null,
       times: [0, 2],
       values: [0.1, 0.8],
       qualities: ['good', 'good'],
       median_interval_hours: 2,
       gap_after: [false, false],
+      gap_reasons: [null, null],
+      original_point_count: 2,
+      downsampled: false,
     },
   ],
   quality_filter: ['good', 'suspect'],
@@ -62,44 +68,7 @@ const runData: RunDataResponse = {
   warnings: [],
 };
 
-const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-
-function makeSample(overrides: Partial<SampleRead> = {}): SampleRead {
-  return {
-    id: SAMPLE_ID,
-    run_id: 'run-1',
-    sample_code: 'S-001',
-    sample_time_hours: 1,
-    time_source: 'manual',
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-06-01T00:00:00Z',
-    ...overrides,
-  };
-}
-
-function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
-  return {
-    acquisition_id: FIXTURE_ACQUISITION_ID,
-    acquisition_source_segment_id: null,
-    observation_origin: fixtureOrigin(),
-    descriptor: fixtureDescriptor('run-1', { unit_symbol: 'AU' }),
-    id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-    sample_id: SAMPLE_ID,
-    run_id: 'run-1',
-    measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
-    metric_code: 'OD600',
-    metric_display_name: 'OD600',
-    canonical_status: 'no_canonical_unit',
-    value_numeric: 0.5,
-    unit_symbol: 'AU',
-    quality: 'good',
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-06-01T00:00:00Z',
-    ...overrides,
-  };
-}
-
-function explicitLayout(results: AssayResultRead[], samples: SampleRead[]) {
+function explicitLayout(results: RunAssayResult[], samples: SampleRead[]) {
   const groups = assaySeriesForSnapshot(results, samples).series;
   return {
     axes: [
@@ -138,6 +107,10 @@ describe('run time-series chart options', () => {
           qualities: ['good', 'good'],
           median_interval_hours: 2,
           gap_after: [false, false],
+          gap_reasons: [null, null],
+          terminal_gap_reason: null,
+          original_point_count: 2,
+          downsampled: false,
         },
       ],
     };
@@ -217,7 +190,12 @@ describe('assay scatter overlay', () => {
     const overlay = {
       results: [
         makeAssay({ metric_code: 'other' }),
-        makeAssay({ id: 'second', metric_code: 'other', value_numeric: 2 }),
+        makeAssay({
+          id: 'second',
+          metric_code: 'other',
+          value_numeric: 2,
+          canonical_value_numeric: 2,
+        }),
       ],
       samples: [makeSample()],
     };
@@ -275,8 +253,16 @@ describe('assay scatter overlay', () => {
     ).toEqual(['unconvertible']);
   });
 
-  it.each<[string, AssayResultRead, SampleRead]>([
-    ['nonnumeric', makeAssay({ value_numeric: null }), makeSample()],
+  it.each<[string, RunAssayResult, SampleRead]>([
+    [
+      'nonnumeric',
+      makeAssay({
+        canonical_status: 'no_value',
+        value_numeric: null,
+        canonical_value_numeric: null,
+      }),
+      makeSample(),
+    ],
     ['untimed', makeAssay(), makeSample({ sample_time_hours: null })],
   ])('does not plot a %s assay', (_name, result, sample) => {
     const overlay = { results: [result], samples: [sample] };

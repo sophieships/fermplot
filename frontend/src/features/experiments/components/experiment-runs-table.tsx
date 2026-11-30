@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { StatusBadge } from '@/components/ui/badge';
 import { compareHref } from '@/features/experiments/lib/experiment-utils';
 import { formatDuration } from '@/features/runs/lib/run-utils';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
-import type { RunSummary } from '@/lib/validation/runs.schema';
 
 interface Column {
   id: string;

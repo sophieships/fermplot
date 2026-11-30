@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { artifactFixture } from '@/__tests__/artifact-fixtures';
-import { ResponseTablePayloadSchema, type SeriesPayload } from '@/lib/validation/artifacts.schema';
-import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
-import { buildArtifactSpec, specToDraft } from '../lib/artifact-drafts';
+import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
 import {
   alignmentRequestFields,
   COMPARE_ALIGNMENTS,
 } from '@/features/comparison/lib/compare-alignment';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import {
+  ResponseTablePayloadSchema,
+  type SeriesPayload,
+  SeriesPayloadSchema,
+} from '@/lib/validation/artifacts.schema';
+import { buildArtifactSpec, specToDraft } from '../lib/artifact-drafts';
 import {
   type CompareSelection,
   compareEvidenceDraft,
@@ -18,40 +21,7 @@ import {
 const payload: SeriesPayload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
 
 function comparison(overrides: Partial<RunComparisonResponse> = {}): RunComparisonResponse {
-  return {
-    request: {
-      run_ids: payload.series.map((series) => series.run_id),
-      alignment: 'relative',
-      max_points_per_series: 250,
-    },
-    runs: payload.series.map((series) => ({ id: series.run_id, name: series.run_id })),
-    metrics: [],
-    series: payload.series.map((series) => ({
-      run_id: series.run_id,
-      series_id: series.series_id,
-      acquisition_id: series.descriptor.acquisition.id,
-      descriptor: series.descriptor,
-      variable_name: series.variable_name,
-      variable_display_name: series.variable_display_name,
-      unit: series.unit,
-      observation_origins: [],
-      times: [],
-      timestamps: [],
-      values: [],
-      qualities: [],
-      median_interval_hours: series.median_interval_hours,
-      gap_after: [],
-      original_point_count: 0,
-      downsampled: false,
-      frame: series.frame,
-      anchor_event_type: series.anchor_event_type,
-    })),
-    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
-    missing_series: [],
-    warnings: [],
-    eligibility_exclusions: [],
-    ...overrides,
-  } as unknown as RunComparisonResponse;
+  return { ...comparisonFromSeriesFixture(payload), ...overrides };
 }
 
 function selection(overrides: Partial<CompareSelection> = {}): CompareSelection {
@@ -72,9 +42,11 @@ function selection(overrides: Partial<CompareSelection> = {}): CompareSelection 
 
 describe('save evidence from Compare', () => {
   it('carries the exact runs, metric identities, acquisitions, frame and quality', () => {
-    const { draft, refusals } = compareEvidenceDraft(selection({
-      alignment: 'induction',
-    }));
+    const { draft, refusals } = compareEvidenceDraft(
+      selection({
+        alignment: 'induction',
+      })
+    );
     expect(refusals).toEqual([]);
 
     const built = buildArtifactSpec(draft);
@@ -90,18 +62,15 @@ describe('save evidence from Compare', () => {
     expect(built.spec.query.quality).toEqual(['good', 'suspect']);
   });
 
-  it.each(COMPARE_ALIGNMENTS)(
-    'saves and shows the page alignment "$label"',
-    ({ id, label }) => {
-      const { draft, summary } = compareEvidenceDraft(selection({ alignment: id }));
-      expect(summary?.alignment).toBe(label);
-      const built = buildArtifactSpec(draft);
-      if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
-      const request = alignmentRequestFields(id);
-      expect(built.spec.query.alignment).toBe(request.alignment);
-      expect(built.spec.query.event_anchor ?? null).toBe(request.event_anchor ?? null);
-    }
-  );
+  it.each(COMPARE_ALIGNMENTS)('saves and shows the page alignment "$label"', ({ id, label }) => {
+    const { draft, summary } = compareEvidenceDraft(selection({ alignment: id }));
+    expect(summary?.alignment).toBe(label);
+    const built = buildArtifactSpec(draft);
+    if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
+    const request = alignmentRequestFields(id);
+    expect(built.spec.query.alignment).toBe(request.alignment);
+    expect(built.spec.query.event_anchor ?? null).toBe(request.event_anchor ?? null);
+  });
 
   it('summarises the selection by name and never by id', () => {
     const { summary } = compareEvidenceDraft(selection());
@@ -152,39 +121,51 @@ describe('save evidence from Compare', () => {
   });
 
   it('carries the diagnostic quality set when invalidated readings are shown', () => {
-    const { draft } = compareEvidenceDraft(selection({
-      showInvalidated: true,
-    }));
+    const { draft } = compareEvidenceDraft(
+      selection({
+        showInvalidated: true,
+      })
+    );
     const built = buildArtifactSpec(draft);
     if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
     expect(built.spec.query.quality).toEqual(['good', 'suspect', 'bad']);
   });
 
   it('refuses a mixed-units policy instead of dropping it', () => {
-    const { refusals } = compareEvidenceDraft(selection({
-      units: 'warn',
-    }));
+    const { refusals } = compareEvidenceDraft(
+      selection({
+        units: 'warn',
+      })
+    );
     expect(refusals).toHaveLength(1);
     expect(refusals[0]).toContain('mixed-units setting');
   });
 
   it('names a series whose metric identity could not be resolved', () => {
-    const { refusals } = compareEvidenceDraft(selection({
-      runNames: new Map([[payload.series[0].run_id, 'ECP101-U01']]),
-      comparison: comparison({
-        metrics: [
-          { variable_name: 'ph', variable_display_name: 'pH', units: ['pH'], run_ids: [] },
-        ],
-        missing_series: [
-          {
-            run_id: payload.series[0].run_id,
-            variable_name: 'ph',
-            descriptor: null,
-            reason: 'no_numeric_measurements',
-          },
-        ],
-      } as Partial<RunComparisonResponse>),
-    }));
+    const { refusals } = compareEvidenceDraft(
+      selection({
+        runNames: new Map([[payload.series[0].run_id, 'ECP101-U01']]),
+        comparison: comparison({
+          metrics: [
+            {
+              variable_name: 'ph',
+              variable_display_name: 'pH',
+              units: ['pH'],
+              run_ids: [],
+              measurement_category: null,
+            },
+          ],
+          missing_series: [
+            {
+              run_id: payload.series[0].run_id,
+              variable_name: 'ph',
+              descriptor: null,
+              reason: 'no_numeric_measurements',
+            },
+          ],
+        }),
+      })
+    );
     expect(refusals[0]).toContain('pH on ECP101-U01');
     expect(refusals[0]).toContain('no resolved metric identity');
     expect(refusals[0]).not.toContain(payload.series[0].run_id);
@@ -197,18 +178,20 @@ describe('save evidence from Compare', () => {
       metric_id: 'd0a6a4d1-5f4d-4a0e-9b62-1f5b02e02f21',
       acquisition: { ...source.acquisition, id: 'e2c9f0b6-2f2a-4c31-9a44-8f2b9a1c77d3' },
     };
-    const { draft, refusals } = compareEvidenceDraft(selection({
-      comparison: comparison({
-        missing_series: [
-          {
-            run_id: payload.series[0].run_id,
-            variable_name: 'ph',
-            descriptor,
-            reason: 'no_numeric_measurements',
-          },
-        ],
-      } as Partial<RunComparisonResponse>),
-    }));
+    const { draft, refusals } = compareEvidenceDraft(
+      selection({
+        comparison: comparison({
+          missing_series: [
+            {
+              run_id: payload.series[0].run_id,
+              variable_name: 'ph',
+              descriptor,
+              reason: 'no_numeric_measurements',
+            },
+          ],
+        }),
+      })
+    );
     expect(refusals).toEqual([]);
     const built = buildArtifactSpec(draft);
     if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
@@ -220,9 +203,11 @@ describe('save evidence from Compare', () => {
   });
 
   it('carries the point budget and the event overlay the chart is drawn with', () => {
-    const { draft, refusals } = compareEvidenceDraft(selection({
-      eventBands: [{ label: 'Induction', from: 2, to: 4 }],
-    }));
+    const { draft, refusals } = compareEvidenceDraft(
+      selection({
+        eventBands: [{ label: 'Induction', from: 2, to: 4 }],
+      })
+    );
     expect(refusals).toEqual([]);
     const built = buildArtifactSpec(draft);
     if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
@@ -231,15 +216,18 @@ describe('save evidence from Compare', () => {
   });
 
   it('refuses a display budget a saved selection cannot express', () => {
-    const { draft, refusals } = compareEvidenceDraft(selection({
-      comparison: comparison({
-        request: {
-          run_ids: payload.series.map((series) => series.run_id),
-          alignment: 'relative',
-          max_points_per_series: 8000,
-        },
-      } as Partial<RunComparisonResponse>),
-    }));
+    const { draft, refusals } = compareEvidenceDraft(
+      selection({
+        comparison: comparison({
+          request: {
+            ...comparison().request,
+            run_ids: payload.series.map((series) => series.run_id),
+            alignment: 'relative',
+            max_points_per_series: 8000,
+          },
+        }),
+      })
+    );
     expect(refusals).toHaveLength(1);
     expect(refusals[0]).toContain('at most 8000 points per series');
     const built = buildArtifactSpec(draft);

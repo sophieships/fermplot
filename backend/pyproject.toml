@@ -6,13 +6,12 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi==0.135.1",
     "uvicorn[standard]==0.35.0",
-    "pandas==2.3.2",
+    "pandas==3.1.1",
     "numpy==2.3.5",
     "sqlalchemy==2.0.55",
     "python-multipart==0.0.31",
     "pydantic>=2.12",
     "python-dotenv==1.2.2",
-    "aiofiles==24.1.0",
     "scipy==1.16.3",
     "alembic==1.16.5",
     "psycopg[binary]==3.2.10",
@@ -59,8 +58,21 @@ lint = [
 mcp = [
     "mcp==2.2.0",
 ]
+test-audit = [
+    "mutmut==3.8.1",
+]
+
+[tool.mutmut]
+source_paths = ["app"]
+only_mutate = ["app/services/scientific_methods.py", "app/services/unit_conversion.py"]
+also_copy = ["sample-data"]
+pytest_add_cli_args_test_selection = ["@tests/scientific-unit.args"]
+
+[tool.uv]
+required-version = ">=0.13.5,<0.14"
 
 [tool.pytest.ini_options]
+strict = true
 markers = [
     "acceptance: curated local cross-feature acceptance profile",
     "core: invariants every pull-request gate runs (workspace visibility and ownership, same-workspace lineage); see scripts/test_changed.py",
@@ -74,6 +86,10 @@ markers = [
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+branch = true
+source_pkgs = ["app"]
 
 [tool.ty.src]
 include = ["app"]
@@ -89,11 +105,17 @@ possibly-unresolved-reference = "error"
 line-length = 100
 target-version = "py313"
 
+[tool.ruff.format]
+# Merged revisions are never edited (see the migration policy).
+exclude = ["alembic/versions/*.py"]
+
 [tool.ruff.lint]
 select = [
-    "D", "E", "W", "F", "BLE", "S110", "S112", "TRY203", "TID251",
+    "D", "E", "W", "F", "I", "BLE", "S110", "S112", "TRY203", "TID251",
     "B", "PLE", "PLW", "ASYNC", "DTZ", "LOG", "ISC004", "RUF006", "RUF012",
     "S113", "S301", "S307", "S324", "S501", "S506", "S602", "S605", "S701",
+    "PT011", "PT012", "PT017",
+    "ANN001", "ANN201", "ANN202", "ANN204", "ANN206",
 ]
 ignore = [
     "B008",  # FastAPI declares dependencies as call defaults
@@ -113,9 +135,12 @@ ignore = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D", "E501", "TID251"]
+"tests/**" = ["D", "E501", "TID251", "ANN"]
 # Merged revisions are never edited, so their existing long lines cannot be wrapped.
-"alembic/**" = ["D", "E501", "TID251"]
+"alembic/**" = ["D", "E501", "TID251", "ANN"]
+# Import sorting would edit merged revisions too.
+"alembic/versions/*.py" = ["I"]
+"scripts/**" = ["ANN"]
 "app/api/endpoints/experiment_export.py" = ["TID251"]
 "app/api/endpoints/experiment_lifecycle.py" = ["TID251"]
 "app/api/endpoints/experiment_responses.py" = ["TID251"]

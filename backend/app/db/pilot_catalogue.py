@@ -6,12 +6,11 @@ import os
 from pathlib import Path
 
 from pydantic import ValidationError
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
 from app.db.transaction_budget import transaction_budget
 from app.schemas.catalogue_readiness import PilotCataloguePlan
-from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import (
     MAX_CATALOGUE_BYTES,
     catalogue_snapshot,
@@ -19,22 +18,26 @@ from app.services.catalogue_readiness import (
     validate_pilot_catalogue,
 )
 from app.services.pilot_catalogue_plans import PlanRegistrationError, register_pilot_plan
+from app.services.scientific_rate_units import load_rate_units
 
 
-def _inspect(engine, plan: PilotCataloguePlan | None) -> dict:
+def _inspect(engine: Engine, plan: PilotCataloguePlan | None) -> dict:
     with engine.connect() as connection:
         connection = connection.execution_options(
             isolation_level="REPEATABLE READ", postgresql_readonly=True
         )
         with Session(bind=connection, autoflush=False) as db:
             with transaction_budget(
-                db.connection(), timeout_ms=10_000,
-                statement_timeout_ms=5_000, lock_timeout_ms=250,
+                db.connection(),
+                timeout_ms=10_000,
+                statement_timeout_ms=5_000,
+                lock_timeout_ms=250,
             ):
                 metrics, units, aliases = load_bounded_catalogue(db)
                 report = (
-                    validate_pilot_catalogue(plan, metrics, units, aliases,
-                                      rate_units=load_rate_units(db))
+                    validate_pilot_catalogue(
+                        plan, metrics, units, aliases, rate_units=load_rate_units(db)
+                    )
                     if plan is not None
                     else catalogue_snapshot(metrics, units, aliases)
                 )
@@ -42,7 +45,7 @@ def _inspect(engine, plan: PilotCataloguePlan | None) -> dict:
     return report
 
 
-def _register(engine, plan: PilotCataloguePlan, *, actor: str, activate: bool) -> dict:
+def _register(engine: Engine, plan: PilotCataloguePlan, *, actor: str, activate: bool) -> dict:
     with Session(engine) as db:
         with transaction_budget(
             db.connection(), timeout_ms=15_000, statement_timeout_ms=5_000, lock_timeout_ms=2_000
@@ -94,10 +97,22 @@ def main() -> int:
     try:
         plan = _read_plan(args.plan) if args.plan else None
     except ValidationError as exc:
-        issues = [{"code": error["type"], "reference": ".".join(map(str, error["loc"])),
-                   "detail": error["msg"]} for error in exc.errors()]
-        print(json.dumps({"ready": False, "registered": False, "activated": False,
-                          "issues": issues}, indent=2, sort_keys=True, default=str))
+        issues = [
+            {
+                "code": error["type"],
+                "reference": ".".join(map(str, error["loc"])),
+                "detail": error["msg"],
+            }
+            for error in exc.errors()
+        ]
+        print(
+            json.dumps(
+                {"ready": False, "registered": False, "activated": False, "issues": issues},
+                indent=2,
+                sort_keys=True,
+                default=str,
+            )
+        )
         return 1
     engine = create_engine(database_url)
     try:

@@ -28,8 +28,10 @@ def test_early_multipart_response_records_the_uploaded_file(monkeypatch, tmp_pat
         with pytest.raises(AssertionError, match="server-error"):
             _harness.check_case(case, client)
 
-    repros = [json.loads(path.read_text()) for path in
-              (tmp_path / "backend/.contract-conformance").glob("*.json")]
+    repros = [
+        json.loads(path.read_text())
+        for path in (tmp_path / "backend/.contract-conformance").glob("*.json")
+    ]
     repro = next(item for item in repros if item.get("class") == "server-error")
     part = next(item for item in repro["body"]["parts"] if item["name"] == "file")
     assert repro["body"]["encoding"] == "multipart-parts"
@@ -97,6 +99,8 @@ def test_invalid_multipart_acceptance_is_still_recorded(monkeypatch, tmp_path, b
         with pytest.raises(AssertionError, match="accepts-invalid"):
             _harness.check_case(case, client, invalid_body=True)
 
-    repros = [json.loads(path.read_text()) for path in
-              (tmp_path / "backend/.contract-conformance").glob("*.json")]
+    repros = [
+        json.loads(path.read_text())
+        for path in (tmp_path / "backend/.contract-conformance").glob("*.json")
+    ]
     assert any(item.get("class") == "accepts-invalid" for item in repros)

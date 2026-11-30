@@ -11,7 +11,11 @@ from app.models.domain import User
 from app.services import users as users_service
 from tests.factories.access_requests import (
     admin as admin,
+)
+from tests.factories.access_requests import (
     admin_client as admin_client,
+)
+from tests.factories.access_requests import (
     mail as mail,
 )
 from tests.factories.users import (
@@ -125,7 +129,9 @@ def test_racing_first_grants_of_one_membership_leave_one_row(admin_client, monke
 
     assert (first.status_code, second.status_code) == (200, 200), (first.text, second.text)
     assert memberships(targets.user)[targets.open] == ("viewer", True)
-    assigned = [row for row in user_audit_rows() if row.after_json["event"] == "membership_assigned"]
+    assigned = [
+        row for row in user_audit_rows() if row.after_json["event"] == "membership_assigned"
+    ]
     assert len(assigned) == 1
 
 
@@ -146,7 +152,9 @@ def test_patch_of_a_user_deleted_after_admission_is_not_found(admin_client, monk
 
 def test_patch_audit_before_reflects_the_locked_row(admin_client, monkeypatch):
     user_id = commit_user()
-    before_call(monkeypatch, users_service, "lock_user", lambda: set_password(user_id, MEMBER_PASSWORD))
+    before_call(
+        monkeypatch, users_service, "lock_user", lambda: set_password(user_id, MEMBER_PASSWORD)
+    )
 
     response = admin_client.patch(user_path(user_id), json={"display_name": "Renamed"})
 

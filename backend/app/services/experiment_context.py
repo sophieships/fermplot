@@ -1,12 +1,15 @@
 """Coherent bounded authored context for immutable study completion evidence."""
 
 import json
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_SPACED, canonical_bytes
@@ -27,8 +30,11 @@ from app.services.scientific_catalog import read_catalog_epoch
 
 PAGE_SIZE = 200
 
+type ContextRow = dict[str, Any]
+type ContextReader = Callable[[Select], list[ContextRow]]
 
-def context_json_value(value):
+
+def context_json_value(value: object) -> object:
     """Preserve exact decimals and identities as portable strings in retained evidence."""
     if isinstance(value, datetime):
         return value.isoformat()
@@ -37,7 +43,7 @@ def context_json_value(value):
     return value
 
 
-def _field_value(key, value):
+def _field_value(key: str, value: object) -> object:
     return (
         str(value)
         if key.endswith(("_revision", "_numerator", "_denominator")) and value is not None
@@ -45,7 +51,7 @@ def _field_value(key, value):
     )
 
 
-def _context_document(value):
+def _context_document(value: object) -> object:
     if isinstance(value, dict):
         return {key: _context_document(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -61,7 +67,7 @@ def encoded_context(value: dict, *, maximum: int = CONTEXT_BYTES) -> bytes:
     return encoded
 
 
-def _pages(db, statement):
+def _pages(db: Session, statement: Select) -> Iterator[Sequence[RowMapping]]:
     offset = 0
     while True:
         rows = db.execute(statement.limit(PAGE_SIZE).offset(offset)).mappings().all()
@@ -71,11 +77,11 @@ def _pages(db, statement):
         offset += PAGE_SIZE
 
 
-def context_reader(db):
+def context_reader(db: Session) -> ContextReader:
     """Return a statement reader that charges every row to one cumulative context budget."""
     byte_count = 0
 
-    def read(statement):
+    def read(statement: Select) -> list[ContextRow]:
         nonlocal byte_count
         output = []
         for page in _pages(db, statement):
@@ -90,7 +96,13 @@ def context_reader(db):
     return read
 
 
-def study_context(db, experiment: Experiment, read, runs, units=None) -> dict:
+def study_context(
+    db: Session,
+    experiment: Experiment,
+    read: ContextReader,
+    runs: list[ContextRow],
+    units: list[ContextRow] | None = None,
+) -> dict[str, object]:
     """Assemble authored context for the whole study, or for ``units`` in display order.
 
     The whole study is read in identity order with every factor. A selection keeps the
@@ -142,7 +154,7 @@ def study_context(db, experiment: Experiment, read, runs, units=None) -> dict:
         .order_by(FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version.desc())
     )
     pinned = conditions.with_only_columns(ConditionAssignment.factor_version_id).order_by(None)
-    context = {
+    context: dict[str, object] = {
         "schema_version": 1,
         "catalogue_epoch": str(epoch),
         "experiment": {
@@ -169,7 +181,8 @@ def study_context(db, experiment: Experiment, read, runs, units=None) -> dict:
         ),
         "runs": runs,
     }
-    remaining = {row["unit_id"] for row in context["factor_versions"] if row["unit_id"] is not None}
+    factor_versions = context["factor_versions"]
+    remaining = {row["unit_id"] for row in factor_versions if row["unit_id"] is not None}
     seen = set()
     catalogue_units = []
     while remaining:

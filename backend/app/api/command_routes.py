@@ -1,23 +1,45 @@
 """Shared private-response policies, bounded batch validation and command transport."""
 
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, Request, Response
+from fastapi.dependencies.models import Dependant
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from starlette.requests import ClientDisconnect
+from starlette.routing import BaseRoute
 
 from app.api.admission import PreparationSlot
-from app.core.authorization import active_workspace, parse_id_or_not_found
+from app.api.refusals import (
+    BODY_PARSE_ERROR,
+    REFUSED,
+    RETRY_AFTER,
+    coded_refusal,
+    declare_bodies,
+    declare_refusal,
+    refusal_body,
+)
+from app.core.authorization import (
+    active_workspace,
+    get_authorization_context,
+    parse_id_or_not_found,
+    require_platform_admin,
+)
 from app.core.capabilities import PLANNING_LIMITS
-from app.core.commands import apply_receipt_headers, versioned_etag
+from app.core.commands import (
+    IDEMPOTENCY_KEY_HEADER,
+    apply_receipt_headers,
+    optional_idempotency_key,
+    require_idempotency_key,
+)
 from app.kernel.refusals import BatchRefusal, Refusal
-from app.kernel.wire import NO_STORE
+from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import CommandReceipt
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
@@ -25,14 +47,14 @@ from app.schemas.common import CommandReceiptRead
 from app.schemas.runs import RunCommandReceiptRead, RunCommandResultRead
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
-    _execute_command,
     CommandContext,
     CommandOutcome,
     CommandRequest,
     CommandResult,
+    _execute_command,
     replay_command,
 )
-from app.services.platform_commands import execute_platform_command
+from app.services.platform_commands import execute_platform_command, lock_catalog
 
 RouteHandler = Callable[[Request], Awaitable[Response]]
 
@@ -49,11 +71,14 @@ async def _read_bounded_body(
     request: Request, limit: BodyLimit, *, headers: dict[str, str] | None = None
 ) -> None:
     chunks, size = [], 0
-    async for chunk in request.stream():
-        size += len(chunk)
-        if size > limit.maximum:
-            raise HTTPException(413, detail={"code": limit.error_code}, headers=headers)
-        chunks.append(chunk)
+    try:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit.maximum:
+                raise HTTPException(413, detail={"code": limit.error_code}, headers=headers)
+            chunks.append(chunk)
+    except ClientDisconnect:
+        raise HTTPException(400, detail=BODY_PARSE_ERROR, headers=headers) from None
     request._body = b"".join(chunks)
 
 
@@ -96,6 +121,7 @@ def no_store_route(
     A body limit runs before parsing and dependencies; errors raised by streaming itself
     remain outside the endpoint's refusal policy.
     """
+
     def wrap(handler: RouteHandler) -> RouteHandler:
         async def no_store(request: Request) -> Response:
             if max_body is not None:
@@ -241,7 +267,7 @@ def run_command(
     response: Response,
     db: Session,
     actor: Principal,
-    key: str,
+    key: str | None,
     *,
     operation: str,
     target: tuple[str, str | UUID],
@@ -305,6 +331,15 @@ def run_platform_command[ResultT](
         return execute_platform_command(db, actor=actor, handler=handler, serializer=serializer)
 
 
+def run_catalog_command[ResultT](
+    db: Session, actor: Principal, lock_key: int, stage: Callable[[], ResultT]
+) -> ResultT:
+    """Run a platform command on one global catalogue under that catalogue's lock."""
+    return run_platform_command(
+        db, actor, handler=lambda _deadline: stage(), serializer=lambda: lock_catalog(db, lock_key)
+    )
+
+
 def command_receipt[ReceiptT: CommandReceiptRead](
     receipt: CommandReceipt, model: type[ReceiptT], *, result: BaseModel
 ) -> ReceiptT:
@@ -330,15 +365,90 @@ def versioned_command_response[ReceiptT: CommandReceiptRead, ResultT: BaseModel]
     """Return a versioned reference receipt with its retained result ETag and replay marker."""
     receipt = outcome.receipt
     apply_receipt_headers(
-        response, receipt, replayed=outcome.replayed,
+        response,
+        receipt,
+        replayed=outcome.replayed,
         etag=versioned_etag(receipt.result_kind, receipt.result_id, receipt.result_record_revision),
         location=location,
     )
     return command_receipt(
-        receipt, model,
+        receipt,
+        model,
         result=result_model(
             kind=receipt.result_kind,
             id=receipt.result_id,
             record_revision=str(receipt.result_record_revision),
         ),
     )
+
+
+def _takes(dependant: Dependant, dependency: Callable[..., object]) -> bool:
+    return dependant.call is dependency or any(
+        _takes(inner, dependency) for inner in dependant.dependencies
+    )
+
+
+def declare_idempotency_keys(routes: Iterable[BaseRoute], document: dict[str, Any]) -> None:
+    """Declare the key header on each operation as the route's key dependency reads it.
+
+    The header is required where the route takes ``require_idempotency_key``, and the 422
+    names the refusals that dependency answers.
+    """
+    schemas = document["components"]["schemas"]
+    schemas["IdempotencyKeyInvalid"] = refusal_body(coded_refusal("idempotency_key_invalid"))
+    schemas["IdempotencyKeyRequired"] = refusal_body(coded_refusal("idempotency_key_required"))
+    invalid = {"$ref": "#/components/schemas/IdempotencyKeyInvalid"}
+    missing = {"$ref": "#/components/schemas/IdempotencyKeyRequired"}
+    for route in routes:
+        if not isinstance(route, APIRoute) or not route.include_in_schema:
+            continue
+        required = _takes(route.dependant, require_idempotency_key)
+        if not required and not _takes(route.dependant, optional_idempotency_key):
+            continue
+        for method in route.methods:
+            operation = document["paths"][route.path_format][method.lower()]
+            for parameter in operation["parameters"]:
+                if parameter["in"] == "header" and parameter["name"] == IDEMPOTENCY_KEY_HEADER:
+                    parameter["required"] = required
+            declare_bodies(
+                operation, 422, "Validation Error", *([missing] if required else []), invalid
+            )
+
+
+_SHARED_REFUSALS: tuple[tuple[Callable[..., object], int, str], ...] = (
+    (require_idempotency_key, 409, "The request conflicts with the current state, or was busy"),
+    (optional_idempotency_key, 409, "The request conflicts with the current state, or was busy"),
+    (get_authorization_context, 403, "The caller sees the object, but its role may not do this"),
+    (get_authorization_context, 404, "No such workspace or object, or the caller cannot see it"),
+    (get_authorization_context, 409, "The request names no workspace, or conflicts with its state"),
+    (require_platform_admin, 403, "The caller is not a platform administrator"),
+)
+
+
+def declare_shared_refusals(routes: Iterable[BaseRoute], document: dict[str, Any]) -> None:
+    """Declare the 403, 404 and 409 that each route's authorization or command dependency answers.
+
+    Each is the coded ``Refused`` body beside the details the route names itself. A route
+    with an idempotency key runs a command, whose 409 names the ``Retry-After`` that
+    ``command_busy`` sets.
+    """
+    document["components"]["schemas"][REFUSED] = refusal_body(
+        {"$ref": "#/components/schemas/CodedRefusal"}
+    )
+    for route in routes:
+        if not isinstance(route, APIRoute) or not route.include_in_schema:
+            continue
+        declared: dict[int, str] = {}
+        for dependency, status_code, description in _SHARED_REFUSALS:
+            if _takes(route.dependant, dependency):
+                declared.setdefault(status_code, description)
+        command = _takes(route.dependant, require_idempotency_key) or _takes(
+            route.dependant, optional_idempotency_key
+        )
+        for method in route.methods:
+            operation = document["paths"][route.path_format][method.lower()]
+            for status_code, description in declared.items():
+                busy = command and status_code == 409
+                declare_refusal(
+                    operation, status_code, description, headers=RETRY_AFTER if busy else None
+                )

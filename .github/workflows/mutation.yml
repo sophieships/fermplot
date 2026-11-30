@@ -1,0 +1,63 @@
+name: Scientific mutation score
+
+on:
+  schedule:
+    - cron: '27 7 * * 3'
+  pull_request:
+    branches: [main]
+    paths:
+      - backend/app/services/scientific_methods.py
+      - backend/app/services/unit_conversion.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mutation:
+    runs-on: >-
+      ${{ (vars.CI_HOSTED == 'true' ||
+           (github.event_name == 'pull_request' &&
+            (github.event.pull_request.user.login == 'dependabot[bot]' ||
+             github.event.pull_request.head.repo.full_name != github.repository)))
+          && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: ./.github/actions/toolchain
+      - name: Measure and check the mutation score
+        env:
+          HOST_SLOT: ${{ runner.environment == 'self-hosted' && 'ci-slot fermplot --' || '' }}
+        run: $HOST_SLOT make ci-mutation
+
+  report:
+    needs: mutation
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RESULT: ${{ needs.mutation.result }}
+        with:
+          script: |
+            const title = 'Weekly scientific mutation check is failing';
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo, state: 'open', creator: 'github-actions[bot]', per_page: 100,
+            });
+            const open = issues.find(issue => issue.title === title && !issue.pull_request);
+            const passed = process.env.RESULT === 'success';
+            const body = `The [weekly mutation run](${run}) ${passed ? 'passed' : 'failed'} at \`${context.sha}\`.`;
+            if (open) {
+              const issue = { ...context.repo, issue_number: open.number };
+              await github.rest.issues.createComment({ ...issue, body });
+              if (passed) await github.rest.issues.update({ ...issue, state: 'closed', state_reason: 'completed' });
+            } else if (!passed) {
+              await github.rest.issues.create({ ...context.repo, title, body });
+            }

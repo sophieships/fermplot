@@ -7,7 +7,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
-from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
+from tests.delegated_fixtures import _bearer, _mint
+from tests.delegated_fixtures import delegated as delegated
 
 pytestmark = pytest.mark.integration
 

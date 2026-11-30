@@ -13,17 +13,16 @@ command runner. The corpus loader, the script that loads synthetic runs, wrote
 
 - A run has one of four statuses: `draft`, `running`, `completed` and `archived`. The
   database refuses any other value and any move that the contract does not list.
-- The status tells you whether an ingestion succeeded for the run, and whether an admin
-  archived it. It does not describe the fermentation. `completed` tells you that an
-  ingestion succeeded and that the run holds at least one observation.
+- The status describes how fermPlot handles the run. It does not describe the fermentation.
 - To archive a run is to change its status. fermPlot does not delete the run. The run
   keeps its data, its study and its planned unit. An admin archives a run.
-- A scientist can restore an archived run to `draft`, or to `completed` if the run holds
-  an observation. Only ingestion moves a run between `draft` and `completed`.
+- A scientist can restore an archived run to `draft`. A run that holds an observation
+  can return to `completed`, including one with only a manually entered assay result.
+  Only ingestion moves a run between `draft` and `completed`.
 - fermPlot keeps `running` for data that arrives during the fermentation. No part of
   fermPlot sets it.
-- Each change to a run is a command on the workspace runner (ADR-0002). Each change of
-  status adds an entry to the audit trail.
+- The archive and restore requests use the workspace runner (ADR-0002). Status moves
+  from a request or ingestion add an entry to the audit trail.
 - The corpus loader changes the status in the same way as an upload (ADR-0007).
 
 Rule: `docs/contracts/state-machine-inventory.md`, "Run status".

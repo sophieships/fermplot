@@ -19,7 +19,6 @@ from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
 from tests.db_doubles import FakeLookupDB
 
-
 _LOOKUP_DB = FakeLookupDB()
 
 
@@ -62,7 +61,7 @@ def _call_upload(
         layout=upload_options.UploadLayout(None, None),
         assay_reader=None,
         destination=None,
-        idempotency_key=str(uuid4()),
+        key=str(uuid4()),
         if_match=None,
         actor=actor,
         db=db,
@@ -112,7 +111,8 @@ def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
     assert status.resolved == ["OD 600"]
     assert status.fallback == ["X"]
     assert status.ambiguous["Glucosee"].model_dump() == {
-        "selected": "glucose", "candidates": ["glucose"]
+        "selected": "glucose",
+        "candidates": ["glucose"],
     }
 
 
@@ -133,9 +133,7 @@ def test_is_duplicate_checksum_integrity_error(constraint, message, expected):
 
 
 def test_load_response_data_defaults_none_metadata():
-    rows, columns, ranges, resolution = upload_responses._load_response_data(
-        None, None, _LOOKUP_DB
-    )
+    rows, columns, ranges, resolution = upload_responses._load_response_data(None, None, _LOOKUP_DB)
     assert (rows, columns, ranges) == (0, [], {})
     assert resolution == ResolutionStatus()
 
@@ -174,7 +172,9 @@ def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path, princ
         lambda actor, context: (_ for _ in ()).throw(ValueError("missing display name")),
     )
     with pytest.raises(HTTPException) as caught:
-        _call_upload(principal_factory("technician"), _upload(b"Time (h),OD 600\n0,0.1\n"), _LOOKUP_DB)
+        _call_upload(
+            principal_factory("technician"), _upload(b"Time (h),OD 600\n0,0.1\n"), _LOOKUP_DB
+        )
     assert caught.value.status_code == 401
     assert list(tmp_path.rglob("*")) == []
 

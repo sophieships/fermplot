@@ -71,9 +71,7 @@ def stored_interpretation(source: InterpretationSource) -> SourceInterpretation:
     return SourceInterpretation(
         kind=cast(SourceKind, kind),
         timezone=getattr(source, "interpretation_timezone", None),
-        timestamp_policy=(
-            getattr(source, "timestamp_policy", None) or CURRENT_TIMESTAMP_POLICY
-        ),
+        timestamp_policy=(getattr(source, "timestamp_policy", None) or CURRENT_TIMESTAMP_POLICY),
         parser_version=getattr(source, "parser_version", None) or CURRENT_PARSER_VERSION,
         options=getattr(source, "interpretation_options", None),
     )

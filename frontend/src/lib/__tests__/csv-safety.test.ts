@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { formulaSafe } from '../csv-safety';
 
 const cells: { cell: string; prefixed: boolean }[] = JSON.parse(
-  readFileSync(path.resolve(__dirname, '../../../../docs/contracts/fixtures/csv-formula-cells.json'), 'utf8')
+  readFileSync(
+    path.resolve(__dirname, '../../../../docs/contracts/fixtures/csv-formula-cells.json'),
+    'utf8'
+  )
 );
 
 describe('formulaSafe', () => {

@@ -26,15 +26,17 @@ from app.models.domain import (
     FactorDefinition,
     WorkspaceMembership,
 )
-
 from tests.database_synchronization import wait_for_lock_waiters
 from tests.delegated_fixtures import (
     FIRST_RUN,
     HUMAN,
     METRIC,
+    METRIC_UNIT,
     TECHNICIAN_USER_ID,
     _bearer,
     _mint,
+)
+from tests.delegated_fixtures import (
     delegated as delegated,
 )
 
@@ -72,7 +74,7 @@ def _responses() -> dict:
                 "spec": {
                     "input": {"metric_id": str(METRIC), "source_kind": "measurements"},
                     "calculation": {"method": "max:v1"},
-                    "output": {"unit_id": None, "dimensionless": True},
+                    "output": {"unit_id": str(METRIC_UNIT), "dimensionless": False},
                 },
             }
         ]
@@ -101,9 +103,7 @@ def _create(client, headers: dict):
 
 
 def _put(client, headers: dict, study: str, part: str, body: dict, etag: str):
-    return client.put(
-        f"/api/experiments/{study}/{part}", headers=_keyed(headers, etag), json=body
-    )
+    return client.put(f"/api/experiments/{study}/{part}", headers=_keyed(headers, etag), json=body)
 
 
 def _etag(client, study: str) -> str:
@@ -333,7 +333,9 @@ def test_the_same_edit_passes_while_the_study_is_planned(drafting, part):
     client, engine, agent, _ = drafting
     study, unit, factor = _drafted(client, agent)
 
-    edited = _put(client, agent, study, part, DRAFT_BODIES[part](unit, factor), _etag(client, study))
+    edited = _put(
+        client, agent, study, part, DRAFT_BODIES[part](unit, factor), _etag(client, study)
+    )
 
     assert edited.status_code == 200, edited.text
     assert _study_state(engine, study)[0] == "planned"
@@ -478,9 +480,7 @@ def test_a_transition_and_a_delegated_edit_are_ordered_by_the_study_row(drafting
     requests = {"transition": start, "edit": edit}
     second = "edit" if first == "transition" else "transition"
     with Session(engine) as blocker, ThreadPoolExecutor(max_workers=2) as pool:
-        blocker.execute(
-            text("SELECT id FROM experiments WHERE id = :id FOR UPDATE"), {"id": study}
-        )
+        blocker.execute(text("SELECT id FROM experiments WHERE id = :id FOR UPDATE"), {"id": study})
         try:
             pending = {first: pool.submit(requests[first])}
             wait_for_lock_waiters(blocker, minimum_waiters=1)

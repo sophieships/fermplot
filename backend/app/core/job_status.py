@@ -45,20 +45,26 @@ _COMMAND = frozenset({JobActor.COMMAND})
 _WORKER = frozenset({JobActor.WORKER})
 
 _ADVANCE = MappingProxyType({"control_revision": lambda entity: entity.control_revision + 1})
-_CLAIM = MappingProxyType({
-    **_ADVANCE,
-    "attempt_count": lambda entity: entity.attempt_count + 1,
-})
-_UNLEASE = MappingProxyType({
-    **_ADVANCE,
-    **{name: lambda _entity: None for name in (*LEASE_COLUMNS, *DEADLINE_COLUMNS)},
-})
+_CLAIM = MappingProxyType(
+    {
+        **_ADVANCE,
+        "attempt_count": lambda entity: entity.attempt_count + 1,
+    }
+)
+_UNLEASE = MappingProxyType(
+    {
+        **_ADVANCE,
+        **{name: lambda _entity: None for name in (*LEASE_COLUMNS, *DEADLINE_COLUMNS)},
+    }
+)
 _FINISH = MappingProxyType({**_UNLEASE, "finished_at": lambda _entity: statement_time()})
-_CANCEL = MappingProxyType({
-    "cancel_requested_at": lambda entity: func.coalesce(
-        entity.cancel_requested_at, statement_time()
-    ),
-})
+_CANCEL = MappingProxyType(
+    {
+        "cancel_requested_at": lambda entity: func.coalesce(
+            entity.cancel_requested_at, statement_time()
+        ),
+    }
+)
 
 JOB = StateMachine(
     name="job",
@@ -75,15 +81,17 @@ JOB = StateMachine(
             JobState.QUEUED,
             JobState.CANCELLED,
             _COMMAND,
-            MappingProxyType({
-                **_ADVANCE, "finished_at": lambda _entity: statement_time(), **_CANCEL,
-            }),
+            MappingProxyType(
+                {
+                    **_ADVANCE,
+                    "finished_at": lambda _entity: statement_time(),
+                    **_CANCEL,
+                }
+            ),
         ),
         Move(JobState.RUNNING, JobState.QUEUED, _WORKER, _UNLEASE, chosen=frozenset({"run_after"})),
         Move(JobState.RUNNING, JobState.SUCCEEDED, _WORKER, _FINISH),
-        Move(
-            JobState.RUNNING, JobState.FAILED, _WORKER, _FINISH, chosen=frozenset({"error_code"})
-        ),
+        Move(JobState.RUNNING, JobState.FAILED, _WORKER, _FINISH, chosen=frozenset({"error_code"})),
         Move(
             JobState.RUNNING,
             JobState.CANCELLED,

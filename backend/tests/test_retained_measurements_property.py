@@ -11,25 +11,24 @@ import os
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
-
 import pytest
 from fastapi.testclient import TestClient
-from hypothesis import HealthCheck, given, settings, strategies as st
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.db.bulk import insert_models_in_batches
-from app.main import app
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.main import app
 from app.models.domain import Measurement, MeasurementType, Run
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.channel_decimation import decimate_series
 from app.services.channel_series import read_channel_series
 from tests.downsample_reference import downsample_series, gap_after_flags
-
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 _DEFAULT_MAX_EXAMPLES = 200
 _MAX_EXAMPLES = int(

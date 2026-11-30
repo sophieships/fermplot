@@ -10,8 +10,8 @@ from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.core.authorization import parse_id_or_not_found, workspace_not_found
+from app.core.clock import utc_now
 from app.core.ingestion_status import INGESTION_FAILED
 from app.core.run_status import RunStatus
 from app.core.source_interpretation import SourceInterpretation
@@ -30,8 +30,10 @@ def find_duplicate_datasource(
     interpretation_fingerprint: str,
 ) -> DataSource | None:
     """Return a source with identical bytes and interpretation in the target run."""
-    query = db.query(DataSource).join(Run, DataSource.run_id == Run.id).filter(
-        DataSource.workspace_id == Run.workspace_id
+    query = (
+        db.query(DataSource)
+        .join(Run, DataSource.run_id == Run.id)
+        .filter(DataSource.workspace_id == Run.workspace_id)
     )
     return query.filter(
         DataSource.run_id == run_id,

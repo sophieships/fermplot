@@ -1,17 +1,18 @@
 """Integration coverage for the locked measurement quality vocabulary."""
 
-from contextlib import contextmanager
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+
+from alembic import command
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.integration
@@ -277,9 +278,7 @@ def test_quality_constraints_accept_valid_values(guarded_database):
             )
 
     with engine.connect() as conn:
-        norm_count = conn.execute(
-            text("SELECT count(*) FROM measurements_normalized")
-        ).scalar_one()
+        norm_count = conn.execute(text("SELECT count(*) FROM measurements_normalized")).scalar_one()
         meas_count = conn.execute(text("SELECT count(*) FROM measurements")).scalar_one()
 
     assert norm_count == 3
@@ -316,12 +315,8 @@ def test_validation_flags_constraints_accept_null_and_empty_array(guarded_databa
     with engine.begin() as conn:
         empty_flags_deps = _seed_measurement_dependencies(conn)
         null_flags_deps = _seed_measurement_dependencies(conn)
-        empty_flags_id = _insert_normalized_measurement(
-            conn, empty_flags_deps, "good", []
-        )
-        null_flags_id = _insert_normalized_measurement(
-            conn, null_flags_deps, "good", None
-        )
+        empty_flags_id = _insert_normalized_measurement(conn, empty_flags_deps, "good", [])
+        null_flags_id = _insert_normalized_measurement(conn, null_flags_deps, "good", None)
 
     with engine.connect() as conn:
         empty_flags = conn.execute(

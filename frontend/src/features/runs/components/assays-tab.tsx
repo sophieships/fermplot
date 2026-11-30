@@ -43,10 +43,10 @@ import { cn } from '@/lib/utils';
 import type { DataRevision, Quality } from '@/lib/validation/common.schema';
 import type { Censoring } from '@/lib/validation/samples.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
-import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
+import { runKeys } from '../lib/query-keys';
+import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { AssayEntryForm } from './assay-entry-form';
 
 const TABLE_PAGE_SIZE = 100;
@@ -176,8 +176,8 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const reload = useCallback(
     () =>
       Promise.all(
-        [runKeys.samples(scopeKey, runId), runKeys.assayResults(scopeKey, runId)].map(
-          (queryKey) => queryClient.invalidateQueries({ queryKey })
+        [runKeys.samples(scopeKey, runId), runKeys.assayResults(scopeKey, runId)].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey })
         )
       ),
     [queryClient, scopeKey, runId]

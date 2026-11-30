@@ -2,7 +2,7 @@
 
 `GET /api/runs/{run_id}/data` returns the readings of one run for the charts on the run
 detail page. This contract holds the rules of that response, the backend schema
-`RunDataResponse`, the frontend schema `RunDataResponseSchema` and the run time-series
+`RunDataResponse`, its generated frontend type and the run time-series
 chart. It also holds the rules that other readers share with it: comparison
 (`POST /api/runs/compare`), the run list summary, the growth suggestion and the run
 export bundle. `run-comparison.md` holds the other rules of comparison.
@@ -43,6 +43,7 @@ The chart pairs `variable.times[i]` with `variable.values[i]`, never with
 | `start_hours`, `end_hours` | finite elapsed hours | no bound |
 | `rev` | the data revision that the client expects | none |
 | `catalog` | the catalog fingerprint that the client expects | none |
+| `release` | the server release that the run detail record reports | none |
 
 - A missing or unknown `series_representation` returns `422`. The response echoes the
   value.
@@ -73,8 +74,8 @@ hides the readings that a scientist marked `bad`.
   with a request validation `422`. Neither falls back to the default.
 - `quality_filter` in the response is the applied set in the order `good`, `suspect`,
   `bad`. The schema refuses an empty set and a returned point outside it.
-- `quality_filter` depends on the request and on the deployed default, never on the
-  run. A release that widens the default must therefore drop the cached responses.
+- `quality_filter` depends on the request and on the deployed default. A new server
+  release gives those reads a new cache address.
 - The run detail page labels a diagnostic read and offers the control that asks for
   one. It drives one selection into the panel chart, the hover card and the table.
 - Each plotting surface shows a `suspect` point apart from a `good` one, or leaves it
@@ -409,7 +410,8 @@ The counter covers the stored inputs of a run plot or a comparison:
 - curated values, qualities and metrics;
 - samples and assay results;
 - run events and phases;
-- the stored time boundaries that plots and comparisons align on.
+- the stored time boundaries that plots and comparisons align on;
+- the run's declared organism and strain.
 
 It does not cover the name, the description, the status or the archive fields of the
 run. It also does not cover these:
@@ -419,7 +421,7 @@ run. It also does not cover these:
 - a mapping change without a reprocess;
 - deviation notes, audit trail entries or curation records alone;
 - analysis results;
-- the global catalogs of metrics, units, roles and settings;
+- the global catalogs of metrics, units, organisms, roles and settings;
 - the deletion of the run.
 
 `workspace-writer-inventory.md`, "Run data revisions", names the code that increases the
@@ -448,21 +450,24 @@ change that changed nothing.
 ## Revision-addressed cache
 
 A client can cache a run data response for a year, because the response at one address
-never changes. The address names the data revision and the catalog fingerprint.
+never changes. The address names the data revision, the catalog fingerprint and the
+server release.
 
-- A request can carry `rev` and `catalog`. The server compares both with the current
-  values inside the snapshot, before it selects any point.
+- A request can carry `rev`, `catalog` and `release`. The server checks each pin inside
+  the snapshot before it selects any point.
+- Run detail reports the running image's `IMAGE_TAG` as `server_release`. Without an
+  image tag it reports null and serves no immutable run-data response.
 - A `catalog` that is not a SHA-256 digest returns a validation `422`. A digest that is
   not current returns `409 run_data_revision_mismatch` with `current_data_revision` and
   `current_catalog_fingerprint`.
 - A `rev` in the wrong form returns `422 invalid_data_revision`.
-- A valid `rev` that is not current returns the same `409`. The server never returns
-  current points under an old address.
-- The address is the run ID, `rev`, `catalog`, `series_representation` and every
-  selection parameter.
-- A successful response with both `rev` and `catalog` answers
-  `Cache-Control: private, max-age=31536000, immutable`. A successful response without
-  either answers `private, no-store`. So do the `409` and `invalid_data_revision`.
+- A stale `rev` or `release` returns the same `409`. The client then reads run detail
+  again.
+- The address is the run ID, `rev`, `catalog`, `release`, `series_representation` and
+  every selection parameter.
+- A successful response with all three pins answers
+  `Cache-Control: private, max-age=31536000, immutable`. A successful response missing
+  any pin answers `private, no-store`. So do the `409` and `invalid_data_revision`.
 - Those responses vary on `Authorization`, `Cookie` and `X-Workspace-ID`. No shared
   proxy may cache them.
 
@@ -494,8 +499,9 @@ the field change.
 
 The frontend (`frontend/src/features/runs/lib/run-data-query.ts`, `runDataQueryKey`):
 
-- The cache key holds the workspace scope, the run and `rev`. It also holds the series
-  representation, `catalog`, the metric codes, the quality, the hour bounds and the point budget.
+- The cache key holds the workspace scope, the run, `rev`, `catalog` and `release`.
+  It also holds the series representation, metric codes, quality, hour bounds and point
+  budget.
 - A diagnostic read therefore never reads or writes the entry of a default read.
 - A change sets the revision that its own transaction returned before it invalidates
   older keys.
@@ -505,13 +511,15 @@ The frontend (`frontend/src/features/runs/lib/run-data-query.ts`, `runDataQueryK
 - A read of a new window keeps the last chart visible, waits for zooming to stop and
   aborts the requests that a newer one replaces.
 
-`GET /api/runs/{run_id}` answers `private, no-cache` with an ETag. The ETag hashes the
-representation, the run ID, `data_revision`, `updated_at` and the catalog fingerprint.
-A request whose `If-None-Match` equals it answers `304` with no body.
+`GET /api/runs/{run_id}` answers `private, no-cache` with an opaque ETag for that run.
+A client compares it only for equality. The ETag changes with the representation version,
+run ID, run revision, run update time, catalog fingerprint, server release or linked
+organism update time. A request whose `If-None-Match` equals it answers `304` with no body.
 
-The frontend keys the run record by principal, workspace and run ID, and sends the
-cached ETag on each read. A record with an older `data_revision` than the cached one
-does not replace it.
+The frontend keys the run record by principal, workspace and run ID. It sends the cached
+ETag on each read. A record with an older revision than the cached one does not replace
+it. A detail read can advance the current revision while reading entries stay under their
+own keys. Explicit revision installation removes older reading entries.
 
 ## Scientific snapshot
 
@@ -563,7 +571,7 @@ A comparison request can name the revisions and the catalog that the client expe
 - The manifest records the selection: every quality, full resolution, the frame relative
   to the run, and ineligible values withheld.
 - `run.json` is the `RunDetail` that the run detail route returns, from the same
-  function (`run_detail_read`). Thus it carries `origin_ts_utc` and `origin_kind`.
+  function (`run_detail_read`). It carries `origin_ts_utc`, `origin_kind`, `organism` and `strain`.
 - `timeseries.csv` and `metric_versions` in the manifest read the channel rows with the
   point overrides applied. They read no row table.
 - Each `timeseries.csv` row is one stored point, eligible or not, with its ineligibility
@@ -622,7 +630,8 @@ analysis run returns the quality selection that it used in `quality_filter`.
 ## Growth rate window
 
 `GET /api/runs/{run_id}/growth-suggestion` suggests one exponential growth window on a
-run and the growth rate over it. The run Analysis tab shows it as a suggestion.
+run and the log-linear rate of the chosen metric over it. The run Analysis tab shows
+it as a suggestion.
 
 - The server calculates the suggestion on each read and stores nothing: no analysis run,
   no result, no job, no receipt.
@@ -632,14 +641,18 @@ run and the growth rate over it. The run Analysis tab shows it as a suggestion.
 **The search** (`backend/app/services/growth_window.py`). The search reads the finite,
 positive observations in time order.
 
-- For each start observation, the candidate is the shortest run of at least `min(5, n)`
-  consecutive observations whose fitted log-linear change reaches a doubling.
+- Observations at the same time enter or leave a window together. Their row order
+  cannot change the choice.
+- For each distinct start time, the candidate is the shortest closed interval with at
+  least `min(5, n)` observations whose fitted log-linear change reaches a doubling.
 - The condition is `slope * (t_end - t_start) >= ln 2`. A candidate qualifies with R² of
   at least 0.95.
 - The search selects the qualifying candidate with the largest slope. Among slopes
   within a relative 1e-9 of it, it selects the earliest.
 - There is no minimum rate and no fallback. With no qualifying candidate, or fewer than
   three positive observations, there is no window and no number.
+- The search stops at a budget of 33,554,432 window checks. The budget counts checks
+  for the given observations. Exhaustion leaves the existence of a window unknown.
 
 **The number.** The rate is `rate:v1` with `fit=log_linear` (`scientific-specifications.md`)
 over the chosen window as one closed interval.
@@ -664,6 +677,8 @@ over the chosen window as one closed interval.
   number on the run.
 - The route uses one candidate. `metric_id` names any other metric with a number on the
   run. It is the only way to a metric without a class, such as `od_600`.
+- A log-linear fit requires positive conversion factors and zero total offset. An
+  incompatible unit such as °C returns `log_unit_incompatible` before the search.
 - The points come from the channel reader, after the point overrides, and only eligible
   points count. The route reads the candidate metrics once, at every quality and with
   no reduction. It then applies `quality` to the search and to the evaluation.
@@ -679,12 +694,17 @@ that the search reads and the points that the evaluator includes.
 | --- | --- | --- |
 | `suggested` | A window was found | `metric`, `acquisition`, `unit`, `window`, `rate`, `accounting` |
 | `no_window` | The series has no qualifying window | `metric` and, when one series holds a selected number, `acquisition` and `unit` |
+| `search_budget_exceeded` | The search used its check budget before it could decide | `metric`, `acquisition` and `unit` |
+| `log_unit_incompatible` | The unit conversion chain cannot support a log-linear fit | `metric`, `acquisition` and `unit` |
 | `no_biomass_metric` | No candidate metric holds a number on the run | nothing |
 | `metric_choice_required` | Several candidate metrics hold a number | `candidates`, one per metric |
 | `series_choice_required` | Several series of the metric hold a selected number | `metric` and `candidates`, one per series with its `acquisition` and `unit` |
 
 `rate.value` is null when the evaluator returns no value over the window. `rate.outcome`
 and `rate.reason` say why.
+
+The card labels the rate and doubling time with the metric name. A concentration rate
+excludes dilution by feed, so its slope can differ from the culture's growth rate.
 
 **Refusals.**
 
@@ -707,7 +727,7 @@ and the `evaluator_version`.
 | Series reader | `backend/app/services/channel_series.py` (`read_channel_series`) | channel rows only, overrides, eligibility and quality before counts and reduction |
 | Reduction | `backend/app/services/channel_decimation.py` (`decimate_series`) | the reduction, the cadence and the breaks |
 | Reference | `backend/tests/downsample_reference.py` (`downsample_series`) | an independent copy of the reduction for tests |
-| Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | equal lengths, ascending `times`, the `unified_time` union and `gap_reasons` where present; requires `qualities` and a non-empty `quality_filter`; accepts `original_point_count`, `downsampled`, `downsample_method`, `gap_reasons` and `terminal_gap_reason` as optional; only the backend checks that counts and flags agree and that each returned quality is in `quality_filter` |
+| Frontend types | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataResponse`, `RunDataVariable`) | generated from the backend OpenAPI schema, with runtime validation in the backend |
 | Frontend parameters | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataParams`) | the parameters of the route |
 | Chart | `frontend/src/components/charts/run-time-series-options.ts` | pairs `times[i]` with `values[i]` |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | a notice with returned and original counts exactly when `downsampled`; the diagnostic label |
@@ -717,5 +737,6 @@ and the `evaluator_version`.
 cd backend && uv run pytest tests/test_runs_api.py tests/test_downsample.py \
   tests/test_run_data_quality_defaults.py tests/test_retained_measurements_property.py \
   tests/test_unavailable_observations.py tests/test_run_data_snapshot_race.py
-cd frontend && bun run test:run src/lib/validation/__tests__/runs.schema.test.ts
+make ci-frontend-static
+make test-frontend FRONTEND_TEST_PATHS=src/components/charts/__tests__/run-time-series-options.test.ts
 ```

@@ -33,12 +33,10 @@ from app.schemas.prepared_study import PreparedCell
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_execution import prepare_scalar_preview
-
 from tests.response_fixtures import _etag, _put_responses, _recompute, _versions
 from tests.retained_execution_fixtures import SyntheticAttemptGuard, prepare, publish
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 from tests.scientific_regression.records import Identities
-
 
 _CELL_FIELDS = {
     "response_id",

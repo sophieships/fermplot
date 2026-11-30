@@ -16,12 +16,11 @@ from app.mcp.settings import (
     API_ORIGIN,
     API_TOKEN,
     APP_ORIGIN,
+    WORKSPACE_ID,
     AdapterSettings,
     DelegatedCredential,
-    WORKSPACE_ID,
 )
 from app.mcp.tools import build_server
-
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -74,6 +73,21 @@ ARTIFACT_RECEIPT = {
 
 
 BOARD_RECEIPT = {**RECEIPT, "operation": "boards.create"}
+
+
+STUDY_ID = UUID("00000000-0000-0000-0000-00000057d1e5")
+
+
+STUDY_RECEIPT = {
+    **RECEIPT,
+    "operation": "experiment.create",
+    "result": {
+        "kind": "experiment",
+        "id": str(STUDY_ID),
+        "record_revision": "1",
+        "context_revision": "1",
+    },
+}
 
 
 ARTIFACT = {

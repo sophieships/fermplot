@@ -19,12 +19,15 @@ from pydantic import TypeAdapter
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.core.clock import transaction_now
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.clock import transaction_now
 from app.core.commands import assert_record_revision
+from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
+    REPORT_CHART_PANEL_LIMIT,
+    REPORT_RETAINED_POINT_LIMIT,
     Artifact,
     ArtifactDependency,
     ArtifactInputManifest,
@@ -35,8 +38,6 @@ from app.models.domain import (
     BoardCitation,
     BoardItem,
     ExperimentResponseSpecVersion,
-    REPORT_CHART_PANEL_LIMIT,
-    REPORT_RETAINED_POINT_LIMIT,
     ReportPublication,
     ReportPublicationCitation,
     ReportPublicationItem,
@@ -81,7 +82,6 @@ from app.schemas.reports import (
     ReportPublishRequest,
 )
 from app.schemas.scientific_queries import QueryRevision
-from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.services.artifacts import (
     compare_input_vector,
     payload_is_supported,
@@ -238,14 +238,12 @@ def _assert_conspicuous_outcomes(item: PinnedItem) -> None:
             retained point or a KPI with no eligible result.
     """
     payload = item.payload
-    if (
-        isinstance(payload, SeriesPayload)
-        and payload.retained_point_count != _retained_points(item)
+    if isinstance(payload, SeriesPayload) and payload.retained_point_count != _retained_points(
+        item
     ):
         raise PublicationRefused(409, "publication_item_unsupported", item_key=item.pin.item_key)
     empty = (
-        isinstance(payload, SeriesPayload)
-        and (_retained_points(item) == 0 or not payload.series)
+        isinstance(payload, SeriesPayload) and (_retained_points(item) == 0 or not payload.series)
     ) or (
         isinstance(payload, KpiPayload)
         and (payload.value is None or payload.eligible_count == 0 or not payload.contributors)
@@ -502,9 +500,12 @@ def _board_pins(db: Session, board: Board, reviewed: list[PinnedItem]) -> list[P
         ordered.append(
             replace(
                 item,
-                pin=item.pin.model_copy(update={
-                    "caption": placed_item.caption, "citations": saved_citations,
-                }),
+                pin=item.pin.model_copy(
+                    update={
+                        "caption": placed_item.caption,
+                        "citations": saved_citations,
+                    }
+                ),
             )
         )
     return ordered

@@ -18,10 +18,10 @@ import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { boundedStatusRetry } from '../ingestion-polling';
 import {
+  placeProblems,
   SPLIT_ROW_MESSAGES,
   type SplitPlace,
   type SplitRow,
-  placeProblems,
   splitRequest,
 } from '../lib/layout-split';
 import { plainUploadRefusal } from './use-plain-upload';
@@ -69,8 +69,7 @@ export function useLayoutSplit(stagedId: string, profile: LayoutFields, timezone
     send: (body, key) => sourceFilesAPI.split(stagedId, body, key),
     refusal: (failure) => splitRefusal(failure, setRefused),
     resumes: (body) =>
-      body.timezone === timezone &&
-      JSON.stringify(body.layout_profile) === JSON.stringify(profile),
+      body.timezone === timezone && JSON.stringify(body.layout_profile) === JSON.stringify(profile),
   });
   const splitId = command.receipt?.result.id ?? null;
   const outcome = useQuery({

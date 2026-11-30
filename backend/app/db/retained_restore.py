@@ -15,13 +15,13 @@ from app.core.clock import utc_now
 from app.core.digests import sha256_hex
 from app.db._files import read_bounded_text, write_private_text
 from app.db.client_dsn import OperatorDatabaseError, client_dbname
-from app.db.retained_client import request_client
 from app.db.retained_backup import (
     MAX_WINDOW_SECONDS,
     deadline_checkpoint,
     docker_client,
     run_bounded,
 )
+from app.db.retained_client import request_client
 from app.db.test_database import (
     TestDatabaseConfig,
     create_test_database,

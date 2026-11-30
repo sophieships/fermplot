@@ -1,10 +1,10 @@
-version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
+version = "ddbed23c0a30c7b0a88c504a7823e570f443b4b1"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
 
 [file_size.ceilings]
-"Makefile" = 31551
+"Makefile" = 29872
 "backend/app/api/endpoints/experiment_responses.py" = 23766
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
@@ -15,7 +15,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/app/db/test_database.py" = 28032
 "backend/app/models/artifacts.py" = 39913
 "backend/app/models/core.py" = 108787
-"backend/app/models/experiments.py" = 53405
+"backend/app/models/experiments.py" = 48195
 "backend/app/models/reports.py" = 20369
 "backend/app/models/responses.py" = 43489
 "backend/app/models/retained.py" = 25563
@@ -26,7 +26,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/app/services/correction_service.py" = 24890
 "backend/app/services/experiment_export.py" = 28322
 "backend/app/services/ingestion_pipeline.py" = 88371
-"backend/app/services/prepared_study.py" = 36507
+"backend/app/services/prepared_study.py" = 37822
 "backend/app/services/report_publication.py" = 37357
 "backend/app/services/retained_backup.py" = 24260
 "backend/app/services/retained_execution.py" = 41123
@@ -34,7 +34,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/app/services/retained_storage.py" = 36489
 "backend/app/services/retained_storage_operations.py" = 29844
 "backend/app/services/run_export.py" = 34718
-"backend/app/services/scientific_methods.py" = 34599
+"backend/app/services/scientific_methods.py" = 34808
 "backend/app/services/scientific_queries.py" = 27375
 "backend/app/services/scientific_readiness.py" = 34870
 "backend/app/services/series_queries.py" = 30882
@@ -43,7 +43,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/scripts/retained_restore_rehearsal.py" = 39663
 "backend/scripts/synth_data/organisms/bacillus_secreted.py" = 36433
 "backend/scripts/synth_data/organisms/cho_fed_batch.py" = 34431
-"backend/scripts/synth_data/organisms/core.py" = 44749
+"backend/scripts/synth_data/organisms/core.py" = 42086
 "backend/scripts/synth_data/organisms/ecoli_glucose.py" = 40273
 "backend/scripts/synth_data/organisms/penicillium_penicillin.py" = 35761
 "backend/scripts/synth_data/organisms/pichia_methanol.py" = 36507
@@ -52,7 +52,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/tests/scientific_regression/readback.py" = 29011
 "backend/tests/scientific_regression/runner.py" = 27097
 "backend/tests/test_alpha_studies.py" = 24351
-"backend/tests/test_artifact_materialization.py" = 33403
+"backend/tests/test_artifact_materialization.py" = 33592
 "backend/tests/test_artifacts_api.py" = 55989
 "backend/tests/test_assay_ingestion.py" = 31907
 "backend/tests/test_audit.py" = 34941
@@ -64,15 +64,15 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/tests/test_demo_entry_api.py" = 26611
 "backend/tests/test_ingestion_pipeline.py" = 50018
 "backend/tests/test_ingestion_worker_fault_injection.py" = 50084
-"backend/tests/test_ingestion_worker_lease.py" = 36611
+"backend/tests/test_ingestion_worker_lease.py" = 36749
 "backend/tests/test_integration_upload_measurements.py" = 34792
 "backend/tests/test_mcp_workflow.py" = 28140
 "backend/tests/test_metrics_api.py" = 32785
 "backend/tests/test_report_publication_api.py" = 30615
-"backend/tests/test_response_foundation.py" = 71644
-"backend/tests/test_response_jobs_api.py" = 46027
+"backend/tests/test_response_foundation.py" = 78680
+"backend/tests/test_response_jobs_api.py" = 46852
 "backend/tests/test_response_preview.py" = 26970
-"backend/tests/test_retained_execution.py" = 75659
+"backend/tests/test_retained_execution.py" = 78331
 "backend/tests/test_retained_measurements.py" = 35983
 "backend/tests/test_retained_storage_operations.py" = 45135
 "backend/tests/test_run_data_snapshot_race.py" = 21365
@@ -81,7 +81,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/tests/test_run_origin.py" = 28488
 "backend/tests/test_run_origin_migration.py" = 27120
 "backend/tests/test_run_summary_api.py" = 36933
-"backend/tests/test_runs_api.py" = 87837
+"backend/tests/test_runs_api.py" = 88373
 "backend/tests/test_schema_baseline.py" = 29629
 "backend/tests/test_scientific_methods.py" = 37529
 "backend/tests/test_scientific_queries.py" = 37696
@@ -93,7 +93,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/tests/test_synth_numerics.py" = 27366
 "backend/tests/test_test_database_safety.py" = 25204
 "backend/tests/test_workspace_invariants.py" = 47264
-"backend/tests/test_workspace_read_scoping.py" = 21039
+"backend/tests/test_workspace_read_scoping.py" = 21391
 "backend/tests/test_workspace_write_scoping.py" = 32031
 "docs/contracts/workspace-read-scopes.json" = 29124
 "docs/ops/deploy-production.md" = 55000
@@ -102,7 +102,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "docs/performance/same-dataset-baseline.md" = 24001
 "docs/synthetic-corpus-sources.md" = 64174
 "frontend/src/app/(dashboard)/runs/[id]/__tests__/data-tab.test.tsx" = 46582
-"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36339
+"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36357
 "frontend/src/components/charts/__tests__/run-time-series-option.test.tsx" = 39764
 "frontend/src/components/charts/metric-panel-option.ts" = 26818
 "frontend/src/components/ui/sidebar.tsx" = 24662
@@ -127,9 +127,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "frontend/src/features/upload/components/file-upload.tsx" = 20724
 "frontend/src/lib/api/__tests__/client.test.ts" = 25443
 "frontend/src/lib/render/__tests__/render-artifact.test.ts" = 26158
-"frontend/src/lib/validation/__tests__/runs.schema.test.ts" = 29257
 "frontend/src/lib/validation/artifacts.schema.ts" = 25504
-"frontend/src/lib/validation/runs.schema.ts" = 33316
 "frontend/src/providers/__tests__/auth-provider.test.tsx" = 26659
 
 [metrics]
@@ -162,7 +160,7 @@ tool = "vulture"
 paths = ["app"]
 whitelist = "vulture_whitelist.py"
 ignore_decorators = ["@cli.command", "@*router.*", "@field_validator", "@model_validator", "@validates"]
-ignore_field_bases = ["BaseModel"]
+ignore_field_bases = ["BaseModel", "TypedDict"]
 cwd = "backend"
 target = 0
 
@@ -170,6 +168,12 @@ target = 0
 tool = "knip"
 cwd = "frontend"
 target = 0
+
+[metrics.metric."frontend.response_schema_suppressions"]
+tool = "recorded"
+target = 0
+due = 2026-12-13
+pace_start = { date = 2026-11-29, value = 135 }
 
 [metrics.metric."repo.over_cap_files"]
 tool = "over_cap"
@@ -207,8 +211,12 @@ pattern = "pathNot"
 
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, integration, security, docs)" = 1686
+"Browser journey (production build)" = 340
 "CI success" = 7
 "Detect changed areas" = 13
 "Frontend (lint, typecheck, unit tests, build)" = 475
 "Metrics ratchet" = 42
 "Pull-request gate (static, selected tests, core set)" = 380
+
+[ci_budget.slot_wait_p95]
+"ci.yml" = 120

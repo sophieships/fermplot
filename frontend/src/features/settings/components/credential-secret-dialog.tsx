@@ -58,17 +58,15 @@ export function CredentialSecretDialog({
       <DialogContent onInteractOutside={(event) => event.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{minted?.credential.name} is ready</DialogTitle>
-          <DialogDescription>
-            Fingerprint {minted?.credential.fingerprint}.
-          </DialogDescription>
+          <DialogDescription>Fingerprint {minted?.credential.fingerprint}.</DialogDescription>
         </DialogHeader>
         {secret ? (
           <>
             <Alert variant="warning">
               <AlertTitle>You will not see this again</AlertTitle>
               <AlertDescription>
-                Copy it now. Closing this dialog discards it, and a lost secret can only be
-                replaced by revoking this credential and minting another.
+                Copy it now. Closing this dialog discards it, and a lost secret can only be replaced
+                by revoking this credential and minting another.
               </AlertDescription>
             </Alert>
             <div className="flex flex-col gap-2">

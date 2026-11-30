@@ -1,5 +1,6 @@
 """Retained backup bundles: admitted scope, verified copies, one deadline and durable completion."""
 
+import errno
 import hashlib
 import os
 from datetime import datetime, timezone
@@ -59,12 +60,26 @@ def test_bundle_scope_is_admitted_against_explicit_bounds_before_materialising()
     assert admitted["projected_files"] == 10 + 5 + 3 * 2 + 4
 
     db.execute.return_value.scalar_one.side_effect = [
-        service.MAX_BUNDLE_FILES, 0, 0, 1, 0, 0, 0, 0,
+        service.MAX_BUNDLE_FILES,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
     ]
     with pytest.raises(RetainedBackupError, match="too_many_files"):
         admit_bundle_scope(db)
     db.execute.return_value.scalar_one.side_effect = [
-        0, 0, 0, 0, 0, 1, 1, service.MAX_CATALOGUE_BYTES + 1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        service.MAX_CATALOGUE_BYTES + 1,
     ]
     with pytest.raises(RetainedBackupError, match="catalogue_too_large"):
         admit_bundle_scope(db)
@@ -107,10 +122,11 @@ def test_copy_verifies_digest_and_length_and_refuses_symlinks(tmp_path):
             checkpoint=NEVER,
         )
     (root / "link.csv").symlink_to(root / "s" / "run.csv")
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match=r"link\.csv") as error:
         copy_verified(
             root / "link.csv", staging / "link.csv", _required("link.csv"), checkpoint=NEVER
         )
+    assert error.value.errno == errno.ELOOP
 
 
 def test_a_passed_deadline_stops_a_copy_before_it_writes(tmp_path):

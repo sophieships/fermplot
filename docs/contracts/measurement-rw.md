@@ -192,8 +192,8 @@ overrides, and a later reprocess of the source replaces it. A source not reproce
 since the action has no row. A reprocess does not replay a reversed action, so a reversed
 action keeps the rows it had when it was reversed.
 
-The curation history and a reversal read these rows. The audit events stay as evidence;
-no product read uses them (`workspace-writer-inventory.md`, "Audit trail").
+Curation history and reversal read these rows. See the writer inventory's
+[Audit trail](workspace-writer-inventory.md#audit-trail) for audit access.
 
 The row's `workspace_id` is part of its reference to the action and to the data source,
 and its job is one of the source's jobs, so all four are in one workspace. Deleting the
@@ -294,9 +294,9 @@ appended migration extending its `action_type` check.
 Decided 2026-10-17 for issue #1286, restated 2026-11-16 for #2205. The quality review
 listing, `GET /api/data/normalized`, returns the run's stored points: one entry for each
 point of each channel row, with its source cell. `value_numeric`, `quality` and
-`validation_flags` are what ingestion stored, and the `quality` filter applies to that
-quality. `curated_value_numeric` and `curated_quality` are the same point with its
-overrides applied. A curation target picker labels each point with its curated value and
+`validation_flags` are what ingestion stored. `curated_value_numeric` and
+`curated_quality` are the same point with its overrides applied, and the `quality` filter
+applies to `curated_quality`, as run data's quality set does. A curation target picker labels each point with its curated value and
 quality. A column that has no channel row, such as one whose unit did not resolve, has no
 entry. An unavailable point has a null `value_numeric` and `curated_value_numeric`.
 
@@ -446,12 +446,14 @@ about 100,000 points (`CHUNK_POINTS`, `services/measurement_channels.py`). The p
 array position `i` is the source cell (`data_source_id`, `column_name`, `row_index[i]`).
 The retained file is the raw form of each point.
 
-- `time_hours`, `value` and `row_index` have one element for each point. `value` is in the
-  canonical unit `unit_id`. The arrays hold numbers only.
+- `time_hours`, `value` and `row_index` have one element for each point. A numeric
+  `value` uses the canonical unit `unit_id`. `value` can contain a NULL entry, such as
+  for a blank instrument cell. For that point, its `value_condition` records why.
 - `ts_utc` is NULL when time is projected from the run origin, and the reader derives each
   instant (`run-data.md`, "Channel read boundary").
 - `quality` and `value_condition` hold codes that index `CHANNEL_QUALITY_CODES` and
-  `CHANNEL_VALUE_CONDITION_CODES`. Each is NULL when every point is `good` or `finite`.
+  `CHANNEL_VALUE_CONDITION_CODES`. NULL quality means every point is `good`.
+  NULL value condition means every point is `finite`.
   Where `value_condition` is NULL, every `value` is a finite number.
 - `flag_detail` holds the validation flags, keyed by row index.
 - The metric, the units, `unit_evidence` and `unit_review` are stored once for the row.

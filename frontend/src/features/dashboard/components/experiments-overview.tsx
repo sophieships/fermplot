@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { useDashboardExperiments } from '@/features/dashboard/hooks/use-dashboard-data';
+import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatDate } from '@/lib/format-timestamp';
@@ -58,9 +58,7 @@ export function ExperimentsOverview(): React.ReactElement {
               <span className="min-w-0">
                 <span className="block truncate font-medium">{experiment.name}</span>
                 {experiment.program ? (
-                  <span className="block truncate text-muted-foreground">
-                    {experiment.program}
-                  </span>
+                  <span className="block truncate text-muted-foreground">{experiment.program}</span>
                 ) : null}
               </span>
               <ExperimentStatusBadge status={experiment.status} className="justify-self-start" />

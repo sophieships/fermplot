@@ -40,6 +40,7 @@ def _assay_results(fixture, values):
             sample = create_sample(
                 db,
                 run_id=run.id,
+                run_origin=run.origin_ts_utc,
                 sample_code=f"preview-limit-{hours}",
                 sample_ts_utc=run.origin_ts_utc + timedelta(hours=hours),
             )

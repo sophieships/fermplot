@@ -224,7 +224,7 @@ class CSVProcessor:
         interpretation: SourceInterpretation | None = None,
         origin_ts_utc: datetime | None = None,
         origin_kind: OriginKind | None = None,
-    ):
+    ) -> None:
         self.db = db
         self.require_db = require_db
         self.allow_metric_creation = allow_metric_creation
@@ -251,9 +251,7 @@ class CSVProcessor:
             origin_kind=origin_kind,
         )
 
-    def parse_to_raw(
-        self, file_path: str, *, expected_checksum: str | None = None
-    ) -> ParseResult:
+    def parse_to_raw(self, file_path: str, *, expected_checksum: str | None = None) -> ParseResult:
         """Read a tidy CSV into raw records without metric resolution, or refuse it whole.
 
         Returns:
@@ -265,7 +263,6 @@ class CSVProcessor:
             return unsupported_interpretation_result(self.interpretation)
         try:
             data, _ = read_source_bytes(file_path, expected_checksum)
-            # pandas ends a cell at a NUL byte and reads the cell's remainder as absent.
             if b"\x00" in data:
                 raise CsvRefusal(
                     "The file holds a NUL byte",
@@ -497,9 +494,7 @@ class CSVProcessor:
 
         return time_groups
 
-    def _declared_relative_origin(
-        self, time_groups: dict[int, dict[str, Any]]
-    ) -> datetime | None:
+    def _declared_relative_origin(self, time_groups: dict[int, dict[str, Any]]) -> datetime | None:
         """Return the declared anchor only for an entirely relative source."""
         if (
             self.origin_kind == "declared"

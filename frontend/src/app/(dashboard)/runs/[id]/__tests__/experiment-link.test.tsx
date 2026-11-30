@@ -1,49 +1,68 @@
 import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/lib/run-status';
-import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
-import type { Experiment } from '@/lib/validation/experiments.schema';
-import type { RunDetail } from '@/lib/validation/runs.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
+import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
+import type { Experiment } from '@/lib/validation/experiments.schema';
 
 const runId = 'run-a';
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 
 const state = vi.hoisted(() => ({
-  get: vi.fn(),
-  getEvents: vi.fn(),
+  get: vi.fn<typeof runsAPI.get>(),
+  getEvents: vi.fn<typeof runsAPI.getEvents>(),
   getExperiment: vi.fn(),
   listAnalysisRuns: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: state.get,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await state.get(id, config),
-      etag: null,
-    })),
-    getEvents: state.getEvents,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { get: state.getExperiment },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: { list: state.listAnalysisRuns },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: state.get,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
+          data: await state.get(id, config),
+          etag: null,
+        })),
+        getEvents: state.getEvents,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: { get: state.getExperiment },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: { list: state.listAnalysisRuns },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
 
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
   return {
+    description: null,
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
     id: runId,
     name: 'Run A',
     status: RunStatus.COMPLETED,
@@ -54,7 +73,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     origin_kind: null,
     created_at: '2026-08-17T00:00:00Z',
     updated_at: '2026-08-17T00:00:00Z',
-    run_metadata: {},
+    metadata: {},
     experiment_id: experimentId,
     ...overrides,
   };
@@ -107,7 +126,7 @@ beforeEach(() => {
   openRun(runId);
   navigation.search = 'tab=overview';
   state.get.mockResolvedValue(run());
-  state.getEvents.mockResolvedValue({ events: [], total: 0 });
+  state.getEvents.mockImplementation(async (runId) => ({ run_id: runId, events: [], total: 0 }));
   state.listAnalysisRuns.mockResolvedValue({
     analysis_runs: [],
     total: 0,
@@ -139,10 +158,7 @@ describe('run detail experiment link', () => {
 
   it.each([
     ['cannot be read', () => state.getExperiment.mockRejectedValue(new APIError(404, 'Not Found'))],
-    [
-      'has a blank name',
-      () => state.getExperiment.mockResolvedValue(experiment({ name: '   ' })),
-    ],
+    ['has a blank name', () => state.getExperiment.mockResolvedValue(experiment({ name: '   ' }))],
   ])('keeps the link on the id prefix when the experiment %s', async (_case, stubExperiment) => {
     stubExperiment();
 

@@ -1,11 +1,14 @@
 """Read models for metric mapping review responses."""
 
 import math
+from collections.abc import Callable, Sequence
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import case, func, select
+from sqlalchemy import SQLColumnExpression, and_, case, func, null, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import Case, TableValuedColumn
+from sqlalchemy.sql.functions import Function
 
 from app.models.domain import (
     CHANNEL_VALUE_CONDITION_CODES,
@@ -93,30 +96,61 @@ _SAMPLE_POINTS = 5
 _FINITE = CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition.FINITE)
 
 
-def _reported_bound(aggregate, summary):
+_UNITS_DIFFER = and_(
+    MeasurementChannel.unit_id.is_not(None),
+    MeasurementChannel.source_unit_id.is_not(None),
+    MeasurementChannel.source_unit_id != MeasurementChannel.unit_id,
+)
+
+
+def _reported_bound(
+    aggregate: Callable[[TableValuedColumn[float | None]], Function[float | None]],
+    summary: SQLColumnExpression[float | None],
+) -> Case[float | None]:
     reported = func.unnest(MeasurementChannel.source_value).column_valued("reported")
     return case(
-        (MeasurementChannel.source_value.is_(None), summary),
-        else_=select(aggregate(reported)).scalar_subquery(),
+        (
+            MeasurementChannel.source_value.is_not(None),
+            select(aggregate(reported)).scalar_subquery(),
+        ),
+        (_UNITS_DIFFER, null()),
+        else_=summary,
     )
 
 
-def _sample_values(row) -> list[MetricMappingSampleValue]:
-    conditions = row.value_condition or [_FINITE] * len(row.row_index)
-    reported = row.source_value or [
-        value if condition == _FINITE and value is not None and not math.isnan(value) else None
-        for value, condition in zip(row.value, conditions, strict=True)
-    ]
+def _sample_values(
+    row: tuple[
+        UUID,
+        str,
+        list[int],
+        list[float],
+        list[float | None],
+        list[float | None] | None,
+        list[int] | None,
+        bool,
+        str | None,
+    ],
+) -> list[MetricMappingSampleValue]:
+    _, _, row_indices, times, values, source_values, value_conditions, units_differ, unit = row
+    reported: Sequence[float | None]
+    if source_values is not None:
+        reported = source_values
+    elif units_differ:
+        reported = [None] * len(row_indices)
+    else:
+        conditions = value_conditions or [_FINITE] * len(row_indices)
+        reported = [
+            value if condition == _FINITE and value is not None and not math.isnan(value) else None
+            for value, condition in zip(values, conditions, strict=True)
+        ]
     return [
         MetricMappingSampleValue(
             row_index=row_index,
             time_hours=time_hours,
             value_numeric=value,
-            unit_raw=row.unit_symbol,
+            unit_raw=unit,
         )
-        for row_index, time_hours, value in zip(
-            row.row_index, row.time_hours, reported, strict=True
-        )
+        for row_index, time_hours, value in zip(row_indices, times, reported, strict=True)
     ]
 
 
@@ -162,7 +196,7 @@ def _load_raw_source_contexts(
 
     window = slice(1, _SAMPLE_POINTS)
     samples = {
-        (row.data_source_id, row.column_name): _sample_values(row)
+        (row.data_source_id, row.column_name): _sample_values(row._t)
         for row in db.execute(
             select(
                 MeasurementChannel.data_source_id,
@@ -172,6 +206,7 @@ def _load_raw_source_contexts(
                 MeasurementChannel.value[window].label("value"),
                 MeasurementChannel.source_value[window].label("source_value"),
                 MeasurementChannel.value_condition[window].label("value_condition"),
+                _UNITS_DIFFER.label("units_differ"),
                 Unit.symbol.label("unit_symbol"),
             )
             .outerjoin(Unit, Unit.id == MeasurementChannel.source_unit_id)
@@ -270,9 +305,7 @@ def _load_related(
         else []
     )
     candidate_metrics = (
-        db.query(MeasurementType).filter(MeasurementType.code.in_(codes)).all()
-        if codes
-        else []
+        db.query(MeasurementType).filter(MeasurementType.code.in_(codes)).all() if codes else []
     )
     return (
         data_sources_by_id,

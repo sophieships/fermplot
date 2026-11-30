@@ -3,6 +3,8 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy.engine import Row
+from sqlalchemy.orm import Query as OrmQuery
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_command
@@ -15,12 +17,12 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import require_idempotency_key
-from app.core.quality import requested_quality_filter
 from app.core.listing import Offset
+from app.core.quality import requested_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AssayResult, MeasurementType, Run, Sample
+from app.models.domain import AssayResult, MeasurementType, Run, Sample, Unit
 from app.schemas.auth import Principal
 from app.schemas.runs import RunCommandReceiptRead
 from app.schemas.samples import (
@@ -36,7 +38,11 @@ from app.services.run_commands import visible_run
 from app.services.run_frame_hours import ELAPSED_HOURS_DISAGREE
 from app.services.sample_commands import (
     create_assay_result as create_assay_result_command,
+)
+from app.services.sample_commands import (
     create_sample as create_sample_command,
+)
+from app.services.sample_commands import (
     visible_sample,
 )
 from app.services.unit_resolution import AssayUnitIncompatibleError
@@ -54,7 +60,8 @@ HOURS_DISAGREE = coded_refusal(
 
 def _after_id_without_cursor() -> Refusal:
     return Refusal(
-        RefusalKind.INVALID, "after_id_requires_cursor",
+        RefusalKind.INVALID,
+        "after_id_requires_cursor",
         message="after_id requires cursor pagination",
     )
 
@@ -94,7 +101,7 @@ def _get_scoped_sample_or_404(
 
 
 def _assay_results_response(
-    query,
+    query: OrmQuery[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]],
     *,
     limit: int,
     offset: int,
@@ -125,7 +132,7 @@ def list_run_samples(
     after_id: UUID | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SampleListResponse:
     """List samples collected for a run."""
     _get_scoped_run_or_404(db, run_id, principal)
     query = db.query(Sample).filter(Sample.run_id == run_id)
@@ -183,7 +190,7 @@ def create_run_sample(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Create one sample for a run and answer the command's receipt."""
     return run_command(
         request,
@@ -211,7 +218,7 @@ def get_sample(
     sample_id: UUID,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SampleRead:
     """Return one sample by id."""
     return sample_read(_get_scoped_sample_or_404(db, sample_id, principal))
 
@@ -234,7 +241,7 @@ def list_run_assay_results(
     after_id: UUID | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> AssayResultListResponse:
     """List assay results for a run, optionally filtered by sample, metric, or quality."""
     _get_scoped_run_or_404(db, run_id, principal)
     allowed_qualities = requested_quality_filter(quality)
@@ -285,7 +292,7 @@ def list_sample_assay_results(
     offset: Offset = 0,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> AssayResultListResponse:
     """List assay results for a single sample."""
     _get_scoped_sample_or_404(db, sample_id, principal)
     query = (
@@ -311,7 +318,7 @@ def create_assay_result(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Create one offline assay result for a sample and answer the command's receipt."""
     try:
         return run_command(

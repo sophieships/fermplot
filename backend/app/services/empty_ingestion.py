@@ -54,8 +54,7 @@ def unnormalized_failure(
     )
     if catalog_size == 0:
         message += (
-            ". The metric catalog is empty; seed it with "
-            "'python -m app.db.seeds.runner metrics'"
+            ". The metric catalog is empty; seed it with 'python -m app.db.seeds.runner metrics'"
         )
     elif unresolved_columns:
         named = (labels.get(name, name) for name in unresolved_columns)

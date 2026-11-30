@@ -6,7 +6,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -18,10 +18,8 @@ from psycopg import sql
 from sqlalchemy import exists, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.clock import statement_time, database_now
 from app.core.attempt_policies import (
     DEFAULT_POLICY,
     FAILURE_POLICIES,
@@ -29,21 +27,22 @@ from app.core.attempt_policies import (
     LEASE_EXPIRED_CODE,
     RetryPolicy,
 )
-from app.core.release import running_release
+from app.core.clock import database_now, statement_time
 from app.core.ingestion_status import (
     INGESTION_FAILED,
     INGESTION_JOB,
     IngestionActor,
     IngestionJobStatus,
 )
+from app.core.release import running_release
 from app.models.domain import (
     AuditAction,
     CurationAction,
-    TargetType,
     DataSource,
     IngestionJob,
     MetricMapping,
     Run,
+    TargetType,
     UploadedFile,
 )
 from app.services.attempt_lease import (
@@ -54,8 +53,8 @@ from app.services.attempt_lease import (
     bound_lease_session,
     fenced_job_move,
 )
-from app.services.audit_context import AuditContext
 from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_errors import (
@@ -184,9 +183,7 @@ def _worker_payload(job: IngestionJob) -> WorkerJobPayload:
         raise WorkerPayloadError(f"Ingestion job {job.id} has no worker payload")
     kind = raw_payload.get("kind")
     if kind not in {"ingest", "reprocess", "remap_metric", "reverse_remap", "assay"}:
-        raise WorkerPayloadError(
-            f"Ingestion job {job.id} has unsupported worker kind {kind!r}"
-        )
+        raise WorkerPayloadError(f"Ingestion job {job.id} has unsupported worker kind {kind!r}")
     destination_intent_id = raw_payload.get("destination_intent_id")
     if destination_intent_id is not None:
         try:
@@ -251,9 +248,7 @@ def _job_workspace_id(
     """Snapshot and validate the source workspace for queued work."""
     data_source = db.get(DataSource, data_source_id)
     if data_source is None or data_source.workspace_id is None:
-        raise CurationValidationError(
-            f"DataSource {data_source_id} has no workspace owner"
-        )
+        raise CurationValidationError(f"DataSource {data_source_id} has no workspace owner")
     if (
         requested_workspace_id is not None
         and UUID(str(requested_workspace_id)) != data_source.workspace_id
@@ -525,7 +520,7 @@ class IngestionQueueWakeup:
         *,
         poll_seconds: float = 5.0,
         connect: Callable[[str], psycopg.Connection] | None = None,
-    ):
+    ) -> None:
         self._dsn = dsn
         self._poll_seconds = poll_seconds
         self._connect = connect or _open_listener_connection
@@ -631,7 +626,7 @@ class IngestionWorker:
         worker_id: str | None = None,
         lease_seconds: int = FAMILY_POLICIES["ingestion"].lease_seconds,
         heartbeat_session_factory: Callable[[], Session] | None = None,
-    ):
+    ) -> None:
         self._db = db
         self._pipeline_cls = pipeline_cls
         self._worker_id = worker_id or f"ingestion-worker:{uuid4()}"
@@ -725,8 +720,7 @@ class IngestionWorker:
                 .update(
                     {
                         "heartbeat_at": now,
-                        "lease_expires_at": now
-                        + timedelta(seconds=self._lease_seconds),
+                        "lease_expires_at": now + timedelta(seconds=self._lease_seconds),
                     },
                     synchronize_session=False,
                 )
@@ -762,9 +756,7 @@ class IngestionWorker:
                 # Only here: a requeued lease has recorded no failure of the work,
                 # and demoting the upload would hide the cause the next attempt
                 # records behind this one.
-                self._record_upload_failure(
-                    job, code=LEASE_EXPIRED_CODE, context={}, terminal=True
-                )
+                self._record_upload_failure(job, code=LEASE_EXPIRED_CODE, context={}, terminal=True)
             else:
                 self._schedule_retry(job, message, failure_kind="expired_lease", now=now)
         if expired:
@@ -780,10 +772,11 @@ class IngestionWorker:
             raise CurationNotFoundError("IngestionJob", str(job_id))
         if not INGESTION_FAILED.holds(job.status):
             raise CurationConflictError(
-                f"Ingestion job {job.id} is not in a terminal failure state"
+                f"Ingestion job {job.id} is not in a terminal failure state",
+                "ingestion_job_not_failed",
             )
         if single_attempt_job(job) or (job.error_detail or {}).get("code") == REMAP_FAILED_CODE:
-            raise CurationConflictError("Remap jobs cannot be retried")
+            raise CurationConflictError("Remap jobs cannot be retried", "remap_job_not_retryable")
         job.status = IngestionJobStatus.PENDING
         job.current_step = "operator_retry"
         job.job_attempt = 0
@@ -891,12 +884,11 @@ class IngestionWorker:
             require_unexpired=require_unexpired,
         ):
             raise LeaseLostError(
-                f"Ingestion job {lease.job_id} is no longer leased by {lease.owner} "
-                "on this attempt"
+                f"Ingestion job {lease.job_id} is no longer leased by {lease.owner} on this attempt"
             )
 
     @contextmanager
-    def _lease_heartbeat(self, lease: AttemptLease):
+    def _lease_heartbeat(self, lease: AttemptLease) -> Generator[None]:
         """Renew a claimed lease while its scientific transaction is running."""
         if self._heartbeat_session_factory is None:
             yield
@@ -909,9 +901,7 @@ class IngestionWorker:
             while not stopped.wait(interval):
                 try:
                     if not self.heartbeat(lease.job_id, lease.token):
-                        logger.error(
-                            "Ingestion worker lost lease for job %s", lease.job_id
-                        )
+                        logger.error("Ingestion worker lost lease for job %s", lease.job_id)
                         return
                 except Exception:
                     logger.critical(
@@ -973,7 +963,8 @@ class IngestionWorker:
                     except SQLAlchemyError:
                         logger.critical(
                             "Ingestion attempt on worker %s could not roll back",
-                            self._worker_id, exc_info=True,
+                            self._worker_id,
+                            exc_info=True,
                         )
                         os._exit(WORKER_FATAL_EXIT_CODE)
                     time.sleep(poll_seconds)
@@ -996,7 +987,7 @@ class IngestionWorker:
         running = job.status == IngestionJobStatus.RUNNING
         if running and job.lease_owner != self._worker_id:
             raise CurationConflictError(
-                f"Ingestion job {job.id} is leased by another worker"
+                f"Ingestion job {job.id} is leased by another worker", "ingestion_job_leased"
             )
         if not running and INGESTION_JOB.move(job.status, IngestionJobStatus.RUNNING) is None:
             raise CurationValidationError(
@@ -1022,7 +1013,9 @@ class IngestionWorker:
                 from app.services.upload_destination import prepare_upload_destination
 
                 prepared_destination = prepare_upload_destination(
-                    self._db, job=job, intent_id=UUID(payload.destination_intent_id),
+                    self._db,
+                    job=job,
+                    intent_id=UUID(payload.destination_intent_id),
                     run_id=UUID(payload.run_id),
                 )
             if lease is not None:
@@ -1068,9 +1061,7 @@ class IngestionWorker:
                 )
             elif payload.kind == "assay":
                 if not payload.file_path or not payload.run_id:
-                    raise WorkerPayloadError(
-                        f"Ingestion job {job.id} has incomplete assay payload"
-                    )
+                    raise WorkerPayloadError(f"Ingestion job {job.id} has incomplete assay payload")
                 pipeline.run_assay(
                     file_path=payload.file_path,
                     data_source_id=str(job.data_source_id),
@@ -1120,9 +1111,7 @@ class IngestionWorker:
                     }
                     job.step_details = details
                 self._clear_lease(job)
-                assert_upload_publication_authorized(
-                    self._db, prepared_destination.context.actor
-                )
+                assert_upload_publication_authorized(self._db, prepared_destination.context.actor)
                 if lease is not None:
                     self._write_attempt_state(
                         self._db,
@@ -1211,9 +1200,7 @@ class IngestionWorker:
             return
         run = get(Run, data_source.run_id)
         if run is None or data_source.workspace_id is None:
-            raise CurationValidationError(
-                f"Ingestion job {job.id} cannot resolve its owned run"
-            )
+            raise CurationValidationError(f"Ingestion job {job.id} cannot resolve its owned run")
         revisions = bump_run_data_revisions(
             self._db,
             workspace_id=data_source.workspace_id,
@@ -1260,9 +1247,7 @@ class IngestionWorker:
         if fallback:
             warnings.append(f"Used fallback naming for {len(fallback)} columns")
         if unresolved:
-            warnings.append(
-                f"Left {len(unresolved)} columns unresolved for mapping review"
-            )
+            warnings.append(f"Left {len(unresolved)} columns unresolved for mapping review")
         unresolved_units = normalize.get("unresolved_units")
         if isinstance(unresolved_units, dict):
             for reason, sentence in _UNIT_NOTICE_SENTENCES.items():
@@ -1299,8 +1284,14 @@ class IngestionWorker:
         details["result"] = result
         job.step_details = details
         complete_ingestion_artifacts(
-            self._db, run, uploaded_file, existing_metadata,
-            rows_processed, result, resolution_status, ctx,
+            self._db,
+            run,
+            uploaded_file,
+            existing_metadata,
+            rows_processed,
+            result,
+            resolution_status,
+            ctx,
         )
 
     def _commit(self) -> None:
@@ -1325,14 +1316,10 @@ class IngestionWorker:
     ) -> None:
         """Reject jobs whose immutable workspace snapshot drifted from the source."""
         if payload.workspace_id is None:
-            raise WorkerPayloadError(
-                f"Ingestion job {job.id} has no workspace snapshot"
-            )
+            raise WorkerPayloadError(f"Ingestion job {job.id} has no workspace snapshot")
         source = self._db.get(DataSource, job.data_source_id)
         if source is None or source.workspace_id is None:
-            raise WorkerPayloadError(
-                f"Ingestion job {job.id} source has no workspace owner"
-            )
+            raise WorkerPayloadError(f"Ingestion job {job.id} source has no workspace owner")
         try:
             payload_workspace_id = UUID(payload.workspace_id)
         except (TypeError, ValueError) as exc:
@@ -1385,9 +1372,7 @@ class IngestionWorker:
         ctx: AuditContext,
     ) -> CurationAction:
         if not payload.action_id or not payload.reason:
-            raise WorkerPayloadError(
-                f"Ingestion job {job.id} has incomplete reverse-remap payload"
-            )
+            raise WorkerPayloadError(f"Ingestion job {job.id} has incomplete reverse-remap payload")
         action = self._db.get(CurationAction, UUID(payload.action_id))
         if action is None:
             raise CurationNotFoundError("CurationAction", payload.action_id)
@@ -1548,15 +1533,12 @@ class IngestionWorker:
             # upload write with everything else this attempt would have published.
             self._record_failure(job, envelope)
             try:
-                self._write_attempt_state(
-                    self._db, job, lease, actor=IngestionActor.WORKER
-                )
+                self._write_attempt_state(self._db, job, lease, actor=IngestionActor.WORKER)
             except LeaseLostError:
                 # Without this the successor's fence is the only thing logged and
                 # the failure it replaced is never reported anywhere.
                 logger.error(
-                    "Ingestion job %s was reclaimed before this attempt could record "
-                    "%s: %s",
+                    "Ingestion job %s was reclaimed before this attempt could record %s: %s",
                     job_id,
                     envelope.error_type,
                     envelope.internal_message,

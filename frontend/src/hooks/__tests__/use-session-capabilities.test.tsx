@@ -1,16 +1,16 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
-import { APIError } from '@/lib/api/errors';
-import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
-import type { SessionCapabilities } from '@/lib/validation/capabilities.schema';
-import { CapabilityGate } from '@/components/capability-gate';
-import { useSessionCapabilities } from '../use-session-capabilities';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { CapabilityGate } from '@/components/capability-gate';
+import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
+import { APIError } from '@/lib/api/errors';
+import type { SessionCapabilities } from '@/lib/validation/capabilities.schema';
+import { useSessionCapabilities } from '../use-session-capabilities';
 
 const auth = vi.hoisted(() => ({
   workspaceId: 'ffffffff-1111-4222-8333-444444444444',
@@ -24,7 +24,13 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: auth.switching,
   }),
 }));
-vi.mock('@/lib/api/endpoints/capabilities', () => ({ capabilitiesAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/capabilities')>);
+vi.mock(
+  '@/lib/api/endpoints/capabilities',
+  () =>
+    ({ capabilitiesAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/capabilities')
+    >
+);
 function payload(enabled = true): SessionCapabilities {
   const unavailable = { enabled: false, operations: [] };
   return {
@@ -149,7 +155,6 @@ it('keeps the saved graph readable without giving an admin unadvertised writes',
   expect(result.current.can('boards.archive')).toBe(false);
 });
 
-
 it('uses the Reports capability for publication grants and withdraws them on discovery failure', async () => {
   vi.mocked(capabilitiesAPI.get).mockResolvedValue(
     sessionCapabilities({
@@ -163,7 +168,9 @@ it('uses the Reports capability for publication grants and withdraws them on dis
   await waitFor(() => expect(result.current.can('reports.publish')).toBe(true));
   expect(result.current.can('artifacts.create')).toBe(false);
   vi.mocked(capabilitiesAPI.get).mockRejectedValue(new Error('Discovery failed'));
-  await act(async () => { await result.current.refresh(); });
+  await act(async () => {
+    await result.current.refresh();
+  });
   await waitFor(() => expect(result.current.can('reports.publish')).toBe(false));
 });
 
@@ -202,8 +209,14 @@ it('keeps the page and its draft when the focus refetch fails', async () => {
 });
 
 it.each([
-  ['withdraws the capability', () => vi.mocked(capabilitiesAPI.get).mockResolvedValueOnce(artifacts(false))],
-  ['refuses the session', () => vi.mocked(capabilitiesAPI.get).mockRejectedValueOnce(new APIError(403, 'Forbidden'))],
+  [
+    'withdraws the capability',
+    () => vi.mocked(capabilitiesAPI.get).mockResolvedValueOnce(artifacts(false)),
+  ],
+  [
+    'refuses the session',
+    () => vi.mocked(capabilitiesAPI.get).mockRejectedValueOnce(new APIError(403, 'Forbidden')),
+  ],
 ])('hides the page when the refetch %s', async (_answer, refetch) => {
   await typeDraftThenRefocus(refetch);
   expect(await screen.findByTestId('capability-unavailable')).toBeInTheDocument();

@@ -7,12 +7,15 @@ import json
 import math
 import os
 import subprocess
+from datetime import datetime
 from pathlib import Path
+from typing import cast
 from urllib.parse import unquote
 
 import psycopg
 from psycopg import sql
-from sqlalchemy.engine import make_url
+from psycopg.rows import TupleRow
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
 from app.core.clock import utc_now
@@ -56,10 +59,7 @@ def inventory(database_url: str) -> dict[str, object]:
             ORDER BY relname
             """
         )
-        tables = {
-            table_name: estimated_rows
-            for table_name, estimated_rows in cursor.fetchall()
-        }
+        tables = {table_name: estimated_rows for table_name, estimated_rows in cursor.fetchall()}
     return {
         "database": database,
         "role": role,
@@ -70,7 +70,9 @@ def inventory(database_url: str) -> dict[str, object]:
 
 
 def worker_diagnostics(
-    database_url: str, *, warning_seconds: float = 1800,
+    database_url: str,
+    *,
+    warning_seconds: float = 1800,
 ) -> dict[str, object]:
     """Report expired leases, old worker transactions and blocked audit inserts."""
     if not math.isfinite(warning_seconds) or warning_seconds <= 0:
@@ -149,7 +151,7 @@ def performance_baseline(
     }
 
 
-def _database_performance_metadata(cursor) -> dict[str, object]:
+def _database_performance_metadata(cursor: psycopg.Cursor[TupleRow]) -> dict[str, object]:
     cursor.execute(
         """
         SELECT current_database(), current_user,
@@ -166,7 +168,10 @@ def _database_performance_metadata(cursor) -> dict[str, object]:
         WHERE datname = current_database()
         """
     )
-    row = cursor.fetchone()
+    row = cast(
+        tuple[str, str, int, str, int, int, str, str, str, bool, datetime | None],
+        cursor.fetchone(),
+    )
     return {
         "database_identity_included": False,
         "role_identity_included": False,
@@ -188,7 +193,7 @@ WORKER_LISTENER_CONNECTIONS = 1
 
 
 def _connection_inventory(
-    cursor,
+    cursor: psycopg.Cursor[TupleRow],
     *,
     server_max_connections: int,
     api_processes: int,
@@ -206,11 +211,10 @@ def _connection_inventory(
         WHERE datname = current_database()
         """
     )
-    total, active, idle, idle_in_transaction = cursor.fetchone()
+    total, active, idle, idle_in_transaction = cast(tuple[int, int, int, int], cursor.fetchone())
     per_process_ceiling = pool_size + pool_max_overflow
-    projected_app_ceiling = (
-        api_processes * per_process_ceiling
-        + worker_processes * (per_process_ceiling + WORKER_LISTENER_CONNECTIONS)
+    projected_app_ceiling = api_processes * per_process_ceiling + worker_processes * (
+        per_process_ceiling + WORKER_LISTENER_CONNECTIONS
     )
     return {
         "observed": {
@@ -228,14 +232,12 @@ def _connection_inventory(
             "listener_connections_per_worker": WORKER_LISTENER_CONNECTIONS,
             "projected_app_connection_ceiling": projected_app_ceiling,
             "server_max_connections": server_max_connections,
-            "server_headroom_after_projection": (
-                server_max_connections - projected_app_ceiling
-            ),
+            "server_headroom_after_projection": (server_max_connections - projected_app_ceiling),
         },
     }
 
 
-def _relation_inventory(cursor) -> list[dict[str, object]]:
+def _relation_inventory(cursor: psycopg.Cursor[TupleRow]) -> list[dict[str, object]]:
     cursor.execute(
         """
         SELECT stats.schemaname,
@@ -290,11 +292,10 @@ def _relation_inventory(cursor) -> list[dict[str, object]]:
     return relations
 
 
-def _add_exact_measurement_counts(cursor, relations: list[dict[str, object]]) -> None:
-    by_name = {
-        (relation["schema"], relation["table"]): relation
-        for relation in relations
-    }
+def _add_exact_measurement_counts(
+    cursor: psycopg.Cursor[TupleRow], relations: list[dict[str, object]]
+) -> None:
+    by_name = {(relation["schema"], relation["table"]): relation for relation in relations}
     for table_name in MEASUREMENT_LAYER_TABLES:
         relation = by_name.get(("public", table_name))
         if relation is None:
@@ -305,11 +306,11 @@ def _add_exact_measurement_counts(cursor, relations: list[dict[str, object]]) ->
                 sql.Identifier(table_name),
             )
         )
-        relation["row_count"] = cursor.fetchone()[0]
+        relation["row_count"] = cast(tuple[int], cursor.fetchone())[0]
         relation["row_count_kind"] = "exact"
 
 
-def _index_inventory(cursor) -> list[dict[str, object]]:
+def _index_inventory(cursor: psycopg.Cursor[TupleRow]) -> list[dict[str, object]]:
     cursor.execute(
         """
         SELECT schemaname, relname, indexrelname,
@@ -335,7 +336,7 @@ def _index_inventory(cursor) -> list[dict[str, object]]:
 
 
 def _dataset_inventory(
-    cursor,
+    cursor: psycopg.Cursor[TupleRow],
     relations: list[dict[str, object]],
 ) -> dict[str, object]:
     cursor.execute(
@@ -347,8 +348,8 @@ def _dataset_inventory(
                (SELECT coalesce(sum(file_size), 0)::bigint FROM uploaded_files)
         """
     )
-    workspace_count, run_count, source_count, upload_count, retained_source_bytes = (
-        cursor.fetchone()
+    workspace_count, run_count, source_count, upload_count, retained_source_bytes = cast(
+        tuple[int, int, int, int, int], cursor.fetchone()
     )
     layers = {}
     measurement_total_bytes = 0
@@ -363,9 +364,7 @@ def _dataset_inventory(
             "rows": row_count,
             "row_count_kind": relation["row_count_kind"],
             "total_bytes": total_bytes,
-            "allocated_bytes_per_row": (
-                round(total_bytes / row_count, 2) if row_count else None
-            ),
+            "allocated_bytes_per_row": (round(total_bytes / row_count, 2) if row_count else None),
         }
     return {
         "workspace_count": workspace_count,
@@ -386,11 +385,11 @@ def _dataset_inventory(
     }
 
 
-def _statement_inventory(cursor, limit: int) -> dict[str, object]:
+def _statement_inventory(cursor: psycopg.Cursor[TupleRow], limit: int) -> dict[str, object]:
     cursor.execute(
         "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements')"
     )
-    available = bool(cursor.fetchone()[0])
+    available = bool(cast(tuple[bool], cursor.fetchone())[0])
     if not available or limit == 0:
         return {
             "available": available,
@@ -437,7 +436,7 @@ def _require_nonnegative(name: str, value: int) -> None:
         raise OperatorDatabaseError(f"{name} must be zero or greater")
 
 
-def _isoformat(value) -> str | None:
+def _isoformat(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
@@ -475,9 +474,7 @@ def backup(
         raise
     if completed.returncode != 0:
         partial.unlink(missing_ok=True)
-        raise OperatorDatabaseError(
-            f"pg_dump failed with exit code {completed.returncode}"
-        )
+        raise OperatorDatabaseError(f"pg_dump failed with exit code {completed.returncode}")
     partial.replace(target)
     return target
 
@@ -490,7 +487,7 @@ def _database_url() -> str:
     return value
 
 
-def _parse_url(value: str):
+def _parse_url(value: str) -> URL:
     try:
         parsed = make_url(value)
     except ArgumentError as exc:
@@ -512,7 +509,7 @@ def _psycopg_dsn(value: str) -> str:
     return parsed.set(drivername=driver).render_as_string(hide_password=False)
 
 
-def _backup_command(parsed) -> list[str]:
+def _backup_command(parsed: URL) -> list[str]:
     return [
         "pg_dump",
         "--format=custom",
@@ -523,7 +520,7 @@ def _backup_command(parsed) -> list[str]:
 
 
 def _default_backup_path(database_url: str) -> Path:
-    database = unquote(_parse_url(database_url).database)
+    database = unquote(cast(str, _parse_url(database_url).database))
     timestamp = utc_now().strftime("%Y%m%dT%H%M%SZ")
     return DEFAULT_BACKUP_DIR / f"{database}-{timestamp}.dump"
 
@@ -557,7 +554,8 @@ def main() -> int:
     baseline_parser.add_argument("--pool-size", type=int, default=10)
     baseline_parser.add_argument("--pool-max-overflow", type=int, default=20)
     worker_parser = subparsers.add_parser(
-        "worker-diagnostics", help="report worker liveness and audit contention without writes",
+        "worker-diagnostics",
+        help="report worker liveness and audit contention without writes",
     )
     worker_parser.add_argument("--warning-seconds", type=float, default=1800)
     backup_parser = subparsers.add_parser("backup", help="write a custom-format pg_dump")
@@ -569,9 +567,16 @@ def main() -> int:
         if args.action == "inventory":
             print(json.dumps(inventory(database_url), indent=2, sort_keys=True))
         elif args.action == "worker-diagnostics":
-            print(json.dumps(worker_diagnostics(
-                database_url, warning_seconds=args.warning_seconds,
-            ), indent=2, sort_keys=True))
+            print(
+                json.dumps(
+                    worker_diagnostics(
+                        database_url,
+                        warning_seconds=args.warning_seconds,
+                    ),
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
         elif args.action == "performance-baseline":
             print(
                 json.dumps(

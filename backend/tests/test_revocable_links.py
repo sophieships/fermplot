@@ -4,9 +4,15 @@ import pytest
 
 from tests.factories.access_requests import (
     APPROVE,
-    admin as admin,
-    admin_client as admin_client,
     commit_access_request,
+)
+from tests.factories.access_requests import (
+    admin as admin,
+)
+from tests.factories.access_requests import (
+    admin_client as admin_client,
+)
+from tests.factories.access_requests import (
     mail as mail,
 )
 from tests.factories.users import MEMBER_PASSWORD, commit_user, identity_state, user_path
@@ -69,7 +75,12 @@ def test_a_newer_reset_link_retires_the_older_one_and_using_it_retires_itself(ad
     assert admin_client.get(RESET, params={"token": older}).status_code == 400
     used = admin_client.post(RESET, json={"token": newer, "password": NEW_PASSWORD})
     assert used.status_code == 200, used.text
-    assert admin_client.post(RESET, json={"token": newer, "password": "another-new-password"}).status_code == 400
+    assert (
+        admin_client.post(
+            RESET, json={"token": newer, "password": "another-new-password"}
+        ).status_code
+        == 400
+    )
 
 
 def test_forgot_password_mails_a_link_only_to_an_active_account(admin_client, mail):

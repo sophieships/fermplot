@@ -9,12 +9,8 @@ from types import SimpleNamespace
 from app.db.test_database import validate_test_database_environment
 from scripts.performance.database_delta import DatabaseSnapshot, _report, main
 
-APP_URL = (
-    "postgresql+psycopg://app:secret@validated.example:5544/fermplot_test"
-)
-OWNER_URL = (
-    "postgresql+psycopg://owner:secret@validated.example:5544/fermplot_test"
-)
+APP_URL = "postgresql+psycopg://app:secret@validated.example:5544/fermplot_test"
+OWNER_URL = "postgresql+psycopg://owner:secret@validated.example:5544/fermplot_test"
 
 
 def _config():
@@ -105,9 +101,7 @@ def test_database_delta_pins_parent_and_child_routing(monkeypatch, capsys):
 
     def connect(dsn):
         connection_index = len(parent_calls)
-        parent_calls.append(
-            (dsn, {name: os.environ.get(name) for name in ambient_routing})
-        )
+        parent_calls.append((dsn, {name: os.environ.get(name) for name in ambient_routing}))
         return Connection(connection_index)
 
     child_call = {}

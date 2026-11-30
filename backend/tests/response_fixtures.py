@@ -2,8 +2,8 @@
 
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from threading import Event, Thread
 from functools import partial
+from threading import Event, Thread
 from time import monotonic, sleep
 from types import SimpleNamespace
 from unittest import mock
@@ -39,7 +39,6 @@ from app.workers.response_control import RESPONSE_KIND, run_attempt
 from app.workers.response_publication import ResponseGuard
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 
-
 IN_PROCESS_WALL_SECONDS = 600
 
 
@@ -67,7 +66,11 @@ def database_clock(engine) -> datetime:
 
 
 _ATTEMPT_INSTANTS = (
-    "claimed_at", "sql_deadline_at", "wall_deadline_at", "lease_expires_at", "heartbeat_at"
+    "claimed_at",
+    "sql_deadline_at",
+    "wall_deadline_at",
+    "lease_expires_at",
+    "heartbeat_at",
 )
 
 
@@ -77,7 +80,9 @@ def backdate_attempt(backdate_row):
 
     def backdate(model, attempt_id: UUID, age: timedelta) -> None:
         backdate_row(
-            model.__tablename__, attempt_id, age,
+            model.__tablename__,
+            attempt_id,
+            age,
             *(column for column in _ATTEMPT_INSTANTS if column in model.__table__.c),
         )
 
@@ -94,12 +99,20 @@ def responses(guarded_database, monkeypatch, api_client, principal_factory):
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
         seed_development(db)
-        unit = Unit(id=uuid4(), symbol="g/L-synthetic", name="synthetic grams per litre", unit_type="test")
+        unit = Unit(
+            id=uuid4(), symbol="g/L-synthetic", name="synthetic grams per litre", unit_type="test"
+        )
         db.add(unit)
         db.flush()
         metric = MeasurementType(
-            id=uuid4(), code="synthetic_titer", name="Synthetic titer", data_type="numeric",
-            default_unit_id=unit.id, is_active=True, is_reviewed=True, current_version=1,
+            id=uuid4(),
+            code="synthetic_titer",
+            name="Synthetic titer",
+            data_type="numeric",
+            default_unit_id=unit.id,
+            is_active=True,
+            is_reviewed=True,
+            current_version=1,
         )
         db.add(metric)
         db.commit()
@@ -126,8 +139,11 @@ def _plan(db, catalogue, **overrides) -> PilotCataloguePlan:
     units = db.scalars(select(Unit).order_by(Unit.id)).all()
     aliases = db.scalars(select(UnitAlias).order_by(UnitAlias.id)).all()
     approval = {
-        "metric_id": catalogue["metric_id"], "canonical_unit_id": catalogue["unit_id"],
-        "absent_unit": "withhold", "source_unit_ids": [], "rationale": "Explicit synthetic fixture",
+        "metric_id": catalogue["metric_id"],
+        "canonical_unit_id": catalogue["unit_id"],
+        "absent_unit": "withhold",
+        "source_unit_ids": [],
+        "rationale": "Explicit synthetic fixture",
         **overrides,
     }
     return PilotCataloguePlan(
@@ -159,18 +175,26 @@ def _spec(catalogue, method="max:v1"):
 
 def _experiment_with_runs(client, engine, *, runs=2):
     created = client.post(
-        "/api/experiments", headers={"Idempotency-Key": str(uuid4())},
+        "/api/experiments",
+        headers={"Idempotency-Key": str(uuid4())},
         json={"name": "Titer study", "experiment_type": "optimization"},
     )
     assert created.status_code == 201, created.text
     experiment_id = UUID(created.json()["result"]["id"])
     with Session(engine) as db:
         rows = [
-            Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, experiment_id=experiment_id,
-                name=f"Home {index}", status="completed")
+            Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                experiment_id=experiment_id,
+                name=f"Home {index}",
+                status="completed",
+            )
             for index in range(runs)
         ]
-        foreign = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Unhomed", status="completed")
+        foreign = Run(
+            id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Unhomed", status="completed"
+        )
         db.add_all([*rows, foreign])
         db.commit()
         return experiment_id, [row.id for row in rows], foreign.id
@@ -182,8 +206,12 @@ def _etag(client, experiment_id):
 
 def _put_responses(client, experiment_id, body, *, key=None, etag=None):
     return client.put(
-        f"/api/experiments/{experiment_id}/responses", json=body,
-        headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag or _etag(client, experiment_id)},
+        f"/api/experiments/{experiment_id}/responses",
+        json=body,
+        headers={
+            "Idempotency-Key": key or str(uuid4()),
+            "If-Match": etag or _etag(client, experiment_id),
+        },
     )
 
 
@@ -192,7 +220,8 @@ def _recompute(client, experiment_id, body, *, key=None, etag=None, headers=None
     if etag is not False:
         request_headers["If-Match"] = etag or _etag(client, experiment_id)
     return client.post(
-        f"/api/experiments/{experiment_id}/responses/recompute", json=body,
+        f"/api/experiments/{experiment_id}/responses/recompute",
+        json=body,
         headers={**request_headers, **(headers or {})},
     )
 
@@ -205,9 +234,15 @@ def _versions(client, experiment_id):
 
 def _titer_selection(client, engine, catalogue, *, runs=2):
     experiment_id, run_ids, unhomed = _experiment_with_runs(client, engine, runs=runs)
-    created = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
-    ]})
+    created = _put_responses(
+        client,
+        experiment_id,
+        {
+            "responses": [
+                {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
+            ]
+        },
+    )
     assert created.status_code == 200, created.text
     version_id = _versions(client, experiment_id)["Titer"]["active_spec"]["id"]
     selection = {"run_ids": [str(run) for run in run_ids], "spec_version_ids": [version_id]}
@@ -249,10 +284,16 @@ def retained_study(responses, guarded_database, tmp_path):
     written = _put_responses(
         client,
         experiment_id,
-        {"responses": [{
-            "label": "Mean", "position": 1, "is_primary": True,
-            "spec": _spec(catalogue, "sample_mean:v1"),
-        }]},
+        {
+            "responses": [
+                {
+                    "label": "Mean",
+                    "position": 1,
+                    "is_primary": True,
+                    "spec": _spec(catalogue, "sample_mean:v1"),
+                }
+            ]
+        },
     )
     assert written.status_code == 200, written.text
     definition = _versions(client, experiment_id)["Mean"]
@@ -260,11 +301,20 @@ def retained_study(responses, guarded_database, tmp_path):
     admitted = _recompute(client, experiment_id, selection)
     assert admitted.status_code == 202, admitted.text
     return SimpleNamespace(
-        client=client, engine=engine, root=tmp_path, database_url=guarded_database.database_url,
-        experiment_id=experiment_id, run_id=run_id, response_id=definition["id"],
-        selection=selection, catalogue=catalogue, plan=plan,
-        registration_id=registration_id, job_id=response_job(engine)[1].id,
-        principal_id=actor.id, receipt_id=UUID(admitted.headers["Command-Receipt-ID"]),
+        client=client,
+        engine=engine,
+        root=tmp_path,
+        database_url=guarded_database.database_url,
+        experiment_id=experiment_id,
+        run_id=run_id,
+        response_id=definition["id"],
+        selection=selection,
+        catalogue=catalogue,
+        plan=plan,
+        registration_id=registration_id,
+        job_id=response_job(engine)[1].id,
+        principal_id=actor.id,
+        receipt_id=UUID(admitted.headers["Command-Receipt-ID"]),
     )
 
 
@@ -314,8 +364,11 @@ def run_claimed(
     """Run one claimed job in this process with ten minutes left; return its refusal, if any."""
     try:
         run_attempt(
-            claim, database_url=database_url, storage_root=storage_root,
-            max_retained_bytes=max_retained_bytes, stop=stop or Event(),
+            claim,
+            database_url=database_url,
+            storage_root=storage_root,
+            max_retained_bytes=max_retained_bytes,
+            stop=stop or Event(),
             wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
         )
     except JobRefused as refused:
@@ -326,14 +379,24 @@ def run_claimed(
 def retained_allowance(engine, storage_root) -> None:
     """Configure the volume under ``storage_root`` and a sandbox budget so publication can reserve."""
     with Session(engine) as db:
-        db.add(RetainedStorageCapacity(
-            id=1, volume_device=storage_root.stat().st_dev, minimum_free_bytes=0,
-            reserved_bytes=0, measurement_digest="a" * 64,
-        ))
-        db.add(ScientificStorageBudget(
-            workspace_id=DEVELOPMENT_SANDBOX_ID, retained_limit_bytes=64 * 1024**2,
-            accounted_bytes=0, reserved_bytes=0, measurement_digest="a" * 64,
-        ))
+        db.add(
+            RetainedStorageCapacity(
+                id=1,
+                volume_device=storage_root.stat().st_dev,
+                minimum_free_bytes=0,
+                reserved_bytes=0,
+                measurement_digest="a" * 64,
+            )
+        )
+        db.add(
+            ScientificStorageBudget(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                retained_limit_bytes=64 * 1024**2,
+                accounted_bytes=0,
+                reserved_bytes=0,
+                measurement_digest="a" * 64,
+            )
+        )
         db.commit()
 
 
@@ -344,8 +407,11 @@ def response_job_loop(engine, storage_root, body=None, kind: JobKind = RESPONSE_
         engine,
         replace(
             kind,
-            body=body or partial(
-                run_attempt, database_url=url, storage_root=storage_root,
+            body=body
+            or partial(
+                run_attempt,
+                database_url=url,
+                storage_root=storage_root,
                 max_retained_bytes=8 * 1024**2,
             ),
         ),
@@ -391,7 +457,9 @@ def wait_until(predicate, *, timeout: float = 30) -> None:
 def response_job(engine) -> tuple[ResponseJob, Job]:
     """Return the only response job's subject and job rows."""
     with Session(engine) as db:
-        subject, job = db.execute(select(ResponseJob, Job).join(Job, Job.id == ResponseJob.id)).one()
+        subject, job = db.execute(
+            select(ResponseJob, Job).join(Job, Job.id == ResponseJob.id)
+        ).one()
         return subject, job
 
 
@@ -413,13 +481,16 @@ def settled_moves(engine, job_id: UUID) -> list[tuple[str, str]]:
 def backend_alive(engine, pid: int, started: datetime, name: str) -> bool:
     """Say whether the backend with this PID, start time and application name still runs."""
     with Session(engine) as db:
-        return db.scalar(
-            text(
-                "SELECT count(*) FROM pg_stat_activity"
-                " WHERE pid = :pid AND backend_start = :started AND application_name = :name"
-            ),
-            {"pid": pid, "started": started, "name": name},
-        ) > 0
+        return (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity"
+                    " WHERE pid = :pid AND backend_start = :started AND application_name = :name"
+                ),
+                {"pid": pid, "started": started, "name": name},
+            )
+            > 0
+        )
 
 
 def job_loop_kinds(monkeypatch, tmp_path) -> dict[str, JobKind]:
@@ -429,8 +500,10 @@ def job_loop_kinds(monkeypatch, tmp_path) -> dict[str, JobKind]:
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     loop = mock.MagicMock()
     doubles = {
-        "control_engine": mock.MagicMock(), "KindLoop": loop,
-        "JobReaper": mock.MagicMock(), "threading": mock.MagicMock(),
+        "control_engine": mock.MagicMock(),
+        "KindLoop": loop,
+        "JobReaper": mock.MagicMock(),
+        "threading": mock.MagicMock(),
     }
     for name, double in doubles.items():
         monkeypatch.setattr(job_threads, name, double)

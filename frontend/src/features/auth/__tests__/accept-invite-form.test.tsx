@@ -1,17 +1,21 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { mockCurrentUser, signIn, submitPasswords } from '@/__tests__/auth-form';
+import { principalFixture } from '@/__tests__/fixtures/principal';
+import { navigation } from '@/__tests__/navigation-mock';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
 import { AcceptInviteForm } from '../components/accept-invite-form';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { mockCurrentUser, signIn, submitPasswords } from '@/__tests__/auth-form';
-import { principalFixture } from '@/__tests__/fixtures/principal';
 
-vi.mock('@/lib/api/endpoints/auth', () => ({
-  authAPI: { invitePreview: vi.fn(), acceptInvite: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
+vi.mock(
+  '@/lib/api/endpoints/auth',
+  () =>
+    ({
+      authAPI: { invitePreview: vi.fn(), acceptInvite: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),

@@ -1,9 +1,9 @@
-import { RetainedRateContextSchema } from './experiment-responses.schema';
 import { z } from 'zod';
-import { RunStatusSchema } from './runs.schema';
 import { CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
+import { RetainedRateContextSchema } from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
 import { MeasurementCategorySchema } from './metrics.schema';
+import { RunStatusSchema } from './runs.schema';
 import { NativeOriginSchema } from './series.schema';
 
 export const ResponseInputStudySchema = z.object({
@@ -45,11 +45,6 @@ const ResponseAcquisitionSchema = z.object({
 export const ResponseAcquisitionPageSchema = z.object({
   ...page,
   context: ContextSchema,
-  acquisitions: z.array(ResponseAcquisitionSchema).max(200),
-});
-export const RunAcquisitionPageSchema = z.object({
-  ...page,
-  run_id: UuidSchema,
   acquisitions: z.array(ResponseAcquisitionSchema).max(200),
 });
 const ResponseEventSchema = z.object({
@@ -101,7 +96,6 @@ export const SelectedMetricsReadSchema = z.object({
 export type ResponseInputRun = z.infer<typeof ResponseInputRunSchema>;
 export type ResponseInputRunPage = z.infer<typeof ResponseInputRunPageSchema>;
 export type ResponseAcquisitionPage = z.infer<typeof ResponseAcquisitionPageSchema>;
-export type RunAcquisitionPage = z.infer<typeof RunAcquisitionPageSchema>;
 export type ResponseEventPage = z.infer<typeof ResponseEventPageSchema>;
 export type ResponsePhasePage = z.infer<typeof ResponsePhasePageSchema>;
 export type SelectedMetricsRead = z.infer<typeof SelectedMetricsReadSchema>;

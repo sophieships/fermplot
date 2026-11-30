@@ -46,7 +46,11 @@ it('stages each file as its own command and resends only the ones not staged', a
   await waitFor(() => expect(files.stage).toHaveBeenCalledTimes(3));
   expect(await screen.findByRole('status')).toHaveTextContent('1 of 3 staged');
   const failed = screen.getByRole('list', { name: 'Not staged' });
-  expect(within(failed).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+  expect(
+    within(failed)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  ).toEqual([
     'b.csv: The result could not be confirmed. Stage again to recover it.',
     'c.csv: This file exceeds the upload size limit.',
   ]);
@@ -66,7 +70,7 @@ it('stages each file as its own command and resends only the ones not staged', a
   expect(screen.getByRole('button', { name: 'Stage 3 files' })).toBeDisabled();
 });
 
-it('keeps a file\'s key when the server rate-limits it', async () => {
+it("keeps a file's key when the server rate-limits it", async () => {
   const selected = [csv('a.csv'), csv('b.csv')];
   files.stage
     .mockRejectedValueOnce(new APIError(429, 'Too Many Requests', {}))
@@ -85,9 +89,10 @@ it('keeps a file\'s key when the server rate-limits it', async () => {
 it('sends no further file once the page that staged them is gone', async () => {
   let land: (receipt: typeof RECEIPT) => void = () => {};
   files.stage.mockImplementationOnce(
-    () => new Promise((resolve) => {
-      land = resolve;
-    })
+    () =>
+      new Promise((resolve) => {
+        land = resolve;
+      })
   );
   const view = render(<Staging files={[csv('a.csv'), csv('b.csv')]} />);
   fireEvent.click(screen.getByRole('button', { name: 'Stage 2 files' }));

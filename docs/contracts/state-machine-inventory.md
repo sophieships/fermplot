@@ -55,10 +55,13 @@ A run starts as `draft`. Its status changes only along these moves.
 - Ingestion is the ingestion worker, a reprocess or the corpus loader.
 - No part of fermPlot moves a run into `running`.
 - A `PATCH` of the status only restores an archived run.
+- Archive keeps observations, study membership and existing bindings. An archived run
+  cannot take a new study binding.
 - A writer changes the status only if the status is still the one that it read. If
   ingestion finds that an admin archived the run in the meantime, it leaves the status.
-- A move changes no other column, with one exception. The move from `completed` to
-  `draft` sets the `ingestion_incomplete` mark on the run, and a restore removes the mark.
+- Empty ingestion that moves a run from `completed` to `draft` sets its
+  `ingestion_incomplete` mark. A status restore leaves the mark in place.
+  A successful ingestion rerun clears the mark on a `draft` or `completed` run.
 - A change of status does not increase the data revision.
 - Each move adds one entry to the audit trail with the status before and after.
 

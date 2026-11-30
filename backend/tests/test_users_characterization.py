@@ -20,13 +20,19 @@ from tests.factories.users import (
     identity_state,
     memberships,
     new_account,
-    operator as operator,
-    operator_client as operator_client,
-    login_mode as login_mode,
     session_reasons,
     signed_in,
     user_audit_rows,
     user_path,
+)
+from tests.factories.users import (
+    login_mode as login_mode,
+)
+from tests.factories.users import (
+    operator as operator,
+)
+from tests.factories.users import (
+    operator_client as operator_client,
 )
 
 pytestmark = pytest.mark.integration
@@ -121,7 +127,9 @@ def test_password_set_replaces_the_password_and_revokes_live_sessions(operator_c
         operator_client.post("/api/auth/forgot-password", json={"email": "ada@example.com"})
     token = send.call_args.kwargs["text"].split("reset-password?token=", 1)[1].split()[0]
 
-    response = operator_client.patch(user_path(user_id), json={"password": "member-rotated-password"})
+    response = operator_client.patch(
+        user_path(user_id), json={"password": "member-rotated-password"}
+    )
 
     assert response.status_code == 200, response.text
     assert session_reasons(user_id) == {
@@ -129,14 +137,22 @@ def test_password_set_replaces_the_password_and_revokes_live_sessions(operator_c
         also_live: "password_changed",
         logged_out: "logout",
     }
-    assert operator_client.get("/api/auth/password-reset", params={"token": token}).status_code == 400
+    assert (
+        operator_client.get("/api/auth/password-reset", params={"token": token}).status_code == 400
+    )
     login = "/api/auth/login"
-    assert operator_client.post(
-        login, json={"email": "ada@example.com", "password": MEMBER_PASSWORD}
-    ).status_code == 401
-    assert operator_client.post(
-        login, json={"email": "ada@example.com", "password": "member-rotated-password"}
-    ).status_code == 200
+    assert (
+        operator_client.post(
+            login, json={"email": "ada@example.com", "password": MEMBER_PASSWORD}
+        ).status_code
+        == 401
+    )
+    assert (
+        operator_client.post(
+            login, json={"email": "ada@example.com", "password": "member-rotated-password"}
+        ).status_code
+        == 200
+    )
 
 
 def test_an_admin_setting_their_own_password_revokes_their_own_session(operator, operator_client):
@@ -174,7 +190,9 @@ def test_deactivating_the_last_admin_with_a_password_changes_nothing(operator, o
 
 
 def test_patch_of_an_unknown_user_is_not_found(operator_client):
-    _refused(operator_client.patch(user_path(uuid4()), json={"is_active": False}), 404, "user_not_found")
+    _refused(
+        operator_client.patch(user_path(uuid4()), json={"is_active": False}), 404, "user_not_found"
+    )
 
 
 @pytest.mark.parametrize("body", [{}, {"password": None}], ids=["empty", "null"])
@@ -233,7 +251,9 @@ def test_grant_re_role_and_reactivation_keep_one_membership(operator_client):
     grants = user_path(user_id, "/memberships")
     audited = len(user_audit_rows())
 
-    granted = operator_client.post(grants, json={"workspace_id": str(workspace), "role": "scientist"})
+    granted = operator_client.post(
+        grants, json={"workspace_id": str(workspace), "role": "scientist"}
+    )
 
     assert granted.status_code == 200, granted.text
     assert granted.json()["memberships"] == [
@@ -251,14 +271,22 @@ def test_grant_re_role_and_reactivation_keep_one_membership(operator_client):
         "workspace_id": str(workspace),
         "role": "scientist",
     }
-    assert operator_client.post(
-        grants, json={"workspace_id": str(workspace), "role": "admin"}
-    ).status_code == 200
+    assert (
+        operator_client.post(
+            grants, json={"workspace_id": str(workspace), "role": "admin"}
+        ).status_code
+        == 200
+    )
     assert memberships(user_id) == {workspace: ("admin", True)}
-    assert operator_client.delete(user_path(user_id, f"/memberships/{workspace}")).status_code == 200
-    assert operator_client.post(
-        grants, json={"workspace_id": str(workspace), "role": "viewer"}
-    ).status_code == 200
+    assert (
+        operator_client.delete(user_path(user_id, f"/memberships/{workspace}")).status_code == 200
+    )
+    assert (
+        operator_client.post(
+            grants, json={"workspace_id": str(workspace), "role": "viewer"}
+        ).status_code
+        == 200
+    )
     assert memberships(user_id) == {workspace: ("viewer", True)}
 
 

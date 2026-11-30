@@ -1,38 +1,52 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { RunStatus } from '@/lib/run-status';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
 import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { Outcome, ReasonCode } from '@/lib/validation/prepared-study.schema';
 import type { ResponseInputRun } from '@/lib/validation/response-input-discovery.schema';
 import {
   PREVIEW_TOTAL_SECONDS,
-  ResponsePreviewSchema,
   type ResponsePreview,
+  ResponsePreviewSchema,
 } from '@/lib/validation/response-preview.schema';
 import { ResponseEditor } from '../components/response-editor';
 import type { MetricChoice, ResponseDraft, SpecDraft } from '../lib/response-drafts';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/response-preview', () => ({
-  responsePreviewAPI: { preview: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-preview')>);
-vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
-  responseInputAPI: {
-    runs: vi.fn(),
-    acquisitions: vi.fn(),
-    events: vi.fn(),
-    phases: vi.fn(),
-    metrics: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/response-preview',
+  () =>
+    ({
+      responsePreviewAPI: { preview: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-preview')>
+);
+vi.mock(
+  '@/lib/api/endpoints/response-input-discovery',
+  () =>
+    ({
+      responseInputAPI: {
+        runs: vi.fn(),
+        acquisitions: vi.fn(),
+        events: vi.fn(),
+        phases: vi.fn(),
+        metrics: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
+);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
@@ -337,9 +351,7 @@ describe('Response preview request', () => {
     incomplete.spec.outputChoice = '';
     const user = await openWithRun([incomplete]);
     expect(screen.getByRole('button', { name: 'Preview on this run' })).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Choose an output unit or declare the value dimensionless.'
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose an output unit.');
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
     expect(responsePreviewAPI.preview).not.toHaveBeenCalled();
   });
@@ -467,17 +479,18 @@ describe('Response preview result', () => {
       'the observations cannot convert to the requested output unit',
       'output_unit_incompatible',
     ],
-  ] as Array<
-    [Outcome, string, string, ReasonCode]
-  >)('reports a %s outcome with its recorded reason and no value', async (outcome, label, detail, reason) => {
-    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(previewOf(outcome, null, reason));
-    const user = await openWithRun();
-    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-    const panel = await screen.findByRole('region', { name: 'Preview result' });
-    expect(panel).toHaveTextContent(label);
-    expect(panel).toHaveTextContent(detail);
-    expect(panel).not.toHaveTextContent('g/L');
-  });
+  ] as Array<[Outcome, string, string, ReasonCode]>)(
+    'reports a %s outcome with its recorded reason and no value',
+    async (outcome, label, detail, reason) => {
+      vi.mocked(responsePreviewAPI.preview).mockResolvedValue(previewOf(outcome, null, reason));
+      const user = await openWithRun();
+      await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
+      const panel = await screen.findByRole('region', { name: 'Preview result' });
+      expect(panel).toHaveTextContent(label);
+      expect(panel).toHaveTextContent(detail);
+      expect(panel).not.toHaveTextContent('g/L');
+    }
+  );
 });
 
 describe('Response preview refusals', () => {
@@ -489,6 +502,7 @@ describe('Response preview refusals', () => {
     [413, 'preview_payload_too_large', 'larger than a preview returns'],
     [413, 'preview_request_too_large', 'larger than the 64 KiB a preview accepts'],
     [422, 'preview_validation_failed', 'The server refused this draft definition.'],
+    [422, 'dimensionless_unsupported', 'No approved plan covers a dimensionless value.'],
     [500, 'preview_internal_error', 'The preview returned no result.'],
   ])('names the %s refusal %s in words', async (status, code, text) => {
     refuse(status, { code });

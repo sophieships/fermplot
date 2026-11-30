@@ -1,12 +1,12 @@
-import { ObservationOriginSchema, SeriesDescriptorSchema } from './series.schema';
 import { z } from 'zod';
 import {
-  commandReceiptSchema,
   CountSchema,
+  commandReceiptSchema,
   DatetimeSchema,
   QualitySchema,
   UuidSchema,
 } from './common.schema';
+import { ObservationOriginSchema, SeriesDescriptorSchema } from './series.schema';
 
 const MetadataSchema = z.record(z.string(), z.unknown());
 const ValueJsonSchema = z.union([MetadataSchema, z.array(z.unknown())]);
@@ -58,7 +58,7 @@ export const SampleListResponseSchema = z.object({
 });
 
 /** `left` when the true value is below the stated bound (`< 10.04`), `right` when above it. */
-export const CensoringSchema = z.enum(['left', 'right']);
+const CensoringSchema = z.enum(['left', 'right']);
 
 export const AssayResultReadSchema = z.object({
   id: UuidSchema,
@@ -73,7 +73,7 @@ export const AssayResultReadSchema = z.object({
   unit_symbol: z.string().nullable().optional(),
   canonical_unit_id: UuidSchema.nullable().optional(),
   canonical_unit_symbol: z.string().nullable().optional(),
-  canonical_status: z.enum(['converted', 'no_canonical_unit', 'unconvertible', 'no_value']),
+  canonical_status: z.enum(['converted', 'canonical_unit_missing', 'unconvertible', 'no_value']),
   measurement_id: UuidSchema.nullable().optional(),
   acquisition_id: UuidSchema.nullable(),
   acquisition_source_segment_id: UuidSchema.nullable(),
@@ -97,7 +97,6 @@ export const AssayResultReadSchema = z.object({
 export const AssayResultCreateRequestSchema = z
   .object({
     measurement_type_code: z.string().min(1),
-    measurement_type_version: z.number().int().min(1).nullable().optional(),
     unit_id: UuidSchema.nullable().optional(),
     unit_symbol: z.string().min(1).nullable().optional(),
     value_numeric: z.number().nullable().optional(),

@@ -26,14 +26,12 @@ describe('formatMeasurementValue', () => {
     expect(formatMeasurementValue(value)).toBe(expected);
   });
 
-  it.each([
-    [null],
-    [undefined],
-    [Number.NaN],
-    [Number.POSITIVE_INFINITY],
-  ])('prints %p as the no-value dash', (value) => {
-    expect(formatMeasurementValue(value)).toBe(NO_VALUE);
-  });
+  it.each([[null], [undefined], [Number.NaN], [Number.POSITIVE_INFINITY]])(
+    'prints %p as the no-value dash',
+    (value) => {
+      expect(formatMeasurementValue(value)).toBe(NO_VALUE);
+    }
+  );
 
   it('never uses exponent notation inside the decimal band', () => {
     for (const value of [0.001, 0.5, 12.5, 999.9, 12345, 999999]) {

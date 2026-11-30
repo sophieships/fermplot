@@ -23,10 +23,10 @@ from app.models.domain import (
     RunEvent,
 )
 from app.schemas.auth import Principal
+from app.schemas.data_revision import RunDataRevision
 from app.schemas.runs import (
     ProcessPhaseRead,
     RunComparisonMissingReason,
-    RunDetail,
     RunEventSummary,
 )
 from app.schemas.series import SeriesDescriptor, SeriesFrame, SeriesView
@@ -43,8 +43,6 @@ from app.services.channel_series import (
     read_channel_series,
 )
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
-from app.schemas.data_revision import RunDataRevision
-from app.services.run_status_moves import has_curated_generation
 from app.services.scientific_catalog import (
     read_catalog_epoch,
     scientific_catalog_fingerprint,
@@ -216,29 +214,6 @@ def _diagnostic(code: AnalysisWarningCode, message: str, **detail: JsonValue) ->
 def _series_sort_key(key: tuple) -> tuple:
     """Order native series by their own identity types, so version 2 precedes version 10."""
     return tuple((value is None, value) for value in key[1:])
-
-
-def run_detail_read(db: Session, run: Run) -> RunDetail:
-    """Project one run's detail record, the shape the API and the export bundle both serve."""
-    return RunDetail(
-        catalog_fingerprint=scientific_catalog_fingerprint(db),
-        id=str(run.id),
-        name=run.name,
-        description=run.description,
-        status=run.status,
-        has_curated_generation=has_curated_generation(db, run.id),
-        data_revision=run.data_revision,
-        timezone=run.timezone,
-        origin_ts_utc=run.origin_ts_utc,
-        origin_kind=run.origin_kind,
-        run_start_ts_utc=run.run_start_ts_utc,
-        run_end_ts_utc=run.run_end_ts_utc,
-        duration_hours=run.duration_hours,
-        metadata=run.run_metadata,
-        experiment_id=str(run.experiment_id) if run.experiment_id else None,
-        created_at=run.created_at,
-        updated_at=run.updated_at,
-    )
 
 
 def run_event_summary(row: RunEvent) -> RunEventSummary:
@@ -480,8 +455,7 @@ def _non_numeric_diagnostics(
         diagnostics.append(
             _diagnostic(
                 AnalysisWarningCode.NON_NUMERIC_SKIPPED,
-                f"Skipped {count} measurement row(s) for '{variable_name}' "
-                "without numeric values.",
+                f"Skipped {count} measurement row(s) for '{variable_name}' without numeric values.",
                 run_id=run_id,
                 variable_name=variable_name,
             )
@@ -753,9 +727,7 @@ def prepare_series(
             descriptor=identity.descriptor(scope.catalog_fingerprint, views[identity.run_id]),
             reason=excluded_series.get(
                 key,
-                "ineligible_observations"
-                if key in ineligible_keys
-                else "no_numeric_measurements",
+                "ineligible_observations" if key in ineligible_keys else "no_numeric_measurements",
             ),
         )
         for key, identity in sorted(
@@ -822,9 +794,7 @@ def prepare_series(
         ),
         diagnostics=tuple(diagnostics),
         quality_exclusions=tuple(
-            _quality_exclusion_payload(
-                item, scope.catalog_fingerprint, views[item.identity.run_id]
-            )
+            _quality_exclusion_payload(item, scope.catalog_fingerprint, views[item.identity.run_id])
             for item in result.quality_exclusions
         ),
         eligibility_exclusions=tuple(result.eligibility_exclusions),

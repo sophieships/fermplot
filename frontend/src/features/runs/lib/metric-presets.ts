@@ -1,13 +1,7 @@
 // A preset is a list of metric codes (`docs/contracts/metric-identity.md`), not a query
 // over `measurement_category`: Growth wants titer, a product metric, beside VCD.
 
-export const METRIC_PRESET_IDS = [
-  'growth',
-  'metabolites',
-  'process',
-  'gases',
-  'custom',
-] as const;
+export const METRIC_PRESET_IDS = ['growth', 'metabolites', 'process', 'gases', 'custom'] as const;
 
 export type MetricPresetId = (typeof METRIC_PRESET_IDS)[number];
 

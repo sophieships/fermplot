@@ -17,7 +17,8 @@ from app.core.authorization import (
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import AuditLog, CommandReceipt, DelegatedCredential, WorkspaceMembership
 from app.schemas.auth import Principal
-from tests.delegated_fixtures import HUMAN, _mint, delegated as delegated
+from tests.delegated_fixtures import HUMAN, _mint
+from tests.delegated_fixtures import delegated as delegated
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 

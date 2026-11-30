@@ -1,8 +1,8 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse as json } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { studyResultsAPI } from '../study-results';
 import { experimentResponsesAPI } from '../experiment-responses';
+import { studyResultsAPI } from '../study-results';
 
 const id = 'aaaaaaaa-1111-4222-8333-444444444444';
 const other = 'bbbbbbbb-1111-4222-8333-444444444444';

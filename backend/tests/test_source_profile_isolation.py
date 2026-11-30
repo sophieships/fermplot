@@ -30,7 +30,11 @@ from tests.upload_fixtures import (
     _propose,
     _staged,
     other_workspace,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
+)
+from tests.upload_fixtures import (
     profiling as profiling,
 )
 
@@ -39,9 +43,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.core]
 NOT_FOUND = (404, {"detail": {"code": "not_found"}})
 
 
-def test_another_workspaces_profile_is_not_found_on_every_route(
-    profiling, client, monkeypatch
-):
+def test_another_workspaces_profile_is_not_found_on_every_route(profiling, client, monkeypatch):
     owner = profiling.session()
     example = _staged(client, owner, "reader.csv", PLAIN_CSV)
     approved_profile, approved = _approved_revision(client, owner, example)
@@ -65,8 +67,9 @@ def test_another_workspaces_profile_is_not_found_on_every_route(
             json={"source_file_id": own, "timezone": "UTC", "layout": PROFILE_LAYOUT},
             headers=keyed({**stranger, "If-Match": f'"source_profile:{profile_id}:1"'}),
         ),
-        _decide(client, stranger, profile_id, revision, preview_digest="0" * 64,
-                source_file_id=own),
+        _decide(
+            client, stranger, profile_id, revision, preview_digest="0" * 64, source_file_id=own
+        ),
         _decide(client, stranger, profile_id, revision, "reject"),
         client.post(f"{profile}/retire", headers=keyed(stranger)),
         client.post(
@@ -94,7 +97,6 @@ def test_another_workspaces_profile_is_not_found_on_every_route(
 def _refused(statement: str, constraint: str, **parameters) -> None:
     with Session(engine) as db, pytest.raises(DBAPIError) as raised:
         db.execute(text(statement), parameters)
-        db.flush()
     assert raised.value.orig.diag.constraint_name == constraint
 
 
@@ -146,9 +148,7 @@ def test_another_workspaces_revision_and_batch_are_not_found_to_list_count_plan_
     assert [entry["status"] for entry in read.json()["files"]] == ["pending"]
 
 
-def test_a_key_reused_on_a_hidden_profile_or_revision_is_not_found(
-    profiling, client, monkeypatch
-):
+def test_a_key_reused_on_a_hidden_profile_or_revision_is_not_found(profiling, client, monkeypatch):
     owner = profiling.session()
     example = _staged(client, owner, "reader.csv", PLAIN_CSV)
     proposed = _propose(client, owner, example)
@@ -203,10 +203,13 @@ def test_a_key_reused_on_a_hidden_profile_or_revision_is_not_found(
 
     assert (replayed.status_code, replayed.headers.get("Command-Replayed")) == (200, "true")
     assert replayed.json()["result"] == {
-        "kind": "source_profile_revision", "id": revision["id"], "record_revision": "2"
+        "kind": "source_profile_revision",
+        "id": revision["id"],
+        "record_revision": "2",
     }
     assert (missing_revision.status_code, missing_revision.json()) == NOT_FOUND
     assert [(row.status_code, row.json()) for row in hidden] == [NOT_FOUND] * 2
+
 
 def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lineage(
     requires_postgres,
@@ -244,41 +247,65 @@ def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lin
         other_run = run.id
 
     frozen = "source_profile_revision_immutable"
-    _refused("UPDATE source_profile_revisions SET body = :body WHERE id = :id",
-             frozen, id=revision_id, body='{"layout":{"a":1}}')
-    _refused("UPDATE source_profile_revisions SET state = 'rejected', approved_preview_digest = "
-             "NULL WHERE id = :id", frozen, id=revision_id)
+    _refused(
+        "UPDATE source_profile_revisions SET body = :body WHERE id = :id",
+        frozen,
+        id=revision_id,
+        body='{"layout":{"a":1}}',
+    )
+    _refused(
+        "UPDATE source_profile_revisions SET state = 'rejected', approved_preview_digest = "
+        "NULL WHERE id = :id",
+        frozen,
+        id=revision_id,
+    )
     _refused("DELETE FROM source_profile_revisions WHERE id = :id", frozen, id=revision_id)
-    _refused("UPDATE source_profiles SET name = 'Renamed', record_revision = record_revision + 1"
-             " WHERE id = :id", "source_profile_frozen", id=profile_id)
+    _refused(
+        "UPDATE source_profiles SET name = 'Renamed', record_revision = record_revision + 1"
+        " WHERE id = :id",
+        "source_profile_frozen",
+        id=profile_id,
+    )
     _refused("DELETE FROM source_profiles WHERE id = :id", "source_profile_frozen", id=profile_id)
     _refused(
         "INSERT INTO source_profile_revisions (workspace_id, profile_id, revision_number, body,"
         " proposed_by, example_sha256) VALUES (:other, :profile, 2, '{\"layout\":{}}', 'x', :sha)",
         "fk_source_profile_revisions_profile_owner",
-        other=other, profile=profile_id, sha="a" * 64,
+        other=other,
+        profile=profile_id,
+        sha="a" * 64,
     )
     _refused(
         "INSERT INTO source_profile_revisions (workspace_id, profile_id, revision_number, body,"
         " proposed_by, example_sha256, state, decided_by, decided_at, approved_preview_digest)"
         " VALUES (:workspace, :profile, 2, '{\"layout\":{}}', 'x', :sha, 'approved', 'x',"
         " now(), :sha)",
-        frozen, workspace=INGEST_WORKSPACE_ID, profile=profile_id, sha="a" * 64,
+        frozen,
+        workspace=INGEST_WORKSPACE_ID,
+        profile=profile_id,
+        sha="a" * 64,
     )
-    with Session(engine) as db, pytest.raises(DBAPIError) as raised:
+    with Session(engine) as db:
         db.add(
             DataSource(
-                id=uuid4(), workspace_id=other, run_id=other_run, source_kind="timeseries",
-                source_type="csv_upload", source_profile_revision_id=revision_id,
+                id=uuid4(),
+                workspace_id=other,
+                run_id=other_run,
+                source_kind="timeseries",
+                source_type="csv_upload",
+                source_profile_revision_id=revision_id,
                 channel_rules_revision_id=revision_id,
             )
         )
-        db.flush()
+        with pytest.raises(DBAPIError) as raised:
+            db.flush()
     assert raised.value.orig.diag.constraint_name == "fk_data_sources_source_profile_revision"
     with Session(engine) as db:
         db.execute(
-            text("UPDATE source_profiles SET retired_at = now(),"
-                 " record_revision = record_revision + 1 WHERE id = :id"),
+            text(
+                "UPDATE source_profiles SET retired_at = now(),"
+                " record_revision = record_revision + 1 WHERE id = :id"
+            ),
             {"id": profile_id},
         )
         db.commit()
@@ -286,5 +313,8 @@ def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lin
         "INSERT INTO source_profile_revisions (workspace_id, profile_id, revision_number, body,"
         " proposed_by, example_sha256) VALUES (:workspace, :profile, 2, '{\"layout\":{}}', 'x',"
         " :sha)",
-        frozen, workspace=INGEST_WORKSPACE_ID, profile=profile_id, sha="a" * 64,
+        frozen,
+        workspace=INGEST_WORKSPACE_ID,
+        profile=profile_id,
+        sha="a" * 64,
     )

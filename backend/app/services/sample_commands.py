@@ -14,6 +14,8 @@ from app.services.run_commands import locked_run
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.sample_writes import (
     create_assay_result as write_assay_result,
+)
+from app.services.sample_writes import (
     create_sample as write_sample,
 )
 from app.services.scientific_catalog import (
@@ -80,6 +82,7 @@ def create_sample(
     sample = write_sample(
         db,
         run_id=run.id,
+        run_origin=run.origin_ts_utc,
         sample_code=payload.sample_code,
         sample_name=payload.sample_name,
         sample_time_hours=payload.sample_time_hours,
@@ -112,8 +115,10 @@ def _measurement_type(db: Session, code: str) -> MeasurementType:
     metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
     if metric is None:
         raise Refusal(
-            RefusalKind.INVALID, "unknown_metric",
-            message=f"Unknown measurement type code: {code}", metric=code,
+            RefusalKind.INVALID,
+            "unknown_metric",
+            message=f"Unknown measurement type code: {code}",
+            metric=code,
         )
     return metric
 
@@ -133,12 +138,14 @@ def _unit(
     if unit is None:
         accepted = resolver.accepted_symbols(metric)
         raise Refusal(
-            RefusalKind.INVALID, "unknown_unit",
+            RefusalKind.INVALID,
+            "unknown_unit",
             message=(
                 f"Unknown unit {supplied!r}. Units accepted for {metric.name}: "
                 f"{', '.join(accepted)}"
             ),
-            unit=supplied, accepted_units=accepted,
+            unit=supplied,
+            accepted_units=accepted,
         )
     return unit
 
@@ -170,7 +177,6 @@ def create_assay_result(
         unit=unit,
         resolver=resolver,
         catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
-        measurement_type_version=payload.measurement_type_version,
         value_numeric=payload.value_numeric,
         value_text=payload.value_text,
         value_json=payload.value_json,

@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# usage: scripts/reformat-branch [<parent-branch>]
+#
+# Brings the checked-out branch across every formatting commit listed in
+# .git-blame-ignore-revs on origin/main that it does not contain yet, then merges origin/main
+# (or origin/<parent-branch> for a stacked branch; update the parent first). It only merges,
+# so the push afterwards is a fast-forward. For each formatting commit F:
+#   1. merge F's parent; a conflict here comes from the branch's drift, not from formatting;
+#   2. run F's command (the "# reformat:" line above F in .git-blame-ignore-revs) and commit;
+#   3. merge F, keeping the branch's side of any line both changed; the files must not change.
+# After a conflict, resolve it, commit, and run the script again; it continues from there.
+set -euo pipefail
+
+die() {
+  local code=$1
+  shift
+  echo "reformat-branch: $*" >&2
+  exit "$code"
+}
+
+[ $# -le 1 ] || die 2 "usage: scripts/reformat-branch [<parent-branch>]"
+cd "$(git rev-parse --show-toplevel)"
+branch=$(git symbolic-ref --short -q HEAD) || die 2 "check out the branch to update first"
+[ ! -e "$(git rev-parse --git-path MERGE_HEAD)" ] || die 2 "a merge is in progress; resolve and commit it first"
+git diff --quiet HEAD && git diff --cached --quiet || die 2 "the working tree has changes; commit them first"
+git fetch -q origin
+target=origin/${1:-main}
+git rev-parse -q --verify "$target^{commit}" > /dev/null || die 2 "$target does not exist"
+echo "reformat-branch: $branch is at $(git rev-parse HEAD); to undo, reset to it"
+
+# Formatting commits in file order, each with the command that produced it.
+shas=() cmds=() cmd=""
+while IFS= read -r line; do
+  case $line in
+    "# reformat: "*) cmd=${line#"# reformat: "} ;;
+    *)
+      if [[ $line =~ ^[0-9a-f]{40}$ ]]; then
+        shas+=("$line") cmds+=("$cmd") cmd=""
+      fi
+      ;;
+  esac
+done < <(git show origin/main:.git-blame-ignore-revs 2> /dev/null || true)
+
+for i in "${!shas[@]}"; do
+  sha=${shas[$i]} cmd=${cmds[$i]} short=${shas[$i]:0:9}
+  git merge-base --is-ancestor "$sha" HEAD && continue
+  [ -n "$cmd" ] || die 5 "$short has no '# reformat:' line above it in .git-blame-ignore-revs"
+  git merge -q --no-edit "$sha^" \
+    || die 3 "conflicts merging $short^ (main just before the formatting commit); resolve, commit, run again"
+  sh -c "$cmd" || die 4 "the formatting command for $short failed: $cmd"
+  if ! git diff --quiet; then
+    git add -u
+    git commit -q -m "style: format $branch as $short formatted main" \
+      || die 4 "the commit hooks refused the formatting commit for $short (output above)"
+  fi
+  before=$(git rev-parse 'HEAD^{tree}')
+  git merge -q --no-edit -X ours "$sha" \
+    || die 3 "conflicts merging $short; resolve, commit, run again"
+  if [ "$(git rev-parse 'HEAD^{tree}')" != "$before" ]; then
+    die 4 "merging $short changed files that its command should already have formatted:
+$(git diff --name-only HEAD^1 HEAD | head -20)
+The command in .git-blame-ignore-revs does not reproduce $short."
+  fi
+done
+
+git merge -q --no-edit "$target" || die 3 "conflicts merging $target; resolve, commit, run again"
+echo "reformat-branch: $branch now contains $target; push with: git push origin $branch"

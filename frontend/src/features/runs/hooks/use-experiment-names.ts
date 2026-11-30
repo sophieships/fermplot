@@ -25,9 +25,7 @@ export function useExperimentNames(
   const pageIsFull = status === 'ready' && experiments.length >= EXPERIMENT_PAGE_SIZE;
   const missing = useMemo(
     () =>
-      enabled && pageIsFull
-        ? [...new Set(neededIds)].filter((id) => !listed.has(id)).sort()
-        : [],
+      enabled && pageIsFull ? [...new Set(neededIds)].filter((id) => !listed.has(id)).sort() : [],
     [enabled, pageIsFull, neededIds, listed]
   );
 

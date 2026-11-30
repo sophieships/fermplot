@@ -1,12 +1,12 @@
 import {
-  type IngestionJobKind,
-  type IngestionJobOrigin,
   type IngestionAcceptedResponse,
   IngestionAcceptedResponseSchema,
   type IngestionJobDetail,
   IngestionJobDetailSchema,
+  type IngestionJobKind,
   type IngestionJobListResponse,
   IngestionJobListResponseSchema,
+  type IngestionJobOrigin,
   type RunIngestionHistoryResponse,
   RunIngestionHistoryResponseSchema,
 } from '@/lib/validation/ingestion.schema';

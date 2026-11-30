@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/validation/runs.schema';
+import {
+  comparisonRequestFixture,
+  comparisonResponseFixture,
+  runListItemFixture,
+} from '@/__tests__/fixtures/run';
+import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/api/endpoints/runs';
 import { groupComparisonWarnings, withRunNames } from '../lib/comparison-warnings';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -9,23 +14,23 @@ function buildComparison(
   warnings: RunComparisonWarning[],
   maxPointsPerSeries = 1000
 ): RunComparisonResponse {
-  return {
+  return comparisonResponseFixture({
     eligibility_exclusions: [],
-    request: {
+    request: comparisonRequestFixture({
       run_ids: [runAId, runBId],
       compatibility_mode: 'warn',
       max_points_per_series: maxPointsPerSeries,
-    },
+    }),
     alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     runs: [
-      { id: runAId, name: 'Run A', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
-      { id: runBId, name: 'Run B', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
+      runListItemFixture({ id: runAId, name: 'Run A' }),
+      runListItemFixture({ id: runBId, name: 'Run B' }),
     ],
     metrics: [],
     series: [],
     missing_series: [],
     warnings,
-  } as unknown as RunComparisonResponse;
+  });
 }
 
 function downsampleWarning(runId: string, variableName: string): RunComparisonWarning {
@@ -33,7 +38,7 @@ function downsampleWarning(runId: string, variableName: string): RunComparisonWa
     code: 'series_downsampled',
     message: `Series '${variableName}' for run '${runId}' was downsampled to 1000 points.`,
     detail: { run_id: runId, variable_name: variableName },
-  } as RunComparisonWarning;
+  };
 }
 
 describe('groupComparisonWarnings', () => {
@@ -61,7 +66,7 @@ describe('groupComparisonWarnings', () => {
         point_count: 1000,
         original_point_count: 24_500,
       },
-    })) as RunComparisonWarning[];
+    }));
 
     const [group] = groupComparisonWarnings(buildComparison(warnings));
 
@@ -77,33 +82,33 @@ describe('groupComparisonWarnings', () => {
   });
 
   it('keeps a lone warning as its own message with nothing to expand', () => {
-    const warning = {
+    const warning: RunComparisonWarning = {
       code: 'missing_absolute_timestamps',
       message: 'Some returned points only have relative time_hours.',
       detail: { run_id: runBId, variable_name: 'OD600' },
-    } as RunComparisonWarning;
+    };
 
     const [group] = groupComparisonWarnings(buildComparison([warning]));
 
     expect(group.count).toBe(1);
-    expect(group.summary).toBe(warning.message);
+    expect(group.summary).toBe('Some returned points only have relative time_hours.');
     expect(group.details).toEqual([]);
   });
 
   it('keeps each code in its own group, ordered by first appearance', () => {
-    const warnings = [
+    const warnings: RunComparisonWarning[] = [
       downsampleWarning(runAId, 'OD600'),
       {
         code: 'missing_absolute_timestamps',
         message: 'Run A has no absolute timestamps.',
         detail: { run_id: runAId, variable_name: 'OD600' },
-      } as RunComparisonWarning,
+      },
       downsampleWarning(runBId, 'OD600'),
       {
         code: 'missing_absolute_timestamps',
         message: 'Run B has no absolute timestamps.',
         detail: { run_id: runBId, variable_name: 'pH' },
-      } as RunComparisonWarning,
+      },
     ];
 
     const groups = groupComparisonWarnings(buildComparison(warnings));
@@ -117,12 +122,11 @@ describe('groupComparisonWarnings', () => {
 
   it('counts runs alone when a code carries no metric', () => {
     const warnings = [runAId, runBId].map(
-      (runId) =>
-        ({
-          code: 'no_curated_measurements',
-          message: `Run '${runId}' has no curated measurements.`,
-          detail: { run_id: runId },
-        }) as RunComparisonWarning
+      (runId): RunComparisonWarning => ({
+        code: 'no_curated_measurements',
+        message: `Run '${runId}' has no curated measurements.`,
+        detail: { run_id: runId },
+      })
     );
 
     const [group] = groupComparisonWarnings(buildComparison(warnings));
@@ -139,14 +143,14 @@ describe('groupComparisonWarnings', () => {
       [runAId, 'Batch 12'],
       [runBId, 'Batch 13'],
     ]);
-    const warnings = [
+    const warnings: RunComparisonWarning[] = [
       downsampleWarning(runAId, 'OD600'),
       downsampleWarning(runBId, 'OD600'),
       {
         code: 'missing_phase',
         message: `Run '${runAId}' has no phase 'production'.`,
         detail: { run_id: runAId, phase_filter: 'production' },
-      } as RunComparisonWarning,
+      },
     ];
 
     const [downsampled, missingPhase] = groupComparisonWarnings(

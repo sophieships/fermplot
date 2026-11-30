@@ -43,44 +43,90 @@ def review(guarded_database, monkeypatch: pytest.MonkeyPatch):
         lineage = ingested_channel_source(db, DEVELOPMENT_SANDBOX_ID)
         mappings = {
             column: MetricMapping(
-                id=uuid4(), data_source_id=lineage.source.id, column_name=column,
+                id=uuid4(),
+                data_source_id=lineage.source.id,
+                column_name=column,
                 measurement_type_id=metric.id if column != "Setpoint" else None,
                 resolution_method="manual" if column != "Setpoint" else "profile",
                 ignore_reason="setpoint" if column == "Setpoint" else None,
             )
-            for column in ("OD 600", "Glucose", "Setpoint")
+            for column in ("OD 600", "Glucose", "Temperature", "Setpoint")
         }
         db.add_all(mappings.values())
         db.flush()
-        glucose = ensure_source_segment(
-            db, lineage.source, channel_key="Glucose", channel_kind="parser_column",
-            coordinate_frame="source_relative",
+        glucose, temperature = (
+            ensure_source_segment(
+                db,
+                lineage.source,
+                channel_key=column,
+                channel_kind="parser_column",
+                coordinate_frame="source_relative",
+            )
+            for column in ("Glucose", "Temperature")
         )
         db.add_all(
             [
                 measurement_channel(
-                    lineage, metric.id, metric_mapping_id=mappings["OD 600"].id,
+                    lineage,
+                    metric.id,
+                    metric_mapping_id=mappings["OD 600"].id,
                     time_hours=[0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
                     value=[0.1, math.nan, 0.3, 0.4, 0.5, 0.6],
                     value_condition=[0, BLANK, 0, 0, 0, 0],
                     row_index=[0, 1, 2, 3, 4, 5],
-                    point_count=6, first_time_hours=0.0, last_time_hours=5.0,
-                    min_value=0.1, max_value=0.6, last_value=0.6,
+                    point_count=6,
+                    first_time_hours=0.0,
+                    last_time_hours=5.0,
+                    min_value=0.1,
+                    max_value=0.6,
+                    last_value=0.6,
                 ),
                 measurement_channel(
-                    lineage, metric.id, metric_mapping_id=mappings["OD 600"].id, chunk_no=1,
-                    time_hours=[6.0, 7.0], value=[0.05, 0.9], row_index=[6, 7],
-                    point_count=2, first_time_hours=6.0, last_time_hours=7.0,
-                    min_value=0.05, max_value=0.9, last_value=0.9,
+                    lineage,
+                    metric.id,
+                    metric_mapping_id=mappings["OD 600"].id,
+                    chunk_no=1,
+                    time_hours=[6.0, 7.0],
+                    value=[0.05, 0.9],
+                    row_index=[6, 7],
+                    point_count=2,
+                    first_time_hours=6.0,
+                    last_time_hours=7.0,
+                    min_value=0.05,
+                    max_value=0.9,
+                    last_value=0.9,
                 ),
                 measurement_channel(
-                    lineage, metric.id, metric_mapping_id=mappings["Glucose"].id,
+                    lineage,
+                    metric.id,
+                    metric_mapping_id=mappings["Glucose"].id,
                     acquisition_id=glucose.acquisition_id,
-                    acquisition_source_segment_id=glucose.id, column_name="Glucose",
-                    unit_id=canonical.id, source_unit_id=reported.id,
+                    acquisition_source_segment_id=glucose.id,
+                    column_name="Glucose",
+                    unit_id=canonical.id,
+                    source_unit_id=reported.id,
                     unit_resolution="resolved",
-                    value=[1.0, 2.0, 4.0], source_value=[1000.0, 2000.0, 4000.0],
-                    min_value=1.0, max_value=4.0, last_value=4.0,
+                    value=[1.0, 2.0, 4.0],
+                    source_value=[1000.0, 2000.0, 4000.0],
+                    min_value=1.0,
+                    max_value=4.0,
+                    last_value=4.0,
+                ),
+                measurement_channel(
+                    lineage,
+                    metric.id,
+                    metric_mapping_id=mappings["Temperature"].id,
+                    acquisition_id=temperature.acquisition_id,
+                    acquisition_source_segment_id=temperature.id,
+                    column_name="Temperature",
+                    unit_id=canonical.id,
+                    source_unit_id=reported.id,
+                    unit_resolution="resolved",
+                    value=[37.0, 38.0, 39.0],
+                    source_value=None,
+                    min_value=37.0,
+                    max_value=39.0,
+                    last_value=39.0,
                 ),
             ]
         )
@@ -123,6 +169,19 @@ def test_a_converted_column_reports_the_values_and_unit_the_source_gave(review):
     assert [
         (sample["value_numeric"], sample["unit_raw"]) for sample in context["sample_values"]
     ] == [(1000.0, reported_symbol), (2000.0, reported_symbol), (4000.0, reported_symbol)]
+
+
+def test_a_converted_column_stored_without_source_values_reports_no_reported_value(review):
+    _, source_id, _, reported_symbol = review
+
+    context = _contexts(source_id)["Temperature"]
+
+    assert (context["raw_count"], context["unit_raw_values"]) == (3, [reported_symbol])
+    assert (context["value_numeric_min"], context["value_numeric_max"]) == (None, None)
+    assert [
+        (sample["row_index"], sample["value_numeric"], sample["unit_raw"])
+        for sample in context["sample_values"]
+    ] == [(0, None, reported_symbol), (1, None, reported_symbol), (2, None, reported_symbol)]
 
 
 def test_a_column_without_channel_rows_reports_no_points(review):

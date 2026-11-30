@@ -26,7 +26,9 @@ from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import CatalogueTooLarge, _InvalidChain
 from app.services.scientific_rate_units import (
-    lock_rate_catalogue_write, load_rate_units, validate_rate_units,
+    load_rate_units,
+    lock_rate_catalogue_write,
+    validate_rate_units,
 )
 
 logger = logging.getLogger(__name__)
@@ -135,7 +137,7 @@ def list_units(
     request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> list[UnitResponse]:
     """List all units and their conversion metadata."""
     del actor
     units = db.query(Unit).order_by(Unit.unit_type, Unit.symbol).all()
@@ -149,7 +151,7 @@ def get_unit(
     unit_id: UUID,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> UnitDetailResponse:
     """Return a unit plus its base-unit chain."""
     del actor
     return _serialize_unit_detail(_get_unit_or_404(unit_id, db))

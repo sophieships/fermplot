@@ -10,13 +10,10 @@ import {
 import { useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
-import { type TableChoice, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
-import type {
-  LayoutFields,
-  StagedSourceFileReceipt,
-} from '@/lib/validation/source-files.schema';
+import { sourceFilesAPI, type TableChoice } from '@/lib/api/endpoints/source-files';
+import type { LayoutFields, StagedSourceFileReceipt } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { type LayoutAnswers, draftLayout } from '../lib/layout-answers';
+import { draftLayout, type LayoutAnswers } from '../lib/layout-answers';
 import { type MatchRoute, opening } from '../lib/profile-matches';
 import { fileIdentity } from '../lib/upload-destination';
 import { plainUploadRefusal } from './use-plain-upload';

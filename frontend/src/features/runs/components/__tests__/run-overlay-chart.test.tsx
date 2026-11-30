@@ -1,14 +1,14 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-  fixtureRunReadFields,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import type { RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 
 // The real chart mounts ECharts on a canvas happy-dom cannot paint.
 vi.mock('@/components/charts/run-time-series-chart', () => ({
@@ -28,6 +28,7 @@ import { RunOverlayChart } from '../run-overlay-chart';
 
 function variable(name: string, unit: string | null): RunDataVariable {
   return {
+    terminal_gap_reason: null,
     acquisition_id: FIXTURE_ACQUISITION_ID,
     descriptor: fixtureDescriptor(undefined, { unit_symbol: unit }),
     observation_origins: [0, 6].map((_, index) => fixtureOrigin(index)),
@@ -40,6 +41,9 @@ function variable(name: string, unit: string | null): RunDataVariable {
     qualities: ['good', 'good'],
     median_interval_hours: 6,
     gap_after: [false, false],
+    gap_reasons: [null, null],
+    original_point_count: 2,
+    downsampled: false,
   };
 }
 
@@ -55,6 +59,7 @@ function renderOverlay(variables: RunDataVariable[], options: OverlayOptions = {
   const data: RunDataResponse = {
     ...fixtureRunReadFields,
     run_id: 'run-1',
+    downsampled: false,
     catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',
     origin_ts_utc: null,
@@ -156,8 +161,8 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     });
     await chart();
 
-    const shared = within(screen.getByRole('group', { name: NO_UNIT_AXIS }));
-    const titer = within(screen.getByRole('group', { name: TITER_AXIS }));
+    const shared = within(screen.getByRole('radiogroup', { name: NO_UNIT_AXIS }));
+    const titer = within(screen.getByRole('radiogroup', { name: TITER_AXIS }));
     expect(shared.getByRole('radio', { name: 'Log' })).toHaveAttribute('aria-checked', 'true');
     expect(titer.getByRole('radio', { name: 'Linear' })).toHaveAttribute('aria-checked', 'true');
   });
@@ -168,7 +173,7 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     await chart();
 
     await userEvent.setup().click(
-      within(screen.getByRole('group', { name: NO_UNIT_AXIS })).getByRole('radio', {
+      within(screen.getByRole('radiogroup', { name: NO_UNIT_AXIS })).getByRole('radio', {
         name: 'Log',
       })
     );
@@ -181,7 +186,7 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     threeMetrics({ logMetrics: new Set(['od_600']), onMetricScaleChange: vi.fn() });
     await chart();
 
-    const shared = screen.getByRole('group', { name: NO_UNIT_AXIS });
+    const shared = screen.getByRole('radiogroup', { name: NO_UNIT_AXIS });
     expect(within(shared).getByRole('radio', { name: 'Linear' })).toHaveAttribute(
       'aria-checked',
       'true'
@@ -196,6 +201,6 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     threeMetrics();
     await chart();
 
-    expect(screen.queryByRole('group', { name: NO_UNIT_AXIS })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: NO_UNIT_AXIS })).not.toBeInTheDocument();
   });
 });

@@ -93,7 +93,7 @@ def test_a_point_of_an_unselected_quality_is_left_out_of_the_search_and_counted(
     assert (good_only.window.start_hours, good_only.window.end_hours) == (0.0, 5.0)
     assert good_only.rate.accounting.quality_excluded == 1
     assert good_only.rate.accounting.included == 5
-    assert with_suspect.rate is None
+    assert (with_suspect.window.start_hours, with_suspect.window.end_hours) == (3.0, 7.0)
 
 
 def test_a_point_without_a_number_is_counted_as_missing_inside_the_window():

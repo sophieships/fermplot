@@ -7,7 +7,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
@@ -44,7 +44,7 @@ def assay_csv_to_restore(
     entry: dict[str, Any],
     csv_path: Path,
     truth_path: Path | None,
-    retained_source_id,
+    retained_source_id: UUID,
     assay_source: DataSource | None,
     *,
     storage_root: Path,
@@ -141,7 +141,7 @@ def ingest_assay_upload(
     timezone_name: str,
     actor: str,
     workspace: Workspace,
-    retained_source_id,
+    retained_source_id: UUID,
     storage_root: Path,
 ) -> None:
     """Ingest the run's assays as an assay upload: their own file, source and job."""

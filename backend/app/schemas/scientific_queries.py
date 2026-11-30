@@ -8,12 +8,12 @@ from uuid import UUID
 from pydantic import Field, computed_field, model_validator
 
 from app.core.listing import MAX_OFFSET
-from app.core.quality import MeasurementQuality
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as PAYLOAD_BYTES
+from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
-from app.schemas.common import Closed, Digest, StrictNumber
-from app.schemas.prepared_study import MatrixControls
+from app.schemas.common import Closed, Digest, ResponseModel, StrictNumber
 from app.schemas.prepared_study import (
+    MatrixControls,
     PreparedCell,
     PreparedResponse,
     PreparedSpec,
@@ -73,7 +73,7 @@ RefusedLimit = Literal[
 ]
 
 
-class SeriesQuery(Closed):
+class SeriesQuery(Closed, ResponseModel):
     """Explicit ordered runs, metric UUIDs and optional acquisition bindings."""
 
     kind: Literal["series"]
@@ -117,9 +117,7 @@ class PreparedQuery(Closed):
         default=None, min_length=1, max_length=SELECTION_MAX_RESPONSES
     )
     run_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=SELECTION_MAX_RUNS)
-    reference_run_ids: list[UUID] = Field(
-        default_factory=list, max_length=SELECTION_MAX_RESPONSES
-    )
+    reference_run_ids: list[UUID] = Field(default_factory=list, max_length=SELECTION_MAX_RESPONSES)
     limit: int = PAGE_DEFAULT
     offset: int = Field(default=0, ge=0, le=MAX_OFFSET)
 
@@ -132,13 +130,13 @@ class PreparedQuery(Closed):
         return self
 
 
-class ResponsesQuery(PreparedQuery):
+class ResponsesQuery(PreparedQuery, ResponseModel):
     """Retained scalar cells for an explicit cohort, without design columns."""
 
     kind: Literal["responses"]
 
 
-class TableQuery(PreparedQuery, MatrixControls):
+class TableQuery(PreparedQuery, MatrixControls, ResponseModel):
     """One approved matrix page with its planned context columns."""
 
     kind: Literal["table"]
@@ -160,7 +158,7 @@ class QueryRefusal(Closed):
     allowed: int
 
 
-class QueryLimits(Closed):
+class QueryLimits(Closed, ResponseModel):
     """The effective ceilings this query kind is admitted under."""
 
     request_bytes: int = REQUEST_BYTES
@@ -206,7 +204,7 @@ class PreparedEstimate(Closed):
     page_limit: int
 
 
-class QueryEstimateResponse(Closed):
+class QueryEstimateResponse(Closed, ResponseModel):
     """Effective limits, bounded counts and every refusal the query would raise."""
 
     schema_version: Literal[1] = 1
@@ -268,7 +266,7 @@ class QueryMissingSeries(Closed):
     reason: RunComparisonMissingReason
 
 
-class QueryDiagnostic(Closed):
+class QueryDiagnostic(Closed, ResponseModel):
     """One structured selection or compatibility fact about the prepared series."""
 
     code: str
@@ -292,7 +290,7 @@ class QueryRunContext(Closed):
     view: SeriesView
 
 
-class SeriesQueryResult(Closed):
+class SeriesQueryResult(Closed, ResponseModel):
     """Closed detached series payload with the exact inputs it consumed."""
 
     schema_version: Literal[1] = 1
@@ -319,7 +317,7 @@ class SeriesQueryResult(Closed):
     phases: dict[UUID, list[ProcessPhaseRead]] | None = None
 
 
-class RecomputeCommand(Closed):
+class RecomputeCommand(Closed, ResponseModel):
     """The explicit scientist command that would refresh every uncomputed or stale cell."""
 
     operation: Literal["experiment.responses.recompute"] = "experiment.responses.recompute"
@@ -342,7 +340,7 @@ class ResponsesRow(Closed):
     cells: list[PreparedCell]
 
 
-class ResponsesQueryResult(Closed):
+class ResponsesQueryResult(Closed, ResponseModel):
     """Retained scalar cells only; a miss is reported, never computed or queued."""
 
     schema_version: Literal[1] = 1
@@ -365,7 +363,7 @@ class ResponsesQueryResult(Closed):
     recompute: RecomputeCommand | None = None
 
 
-class TableQueryResult(Closed):
+class TableQueryResult(Closed, ResponseModel):
     """One approved matrix page and the command that would refresh its misses."""
 
     schema_version: Literal[1] = 1

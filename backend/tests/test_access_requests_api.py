@@ -152,9 +152,6 @@ def test_list_refuses_an_unknown_status(api_client):
     assert client.get("/api/access-requests", params={"status": "bogus"}).status_code == 422
 
 
-
-
-
 def test_approve_without_an_organization_names_the_workspace_after_the_person():
     db = FakeIdentityDB()
     pending = _request(organization=None)
@@ -193,9 +190,6 @@ def test_approve_deduplicates_the_workspace_slug():
     assert result.workspace.slug == "analytical-engines-3"
 
 
-
-
-
 def test_approve_truncates_a_fallback_workspace_name_to_the_column():
     db = FakeIdentityDB()
     pending = _request(organization=None)
@@ -214,7 +208,6 @@ def test_approve_truncates_a_fallback_workspace_name_to_the_column():
     assert len(result.workspace.name) == 255
     assert result.workspace.name.endswith("'s Lab")
     assert len(result.workspace.slug) <= 80
-
 
 
 def test_concurrent_decisions_cannot_both_win():
@@ -236,9 +229,6 @@ def test_concurrent_decisions_cannot_both_win():
         )
     assert db.tables[User] == []
     assert seen.status == "pending"
-
-
-
 
 
 def test_invite_round_trip_resolves_the_account():
@@ -311,5 +301,3 @@ def test_invite_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyP
         ).status_code
         == 503
     )
-
-

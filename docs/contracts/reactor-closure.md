@@ -1,0 +1,139 @@
+# Reactor closure
+
+**Status:** Pure module, 2026-11-27. Nothing calls it yet; no route, job or stored result
+uses it.
+
+`backend/app/services/reactor_elements.py` closes carbon, nitrogen and electrons over one
+run. It reads the species balances of `services/reactor_balance.py` (`reactor-balance.md`)
+and the compositions of `core/composition.py`, and it has no interpolation, integration or
+interval rule of its own.
+
+## Inputs
+
+`element_closure(record, species, element, start, end, *, absent, max_bracket_gap_hours)`
+takes:
+
+- the run's `ReactorRecord`;
+- `species`: one `ClosureEntry` per species code, with its composition (a formula or
+  element fractions) and, for an unassayed species, whether the cells use it: `yes`, `no`
+  or `not_known`;
+- the element: `carbon`, `nitrogen` or `electrons`;
+- `absent`: the species the caller declares absent, such as oxygen in an anaerobic run.
+
+The caller gives every composition; the module looks nothing up. Net oxygen uptake is the
+delivered series of the species `oxygen`, and net carbon dioxide release is the removed
+series of the species `carbon_dioxide`. Both are signed net exchange across the vessel
+(`reactor-balance.md`, "Counters").
+
+## Weights
+
+`w` is the moles of the element per gram of a species. For carbon and nitrogen it comes
+from the formula or the element fraction. For electrons it is the degree of reduction per
+gram, which counts against CO2, H2O, NH3, phosphate and sulfate, so these weigh nothing.
+In an electron closure oxygen weighs nothing too, and its uptake is a term of its own.
+An electron closure for a run that uses nitrate as its nitrogen source needs a
+different oxidation reference. This calculation uses `NH3` as its nitrogen reference.
+
+A species with `w` of 0 holds none of the element. A species whose composition does not
+state the element is **not counted**: element fractions without it, and for electrons
+every element-fraction composition and every formula with an element of no fixed
+valence. It is left out of every sum, and the result lists the grams that went in
+(`not_counted`). Its closure reads high, and the reader sees why.
+
+## The convention
+
+    in          = Σ w · (start + delivered)
+    out         = Σ w · (withdrawn + removed) + 4 · net oxygen uptake
+    accumulated = Σ w · end
+    closure     = (out + accumulated) / in
+    unaccounted = in − out − accumulated
+
+What went in is the start amounts and what was delivered. Carbon dioxide is on the output
+side, as its removed term. That term is already outlet minus inlet, so inlet carbon
+dioxide is never subtracted again. For electrons, oxygen is on the output side too: net
+uptake in grams is what went in less what stayed and left, and each mole of it takes
+4 mol of electrons. The denominator is then never a difference. A negative net uptake
+enters as it is and is never clipped. For carbon and nitrogen the oxygen term is 0. The
+result reports the oxygen term in moles of electrons (`oxygen_mol`) beside `in`; it is
+part of `out`.
+
+The unaccounted amount is signed, in moles of the element. A positive amount went where
+no term counts it, such as a by-product nobody measured. A negative amount came from a
+source no term counts, or a term is too large. Every ratio has its unaccounted amount
+beside it.
+
+`element_closure_from_terms(terms, *, net_oxygen_uptake_mol, left_out_mol)` does the same
+arithmetic on terms already in moles of the element, so a published ledger is checked
+with no run.
+
+## Interval
+
+Each element is closed on its own, with one `species_balances` call for the species that
+hold it: those with `w` other than 0, those not counted, and for electrons `oxygen`. Only
+species with a concentration decide the interval. A species that holds none of an element
+does not narrow that element's interval, and its refusals do not refuse it, so one run can
+close electrons while carbon is refused.
+
+The result keeps `in`, `out`, `accumulated` and the unaccounted amount, and the five terms
+of each counted species in moles of the element (`terms`). `through_run` holds the closure
+from the first shared time to each later one, each from its own `species_balances` call,
+so each is a value or a refusal.
+
+## Unassayed ingredients
+
+An unassayed species that the cells use (`yes`) counts as used up. It enters `in` with its
+start amount, everything delivered up to the interval's start, and what was delivered.
+Its end and withdrawn amounts, which the balance reports as unknown, count as 0. That is
+a stated assumption, not a missing term. `unassayed_share` is the share of `in` from these
+species.
+
+An unassayed species that the cells do not use (`no`) or may not use (`not_known`), such
+as a buffer or an antifoam, goes in and stays in, so it is left out of `in` and of
+`accumulated`. `closure_if_used` and `unaccounted_if_used_mol` count it as gone in and
+eaten; the gap between the two closures is what the reader does not know. `left_out`
+lists each such ingredient with its grams, its moles of the element and its share of
+`in`. Those below 0.5 % of `in` are summed in one line, `minor_ingredients`. A stock's
+solvent is an ingredient like any other.
+
+## Coverage
+
+A result is **complete** when it counts every term its element requires, and **partial**
+otherwise. Carbon requires net carbon dioxide release, electrons require net oxygen
+uptake, and nitrogen requires no gas term. A required term is counted when its species is
+listed and the record holds its series (removed for `carbon_dioxide`, delivered for
+`oxygen`). It is 0 when its species is declared absent, and missing otherwise. A partial
+result keeps its ratio and its unaccounted amount over the terms it counted, and names
+each missing species in `missing_terms`. The carbon closure of an aerated run with no
+off-gas record is then the closure of the liquid alone. Sampling counted as
+`not_supplied` does not make a result partial; `withdrawal_source` reports it.
+
+## Volume and basis
+
+The closure reads a working volume of any declared source and names it (`volume_source`).
+Each species that took part names its basis (`basis`): `liquid` when the record gives it
+a liquid fraction, `broth` otherwise. The closure reads the terms the balance gives. It
+sets no source for a liquid fraction and no rule for a species whose basis nobody
+declared.
+
+## Refusals
+
+Every refusal of `species_balances` for the element's species, and `non_positive_input`:
+an `in` that is not positive, with or without the left-out ingredients.
+
+A species both listed and declared absent, a delivered series for carbon dioxide (its
+removed term is already net of the inlet), an unassayed species that does not say whether
+the cells use it, oxygen in an electron closure with no formula, and a term in moles that
+is not a finite number are the caller's defect.
+
+## Five streams
+
+The closure counts five streams: start, end, delivered, withdrawn in samples and removed.
+A continuous liquid outflow (chemostat effluent, a perfusion harvest, a cell bleed) is a
+sixth stream, and it has no term. A record does not say whether a run has one, so the
+closure cannot refuse such a run: its liquid terms read low, and nothing in the result
+says why. In the pH 5 chemostat of Hakkaart et al. (2020, doi 10.1002/bit.27210), carbon
+closes at 96.7 % with the effluent counted and at 48.5 % without it.
+
+Mammalian cell culture is outside these closures and has no rule of its own: ingredients
+nobody assays count as used up with their share reported, and a missing gas term makes
+the result partial.

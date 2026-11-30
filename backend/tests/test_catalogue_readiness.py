@@ -8,9 +8,9 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
+from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
 from app.models.domain import MeasurementType, Unit, UnitAlias
 from app.schemas.catalogue_readiness import ConversionExpectation, PilotCataloguePlan
-from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
 from app.services.catalogue_readiness import catalogue_snapshot, validate_pilot_catalogue
 from app.services.pilot_catalogue_plans import canonical_plan
 
@@ -183,15 +183,23 @@ def test_a_dimensionless_approval_is_refused_naming_its_value():
     approval.update(canonical_unit_id=None, dimensionless=True)
     with pytest.raises(ValidationError) as refused:
         PilotCataloguePlan.model_validate(payload)
-    [error] = [error for error in refused.value.errors()
-               if error["type"] == "dimensionless_approval_removed"]
+    [error] = [
+        error
+        for error in refused.value.errors()
+        if error["type"] == "dimensionless_approval_removed"
+    ]
     assert f"Approval {metric.id} carries dimensionless=True" in error["msg"]
 
 
 def test_every_approval_names_a_canonical_unit_and_its_absent_unit_rule():
     metric = _metric("ph")
-    approval = dict(metric_id=metric.id, canonical_unit_id=None, absent_unit="withhold",
-                    source_unit_ids=[], rationale="No unit to name")
+    approval = dict(
+        metric_id=metric.id,
+        canonical_unit_id=None,
+        absent_unit="withhold",
+        source_unit_ids=[],
+        rationale="No unit to name",
+    )
     with pytest.raises(ValidationError, match="canonical_unit_id"):
         _plan([metric], [], approvals=[approval])
     target = _unit("pH")
@@ -203,7 +211,6 @@ def test_every_approval_names_a_canonical_unit_and_its_absent_unit_rule():
 def test_incompatible_source_is_not_a_contextual_conversion():
     target, source = _unit("g/L"), _unit("mol/L")
     metric = _metric("product", target)
-    metric.molar_mass = 100
     plan = _plan(
         [metric],
         [target, source],
@@ -242,16 +249,32 @@ def test_snapshot_is_order_independent_and_plan_versions_are_strict():
 
 def test_catalogue_and_plan_digest_encoding_stays_pinned():
     value = {
-        "unicode": "μg/L", "zero": -0.0, "one": 1e20, "decimal": Decimal("1.20"),
-        "id": UUID(int=1), "when": datetime(2026, 9, 11, tzinfo=timezone.utc),
+        "unicode": "μg/L",
+        "zero": -0.0,
+        "one": 1e20,
+        "decimal": Decimal("1.20"),
+        "id": UUID(int=1),
+        "when": datetime(2026, 9, 11, tzinfo=timezone.utc),
         "nested": [None, True, {"b": 2, "a": 1}],
     }
-    assert canonical_digest(value, ASCII_COMPACT_FINITE_STR) == "fc742c0a493790b1e59eeff145290bb1c30d6ca35b8efe1085ce9095bb7e9036"
+    assert (
+        canonical_digest(value, ASCII_COMPACT_FINITE_STR)
+        == "fc742c0a493790b1e59eeff145290bb1c30d6ca35b8efe1085ce9095bb7e9036"
+    )
     plan = PilotCataloguePlan(
-        schema_version=2, expected_catalogue_digest="0" * 64, reviewer="Fixture μ",
+        schema_version=2,
+        expected_catalogue_digest="0" * 64,
+        reviewer="Fixture μ",
         reviewed_at=datetime(2026, 9, 11, tzinfo=timezone.utc),
-        metrics=[dict(metric_id=UUID(int=1), canonical_unit_id=UUID(int=2),
-                      absent_unit="adopt_canonical", source_unit_ids=[], rationale="Fixture")],
+        metrics=[
+            dict(
+                metric_id=UUID(int=1),
+                canonical_unit_id=UUID(int=2),
+                absent_unit="adopt_canonical",
+                source_unit_ids=[],
+                rationale="Fixture",
+            )
+        ],
     )
     payload, digest = canonical_plan(plan)
     assert payload == plan.model_dump(mode="json")
@@ -266,37 +289,61 @@ def test_rate_relation_pins_approval_and_legacy_catalogue_bytes():
     from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
     from app.schemas.scientific_specs import ScientificSpecV1
     from app.services.pilot_catalogue_plans import plan_admission_refusal
+
     basis, output = _unit("basis"), _unit("result")
     metric = _metric("growth", basis)
     units = [basis, output]
     legacy = _plan([metric], units)
     before = canonical_plan(legacy)
     assert "rate_units" not in before[0] and "rate_approvals" not in before[0]["metrics"][0]
-    assert canonical_plan(PilotCataloguePlan.model_validate_json(legacy.model_dump_json())) == before
-    rate = RateApproval(fit="linear", input_basis={"unit_id": basis.id},
-                        output_unit_id=output.id, rationale="Reviewed difference per hour")
+    assert (
+        canonical_plan(PilotCataloguePlan.model_validate_json(legacy.model_dump_json())) == before
+    )
+    rate = RateApproval(
+        fit="linear",
+        input_basis={"unit_id": basis.id},
+        output_unit_id=output.id,
+        rationale="Reviewed difference per hour",
+    )
     approval = legacy.metrics[0].model_copy(update={"rate_approvals": [rate]})
     pin = RateUnitPin(output_unit_id=output.id, numerator_unit_id=basis.id)
     plan = legacy.model_copy(update={"metrics": [approval], "rate_units": [pin]})
     relation = ScientificRateUnit(**pin.model_dump())
     assert validate_pilot_catalogue(plan, [metric], units, [], rate_units=[relation])["ready"]
-    assert catalogue_snapshot([metric], units, [])["catalogue_digest"] == before[0]["expected_catalogue_digest"]
+    assert (
+        catalogue_snapshot([metric], units, [])["catalogue_digest"]
+        == before[0]["expected_catalogue_digest"]
+    )
     assert "rate_unit_changed" in _codes(validate_pilot_catalogue(plan, [metric], units, []))
-    spec = ScientificSpecV1.model_validate({"input": {"metric_id": metric.id, "source_kind": "measurements"},
-        "calculation": {"method": "rate:v1", "parameters": {"input_basis": {"unit_id": basis.id}}},
-        "output": {"unit_id": output.id}})
+    spec = ScientificSpecV1.model_validate(
+        {
+            "input": {"metric_id": metric.id, "source_kind": "measurements"},
+            "calculation": {
+                "method": "rate:v1",
+                "parameters": {"input_basis": {"unit_id": basis.id}},
+            },
+            "output": {"unit_id": output.id},
+        }
+    )
     assert plan_admission_refusal(plan.model_dump(mode="json"), spec=spec) is None
     assert plan_admission_refusal(legacy.model_dump(mode="json"), spec=spec) == "rate_not_approved"
     bad = plan.model_dump(mode="json")
     bad["rate_units"][0]["numerator_unit_id"] = None
     assert plan_admission_refusal(bad, spec=spec) == "rate_unit_incompatible"
     with pytest.raises(ValidationError):
-        PilotCataloguePlan.model_validate_json(plan.model_copy(update={"rate_units": []}).model_dump_json())
+        PilotCataloguePlan.model_validate_json(
+            plan.model_copy(update={"rate_units": []}).model_dump_json()
+        )
 
 
 def test_rate_structure_and_mixed_log_sources_are_explicit():
     from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
-    from app.services.scientific_rate_units import log_chain_compatible, rate_approval_error, validate_rate_units
+    from app.services.scientific_rate_units import (
+        log_chain_compatible,
+        rate_approval_error,
+        validate_rate_units,
+    )
+
     basis, output = _unit("basis"), _unit("inverse")
     safe = _unit("safe", parent=basis, factor=Fraction(2))
     shifted = _unit("shifted", parent=basis, factor=Fraction(2), offset=Fraction(5))
@@ -304,18 +351,36 @@ def test_rate_structure_and_mixed_log_sources_are_explicit():
     units = {u.id: u for u in [basis, output, safe, shifted, negative]}
     approval = _plan([_metric("growth", basis)], list(units.values())).metrics[0]
     approval.source_unit_ids = [safe.id, shifted.id, negative.id]
-    rate = RateApproval(fit="log_linear", input_basis={"unit_id": basis.id},
-                        output_unit_id=output.id, rationale="Reviewed ratio-scale basis")
+    rate = RateApproval(
+        fit="log_linear",
+        input_basis={"unit_id": basis.id},
+        output_unit_id=output.id,
+        rationale="Reviewed ratio-scale basis",
+    )
     pin = RateUnitPin(output_unit_id=output.id, numerator_unit_id=None)
     assert rate_approval_error(rate, approval, pin, units) is None
     assert [u for u in approval.source_unit_ids if log_chain_compatible(u, units)] == [safe.id]
-    assert [u for u in approval.source_unit_ids if not log_chain_compatible(u, units)] == [shifted.id, negative.id]
-    assert rate_approval_error(rate.model_copy(update={"input_basis": rate.input_basis.model_copy(
-        update={"unit_id": shifted.id})}), approval, pin, units) == "log_unit_incompatible"
+    assert [u for u in approval.source_unit_ids if not log_chain_compatible(u, units)] == [
+        shifted.id,
+        negative.id,
+    ]
+    assert (
+        rate_approval_error(
+            rate.model_copy(
+                update={"input_basis": rate.input_basis.model_copy(update={"unit_id": shifted.id})}
+            ),
+            approval,
+            pin,
+            units,
+        )
+        == "log_unit_incompatible"
+    )
     validate_rate_units([pin], units)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="numerator.*rate"):
         validate_rate_units([pin.model_copy(update={"numerator_unit_id": output.id})], units)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="root unit"):
         validate_rate_units([pin.model_copy(update={"output_unit_id": safe.id})], units)
-    with pytest.raises(ValueError):
-        validate_rate_units([pin, RateUnitPin(output_unit_id=basis.id, numerator_unit_id=output.id)], units)
+    with pytest.raises(ValueError, match="numerator.*rate"):
+        validate_rate_units(
+            [pin, RateUnitPin(output_unit_id=basis.id, numerator_unit_id=output.id)], units
+        )

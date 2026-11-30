@@ -1,22 +1,21 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/lib/run-status';
-import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail } from '@/lib/validation/runs.schema';
-import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
+import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
+import RunDetailPage from '../page';
 
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  get: vi.fn(),
-  getEvents: vi.fn(),
+  get: vi.fn<typeof runsAPI.get>(),
+  getEvents: vi.fn<typeof runsAPI.getEvents>(),
   listAnalysisRuns: vi.fn(),
-  growthSuggestion: vi.fn(),
+  growthSuggestion: vi.fn<typeof runsAPI.growthSuggestion>(),
 }));
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
@@ -25,24 +24,32 @@ beforeEach(() => {
   openRun(runId);
 });
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: state.get,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await state.get(id, config),
-      etag: null,
-    })),
-    getEvents: state.getEvents,
-    growthSuggestion: state.growthSuggestion,
-    getData: vi.fn(() => new Promise<never>(() => {})),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: {
-    list: state.listAnalysisRuns,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: state.get,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
+          data: await state.get(id, config),
+          etag: null,
+        })),
+        getEvents: state.getEvents,
+        growthSuggestion: state.growthSuggestion,
+        getData: vi.fn<typeof runsAPI.getData>(() => new Promise(() => {})),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: {
+        list: state.listAnalysisRuns,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
@@ -53,6 +60,15 @@ vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(hasData = true): RunDetail {
   return {
+    description: null,
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
+    experiment_id: null,
     id: runId,
     name: 'Run A',
     status: hasData ? RunStatus.COMPLETED : RunStatus.DRAFT,
@@ -63,7 +79,7 @@ function run(hasData = true): RunDetail {
     origin_kind: null,
     created_at: '2026-08-17T00:00:00Z',
     updated_at: '2026-08-17T00:00:00Z',
-    run_metadata: {},
+    metadata: {},
   };
 }
 
@@ -214,6 +230,8 @@ describe('run detail tab addressing', () => {
         {
           id: 'event-1',
           event_type: 'Feed started',
+          description: null,
+          created_by: null,
           event_ts_utc: '2026-08-17T02:00:00Z',
           time_source: 'manual',
           created_at: '2026-08-17T02:00:00Z',
@@ -242,7 +260,12 @@ describe('run detail tab addressing', () => {
   it('names a study response calculation by its method on the overview line', async () => {
     state.listAnalysisRuns.mockResolvedValue({
       analysis_runs: [
-        { ...analysisRun(), analysis_type: 'scientific_scalar', method_version: 'min:v1', quality_filter: ['good'] },
+        {
+          ...analysisRun(),
+          analysis_type: 'scientific_scalar',
+          method_version: 'min:v1',
+          quality_filter: ['good'],
+        },
       ],
       total: 1,
       limit: 1,
@@ -309,7 +332,6 @@ describe('run detail overview corpus details', () => {
     program: 'Upstream',
     site: 'Basel',
     scale_l: 250,
-    organism: 'E. coli',
     product: 'mAb-1',
     campaign: 'C-7',
     source_file: 'batch-17.csv',
@@ -334,7 +356,7 @@ describe('run detail overview corpus details', () => {
   }
 
   it('names each corpus field in the Details panel', async () => {
-    state.get.mockResolvedValue({ ...run(), run_metadata: CORPUS_METADATA });
+    state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
     renderPage();
     await screen.findByTestId('run-detail-title');
 
@@ -343,15 +365,43 @@ describe('run detail overview corpus details', () => {
         'Program: Upstream',
         'Site: Basel',
         'Scale (L): 250',
-        'Organism: E. coli',
         'Product: mAb-1',
         'Campaign: C-7',
       ])
     );
   });
 
+  it('shows the organism and strain from the run fields, not from metadata', async () => {
+    state.get.mockResolvedValue({
+      ...run(),
+      organism: {
+        code: 'escherichia_coli',
+        scientific_name: 'Escherichia coli',
+        ncbi_taxonomy_id: 562,
+      },
+      strain: 'K-12',
+      metadata: { ...CORPUS_METADATA, organism: 'E. coli' },
+    });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    const entries = detailEntries();
+    expect(entries).toEqual(expect.arrayContaining(['Organism: Escherichia coli', 'Strain: K-12']));
+    expect(entries).not.toContain('Organism: E. coli');
+    expect(screen.getByTestId('run-detail-facts')).toHaveTextContent('Escherichia coli K-12');
+    expect(screen.queryByText('E. coli')).toBeNull();
+  });
+
+  it('dashes the organism and strain of a run that names none', async () => {
+    state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    expect(detailEntries()).toEqual(expect.arrayContaining(['Organism: --', 'Strain: --']));
+  });
+
   it('names the source file in the Details panel, and repeats nothing', async () => {
-    state.get.mockResolvedValue({ ...run(), run_metadata: CORPUS_METADATA });
+    state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
     renderPage();
     await screen.findByTestId('run-detail-title');
 
@@ -364,7 +414,7 @@ describe('run detail overview corpus details', () => {
   it('shows a simulated run as synthetic and keeps generator internals behind Provenance', async () => {
     state.get.mockResolvedValue({
       ...run(),
-      run_metadata: {
+      metadata: {
         ...CORPUS_METADATA,
         synthetic: true,
         generator_revision: 'v4-mechanistic-6',
@@ -405,7 +455,7 @@ describe('run detail overview corpus details', () => {
   it('dashes a corpus field the run is missing', async () => {
     state.get.mockResolvedValue({
       ...run(),
-      run_metadata: { program: 'Upstream', scale_l: 2 },
+      metadata: { program: 'Upstream', scale_l: 2 },
     });
     renderPage();
     await screen.findByTestId('run-detail-title');
@@ -415,7 +465,7 @@ describe('run detail overview corpus details', () => {
   });
 
   it('shows nothing at all for a run that carries no corpus fields', async () => {
-    state.get.mockResolvedValue({ ...run(), run_metadata: { source_file: 'qa.csv' } });
+    state.get.mockResolvedValue({ ...run(), metadata: { source_file: 'qa.csv' } });
     renderPage();
     await screen.findByTestId('run-detail-title');
 
@@ -427,7 +477,7 @@ describe('run detail overview corpus details', () => {
   it('ignores a metadata value that is not text or a number', async () => {
     state.get.mockResolvedValue({
       ...run(),
-      run_metadata: { program: 'Upstream', site: '  ', scale_l: { nested: true } },
+      metadata: { program: 'Upstream', site: '  ', scale_l: { nested: true } },
     });
     renderPage();
     await screen.findByTestId('run-detail-title');

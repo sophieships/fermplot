@@ -10,7 +10,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "check-conflict-markers.sh"
-SPEC = importlib.util.spec_from_file_location("test_changed_markers", REPO_ROOT / "scripts" / "test_changed.py")
+SPEC = importlib.util.spec_from_file_location(
+    "test_changed_markers", REPO_ROOT / "scripts" / "test_changed.py"
+)
 assert SPEC is not None and SPEC.loader is not None
 test_changed = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = test_changed
@@ -24,7 +26,11 @@ def _check(tmp_path: Path, text: str) -> subprocess.CompletedProcess[str]:
     (tmp_path / "contract.md").write_text(text)
     subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
     return subprocess.run(
-        [str(tmp_path / "scripts" / SCRIPT.name)], cwd=tmp_path, capture_output=True, check=False, text=True
+        [str(tmp_path / "scripts" / SCRIPT.name)],
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+        text=True,
     )
 
 

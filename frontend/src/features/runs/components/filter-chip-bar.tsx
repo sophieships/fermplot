@@ -2,13 +2,15 @@
 
 import { IconPlus, IconX } from '@tabler/icons-react';
 import { useId, useMemo, useState } from 'react';
+import { type PickerItem, PickerList } from '@/components/picker-list';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import type { RunFacets } from '@/lib/api/endpoints/runs';
 import { runStatusMeta } from '@/lib/status';
 import { cn } from '@/lib/utils';
-import type { RunFacets } from '@/lib/validation/runs.schema';
+import { RunStatusSchema } from '@/lib/validation/runs.schema';
 import { useWorkspaceExperiments } from '../hooks/use-workspace-experiments';
 import {
   FILTER_ATTRIBUTES,
@@ -18,9 +20,7 @@ import {
   STATUS_OPTIONS,
 } from '../lib/run-filters';
 import { experimentIdLabel } from '../lib/run-utils';
-import type { RunStatus } from '@/lib/run-status';
 import type { RunsFilterState } from '../types';
-import { type PickerItem, PickerList } from '@/components/picker-list';
 
 interface FilterChipBarProps {
   filters: RunsFilterState;
@@ -100,7 +100,9 @@ export function FilterChipBar({
 
   const chooseValue = (attribute: FilterAttribute, operator: string, value: string) => {
     if (attribute.kind === 'status') {
-      const status = value as RunStatus;
+      const parsed = RunStatusSchema.safeParse(value);
+      if (!parsed.success) return;
+      const status = parsed.data;
       if (operator === 'is') {
         apply({ status: [status], undeclaredStatus: [] });
         return;

@@ -13,7 +13,10 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import cast
 from urllib.parse import quote
+
+from pydantic import JsonValue
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.demo_board_plan import LEAD_RUN_BOUNDS, plan_workspace
@@ -197,7 +200,7 @@ def _command(
     return receipt
 
 
-def _cited(node, heads: dict):
+def _cited(node: JsonValue, heads: dict[str, dict[str, str]]) -> JsonValue:
     """Return a spec with each planned citation naming its artifact's saved evidence."""
     if isinstance(node, list):
         return [_cited(item, heads) for item in node]
@@ -206,7 +209,7 @@ def _cited(node, heads: dict):
     if node.get("type") == "citation":
         return {
             "type": "citation",
-            "materialization_id": heads[node["artifact"]]["materialization_id"],
+            "materialization_id": heads[cast(str, node["artifact"])]["materialization_id"],
             "label": node["label"],
         }
     return {key: _cited(value, heads) for key, value in node.items()}

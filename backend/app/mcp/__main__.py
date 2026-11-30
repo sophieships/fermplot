@@ -1,4 +1,4 @@
-"""``python -m app.mcp``: serve the thirteen tools over stdio for one delegated session."""
+"""``python -m app.mcp``: serve the nineteen tools over stdio for one delegated session."""
 
 from __future__ import annotations
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -77,7 +77,7 @@ class WorkspaceRetirement:
         ]
 
 
-def _count(db: Session, statement) -> int:
+def _count(db: Session, statement: Select[tuple[UUID]]) -> int:
     return db.scalar(select(func.count()).select_from(statement.subquery())) or 0
 
 

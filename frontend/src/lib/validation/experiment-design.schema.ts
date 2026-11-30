@@ -4,7 +4,7 @@ import { PageSchema, UuidSchema } from './common.schema';
 const FactorKindSchema = z.enum(['numeric', 'categorical']);
 export const SampleRoleSchema = z.enum(['treatment', 'control', 'blank']);
 export const DesignRoleSchema = z.enum(['factorial', 'center_point', 'validation', 'unspecified']);
-export const ReplicateKindSchema = z.enum(['biological', 'technical', 'unspecified']);
+export const ReplicateKindSchema = z.enum(['independent', 'grouped', 'unspecified']);
 export const ConditionKindSchema = z.enum(['planned', 'recorded']);
 const PositionSchema = z.number().int().min(1).max(2147483647);
 const ShortTextSchema = z.string().trim().max(120).nullable();

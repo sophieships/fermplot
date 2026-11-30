@@ -1,40 +1,47 @@
-import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/lib/run-status';
-import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
-import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
+import type { RunDetail, RunEventsResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
+import RunDetailPage from '../page';
 
 const state = vi.hoisted(() => ({
-  get: vi.fn(),
-  getEvents: vi.fn(),
+  get: vi.fn<typeof runsAPI.get>(),
+  getEvents: vi.fn<typeof runsAPI.getEvents>(),
   listAnalysisRuns: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: state.get,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await state.get(id, config),
-      etag: null,
-    })),
-    getEvents: state.getEvents,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: state.get,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
+          data: await state.get(id, config),
+          etag: null,
+        })),
+        getEvents: state.getEvents,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: { list: state.listAnalysisRuns },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: { list: state.listAnalysisRuns },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
@@ -49,6 +56,15 @@ function deferred<T>() {
 
 function run(id: string, name: string): RunDetail {
   return {
+    description: null,
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
+    experiment_id: null,
     id,
     name,
     status: RunStatus.COMPLETED,
@@ -59,7 +75,7 @@ function run(id: string, name: string): RunDetail {
     origin_kind: null,
     created_at: '2026-07-17T00:00:00Z',
     updated_at: '2026-07-17T00:00:00Z',
-    run_metadata: {},
+    metadata: {},
   };
 }
 
@@ -101,8 +117,8 @@ describe('RunDetailPage request ownership', () => {
   it('aborts and ignores a prior run response after navigation', async () => {
     const first = deferred<RunDetail>();
     const second = deferred<RunDetail>();
-    let firstSignal: AbortSignal | undefined;
-    state.get.mockImplementation((runId: string, config?: { signal?: AbortSignal }) => {
+    let firstSignal: AbortSignal | null | undefined;
+    state.get.mockImplementation((runId, config) => {
       if (runId === 'run-a') {
         firstSignal = config?.signal;
         return first.promise;
@@ -129,11 +145,11 @@ describe('RunDetailPage request ownership', () => {
     navigation.search = 'tab=events';
     const first = deferred<RunEventsResponse>();
     const second = deferred<RunEventsResponse>();
-    let firstSignal: AbortSignal | undefined;
+    let firstSignal: AbortSignal | null | undefined;
     state.get.mockImplementation((runId: string) =>
       Promise.resolve(run(runId, runId === 'run-a' ? 'Run A' : 'Run B'))
     );
-    state.getEvents.mockImplementation((runId: string, config?: { signal?: AbortSignal }) => {
+    state.getEvents.mockImplementation((runId, config) => {
       if (runId === 'run-a') {
         firstSignal = config?.signal;
         return first.promise;

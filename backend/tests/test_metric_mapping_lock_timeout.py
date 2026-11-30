@@ -31,9 +31,7 @@ def _patch(client, headers, mapping_id):
     )
 
 
-def test_mapping_write_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(
-    client, headers
-):
+def test_mapping_write_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(client, headers):
     mapping_id = seed_mapping()
     blocker = _hold("metric_mappings", mapping_id)
     try:

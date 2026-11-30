@@ -25,10 +25,7 @@ interface DevAuthEnvironment {
   authMode: string | undefined;
 }
 
-export function isDevPersonaSelectionEnabled({
-  nodeEnv,
-  authMode,
-}: DevAuthEnvironment): boolean {
+export function isDevPersonaSelectionEnabled({ nodeEnv, authMode }: DevAuthEnvironment): boolean {
   return nodeEnv === 'development' && authMode === 'disabled';
 }
 
@@ -42,6 +39,6 @@ export function devPersonaKeyForPrincipal(principalId: string): DevPersonaKey | 
 }
 
 export function setDevPersonaCookie(personaKey: DevPersonaKey): void {
-  // biome-ignore lint/suspicious/noDocumentCookie: this dev-only session selector must be sent with same-origin API requests.
+  // This dev-only session selector must be sent with same-origin API requests.
   document.cookie = `${DEV_PERSONA_COOKIE}=${personaKey}; Path=/; SameSite=Lax`;
 }

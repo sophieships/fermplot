@@ -19,58 +19,23 @@ from typing import Any, Protocol
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.balance import (
+    element_closure,
+    pools,
+    reactor_balance,
+    species_ledger,
+)
+from scripts.synth_data.organisms.chemistry import (
+    AIR_CO2_FRACTION,
+    AIR_O2_FRACTION,
+    COMPOUNDS,
+    GAS_MOL_PER_L_PER_H_PER_VVM,
+    Compound,
+    compound_of,
+)
 from scripts.synth_data.sensors import sample_schedule
 
-CARBON_MOLAR_MASS_G_PER_MOL = 12.011
-GAS_MOL_PER_L_PER_H_PER_VVM = 60.0 / 22.4  # ideal gas at STP
-AIR_O2_FRACTION = 0.2095
-AIR_CO2_FRACTION = 0.0004
 O2_ENRICHMENT_START_U = 0.8
-
-
-@dataclass(frozen=True)
-class Compound:
-    """Elemental bookkeeping for one carbon-bearing species."""
-
-    molar_mass_g_per_mol: float
-    carbon_atoms: float
-    degree_of_reduction: float  # electrons per C-mol, NH3 reference for nitrogen
-
-    @property
-    def carbon_mol_per_g(self) -> float:
-        """Return moles of carbon per gram."""
-        return self.carbon_atoms / self.molar_mass_g_per_mol
-
-
-# Degrees of reduction follow the standard NH3/H2O/CO2 reference (Roels 1983).
-# source: TODO L1 (elemental compositions are textbook values)
-COMPOUNDS: dict[str, Compound] = {
-    "glucose": Compound(180.156, 6, 4.0),
-    "glycerol": Compound(92.094, 3, 4.667),
-    "methanol": Compound(32.042, 1, 6.0),
-    "lactose": Compound(342.297, 12, 4.0),
-    "acetate": Compound(60.052, 2, 4.0),
-    # Acetoin C4H8O2, the second B. subtilis overflow product; more reduced than acetate,
-    # so excreting it raises RQ. source: docs/synthetic-corpus-sources.md §5
-    "acetoin": Compound(88.106, 4, 5.0),
-    "ethanol": Compound(46.069, 2, 6.0),
-    "lactate": Compound(90.078, 3, 4.0),
-    "glutamine": Compound(146.146, 5, 3.6),
-    # Lumped feed amino acids CH1.9O0.5N0.25 (per C-mol).
-    "amino_acids": Compound(25.43, 1, 4.15),
-    # Biomass CH1.8O0.5N0.2 (Roels), 0.488 g C per g DCW.
-    "biomass": Compound(24.63, 1, 4.2),
-    # Protein CH1.58O0.31N0.27, 0.538 g C per g.
-    "protein": Compound(22.34, 1, 4.15),
-    "penicillin": Compound(334.39, 16, 4.625),
-    "penicilloic_acid": Compound(352.4, 16, 4.625),
-}
-BIOMASS_CARBON_FRACTION_G_PER_G = (
-    COMPOUNDS["biomass"].carbon_mol_per_g * CARBON_MOLAR_MASS_G_PER_MOL
-)
-PRODUCT_CARBON_FRACTION_G_PER_G = (
-    COMPOUNDS["protein"].carbon_mol_per_g * CARBON_MOLAR_MASS_G_PER_MOL
-)
 
 
 @dataclass(frozen=True)
@@ -126,8 +91,9 @@ class ReactorConfig:
 class State:
     """Mutable reactor state; concentrations in g/L, volume in L.
 
-    ``formed``, ``consumed`` and ``withdrawn`` are run totals per pool (``biomass``,
-    ``product`` and each species) in grams, biomass in the family's amount unit.
+    ``initial`` is each pool's inventory at the start and ``formed``, ``consumed`` and
+    ``withdrawn`` are run totals per pool (``biomass``, ``product``, each species and each
+    pool a family keeps outside ``species``) in grams, biomass in the family's amount unit.
     """
 
     time_h: float
@@ -154,9 +120,11 @@ class State:
     sampled_l: float = 0.0
     sampled_carbon_mol: float = 0.0
     co2_mol: float = 0.0
+    o2_mol: float = 0.0
     evaporated_l: float = 0.0
     maximum_volume_l: float = 0.0
     sample_count: int = 0
+    initial: dict[str, float] = field(default_factory=dict)
     formed: dict[str, float] = field(default_factory=dict)
     consumed: dict[str, float] = field(default_factory=dict)
     withdrawn: dict[str, float] = field(default_factory=dict)
@@ -273,12 +241,6 @@ def o2_saturation_mmol_per_l(temp_c: float, o2_fraction: float) -> float:
     return 0.235 * math.exp(-0.0175 * (temp_c - 30.0)) * (o2_fraction / AIR_O2_FRACTION)
 
 
-def compound_of(family: Any, species: str) -> Compound:
-    """Return the compound behind a species name (families may alias, e.g. lysate)."""
-    aliases = getattr(family, "species_compounds", {})
-    return COMPOUNDS[aliases.get(species, species)]
-
-
 def label_modifier(label: str, salt: str, spread: float) -> float:
     """Return a deterministic +-spread modifier for an unknown categorical label."""
     digest = 0
@@ -363,7 +325,7 @@ def run_reactor(
     for name in feeds:
         state.feed_kg[name] = 0.0
         state.feed_l[name] = 0.0
-    initial_amounts = {name: conc * state.v for name, conc in _pools(state).items()}
+    state.initial = {name: conc * state.v for name, conc in pools(state, family).items()}
     compound_x = COMPOUNDS["biomass"]
     compound_p = COMPOUNDS[family.product_compound]
     # Carbon input ledger (mol): initial pools plus every feed addition.
@@ -411,7 +373,7 @@ def run_reactor(
                 for name, conc in state.species.items():
                     carbon_conc += conc * compound_of(family, name).carbon_mol_per_g
                 state.sampled_carbon_mol += removed * carbon_conc
-                for name, conc in _pools(state).items():
+                for name, conc in pools(state, family).items():
                     _add(state.withdrawn, name, conc * removed)
                 state.sampled_l += removed
                 state.v -= removed
@@ -593,6 +555,7 @@ def run_reactor(
         state.p = max(p_mass, 0.0) / v_new
         state.v = v_new
         state.co2_mol += cer * v_old * dt / 1000.0
+        state.o2_mol += our * v_old * dt / 1000.0
         # --- dissolved oxygen: exact solution for constant OUR over the step ---
         steady = cstar - our / max(kla, 1e-9)
         do_mmol = steady + (do_mmol - steady) * math.exp(-kla * dt)
@@ -617,15 +580,11 @@ def run_reactor(
         state.controller_u = max(0.0, min(1.0, state.controller_u + delta))
         state.controller_error = error
         _apply_cascade(config, state)
-    balance = _balance(
-        rows,
-        state,
-        family,
-        input_carbon=input_carbon + fed_carbon,
-        config=config,
-        feeds=feeds,
+    balance = reactor_balance(
+        rows, state, family, input_carbon=input_carbon + fed_carbon, config=config
     )
-    balance["species_ledger"] = _species_ledger(state, family, initial_amounts)
+    balance["species_ledger"] = species_ledger(state, family)
+    balance["element_closure"] = element_closure(state, family)
     recorded = _recorded_core(rows, temp_trace, config, planned, recipe)
     return CoreResult(
         rows=rows,
@@ -645,44 +604,8 @@ def _check_volume(volume_l: float, config: ReactorConfig, time_h: float) -> None
         )
 
 
-def _pools(state: State) -> dict[str, float]:
-    return {"biomass": state.x, "product": state.p, **state.species}
-
-
 def _add(totals: dict[str, float], name: str, amount: float) -> None:
     totals[name] = totals.get(name, 0.0) + amount
-
-
-def _species_ledger(
-    state: State, family: Family, initial_amounts: dict[str, float]
-) -> dict[str, dict[str, float]]:
-    """Return each pool's run amounts: inventory at start and end, and what moved it.
-
-    Formed and consumed are the integrated rates, delivered is every feed and bolus
-    addition and withdrawn is what samples removed, so per pool
-    formed - consumed = final - initial - delivered + withdrawn.
-    """
-    final_amounts = {name: conc * state.v for name, conc in _pools(state).items()}
-    if family.product_compound in state.species:
-        del final_amounts["product"]
-    ledger: dict[str, dict[str, float]] = {}
-    for name, final in sorted(final_amounts.items()):
-        unit = family.biomass_amount_unit if name == "biomass" else "g"
-        amounts = {
-            "initial": initial_amounts.get(name, 0.0),
-            "formed": state.formed.get(name, 0.0),
-            "consumed": state.consumed.get(name, 0.0),
-            "delivered": state.delivered_kg.get(name, 0.0) * 1000.0,
-            "withdrawn": state.withdrawn.get(name, 0.0),
-            "final": final,
-        }
-        ledger[name] = {f"{term}_{unit}": _significant(value) for term, value in amounts.items()}
-    return ledger
-
-
-def _significant(value: float) -> float:
-    # Significant digits, not decimals: milligram pools sit beside kilograms of glucose.
-    return float(f"{value:.10g}")
 
 
 def biomass_yields(
@@ -754,71 +677,6 @@ def _apply_cascade(config: ReactorConfig, state: State) -> None:
     o2_u = max(0.0, u - O2_ENRICHMENT_START_U) / (1.0 - O2_ENRICHMENT_START_U)
     enrichment = AIR_O2_FRACTION + (config.o2_enrichment_max_fraction - AIR_O2_FRACTION) * o2_u
     state.o2_fraction = round(enrichment / 0.002) * 0.002
-
-
-def _balance(rows, state, family, *, input_carbon, config, feeds) -> dict[str, Any]:
-    cx = COMPOUNDS["biomass"]
-    cp = COMPOUNDS[family.product_compound]
-    residual = {
-        name: conc * state.v * compound_of(family, name).carbon_mol_per_g
-        for name, conc in state.species.items()
-    }
-    biomass_c = state.x * family.biomass_g_per_unit * state.v * cx.carbon_mol_per_g
-    product_c = state.p * state.v * cp.carbon_mol_per_g
-    accounted = (
-        sum(residual.values()) + biomass_c + product_c + state.co2_mol + state.sampled_carbon_mol
-    )
-    closure = abs(input_carbon - accounted) / max(input_carbon, 1e-9)
-    expected_volume = (
-        config.initial_volume_l
-        + sum(state.feed_l.values())
-        + state.base_l
-        - state.sampled_l
-        - state.evaporated_l
-    )
-    gas_closure = _gas_closure(rows)
-    return {
-        "vessel_capacity_l": config.vessel_capacity_l,
-        "initial_working_volume_l": config.initial_volume_l,
-        "maximum_working_volume_l": state.maximum_volume_l,
-        "evaporated_volume_l": state.evaporated_l,
-        "evaporation_fraction_per_h": config.evaporation_fraction_per_h,
-        "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
-        "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
-        "carbon_closure_fraction": round(closure, 5),
-        "gas_closure_fraction": round(gas_closure, 5),
-        "volume_closure_l": round(abs(expected_volume - state.v), 6),
-        "carbon_input_mol": round(input_carbon, 5),
-        "carbon_biomass_mol": round(biomass_c, 5),
-        "carbon_product_mol": round(product_c, 5),
-        "carbon_co2_mol": round(state.co2_mol, 5),
-        "carbon_sampled_mol": round(state.sampled_carbon_mol, 5),
-        "carbon_residual_mol": {k: round(v, 5) for k, v in residual.items()},
-        "sampled_volume_l": round(state.sampled_l, 5),
-        "base_volume_l": round(state.base_l, 5),
-    }
-
-
-def _gas_closure(rows: list[dict[str, float]]) -> float:
-    """Return the worst relative OUR/CER reconstruction residual from rounded off-gas."""
-    worst = 0.0
-    for row in rows:
-        if row["OUR (mmol/L*hr)"] < 5.0:
-            continue
-        n_in = row["Airflow (vvm)"] * GAS_MOL_PER_L_PER_H_PER_VVM
-        y_o2_in = row["Inlet O2 Fraction"]
-        y_o2 = row["O2 (%)"] / 100.0
-        y_co2 = row["CO2 (%)"] / 100.0
-        inert = n_in * (1.0 - y_o2_in - AIR_CO2_FRACTION)
-        n_out = inert / max(1.0 - y_o2 - y_co2, 1e-9)
-        our = (n_in * y_o2_in - n_out * y_o2) * 1000.0
-        cer = (n_out * y_co2 - n_in * AIR_CO2_FRACTION) * 1000.0
-        worst = max(
-            worst,
-            abs(our - row["OUR (mmol/L*hr)"]) / row["OUR (mmol/L*hr)"],
-            abs(cer - row["CER (mmol/L*hr)"]) / max(row["CER (mmol/L*hr)"], 1e-9),
-        )
-    return worst
 
 
 def _recorded_core(rows, temp_trace, config, planned, recipe) -> dict[str, float]:

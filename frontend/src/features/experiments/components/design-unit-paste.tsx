@@ -1,11 +1,11 @@
 'use client';
 
-import { humanizeCode } from '@/lib/status';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { prepareUnits, unitDraft, type UnitDraft } from '../lib/design-drafts';
+import { humanizeCode } from '@/lib/status';
+import { prepareUnits, type UnitDraft, unitDraft } from '../lib/design-drafts';
 import { designTextareaClass } from '../lib/design-utils';
 
 export function DesignUnitPaste({

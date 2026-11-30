@@ -14,6 +14,7 @@ from app.api.session_cookies import (
     DEMO_UNAVAILABLE_DETAIL,
     INVALID_CREDENTIALS_DETAIL,
     JWT_REFRESH_COOKIE,
+    SESSION_MODE_RESPONSES,
     SIGNED_IN_DETAIL,
     SignedIn,
     clear_session_cookies,
@@ -47,7 +48,7 @@ from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, _get_client_ip, limiter
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.models.domain import SessionRevocationReason, User
-from app.schemas.auth import DemoAvailability, Principal
+from app.schemas.auth import AuthModeResponse, DemoAvailability, Principal
 from app.schemas.auth_credentials import LoginRequest
 from app.services.sessions import (
     SessionError,
@@ -84,6 +85,13 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
         )
 
 
+@router.get("/auth/mode", response_model=AuthModeResponse)
+@limiter.limit(AUTH_LIMIT)
+def read_auth_mode(request: Request) -> AuthModeResponse:
+    """Return the deployment's authentication mode for clients before sign-in."""
+    return AuthModeResponse(mode=get_auth_mode())
+
+
 @router.get("/auth/me", response_model=Principal)
 @limiter.limit(AUTH_LIMIT)
 def get_current_principal(
@@ -98,6 +106,7 @@ def get_current_principal(
 @router.post(
     "/auth/login",
     response_model=Principal,
+    responses=SESSION_MODE_RESPONSES,
 )
 @limiter.limit(LOGIN_LIMIT)
 def login(
@@ -197,6 +206,7 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
 @router.post(
     "/auth/refresh",
     response_model=Principal,
+    responses=SESSION_MODE_RESPONSES,
 )
 @limiter.limit(AUTH_LIMIT)
 def refresh_session(
@@ -281,7 +291,7 @@ def get_demo_availability(request: Request, db: Session = Depends(get_db)) -> De
     return DemoAvailability(available=True)
 
 
-@router.post("/auth/demo", response_model=Principal)
+@router.post("/auth/demo", response_model=Principal, responses=SESSION_MODE_RESPONSES)
 @limiter.limit(LOGIN_LIMIT)
 def start_demo_session(
     request: Request,

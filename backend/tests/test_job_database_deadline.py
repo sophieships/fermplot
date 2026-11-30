@@ -46,7 +46,8 @@ def test_a_response_job_runs_for_the_database_remaining_time(responses, monkeypa
         raise JobRefused("internal_error")
 
     kind = response_kind(
-        wall_deadline_seconds=WALL_SECONDS, sql_deadline_seconds=WALL_SECONDS,
+        wall_deadline_seconds=WALL_SECONDS,
+        sql_deadline_seconds=WALL_SECONDS,
         lease_seconds=WALL_SECONDS,
     )
     loop = response_job_loop(engine, tmp_path, body, kind=kind)

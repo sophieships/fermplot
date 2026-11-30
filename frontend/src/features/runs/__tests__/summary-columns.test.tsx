@@ -1,10 +1,10 @@
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/run-summaries.schema';
+import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/api/endpoints/runs';
+import { RunStatus } from '@/lib/run-status';
 import { RunsTable } from '../components/runs-table';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { buildSummaryColumns } from '../lib/summary-columns';
-import { RunStatus } from '@/lib/run-status';
 import { type RunView } from '../types';
 import { dataRows, renderWithProviders } from './test-utils';
 
@@ -20,10 +20,12 @@ function run(index: number, overrides: Partial<RunView> = {}): RunView {
   };
 }
 
-type SummaryMetric = RunSummaryEntry['metrics'][number];
+type SummaryMetric = NonNullable<RunSummaryEntry['metrics']>[number];
 
 function summaryMetric(overrides: Partial<SummaryMetric> = {}): SummaryMetric {
   return {
+    unit: null,
+    tie_count: null,
     series_count: 1,
     unavailable_reason: null,
     excluded_observation_count: 0,

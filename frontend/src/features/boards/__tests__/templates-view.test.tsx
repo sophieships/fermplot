@@ -1,6 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
+import { navigation } from '@/__tests__/navigation-mock';
+import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
@@ -19,25 +23,56 @@ import {
   studyResponseTemplate,
   templatePreview,
 } from './board-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { chooseOption } from '@/__tests__/select-option';
-import { navigation } from '@/__tests__/navigation-mock';
 
-vi.mock('@/lib/api/endpoints/boards', () => ({
-  boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
-  templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
-vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
-  responseInputAPI: { metrics: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
-vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
-vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
-  experimentResponsesAPI: { list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
+vi.mock(
+  '@/lib/api/endpoints/boards',
+  () =>
+    ({
+      boardsAPI: {
+        list: vi.fn(),
+        get: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        archive: vi.fn(),
+      },
+      templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/response-input-discovery',
+  () =>
+    ({
+      responseInputAPI: { metrics: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/experiments')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-responses',
+  () =>
+    ({
+      experimentResponsesAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
+);
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -66,13 +101,17 @@ beforeEach(() => {
   session.role = 'technician';
   list.mockResolvedValue({ schema_version: 1, templates: [runComparisonTemplate()] });
   vi.mocked(runsAPI.list).mockResolvedValue({
+    limit: 50,
+    offset: 0,
     runs: [
-      { id: RUN_A, name: 'Fed-batch 12' },
-      { id: RUN_B, name: 'Fed-batch 13' },
+      runListItemFixture({ id: RUN_A, name: 'Fed-batch 12' }),
+      runListItemFixture({ id: RUN_B, name: 'Fed-batch 13' }),
     ],
     total: 2,
-  } as never);
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue({ acquisitions: [] } as never);
+  });
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+    runAcquisitionPageFixture({ acquisitions: [] })
+  );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
     metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
   } as never);
@@ -120,7 +159,9 @@ describe('starter template library', () => {
     });
     expect(within(slots).getByText(/Required\. 2–12 entries\./)).toBeInTheDocument();
 
-    const items = screen.getByRole('region', { name: 'Items of Run comparison with interpretation' });
+    const items = screen.getByRole('region', {
+      name: 'Items of Run comparison with interpretation',
+    });
     expect(within(items).getByText(/1\. Run comparison/)).toBeInTheDocument();
     expect(within(items).getByText(/cites Run comparison/)).toBeInTheDocument();
     expect(screen.queryByText(/run-comparison:v1/)).not.toBeInTheDocument();
@@ -393,7 +434,10 @@ describe('binding, preview and instantiation', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Fed-batch 13' }));
     await pickMetric();
     await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Aeration study');
-    await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'The treated runs ran higher.');
+    await userEvent.type(
+      screen.getByRole('textbox', { name: /^Narrative/ }),
+      'The treated runs ran higher.'
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     const drawn = await screen.findByRole('region', {

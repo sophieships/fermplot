@@ -1,14 +1,9 @@
 """The elapsed hours a timestamped process-phase bound or sample stores on its run's origin."""
 
 from datetime import UTC, datetime
-from uuid import UUID
-
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app.core.elapsed import elapsed_hours
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import Run
 
 # Supplied hours are typed or exported to a few decimals, so they are held to 3.6 s
 # rather than to the 1e-9 h a rebase moves a point by.
@@ -33,40 +28,40 @@ class ElapsedHoursDisagree(Refusal):
             supplied_hours=supplied,
             derived_hours=derived,
         )
+        self.supplied_hours = supplied
+        self.derived_hours = derived
 
 
-def elapsed_hours_on_origin(
-    session: Session,
-    run_id: UUID | str,
+def hours_on_origin(
     field: str,
     timestamp: datetime | None,
+    origin: datetime | None,
     supplied_hours: float | None,
     *,
-    keep_supplied: bool = False,
+    check_supplied: bool = True,
 ) -> float | None:
     """Return the elapsed hours a process-phase bound or a sample stores.
 
-    On a run with an origin, a row with a timestamp stores the hours of that timestamp,
-    and supplied hours more than 1e-3 h from them are refused. ``keep_supplied`` keeps
-    supplied hours and derives only absent ones, as ingestion does. The origin is read
-    under the run row lock, so a rebase cannot move it before the caller writes.
+    A row with a timestamp on a run with an origin stores the hours of that timestamp;
+    any other row stores its supplied hours. A naive ``timestamp`` is read as UTC.
+    ``origin`` is the run's, read under the run row lock, so a rebase cannot move it
+    before the caller writes. Ingestion passes ``check_supplied`` only for a declared
+    origin: a file's hours cannot be held to an origin derived from whichever file
+    arrived first.
 
     Raises:
-        ElapsedHoursDisagree: The supplied hours disagree with the timestamp.
+        ElapsedHoursDisagree: ``check_supplied`` and the supplied hours are more than
+            1e-3 h from the timestamp's.
     """
-    if timestamp is None or (keep_supplied and supplied_hours is not None):
-        return supplied_hours
-    origin = session.execute(
-        select(Run.origin_ts_utc).where(Run.id == run_id).with_for_update()
-    ).scalar_one()
-    if origin is None:
+    if timestamp is None or origin is None:
         return supplied_hours
     instant = timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=UTC)
     derived = elapsed_hours(instant, origin)
     # Rounded to 1e-9 h so float error cannot refuse hours exactly at the tolerance
     # (4.001 - 4.0 is 0.0010000000000003).
     if (
-        supplied_hours is not None
+        check_supplied
+        and supplied_hours is not None
         and round(abs(supplied_hours - derived), 9) > SUPPLIED_HOURS_TOLERANCE
     ):
         raise ElapsedHoursDisagree(field, supplied_hours, derived)

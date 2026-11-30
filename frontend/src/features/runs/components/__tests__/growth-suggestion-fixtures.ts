@@ -1,5 +1,5 @@
-import type { GrowthSuggestion, GrowthSuggestionCandidate } from '../growth-suggestion.schema';
-import { fixtureDescriptor } from './series-fixtures';
+import type { GrowthSuggestion, GrowthSuggestionCandidate } from '@/lib/api/endpoints/runs';
+import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 
 export const SUGGESTION_RUN_ID = '123e4567-e89b-42d3-a456-426614174000';
 export const DCW_METRIC = {
@@ -32,7 +32,9 @@ export function fixtureSuggestionCandidate(
 }
 
 /** An answer with no series chosen; each outcome overrides what it sets. */
-export function fixtureGrowthSuggestion(overrides: Partial<GrowthSuggestion> = {}): GrowthSuggestion {
+export function fixtureGrowthSuggestion(
+  overrides: Partial<GrowthSuggestion> = {}
+): GrowthSuggestion {
   return {
     run_id: SUGGESTION_RUN_ID,
     data_revision: '3',
@@ -51,7 +53,9 @@ export function fixtureGrowthSuggestion(overrides: Partial<GrowthSuggestion> = {
   };
 }
 
-export function fixtureSuggestedGrowth(overrides: Partial<GrowthSuggestion> = {}): GrowthSuggestion {
+export function fixtureSuggestedGrowth(
+  overrides: Partial<GrowthSuggestion> = {}
+): GrowthSuggestion {
   return fixtureGrowthSuggestion({
     outcome: 'suggested',
     metric: DCW_METRIC,

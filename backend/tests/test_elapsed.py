@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from hypothesis import HealthCheck, example, given, settings, strategies as st
+from hypothesis import HealthCheck, example, given, settings
+from hypothesis import strategies as st
 from sqlalchemy import Float, create_engine, literal, select, text
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
@@ -22,8 +23,11 @@ from app.kernel.refusals import Refusal
 ORIGIN = datetime(2024, 1, 1, tzinfo=UTC)
 ONE_MICROSECOND_IN_HOURS = 1 / 3_600_000_000
 
+# hypothesis takes naive bounds and applies the timezones to the drawn values.
 _origins = st.datetimes(
-    min_value=datetime(2000, 1, 1), max_value=datetime(2090, 1, 1), timezones=st.just(UTC)  # noqa: DTZ001 - hypothesis takes naive bounds and applies timezones to the drawn values
+    min_value=datetime(2000, 1, 1),  # noqa: DTZ001
+    max_value=datetime(2090, 1, 1),  # noqa: DTZ001
+    timezones=st.just(UTC),
 )
 _hours = st.floats(min_value=-20_000, max_value=20_000, allow_nan=False, allow_infinity=False)
 _offsets = st.integers(min_value=-(10**12), max_value=10**12)

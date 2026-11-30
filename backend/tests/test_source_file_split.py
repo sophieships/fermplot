@@ -22,8 +22,11 @@ from app.models.domain import (
     StagedSourceFile,
     UploadedFile,
 )
-from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
-from tests.planning_fixtures import _design_seed, planning as planning
+from tests.delegated_fixtures import _bearer, _mint
+from tests.delegated_fixtures import delegated as delegated
+from tests.layout_profile_fixtures import HOURS, SERIES_KEY, TAG, document, labelled, value
+from tests.planning_fixtures import _design_seed
+from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import (
     PROFILE,
     _counts,
@@ -32,9 +35,10 @@ from tests.source_file_split_fixtures import (
     _plate,
     _split,
     _staged,
+)
+from tests.source_file_split_fixtures import (
     splitting as splitting,
 )
-from tests.layout_profile_fixtures import HOURS, SERIES_KEY, TAG, document, labelled, value
 from tests.upload_fixtures import _approved_revision, _plain_upload
 from tests.workbook_fixtures import Cell, one_sheet
 
@@ -62,7 +66,9 @@ SHAPES = {
 
 def _run(engine, name: str) -> str:
     with Session(engine) as db:
-        run = Run(workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, status="completed", timezone="UTC")
+        run = Run(
+            workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, status="completed", timezone="UTC"
+        )
         db.add(run)
         db.commit()
         return str(run.id)
@@ -79,8 +85,14 @@ def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run
         revision = db.get(Experiment, UUID(experiment_id)).record_revision
     rows = [
         {"series": "A01", "run_id": existing},
-        {"series": "A02", "destination": {"experiment_id": experiment_id, "unit_id": units[0]["id"]}},
-        {"series": "A03", "destination": {"experiment_id": experiment_id, "unit_id": units[1]["id"]}},
+        {
+            "series": "A02",
+            "destination": {"experiment_id": experiment_id, "unit_id": units[0]["id"]},
+        },
+        {
+            "series": "A03",
+            "destination": {"experiment_id": experiment_id, "unit_id": units[1]["id"]},
+        },
         {"series": "A04", "new_run_name": "Plate A04"},
     ]
 
@@ -93,9 +105,13 @@ def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run
     with Session(engine) as db:
         assert db.get(StagedSourceFile, UUID(staged_id)) is None
         uploaded = db.get(UploadedFile, UUID(staged_id))
-        sources = db.scalars(select(DataSource).where(DataSource.uploaded_file_id == uploaded.id)).all()
+        sources = db.scalars(
+            select(DataSource).where(DataSource.uploaded_file_id == uploaded.id)
+        ).all()
         assert len(sources) == 4
-        selected = {json.loads(source.interpretation_options)["series"]["select"] for source in sources}
+        selected = {
+            json.loads(source.interpretation_options)["series"]["select"] for source in sources
+        }
         assert selected == set(wells[:4])
     _drain(engine, 4)
     outcome = _outcome(client, split_id)
@@ -113,12 +129,19 @@ def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run
     with Session(engine) as db:
         for entry in outcome["series"]:
             readings = db.scalars(
-                select(Measurement.value_numeric).where(Measurement.run_id == UUID(entry["run"]["id"]))
+                select(Measurement.value_numeric).where(
+                    Measurement.run_id == UUID(entry["run"]["id"])
+                )
             ).all()
             index = wells.index(entry["series"])
-            assert sorted(readings) == pytest.approx([0.1 + index / 100 + hour / 10 for hour in range(3)])
+            assert sorted(readings) == pytest.approx(
+                [0.1 + index / 100 + hour / 10 for hour in range(3)]
+            )
         for entry, unit in zip(outcome["series"][1:3], units, strict=True):
-            assert str(db.get(ExperimentDesignUnit, UUID(unit["id"])).current_run_id) == entry["run"]["id"]
+            assert (
+                str(db.get(ExperimentDesignUnit, UUID(unit["id"])).current_run_id)
+                == entry["run"]["id"]
+            )
         assert db.get(Experiment, UUID(experiment_id)).record_revision == revision + 2
         assert db.scalar(select(func.count()).select_from(Run).where(Run.name.like("%A05%"))) == 0
     before = _counts(engine)
@@ -222,9 +245,7 @@ def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(split
     failed = outcome["series"][1]["failure"]
     assert failed["code"] == "value_not_numeric"
     assert "'x' is not a number" in failed["message"]
-    assert outcome["failures"] == [
-        {"code": "value_not_numeric", "count": 1, "series": ["A02"]}
-    ]
+    assert outcome["failures"] == [{"code": "value_not_numeric", "count": 1, "series": ["A02"]}]
     assert outcome["active"] == 0
 
     again = _plain_upload(
@@ -393,21 +414,29 @@ def test_the_database_keeps_a_split_series_immutable_and_tied_to_its_split_recei
         "VALUES (:workspace, :receipt, 1, :series, :run, :source, :job)"
     )
 
-    assert _refused_at_commit(
-        engine, "UPDATE source_file_split_series SET series = 'A02' WHERE id = :id", {"id": row.id}
-    ) == "23514"
+    assert (
+        _refused_at_commit(
+            engine,
+            "UPDATE source_file_split_series SET series = 'A02' WHERE id = :id",
+            {"id": row.id},
+        )
+        == "23514"
+    )
     assert _refused_at_commit(engine, insert, {**unsplit, "receipt": upload_receipt}) == "23514"
-    assert _refused_at_commit(
-        engine,
-        insert,
-        {
-            **unsplit,
-            "receipt": row.receipt_id,
-            "run": row.run_id,
-            "source": row.data_source_id,
-            "job": row.job_id,
-        },
-    ) == "23505"
+    assert (
+        _refused_at_commit(
+            engine,
+            insert,
+            {
+                **unsplit,
+                "receipt": row.receipt_id,
+                "run": row.run_id,
+                "source": row.data_source_id,
+                "job": row.job_id,
+            },
+        )
+        == "23505"
+    )
 
 
 def test_the_split_routes_are_denied_to_a_delegated_credential(delegated):

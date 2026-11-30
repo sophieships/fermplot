@@ -2,9 +2,9 @@ import { freshnessReasons } from '@/features/artifacts/lib/artifact-display';
 import { pinsDisagree } from '@/features/boards/lib/board-document';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import {
-  ArtifactPayloadSchema,
   type ArtifactMaterializationRead,
   type ArtifactPayload,
+  ArtifactPayloadSchema,
 } from '@/lib/validation/artifacts.schema';
 import type { BoardDetail } from '@/lib/validation/boards.schema';
 import {

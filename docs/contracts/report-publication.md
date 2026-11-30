@@ -131,7 +131,10 @@ and renderer upgrades leave the stored edition and its hashes unchanged.
 viewer reads, `private, no-store`, default 25 and at most 100 per page behind a stable
 cursor scoped to workspace and optional `board_id`. A hidden, foreign or absent edition
 is a generic `404 not_found`. The detail returns the stored manifest and an `ETag` of
-`"report_publication:<id>:1"`; an edition has exactly one revision.
+`"report_publication:<id>:1"`; an edition has exactly one revision. Frozen response tables
+accept `biological` and `technical` in their stored payloads. The renderer reads them as
+`independent` and `grouped`, and restore validation checks hashes against the captured
+spellings.
 
 Every read reports a separate `source_status` computed from bounded indexed lookups
 only: `source_state` is `current`, `newer` (a pinned run, study, response cell

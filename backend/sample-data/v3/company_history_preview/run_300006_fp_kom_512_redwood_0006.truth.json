@@ -25,6 +25,150 @@
       "residual_substrate_carbon_mol": 0.07921,
       "sampled_carbon_mol": 0.477832
     },
+    "element_closure": {
+      "biomass": {
+        "amount_unit": "g",
+        "ash_fraction": 0.0,
+        "degree_of_reduction": 4.2,
+        "dry_mass_g_per_amount_unit": 1.0,
+        "formula": "CH1.8O0.5N0.2",
+        "molar_mass_g_per_c_mol": 24.63
+      },
+      "carbon": {
+        "expected": {
+          "accumulated_mol": 2.926404856,
+          "closure": 0.9414619086,
+          "in_mol": 8.000541838,
+          "out_mol": 4.605800533,
+          "unaccounted_mol": 0.468336449
+        },
+        "pools": {
+          "biomass": {
+            "delivered_mol": 0.0,
+            "end_mol": 2.767061752,
+            "start_mol": 0.06381208293,
+            "withdrawn_mol": 0.367326379
+          },
+          "carbon_dioxide": {
+            "removed_mol": 4.170370242
+          },
+          "glycerol": {
+            "delivered_mol": 1.752118613,
+            "end_mol": 0.0,
+            "start_mol": 1.56361978,
+            "withdrawn_mol": 0.05463114029
+          },
+          "lysate": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.3903967038,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.04102580728
+          },
+          "methanol": {
+            "delivered_mol": 4.620991362,
+            "end_mol": 0.07920992609,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.008552953469
+          },
+          "peptides": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.03553798498,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.001375952056
+          },
+          "product": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.08013317821,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.004919817793
+          }
+        },
+        "simulated": {
+          "accumulated_mol": 3.352339545,
+          "closure": 0.9999999999,
+          "in_mol": 8.000541838,
+          "out_mol": 4.648202292,
+          "unaccounted_mol": 1.000000527e-09
+        }
+      },
+      "electrons": {
+        "expected": {
+          "accumulated_mol": 12.42947161,
+          "closure": 0.9547910112,
+          "in_mol": 43.46851,
+          "out_mol": 29.07387101,
+          "unaccounted_mol": 1.96516738
+        },
+        "pools": {
+          "biomass": {
+            "delivered_mol": 0.0,
+            "end_mol": 11.62165936,
+            "start_mol": 0.2680107483,
+            "withdrawn_mol": 1.542770792
+          },
+          "glycerol": {
+            "delivered_mol": 8.177137569,
+            "end_mol": 0.0,
+            "start_mol": 7.297413512,
+            "withdrawn_mol": 0.2549635317
+          },
+          "lysate": {
+            "delivered_mol": 0.0,
+            "end_mol": 1.639666156,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.1723083906
+          },
+          "methanol": {
+            "delivered_mol": 27.72594817,
+            "end_mol": 0.4752595566,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.05131772082
+          },
+          "oxygen": {
+            "removed_mol": 27.20440172
+          },
+          "peptides": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.1474826377,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.005710201034
+          },
+          "product": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.3325526896,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.02041724384
+          }
+        },
+        "simulated": {
+          "accumulated_mol": 14.2166204,
+          "closure": 1.0,
+          "in_mol": 43.46851,
+          "out_mol": 29.2518896,
+          "unaccounted_mol": 3.552713679e-15
+        }
+      },
+      "gas_reference": {
+        "flow_basis": "dry gas at the reference temperature and pressure",
+        "fraction_basis": "dry",
+        "inlet_air_o2_fraction": 0.2095,
+        "inlet_co2_fraction": 0.0004,
+        "molar_volume_l_per_mol": 22.4,
+        "pressure_atm": 1.0,
+        "temperature_c": 0.0
+      },
+      "nitrogen": null,
+      "unobserved_terms": {
+        "lysate": [
+          "end",
+          "withdrawn"
+        ],
+        "peptides": [
+          "end",
+          "withdrawn"
+        ]
+      }
+    },
     "evaporated_volume_l": 0.01612383880322048,
     "evaporation_fraction_per_h": 0.0001,
     "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",

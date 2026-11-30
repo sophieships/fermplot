@@ -2,9 +2,9 @@
 
 import ast
 import inspect
-import threading
 import textwrap
-import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -17,6 +17,8 @@ from app.core import auth
 from app.core.authorization import get_authorization_context
 from app.db.database import get_db, get_scientific_db
 from app.main import app
+
+_TIMEOUT_SECONDS = 30
 
 
 def test_no_route_is_a_coroutine_without_an_await():
@@ -36,8 +38,7 @@ def test_no_route_is_a_coroutine_without_an_await():
             continue
         tree = ast.parse(inspect.getsource(route.endpoint))
         if any(
-            isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith))
-            for node in ast.walk(tree)
+            isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith)) for node in ast.walk(tree)
         ):
             continue
         violators.extend(f"{method} {route.path}" for method in sorted(route.methods or []))
@@ -47,8 +48,7 @@ def test_no_route_is_a_coroutine_without_an_await():
             continue
         tree = ast.parse(textwrap.dedent(inspect.getsource(dependency)))
         if any(
-            isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith))
-            for node in ast.walk(tree)
+            isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith)) for node in ast.walk(tree)
         ):
             continue
         violators.append(f"dependency {dependency.__module__}.{dependency.__qualname__}")
@@ -58,14 +58,30 @@ def test_no_route_is_a_coroutine_without_an_await():
     assert not violators, f"Coroutine routes or dependencies without an await: {violators}"
 
 
+def _check_health_while_summary_waits(
+    slow_call_started: threading.Event, health_received: threading.Event
+) -> None:
+    with TestClient(app) as client, ThreadPoolExecutor(max_workers=1) as executor:
+        summary = executor.submit(client.get, "/api/runs/summary", params={"ids": str(uuid4())})
+        assert slow_call_started.wait(timeout=_TIMEOUT_SECONDS), "Slow call never started"
+        health_response = client.get("/health")
+        health_received.set()
+        summary.result(timeout=_TIMEOUT_SECONDS)
+
+    assert health_response.status_code in {200, 503}
+
+
 def test_slow_summary_route_does_not_block_health(
     monkeypatch: pytest.MonkeyPatch, principal_factory
 ):
     summary_started = threading.Event()
+    health_received = threading.Event()
 
     def slow_parse_summary_columns(_columns):
         summary_started.set()
-        time.sleep(1.0)
+        assert health_received.wait(timeout=_TIMEOUT_SECONDS), (
+            "Health check was blocked by the summary route"
+        )
         return []
 
     def override_get_db():
@@ -80,42 +96,29 @@ def test_slow_summary_route_does_not_block_health(
     app.dependency_overrides[get_authorization_context] = lambda: principal
 
     try:
-        with TestClient(app) as client:
-            summary_thread = threading.Thread(
-                target=client.get,
-                args=("/api/runs/summary",),
-                kwargs={"params": {"ids": str(uuid4())}},
-            )
-            summary_thread.start()
-            assert summary_started.wait(timeout=1.0)
-            time.sleep(0.1)
-
-            started = time.perf_counter()
-            health_response = client.get("/health")
-            elapsed = time.perf_counter() - started
-
-            summary_thread.join(timeout=2.0)
+        _check_health_while_summary_waits(summary_started, health_received)
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_scientific_db, None)
         app.dependency_overrides.pop(get_authorization_context, None)
 
-    assert not summary_thread.is_alive()
-    assert health_response.status_code in {200, 503}
-    assert elapsed < 0.5, f"Health check took {elapsed:.3f}s"
-
 
 def test_slow_auth_dependency_does_not_block_health(monkeypatch: pytest.MonkeyPatch):
     auth_started = threading.Event()
+    health_received = threading.Event()
     resolve_disabled_principal = auth._resolve_disabled_principal
 
     def slow_resolve_disabled_principal(db, request):
         auth_started.set()
-        time.sleep(1.0)
+        assert health_received.wait(timeout=_TIMEOUT_SECONDS), (
+            "Health check was blocked by the auth dependency"
+        )
         return resolve_disabled_principal(db, request)
 
     def override_get_db():
-        yield MagicMock()
+        db = MagicMock()
+        db.query.return_value.filter.return_value.first.return_value = None
+        yield db
 
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
@@ -124,25 +127,7 @@ def test_slow_auth_dependency_does_not_block_health(monkeypatch: pytest.MonkeyPa
     app.dependency_overrides[get_scientific_db] = override_get_db
 
     try:
-        with TestClient(app) as client:
-            summary_thread = threading.Thread(
-                target=client.get,
-                args=("/api/runs/summary",),
-                kwargs={"params": {"ids": str(uuid4())}},
-            )
-            summary_thread.start()
-            assert auth_started.wait(timeout=1.0)
-            time.sleep(0.1)
-
-            started = time.perf_counter()
-            health_response = client.get("/health")
-            elapsed = time.perf_counter() - started
-
-            summary_thread.join(timeout=2.0)
+        _check_health_while_summary_waits(auth_started, health_received)
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_scientific_db, None)
-
-    assert not summary_thread.is_alive()
-    assert health_response.status_code in {200, 503}
-    assert elapsed < 0.5, f"Health check took {elapsed:.3f}s"

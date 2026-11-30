@@ -11,12 +11,21 @@ from sqlalchemy.orm import Session
 
 from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units
 from app.db.seeds.runner import seed_development
-from app.services.audit import stage_required_audit
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
-    AssayResult, AuditLog, DataSource, Measurement, MeasurementType, MetricRevision, Run,
-    Sample, TargetType, Unit, UploadedFile,
+    AssayResult,
+    AuditLog,
+    DataSource,
+    Measurement,
+    MeasurementType,
+    MetricRevision,
+    Run,
+    Sample,
+    TargetType,
+    Unit,
+    UploadedFile,
 )
+from app.services.audit import stage_required_audit
 
 
 @pytest.fixture
@@ -25,13 +34,21 @@ def rollout_database(guarded_database, monkeypatch):
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
         seed_development(db)
-        canonical = Unit(id=uuid4(), symbol="rollout_g/L", name="Rollout g/L", unit_type="concentration")
+        canonical = Unit(
+            id=uuid4(), symbol="rollout_g/L", name="Rollout g/L", unit_type="concentration"
+        )
         reported = Unit(
-            id=uuid4(), symbol="rollout_mg/L", name="Rollout mg/L", unit_type="concentration",
-            base_unit_id=canonical.id, conversion_factor_numerator=1,
+            id=uuid4(),
+            symbol="rollout_mg/L",
+            name="Rollout mg/L",
+            unit_type="concentration",
+            base_unit_id=canonical.id,
+            conversion_factor_numerator=1,
             conversion_factor_denominator=1000,
         )
-        metric = MeasurementType(id=uuid4(), code="rollout_metric", name="Rollout", current_version=1)
+        metric = MeasurementType(
+            id=uuid4(), code="rollout_metric", name="Rollout", current_version=1
+        )
         db.add_all([canonical, reported, metric])
         db.flush()
         ids = []
@@ -43,15 +60,29 @@ def rollout_database(guarded_database, monkeypatch):
             db.add(sample)
             db.flush()
             result = AssayResult(
-                id=uuid4(), run_id=run.id, sample_id=sample.id, measurement_type_id=metric.id,
-                measurement_type_version=1, unit_id=reported.id, value_numeric=1000, quality="good",
+                id=uuid4(),
+                run_id=run.id,
+                sample_id=sample.id,
+                measurement_type_id=metric.id,
+                measurement_type_version=1,
+                unit_id=reported.id,
+                value_numeric=1000,
+                quality="good",
             )
             db.add(result)
-            db.add(Measurement(
-                id=uuid4(), run_id=run.id, workspace_id=workspace,
-                measurement_type_id=metric.id, measurement_type_version=1,
-                unit_id=reported.id, value_numeric=1000, time_hours=1, quality="good",
-            ))
+            db.add(
+                Measurement(
+                    id=uuid4(),
+                    run_id=run.id,
+                    workspace_id=workspace,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    unit_id=reported.id,
+                    value_numeric=1000,
+                    time_hours=1,
+                    quality="good",
+                )
+            )
             ids.append((run.id, result.id, sample.id, workspace))
         db.commit()
         plan = CanonicalUnitPlan(workspace_scope="all", units={metric.code: canonical.symbol})
@@ -66,8 +97,13 @@ def test_catalog_and_historical_assays_commit_once_in_their_own_workspaces(rollo
     db.add(foam)
     db.flush()
     retained = AssayResult(
-        id=uuid4(), run_id=ids[0][0], sample_id=ids[0][2], measurement_type_id=foam.id,
-        measurement_type_version=1, value_numeric=0.3, quality="good",
+        id=uuid4(),
+        run_id=ids[0][0],
+        sample_id=ids[0][2],
+        measurement_type_id=foam.id,
+        measurement_type_version=1,
+        value_numeric=0.3,
+        quality="good",
     )
     db.add(retained)
     db.commit()
@@ -81,7 +117,11 @@ def test_catalog_and_historical_assays_commit_once_in_their_own_workspaces(rollo
     assert report["changed_runs"] == 2
     db.refresh(retained)
     assert report["retained_without_canonical_unit"] == 1
-    assert (retained.value_numeric, retained.unit_id, retained.canonical_value_numeric) == (0.3, None, None)
+    assert (retained.value_numeric, retained.unit_id, retained.canonical_value_numeric) == (
+        0.3,
+        None,
+        None,
+    )
 
     metric = db.get(MeasurementType, metric_id)
     db.refresh(metric)
@@ -89,7 +129,11 @@ def test_catalog_and_historical_assays_commit_once_in_their_own_workspaces(rollo
     assert db.scalar(select(func.count()).select_from(MetricRevision)) == 1
     for run_id, result_id, sample_id, workspace_id in ids:
         result = db.get(AssayResult, result_id)
-        assert (result.sample_id, result.unit_id, result.value_numeric) == (sample_id, reported_id, 1000)
+        assert (result.sample_id, result.unit_id, result.value_numeric) == (
+            sample_id,
+            reported_id,
+            1000,
+        )
         assert (result.canonical_unit_id, result.canonical_value_numeric) == (canonical_id, 1)
         assert db.get(Run, run_id).data_revision == 1
         event = db.scalar(select(AuditLog).where(AuditLog.target_id == str(run_id)))
@@ -119,7 +163,9 @@ def test_adoption_refuses_to_hide_a_historical_numeric_result(rollout_database):
 
 
 @pytest.mark.integration
-def test_backfill_failure_rolls_back_assays_catalog_revisions_and_audit(rollout_database, monkeypatch):
+def test_backfill_failure_rolls_back_assays_catalog_revisions_and_audit(
+    rollout_database, monkeypatch
+):
     db, plan, metric_id, _reported, _canonical, ids = rollout_database
 
     def fail_metric_audit(*args, **kwargs):
@@ -149,11 +195,21 @@ def test_adoption_whose_audit_fails_exits_non_zero_and_commits_nothing(
     plan_path.write_text(plan.model_dump_json())
 
     adopted = subprocess.run(
-        [sys.executable, "-m", "app.db.adopt_canonical_units",
-         "--plan", str(plan_path), "--actor", "rollout test", "--apply"],
+        [
+            sys.executable,
+            "-m",
+            "app.db.adopt_canonical_units",
+            "--plan",
+            str(plan_path),
+            "--actor",
+            "rollout test",
+            "--apply",
+        ],
         cwd=Path(__file__).resolve().parents[1],
         env={**guarded_database.child_environment(), "AUDIT_STRICT": strict},
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
     assert adopted.returncode != 0
@@ -173,14 +229,22 @@ def test_legacy_corpus_unit_is_recovered_from_its_explicit_original_header(rollo
     db, plan, _metric_id, reported_id, canonical_id, ids = rollout_database
     run_id, result_id, _sample_id, workspace_id = ids[0]
     uploaded = UploadedFile(
-        id=uuid4(), workspace_id=workspace_id, filename="historical.csv",
-        file_size=100, status="completed",
+        id=uuid4(),
+        workspace_id=workspace_id,
+        filename="historical.csv",
+        file_size=100,
+        status="completed",
     )
     db.add(uploaded)
     db.flush()
     source = DataSource(
-        id=uuid4(), workspace_id=workspace_id, run_id=run_id, uploaded_file_id=uploaded.id,
-        source_kind="timeseries", source_type="csv_upload", source_name="historical.csv",
+        id=uuid4(),
+        workspace_id=workspace_id,
+        run_id=run_id,
+        uploaded_file_id=uploaded.id,
+        source_kind="timeseries",
+        source_type="csv_upload",
+        source_name="historical.csv",
     )
     db.add(source)
     db.flush()
@@ -195,7 +259,9 @@ def test_legacy_corpus_unit_is_recovered_from_its_explicit_original_header(rollo
     db.refresh(result)
     assert report["reported_units_recovered"] == 1
     assert (result.unit_id, result.canonical_unit_id, result.canonical_value_numeric) == (
-        reported_id, canonical_id, 1,
+        reported_id,
+        canonical_id,
+        1,
     )
     assert result.value_numeric == 1000
     event = db.scalar(select(AuditLog).where(AuditLog.target_id == str(run_id)))

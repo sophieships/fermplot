@@ -93,8 +93,9 @@ credential verifier is never stored.
 
 Every response is private and unstored, and a hidden, foreign or absent identity is a
 generic `404 {"code": "not_found"}` that never echoes the requested id. Commands run
-through the shared receipt machinery behind the default-off `artifacts` capability: they
-require `Idempotency-Key`, and `PUT` and archive require `If-Match`. A repeated key
+through the shared receipt machinery behind the default-off `artifacts` capability.
+Create and instantiate require `Idempotency-Key`; `PUT` and archive take it when sent, and
+the runner mints it otherwise. `PUT` and archive require `If-Match`. A repeated key
 returns the original receipt, so one instantiation or one create yields one board.
 Missing preconditions are `428`, stale ones `412`, and a reused key with a different body
 is `409 idempotency_key_mismatch`. Two edits under different idempotency keys take

@@ -2,14 +2,9 @@ import type { ArtifactPayload } from '@/lib/validation/artifacts.schema';
 import { ArtifactPayloadSchema, SUPPORTED_PAYLOAD_BUILDS } from '@/lib/validation/artifacts.schema';
 import type { ArtifactRendering, RenderNotice, RenderOptions } from './artifact-rendering';
 import { kpiContributorTable, kpiFacts, kpiNotices, kpiValue } from './kpi-rendering';
-import { matrixCoverage, matrixFacts, matrixNotices, matrixTable } from './table-rendering';
 import { cautionStatus } from './render-status';
-import {
-  retainedPointTable,
-  seriesCharts,
-  seriesFacts,
-  seriesNotices,
-} from './series-rendering';
+import { retainedPointTable, seriesCharts, seriesFacts, seriesNotices } from './series-rendering';
+import { matrixCoverage, matrixFacts, matrixNotices, matrixTable } from './table-rendering';
 
 export type RenderResult =
   | { supported: true; rendering: ArtifactRendering }
@@ -102,7 +97,8 @@ export function renderStoredPayload(
   if (!SUPPORTED_PAYLOAD_BUILDS.includes(build)) {
     return {
       supported: false,
-      reason: 'This evidence was saved by another version of fermPlot and cannot be displayed here.',
+      reason:
+        'This evidence was saved by another version of fermPlot and cannot be displayed here.',
     };
   }
   const parsed = ArtifactPayloadSchema.safeParse(stored);

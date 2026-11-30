@@ -24,7 +24,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { useDestinationContext } from '../hooks/use-destination-context';
 import type { ChosenRun, SplitPlace } from '../lib/layout-split';
 import { type DestinationSelection, UploadDestinationPicker } from './upload-destination-picker';
-import { UploadDestinationReview, destinationContextBlock } from './upload-destination-review';
+import { destinationContextBlock, UploadDestinationReview } from './upload-destination-review';
 
 export interface SplitPicking {
   label: string;

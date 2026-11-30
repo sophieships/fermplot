@@ -119,9 +119,7 @@ def test_a_run_archived_while_an_empty_ingestion_finishes_stays_archived(
     assert _status_moves(run_id) == []
 
 
-def test_an_empty_ingestion_demotes_and_a_rerun_restores_each_with_one_audit_row(
-    api_key, client
-):
+def test_an_empty_ingestion_demotes_and_a_rerun_restores_each_with_one_audit_row(api_key, client):
     run_id = create_run("demoted then restored")
 
     ingest(client, api_key, "unmatched.csv", UNMATCHED_CSV, run_id)

@@ -23,16 +23,14 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { useRunFacetOptions } from '@/features/comparison/hooks/use-run-facet-options';
-import {
-  RUN_LIBRARY_PAGE_SIZE,
-  useRunLibrary,
-} from '@/features/comparison/hooks/use-run-library';
+import { RUN_LIBRARY_PAGE_SIZE, useRunLibrary } from '@/features/comparison/hooks/use-run-library';
 import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
 import { formatDuration } from '@/features/runs/lib/run-utils';
+import type { RunListItem } from '@/lib/api/endpoints/runs';
+import { countLabel } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { RUN_STATUS_META } from '@/lib/status';
-import type { RunListItem } from '@/lib/validation/runs.schema';
-import { countLabel } from '@/lib/count-label';
+import { RunStatusSchema } from '@/lib/validation/runs.schema';
 import type { CohortRun } from './cohort-strip';
 
 /** A Radix Select item may not hold the empty string, so "no filter" is a word. */
@@ -41,7 +39,7 @@ const ANY = 'any';
 const UNGROUPED = 'No experiment';
 
 interface FilterState {
-  status: string;
+  status: RunListItem['status'] | typeof ANY;
   program: string;
   site: string;
   experiment: string;
@@ -112,7 +110,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
   const listed = useMemo(() => groups.flatMap((group) => group.runs), [groups]);
   const unselected = listed.filter((run) => !draft.includes(String(run.id)));
 
-  function changeFilter(field: keyof FilterState, value: string) {
+  function changeFilter<Field extends keyof FilterState>(field: Field, value: FilterState[Field]) {
     setFilters((current) => ({ ...current, [field]: value }));
     library.setOffset(0);
     setLeftOut(0);
@@ -191,7 +189,10 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
             <FilterSelect
               label="Status"
               value={filters.status}
-              onChange={(value) => changeFilter('status', value)}
+              onChange={(value) => {
+                const parsed = RunStatusSchema.safeParse(value);
+                changeFilter('status', parsed.success ? parsed.data : ANY);
+              }}
               options={Object.entries(RUN_STATUS_META).map(([value, meta]) => ({
                 value,
                 label: meta.label,
@@ -407,8 +408,6 @@ function ResultRow({
   const duration = formatDuration(run.duration_hours ?? undefined);
   const full = atCap && !checked;
   return (
-    // The control is the Radix Checkbox, a button with role="checkbox", not the <input> this rule wants.
-    // biome-ignore lint/a11y/noLabelWithoutControl: see above
     <label
       className="flex min-h-[50px] cursor-pointer items-center gap-2.5 border-b border-border/70 py-1.5 transition-colors hover:bg-accent"
       data-testid="run-result-row"
@@ -425,9 +424,7 @@ function ResultRow({
           <span className="truncate">
             {[run.program, run.site].filter(Boolean).join(' · ') || 'No program'}
           </span>
-          {duration !== '--' && (
-            <span className="shrink-0 tabular-nums">· {duration}</span>
-          )}
+          {duration !== '--' && <span className="shrink-0 tabular-nums">· {duration}</span>}
         </span>
       </span>
       <StatusBadge status={run.status} className="shrink-0 text-xs" />

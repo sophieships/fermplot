@@ -1,20 +1,19 @@
 'use client';
 
-import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
-
 import { useCallback, useState } from 'react';
+import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 import type { MetricPanelEventBand, YAxisScale } from '@/components/charts/metric-panel-option';
 import { logError } from '@/lib/error-utils';
 import {
   alignmentAxisMode,
-  cohortPanelXAxisName,
   type CompareAlignment,
+  cohortPanelXAxisName,
 } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
 import {
   downloadCohortBundleCsv,
-  downloadCohortPanelCsv,
   downloadCohortLongCsv,
+  downloadCohortPanelCsv,
 } from '../lib/compare-export';
 
 export interface CompareExportsInput {

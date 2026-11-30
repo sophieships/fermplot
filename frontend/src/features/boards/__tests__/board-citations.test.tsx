@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
@@ -16,15 +17,28 @@ import {
   narrativeMaterialization,
   versionedBoard,
 } from './board-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/boards', () => ({
-  boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
-  templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>);
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+vi.mock(
+  '@/lib/api/endpoints/boards',
+  () =>
+    ({
+      boardsAPI: {
+        list: vi.fn(),
+        get: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        archive: vi.fn(),
+      },
+      templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
+);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
@@ -89,9 +103,7 @@ describe('narrative citation pins', () => {
     const citations = screen.getByRole('region', { name: 'Citations of Interpretation' });
     expect(within(citations).getByText('Cites current evidence')).toBeInTheDocument();
     expect(within(citations).getByText('Synthetic titer')).toBeInTheDocument();
-    expect(
-      within(citations).getByText(`materialization ${boardIds.chart}`)
-    ).toBeInTheDocument();
+    expect(within(citations).getByText(`materialization ${boardIds.chart}`)).toBeInTheDocument();
   });
 
   it('says an uncited narrative is the author’s own text', async () => {
@@ -101,9 +113,7 @@ describe('narrative citation pins', () => {
     serve(boardIds.chart, boardIds.narrative, boardIds.chart);
     await open();
 
-    expect(
-      screen.getByText('This narrative cites no evidence on this board.')
-    ).toBeInTheDocument();
+    expect(screen.getByText('This narrative cites no evidence on this board.')).toBeInTheDocument();
   });
 
   it('moves the chart on a refresh and leaves the citation where its author put it', async () => {
@@ -125,9 +135,7 @@ describe('narrative citation pins', () => {
     expect(screen.queryByText(new RegExp(boardIds.refreshedChart))).not.toBeInTheDocument();
     const citations = screen.getByRole('region', { name: 'Citations of Interpretation' });
     expect(within(citations).getByText('Cites older evidence')).toBeInTheDocument();
-    expect(
-      within(citations).getByText(`materialization ${boardIds.chart}`)
-    ).toBeInTheDocument();
+    expect(within(citations).getByText(`materialization ${boardIds.chart}`)).toBeInTheDocument();
     expect(screen.getByText(/Rebinding is two explicit steps/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Rebind citations' })).not.toBeInTheDocument();
   });

@@ -65,9 +65,7 @@ def test_claims_follow_the_capability_and_the_slots_and_a_cancel_ends_a_running_
     marked = _job(client, first.job_id)
     assert marked["state"] == "running" and marked["cancel_requested_at"]
     assert marked["etag"] != running["etag"]
-    refused = run_claimed(
-        first, database_url=guarded_database.database_url, storage_root=tmp_path
-    )
+    refused = run_claimed(first, database_url=guarded_database.database_url, storage_root=tmp_path)
     assert refused.code == "cancelled"
     assert release_claim(engine, first, refused.code) == "cancelled"
     ended = _job(client, first.job_id)
@@ -79,28 +77,36 @@ def test_claims_follow_the_capability_and_the_slots_and_a_cancel_ends_a_running_
 
 def test_a_transient_failure_retries_to_the_third_attempt_and_any_other_fails_at_once(responses):
     client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=2)
+    _queued_jobs(client, engine, catalogue, runs=3)
     retried, failed = claim_response(engine), claim_response(engine)
     assert release_claim(engine, failed, "internal_error") == "failed"
+    catalogue_changed = claim_response(engine)
+    assert release_claim(engine, catalogue_changed, "catalogue_changed") == "failed"
     states = [release_claim(engine, retried, "worker_stopped")]
-    for code in ("busy_contention", "catalogue_changed"):
+    for _ in range(2):
         claim = claim_response(engine)
         assert claim.job_id == retried.job_id
-        states.append(release_claim(engine, claim, code))
+        states.append(release_claim(engine, claim, "busy_contention"))
     assert states == ["queued", "queued", "failed"]
     assert claim_response(engine) is None
     exhausted = _job(client, retried.job_id)
     assert (exhausted["state"], exhausted["attempt_count"], exhausted["failure_code"]) == (
-        "failed", 3, "catalogue_changed"
+        "failed",
+        3,
+        "busy_contention",
     )
-    once = _job(client, failed.job_id)
-    assert (once["state"], once["attempt_count"], once["failure_code"]) == (
-        "failed", 1, "internal_error"
-    )
+    for job_id, code in (
+        (failed.job_id, "internal_error"),
+        (catalogue_changed.job_id, "catalogue_changed"),
+    ):
+        once = _job(client, job_id)
+        assert (once["state"], once["attempt_count"], once["failure_code"]) == ("failed", 1, code)
     assert settled_moves(engine, retried.job_id) == [
-        ("queued", "worker_stopped"), ("queued", "busy_contention"),
-        ("failed", "catalogue_changed"),
+        ("queued", "worker_stopped"),
+        ("queued", "busy_contention"),
+        ("failed", "busy_contention"),
     ]
+    assert settled_moves(engine, catalogue_changed.job_id) == [("failed", "catalogue_changed")]
 
 
 def test_a_response_job_runs_three_immediate_attempts_on_a_two_minute_lease(
@@ -112,16 +118,16 @@ def test_a_response_job_runs_three_immediate_attempts_on_a_two_minute_lease(
     windows, states = [], []
     while (claim := claim_response(engine, kind)) is not None:
         _, job = response_job(engine)
-        windows.append((
-            job.lease_expires_at - claim.claimed_at,
-            claim.sql_deadline_at - claim.claimed_at,
-            claim.wall_deadline_at - claim.claimed_at,
-        ))
+        windows.append(
+            (
+                job.lease_expires_at - claim.claimed_at,
+                claim.sql_deadline_at - claim.claimed_at,
+                claim.wall_deadline_at - claim.claimed_at,
+            )
+        )
         states.append(release_claim(engine, claim, "lease_expired"))
     assert states == ["queued", "queued", "failed"]
-    assert windows == [
-        (timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))
-    ] * 3
+    assert windows == [(timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))] * 3
     assert kind.policy.heartbeat_seconds == 20
 
 
@@ -230,9 +236,7 @@ def test_a_heartbeat_cannot_renew_a_lease_that_lapses_while_it_waits_for_the_job
 
     def blocked():
         with Session(engine) as observer:
-            return observer.scalar(
-                text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), identity
-            )
+            return observer.scalar(text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), identity)
 
     with Session(engine) as blocker:
         blocker.execute(select(Job.id).where(Job.id == claim.job_id).with_for_update()).one()

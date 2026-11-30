@@ -2,7 +2,8 @@
 
 import pytest
 
-from tests.upload_fixtures import _staged, previewing as previewing
+from tests.upload_fixtures import _staged
+from tests.upload_fixtures import previewing as previewing
 from tests.workbook_fixtures import Sheet, chart_tab, workbook
 
 pytestmark = pytest.mark.integration

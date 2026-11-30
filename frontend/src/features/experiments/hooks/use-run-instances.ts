@@ -2,14 +2,14 @@
 
 import { useQuery } from '@tanstack/react-query';
 import {
-  responseInputAPI,
-  type InputRunParams,
   type InputInstanceParams,
+  type InputRunParams,
+  responseInputAPI,
 } from '@/lib/api/endpoints/response-input-discovery';
 import { retryUnlessRefused } from '@/lib/query-client';
+import { acquisitionDetailLabel } from '@/lib/series-identity';
 import type { ResponseInputRun } from '@/lib/validation/response-input-discovery.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { acquisitionDetailLabel } from '@/lib/series-identity';
 
 export type BindingKind = 'acquisition' | 'event' | 'phase';
 function phaseBound(hours: number | null, timestamp: string | null, eventId: string | null) {

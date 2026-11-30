@@ -12,8 +12,15 @@ import {
   SEGMENTED_CLASS,
   SEGMENTED_ITEM_CLASS,
 } from '@/features/runs/components/data-tab-controls';
-import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { buildRunMetricPanels, runPanelGroups } from '@/features/runs/lib/run-panel-data';
+import type {
+  RunAssayResult,
+  RunDataResponse,
+  RunDataVariable,
+  RunEventSummary,
+} from '@/lib/api/endpoints/runs';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
+import { countLabel } from '@/lib/count-label';
 import {
   assayPlotKey,
   seriesCanUseRunAnnotations,
@@ -21,13 +28,7 @@ import {
 } from '@/lib/series-identity';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type {
-  RunDataResponse,
-  RunDataVariable,
-  RunEventSummary,
-} from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
-import { countLabel } from '@/lib/count-label';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 
 const RunTimeSeriesChart = dynamic(
   () =>
@@ -38,7 +39,7 @@ const RunTimeSeriesChart = dynamic(
 interface RunOverlayChartProps {
   data: RunDataResponse;
   variables: readonly RunDataVariable[];
-  assayResults: AssayResultRead[];
+  assayResults: RunAssayResult[];
   samples: SampleRead[];
   events?: readonly RunEventSummary[];
   slotColor: (slot: number) => string;
@@ -143,8 +144,7 @@ export function RunOverlayChart({
         const axisScales = new Map<AxisId, YAxisScale>(
           axisInfo.map((axis) => [axis.id, axis.log ? 'log' : 'linear'])
         );
-        const groupOverlay =
-          groupAssays.length > 0 ? { results: groupAssays, samples } : undefined;
+        const groupOverlay = groupAssays.length > 0 ? { results: groupAssays, samples } : undefined;
         const logSummaries = runTimeSeriesLogOmissions(
           plottedData,
           layout,

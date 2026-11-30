@@ -1,7 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -11,25 +13,42 @@ import { APIError } from '@/lib/api/errors';
 import { ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
 import { createReceipt, ids, kindsRead, previewRead } from './artifact-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: {
-    preview: vi.fn(),
-    create: vi.fn(),
-    kinds: vi.fn(),
-    list: vi.fn(),
-    request: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: {
+        preview: vi.fn(),
+        create: vi.fn(),
+        kinds: vi.fn(),
+        list: vi.fn(),
+        request: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
-vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
-  responseInputAPI: { metrics: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/response-input-discovery',
+  () =>
+    ({
+      responseInputAPI: { metrics: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
@@ -52,13 +71,17 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(artifactsAPI.kinds).mockResolvedValue(kindsRead());
   vi.mocked(runsAPI.list).mockResolvedValue({
-    runs: [{ id: ids.run, name: RUN_NAME }],
+    limit: 50,
+    offset: 0,
+    runs: [runListItemFixture({ id: ids.run, name: RUN_NAME })],
     total: 1,
-  } as never);
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue({
-    run_id: ids.run,
-    acquisitions: [],
-  } as never);
+  });
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+    runAcquisitionPageFixture({
+      run_id: ids.run,
+      acquisitions: [],
+    })
+  );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
   vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [] } as never);
 });

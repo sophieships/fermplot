@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { UuidSchema } from './common.schema';
 import {
-  SampleRoleSchema,
   DesignRoleSchema,
   ReplicateKindSchema,
+  SampleRoleSchema,
 } from './experiment-design.schema';
 
 const OptionalLabelSchema = z.string().trim().max(120).nullable().optional();

@@ -22,15 +22,15 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
+from app.core.digests import ASCII_COMPACT_STR, canonical_digest, signed_lock_key
 from app.core.env import env_int
+from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.kernel.database_waits import is_bounded_wait_error
 from app.kernel.refusals import Refusal, RefusalKind
-from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
 from app.services.audit_context import AuditContext
-from app.core.digests import ASCII_COMPACT_STR, canonical_digest, signed_lock_key
 
 UNGATED_OPERATIONS = frozenset(
     {
@@ -117,16 +117,23 @@ class PreconditionFailedError(Refusal):
 def command_lock_timeout_ms() -> int:
     """Return the per-command ``lock_timeout`` from ``COMMAND_LOCK_TIMEOUT_MS``."""
     return env_int(
-        "COMMAND_LOCK_TIMEOUT_MS", default=DEFAULT_LOCK_TIMEOUT_MS, minimum=0, blank="default",
-        invalid="must be an integer number of milliseconds", below_minimum="must be positive",
+        "COMMAND_LOCK_TIMEOUT_MS",
+        default=DEFAULT_LOCK_TIMEOUT_MS,
+        minimum=0,
+        blank="default",
+        invalid="must be an integer number of milliseconds",
+        below_minimum="must be positive",
     )
 
 
 def command_statement_timeout_ms() -> int:
     """Return the total command budget from ``COMMAND_STATEMENT_TIMEOUT_MS``."""
     return env_int(
-        "COMMAND_STATEMENT_TIMEOUT_MS", default=DEFAULT_STATEMENT_TIMEOUT_MS,
-        minimum=0, blank="default", invalid="must be an integer number of milliseconds",
+        "COMMAND_STATEMENT_TIMEOUT_MS",
+        default=DEFAULT_STATEMENT_TIMEOUT_MS,
+        minimum=0,
+        blank="default",
+        invalid="must be an integer number of milliseconds",
         below_minimum="must be positive",
     )
 
@@ -182,7 +189,7 @@ class CommandRequest:
     """Identity and canonical content of one command as the client sent it."""
 
     operation: str
-    idempotency_key: str
+    idempotency_key: str | None
     path: Mapping[str, Any]
     body: Mapping[str, Any]
     precondition: str | None = None
@@ -270,6 +277,8 @@ def _committed_receipt(
         IdempotencyKeyMismatchError: The key was committed for a different request.
         HTTPException: The credential that committed it no longer covers a replay.
     """
+    if request.idempotency_key is None:
+        return None
     existing = (
         db.query(CommandReceipt)
         .filter(
@@ -439,6 +448,8 @@ def _execute_command(
     Each keeps every other gate, including live authority, visibility, receipt replay,
     precondition and the final credential check.
 
+    A request sent without a key runs under one the runner mints.
+
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
         CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
@@ -446,6 +457,8 @@ def _execute_command(
     """
     if capability is None and request.operation not in UNGATED_OPERATIONS:
         raise ValueError(f"{request.operation} must name its capability gate")
+    if request.idempotency_key is None:
+        request = replace(request, idempotency_key=str(uuid4()))
     workspace = active_workspace(actor)
     with command_budget(db, request.operation) as deadline:
         db.execute(
