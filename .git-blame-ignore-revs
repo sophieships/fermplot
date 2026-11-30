@@ -6,3 +6,7 @@
 # ruff import sorting and ruff format over backend/ (#1002)
 # reformat: cd backend && uvx -q ruff@0.16.5 check -q --select I --fix --exclude 'alembic/versions/*.py' app tests scripts alembic && uvx -q ruff@0.16.5 format -q --exclude 'alembic/versions/*.py' app tests scripts alembic
 43d1fc6994b539bf9256d6d740bf2b9a49153a4b
+
+# Biome format and import sorting over frontend/
+# reformat: cd frontend && npx -y -q @biomejs/biome@2.6.8 check --write --linter-enabled=false .
+49f56517b9bc106257b5cd5ced3abaeb3bd12080

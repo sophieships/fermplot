@@ -182,7 +182,6 @@ export function MetricPanelGrid({
 
   return (
     <div className="@container">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: pointer tracking positions a decorative hover card; every chart remains keyboard-readable by name. */}
       <div
         className="relative"
         onMouseMove={trackPointer}
