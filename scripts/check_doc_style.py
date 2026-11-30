@@ -23,6 +23,7 @@ CHECKED = (
     "docs/architecture.md",
     "docs/contracts/measurement-rw.md",
     "docs/contracts/run-data.md",
+    "docs/contracts/scientific-response-jobs.md",
     "frontend/README.md",
 )
 
