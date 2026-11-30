@@ -17,8 +17,7 @@ export function SessionBoundary({ children }: { children: React.ReactNode }): Re
   // Read through a ref so only entering a page redirects: the identity load and sign-out each
   // send the browser to sign-in themselves, and sign-out's target carries no `next`.
   const signedOutRef = useRef(false);
-  signedOutRef.current =
-    sessionAuthEnabled() && !isLoading && principal === null && error === null;
+  signedOutRef.current = sessionAuthEnabled() && !isLoading && principal === null && error === null;
 
   useEffect(() => {
     if (signedOutRef.current && !isAuthRoute(pathname)) {
