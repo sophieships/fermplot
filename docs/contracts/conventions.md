@@ -38,7 +38,9 @@ needs from it:
 - `OffsetPage` carries `total`, `limit` and `offset`, and every offset list response
   extends it. A response that lists its rows before the window sets `paging_after` to the
   field the window follows, so the JSON key order is fixed by the response. A response
-  whose bounds are narrower (`ge=1`, a maximum `limit`) redeclares only those fields.
+  whose bounds are narrower (`ge=1`, a maximum `limit`) redeclares only those fields. A
+  frozen response extends `OffsetPaging` instead, which fixes the same key order but
+  declares no fields, and declares all three itself.
 
 ## Service refusals (2026-09-11)
 

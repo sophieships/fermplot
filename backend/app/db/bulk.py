@@ -1,8 +1,10 @@
 """Bounded bulk-insert helpers for generated and ingested data."""
 
 from collections import defaultdict
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
+import psycopg
+from psycopg import sql
 from psycopg.types.json import Jsonb
 from sqlalchemy import inspect
 from sqlalchemy.dialects.postgresql import JSONB
@@ -39,12 +41,15 @@ def insert_models_in_batches(db: Session, rows: list[ModelT]) -> None:
                 values[column.name] = value
         grouped[tuple(values)].append(values)
 
-    # The session's own DBAPI connection, so the COPY joins the open transaction.
-    connection = db.connection().connection.dbapi_connection
-    quoted_table = f'"{table.schema}"."{table.name}"' if table.schema else f'"{table.name}"'
+    # The session's own DBAPI connection, so the COPY joins the open transaction. psycopg 3
+    # is the only installed driver, and a connection checked out by the session is never None.
+    connection = cast(psycopg.Connection, db.connection().connection.dbapi_connection)
+    quoted_table = (
+        sql.Identifier(table.schema, table.name) if table.schema else sql.Identifier(table.name)
+    )
     for names, mappings in grouped.items():
-        column_list = ", ".join(f'"{name}"' for name in names)
-        statement = f"COPY {quoted_table} ({column_list}) FROM STDIN"
+        column_list = sql.SQL(", ").join(sql.Identifier(name) for name in names)
+        statement = sql.SQL("COPY {} ({}) FROM STDIN").format(quoted_table, column_list)
         with connection.cursor() as cursor, cursor.copy(statement) as copy:
             for offset in range(0, len(mappings), INSERT_BATCH_SIZE):
                 for mapping in mappings[offset : offset + INSERT_BATCH_SIZE]:
