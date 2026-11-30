@@ -24,8 +24,10 @@ needs fixing.
   the selected contract-conformance pins, scientific regression tests and analysis scoring
   tests, and the test files the diff adds or edits. Every test file the diff adds or edits
   runs outside the caps; a conftest or helper module is not a test file. A
-  backend dependency file adds the backend dependency audit. Only a `SENSITIVE` prefix
-  in `scripts/ci_changed.py` (migrations and the gate definition) runs the full lanes.
+  backend dependency file adds the backend dependency audit. Migration diffs
+  (`SENSITIVE` in `scripts/ci_changed.py`) run their full lanes on the pull request.
+  Gate-definition diffs (`GATE_DEFINITION`) run the bounded gate plus the gate's own
+  test files outside the cap. The merge train runs every lane for those diffs.
   Main keeps one active run and the newest pending snapshot; every main run runs every
   lane. `make publish-images` requires a green CI run on main for the exact commit, or
   the merge train's status on it.
@@ -56,11 +58,17 @@ needs fixing.
   the ready PR. `gh pr ready --undo` then `gh pr ready` starts one. The train removes the label and
   comments with the reason when the pull request conflicts with main or fails the full
   run alone; fix it, push, and add the label again. Leave the label off while the PR's
-  review is unfinished, its parent PR is unmerged or a decision of Sophie's is open, and
-  remove it before pushing a change that needs another review. `queue-priority` in place
-  of `queue` puts a pull request at the front of the train; a suspect still rides first.
-  `gh pr merge --auto --merge` skips the train: main runs every lane after the merge.
-  Use it only for a pull request that repairs the train or CI.
+  review is unfinished or a decision of Sophie's is open, and remove it before pushing a
+  change that needs another review. A pull request that builds on an open one uses the
+  parent's branch as its base and may carry `queue` from the start: CI measures its own
+  diff from that base, and the train leaves it waiting ("its base is ...") until its base
+  is main. When the parent merges, GitHub retargets it to main once the parent's branch
+  is deleted; if it still shows the parent's branch, run `gh pr edit <n> --base main`.
+  `queue-priority` in place of `queue` puts a pull request at the front of the train; a
+  suspect still rides first. A pull request that repairs the train or CI rides with
+  `queue` and `queue-priority`. Merge one outside the train only when the train cannot
+  start a run; main then runs every lane after the merge. Repository auto-merge is off,
+  so `gh pr merge --auto` fails.
   Resolve overlapping edits against current main and rerun affected tests; keep
   independent work moving. When only CI or the train is running, end the turn; a
   comment from the train or a red `CI success` is yours to fix.

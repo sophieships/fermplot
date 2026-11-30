@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 export interface RunHighlight {
   /** The run every chart singles out: the hovered one, else the focused one, else the pinned one. */
@@ -22,20 +22,20 @@ export function useRunHighlight(selectedRunIds: readonly string[]): RunHighlight
   const [focused, setFocused] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
 
-  useEffect(() => {
-    const drop = (current: string | null) =>
-      current !== null && !selectedRunIds.includes(current) ? null : current;
-    setHovered(drop);
-    setFocused(drop);
-    setPinned(drop);
-  }, [selectedRunIds]);
-
   const togglePin = useCallback((runId: string) => {
     setPinned((current) => (current === runId ? null : runId));
   }, []);
 
   const member = (runId: string | null) =>
     runId !== null && selectedRunIds.includes(runId) ? runId : null;
+  const selectionKey = selectedRunIds.join(',');
+  const [previousSelectionKey, setPreviousSelectionKey] = useState(selectionKey);
+  if (previousSelectionKey !== selectionKey) {
+    setPreviousSelectionKey(selectionKey);
+    setHovered(member(hovered));
+    setFocused(member(focused));
+    setPinned(member(pinned));
+  }
   const pinnedRunId = member(pinned);
 
   return {

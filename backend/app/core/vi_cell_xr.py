@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import ClassVar, Literal
 
-from app.core.assay_rows import AssayRead
+from app.core.assay_rows import AssayRead, ReaderKey
 from app.core.report_lines import (
     REPORT_FORMAT_UNKNOWN,
     REPORT_LINE_INVALID,
@@ -19,6 +19,7 @@ from app.core.report_lines import (
     checked_number,
     line_refusal,
     read_report,
+    report_keys,
     time_refusal,
 )
 from app.core.source_interpretation import SourceInterpretation
@@ -219,6 +220,15 @@ class ViCellXrReader:
                 or a ``RunDate`` has no zone to place it in.
         """
         return read_report(data, interpretation, cls.options, censored=cls.censored)
+
+    @classmethod
+    def keys(cls, data: bytes) -> list[ReaderKey]:
+        """Return each result line the report holds, with the unit its key states.
+
+        Raises:
+            LayoutRefusal: The file is not a report this reader supports.
+        """
+        return report_keys(data, cls.options.spec)
 
 
 class ViCellXrV1Reader(ViCellXrReader):

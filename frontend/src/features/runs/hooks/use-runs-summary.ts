@@ -20,6 +20,7 @@ export interface RunsSummary {
   error?: string;
 }
 
+const EMPTY_SUMMARY: RunSummaryResponse = { sparkline_metric: null, columns: [], runs: [] };
 const NO_ENTRIES: ReadonlyMap<string, RunSummaryEntry> = new Map();
 
 export function useRunsSummary(
@@ -41,13 +42,11 @@ export function useRunsSummary(
     .map((column) => metricColumnParam(column.code, column.aggregation))
     .join(',');
   const requestKey = `${idKey}|${columnKey}`;
+  if (!idKey && state) setState(undefined);
 
   useEffect(() => {
     controllerRef.current?.abort();
-    if (!idKey) {
-      setState({ key: requestKey, response: { sparkline_metric: null, columns: [], runs: [] } });
-      return;
-    }
+    if (!idKey) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     runsAPI
@@ -72,12 +71,17 @@ export function useRunsSummary(
   }, [columnKey, idKey, requestKey]);
 
   const current = state?.key === requestKey ? state : undefined;
-  const response = current?.response;
+  const response = idKey ? current?.response : EMPTY_SUMMARY;
 
   const byRun = useMemo(() => {
     if (!response) return NO_ENTRIES;
     return new Map(response.runs.map((entry) => [entry.run_id, entry]));
   }, [response]);
 
-  return { response, byRun, loading: current === undefined, error: current?.error };
+  return {
+    response,
+    byRun,
+    loading: Boolean(idKey) && current === undefined,
+    error: current?.error,
+  };
 }

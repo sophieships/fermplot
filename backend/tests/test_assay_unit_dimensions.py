@@ -356,7 +356,11 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
     assert science["assay_result_total"] == len(science["assay_results"]) == 2
     assert science["assay_projection_count"] == 1
     assert science["assay_quality_exclusions"][0]["count"] == 1
-    assert science["assay_eligibility_exclusions"][0]["count"] == 1
+    assert science["eligibility_exclusions"] == []
+    assert [
+        (row["acquisition_id"], row["ineligibility_reason"], row["count"])
+        for row in science["assay_eligibility_exclusions"]
+    ] == [(None, "acquisition_unresolved", 1)]
     assert {row["descriptor"]["unit_symbol"] for row in science["assay_results"]} == {"g/L"}
     assert len({row["acquisition_id"] for row in science["assay_results"]}) == 2
     exported = client.get(f"/api/runs/{run_id}/export?include=timeseries,assays", headers=headers)

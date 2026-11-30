@@ -107,6 +107,18 @@ def test_a_long_clean_series_gets_its_window_within_the_search_budget():
 
 
 @pytest.mark.parametrize(
+    ("budget", "expected"),
+    [(4, (True, None, None)), (5, (False, 0.0, 4.0))],
+)
+def test_two_pruning_bounds_and_one_window_fit_use_five_checks(monkeypatch, budget, expected):
+    monkeypatch.setattr("app.services.growth_window.WINDOW_CHECK_BUDGET", budget)
+
+    window = growth_window([0, 1, 2, 3, 4], [1, 2, 4, 8, 16])
+
+    assert (window.budget_exceeded, window.start_hours, window.end_hours) == expected
+
+
+@pytest.mark.parametrize(
     "log_biomass",
     [
         np.random.default_rng(2402).normal(0.0, 0.5, 20_000),
