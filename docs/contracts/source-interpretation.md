@@ -367,13 +367,13 @@ A column header's parenthetical unit text is interpreted by one service, not by
 the parser: `docs/contracts/metric-identity.md`, "Unit resolution delivery
 amendment (2026-09-04)". A symbol that matches no unit and no alias is an
 `explicit_unresolved` column, and a symbol that resolves to a unit on another
-dimension than the metric's canonical unit is an `incompatible` one. The rows of
-both are staged and normalized with the reported symbol intact, are never curated,
-and are reported as the `unit_unresolved` warning defined in
-`docs/contracts/run-data.md`, each with its reason. Unlike the duplicate-timestamp
-rejections above this is not a parse-time refusal of the file: the reading is real
-and only its unit is wrong, so the file is ingested and the column waits for a
-technician to name the unit through the metric-mapping API.
+dimension than the metric's canonical unit is an `incompatible` one. Ingestion stages
+and normalizes both kinds of column without converting their values. The normalized
+metadata stores the reported token for an unresolved unit and the resolved source
+unit's symbol for an incompatible unit. The [`unit_unresolved` warning](run-data.md#warnings)
+reports the token from the header and the reason in both cases. Ingestion leaves
+these readings out of curated data until a technician names the unit through the
+metric-mapping API.
 
 ## Acquisition identity
 
