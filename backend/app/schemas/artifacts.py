@@ -8,12 +8,12 @@ from pydantic import Field, model_validator
 
 from app.core.artifact_vocabulary import (
     ArtifactEdgeKindName,
+    ArtifactKindName,
     ArtifactManifestKindName,
     ArtifactState,
     AttributionCredentialKind,
     AttributionPrincipalType,
 )
-from app.core.artifact_vocabulary import ArtifactKindName as ArtifactKindName
 from app.core.job_status import JobStateName
 from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates

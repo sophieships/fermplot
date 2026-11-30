@@ -1,6 +1,7 @@
 """Workspace study authoring with retained receipts and immutable change evidence."""
 
 import json
+from collections.abc import Mapping
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -28,6 +29,7 @@ from app.services.command_receipts import (
     CommandBusyError,
     CommandContext,
     CommandResult,
+    ExperimentResultReference,
     PreconditionFailedError,
     PreconditionRequiredError,
     advisory_lock_key,
@@ -52,7 +54,7 @@ def visible_experiment(
 
 
 def check_references(
-    db: Session, workspace_id: UUID, fields: dict[str, Any], *, assigning: bool = False
+    db: Session, workspace_id: UUID, fields: Mapping[str, object], *, assigning: bool = False
 ) -> None:
     """Hide unknown references and require active human ownership on assignment."""
     if fields.get("predecessor_id") is not None:
@@ -155,15 +157,19 @@ def record_experiment_change(
     db.flush()
 
 
-def experiment_command_result(experiment: Experiment) -> CommandResult:
+def experiment_command_result(experiment: Experiment, *, status_code: int = 200) -> CommandResult:
     """Return the successful command result carrying the experiment's current revisions."""
+    reference = ExperimentResultReference(
+        experiment.id, experiment.record_revision, experiment.context_revision
+    )
     return CommandResult(
-        200,
+        status_code,
         "experiment",
-        experiment.id,
-        experiment.record_revision,
-        experiment.context_revision,
-        experiment.id,
+        reference.experiment_id,
+        reference.record_revision,
+        reference.context_revision,
+        reference.experiment_id,
+        experiments=(reference,),
     )
 
 
@@ -228,7 +234,7 @@ def create_experiment(db: Session, context: CommandContext) -> CommandResult:
     db.add(experiment)
     db.flush()
     record_experiment_change(db, context, experiment, None, fields)
-    return CommandResult(201, "experiment", experiment.id, 1, 1, experiment.id)
+    return experiment_command_result(experiment, status_code=201)
 
 
 def update_experiment(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:

@@ -442,7 +442,7 @@ def synchronize_derived_run_origin(
     )
     if previous is None or advanced:
         run.origin_ts_utc = candidate
-        run.origin_kind = RunOriginKind.DERIVED
+        run.origin_kind = RunOriginKind.DERIVED.value
 
     origin = _as_utc(run.origin_ts_utc)
     if origin is None:
@@ -480,7 +480,7 @@ def declare_run_origin(
     session.execute(select(Run.id).where(Run.id == run.id).with_for_update()).scalar_one()
     changed = _as_utc(run.origin_ts_utc) != origin or run.origin_kind != RunOriginKind.DECLARED
     run.origin_ts_utc = origin
-    run.origin_kind = RunOriginKind.DECLARED
+    run.origin_kind = RunOriginKind.DECLARED.value
     rows_rebased = rebase_timestamp_measurements(session, run, origin)
     rows_rebased += project_relative_frame_timestamps(session, run)
     refresh_run_temporal_boundaries(session, run)

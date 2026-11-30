@@ -4,7 +4,7 @@ import logging
 import math
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request, status
@@ -109,7 +109,7 @@ install_access_log_redaction()
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     """Warm slow first uses, and refuse an auth or mail configuration that would fail later.
 
     Raises:
@@ -189,12 +189,13 @@ def _declare_body_parse_refusal(document: dict) -> None:
 
 def _openapi() -> dict:
     """Declare the body-parse refusal any route with a body can answer beside FastAPI's own."""
-    if app.openapi_schema is None:
+    document = app.openapi_schema
+    if document is None:
         document = FastAPI.openapi(app)
         _declare_body_parse_refusal(document)
         declare_idempotency_keys(app.routes, document)
         declare_shared_refusals(app.routes, document)
-    return app.openapi_schema
+    return document
 
 
 app.openapi = _openapi
@@ -274,9 +275,9 @@ def _validation_error_handler(request: Request, exc: RequestValidationError) -> 
 
 
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
-app.add_exception_handler(RequestValidationError, _validation_error_handler)
-app.add_exception_handler(Refusal, refusal_handler)
+app.exception_handler(RateLimitExceeded)(_custom_rate_limit_handler)
+app.exception_handler(RequestValidationError)(_validation_error_handler)
+app.exception_handler(Refusal)(refusal_handler)
 # Innermost: it matches the route the router will pick and sees the response it returns.
 app.add_middleware(DelegatedPolicyMiddleware)
 if performance_timing_enabled():
@@ -287,38 +288,25 @@ app.add_middleware(TrustedOriginMiddleware)
 
 # The same list is the CSRF check's trusted set (app.core.origins).
 cors_origins = allowed_origins()
-env = os.getenv("ENV", "production")
+development = os.getenv("ENV", "production") == "development"
 
-if env == "development":
-    cors_config = {
-        "allow_origins": cors_origins,
-        "allow_credentials": True,
-        "allow_methods": ["*"],
-        "allow_headers": ["*"],
-    }
-else:
-    cors_config = {
-        "allow_origins": cors_origins,
-        "allow_credentials": True,
-        "allow_methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        "allow_headers": [
-            "Authorization",
-            "Content-Type",
-            "X-API-Key",
-            WORKSPACE_ID_HEADER,
-            "If-Match",
-            IDEMPOTENCY_KEY_HEADER,
-        ],
-    }
-
-cors_config["expose_headers"] = [
-    "ETag",
-    RECEIPT_ID_HEADER,
-    REPLAYED_HEADER,
-    "Location",
-    "Retry-After",
-]
-app.add_middleware(CORSMiddleware, **cors_config)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"] if development else ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"]
+    if development
+    else [
+        "Authorization",
+        "Content-Type",
+        "X-API-Key",
+        WORKSPACE_ID_HEADER,
+        "If-Match",
+        IDEMPOTENCY_KEY_HEADER,
+    ],
+    expose_headers=["ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"],
+)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(source_files.router, prefix="/api", tags=["upload"])

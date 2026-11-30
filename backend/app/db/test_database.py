@@ -314,24 +314,24 @@ def own_test_database(config: TestDatabaseConfig) -> Generator[psycopg.Connectio
     with connection:
         inherited_target, pid, started = json.loads(inherited) if inherited else (None, None, None)
         if inherited_target == target:
-            acquired = connection.execute(
+            ((acquired,),) = connection.execute(
                 "SELECT pg_try_advisory_lock_shared(1179669587, hashtext(%s))",
                 (database,),
-            ).fetchone()[0]
-            held = connection.execute(
+            ).fetchall()
+            ((held,),) = connection.execute(
                 "SELECT EXISTS (SELECT FROM pg_locks JOIN pg_stat_activity USING (pid)"
                 " WHERE locktype = 'advisory' AND backend_start = %s::timestamptz"
                 " AND pid = %s AND classid = 1179669587"
                 " AND objid = (hashtext(%s)::bigint & 4294967295) AND granted)",
                 (started, pid, database),
-            ).fetchone()[0]
+            ).fetchall()
             if not acquired or not held:
                 raise TestDatabaseSafetyError("Inherited database ownership has expired")
         else:
-            acquired = connection.execute(
+            ((acquired,),) = connection.execute(
                 "SELECT pg_try_advisory_lock(1179669587, hashtext(%s))",
                 (database,),
-            ).fetchone()[0]
+            ).fetchall()
             if not acquired:
                 raise TestDatabaseSafetyError(
                     f"Disposable database {config.target.database!r} already has an active run"
@@ -342,9 +342,9 @@ def own_test_database(config: TestDatabaseConfig) -> Generator[psycopg.Connectio
                 (database,),
             )
             connection.execute("SELECT pg_advisory_unlock(1179669587, hashtext(%s))", (database,))
-        started = connection.execute(
+        ((started,),) = connection.execute(
             "SELECT backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()"
-        ).fetchone()[0]
+        ).fetchall()
         os.environ[owner_key] = json.dumps(
             [target, connection.info.backend_pid, started.isoformat()]
         )

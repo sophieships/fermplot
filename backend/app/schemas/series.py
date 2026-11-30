@@ -12,6 +12,8 @@ from app.schemas.common import Closed, Digest, ResponseModel
 SERIES_REPRESENTATION = "acquisition-v1"
 SeriesRepresentation = Literal["acquisition-v1"]
 SeriesFrame = Literal["anchor_relative", "run_relative", "absolute"]
+TerminalGapReason = Literal["source_unavailable"]
+SeriesGapReason = Literal["cadence", "source_unavailable"]
 
 
 class AbsoluteOrigin(Closed):

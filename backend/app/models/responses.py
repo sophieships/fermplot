@@ -32,6 +32,7 @@ from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
 from app.core.response_objective import ResponseObjective
 from app.models.base import Base
 from app.models.core import vocabulary_check
+from app.schemas.scientific_specs import MethodName
 
 INITIATING_AUTHORITY_CHECK = (
     "(credential_kind = 'session' AND principal_type = 'user' AND session_id IS NOT NULL "
@@ -323,7 +324,7 @@ class ExperimentResponseSpecVersion(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     spec: Mapped[Any] = mapped_column(JSONB, nullable=False)
     spec_digest: Mapped[str] = mapped_column(String(64), nullable=False)
-    method: Mapped[str] = mapped_column(String(30), nullable=False)
+    method: Mapped[MethodName] = mapped_column(String(30), nullable=False)
     metric_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id", ondelete="RESTRICT"),

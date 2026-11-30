@@ -26,6 +26,7 @@ from app.core.parse_refusal_codes import (
 from app.core.record_producers import (
     OriginKind,
     ParseResult,
+    RawRecord,
     implements,
     stated_unit,
     unsupported_interpretation_result,
@@ -314,8 +315,8 @@ class CSVProcessor:
         time_groups = self._identify_time_groups(texts)
         relative_origin = self._declared_relative_origin(time_groups)
 
-        raw_records: list[dict[str, Any]] = []
-        timestamp_records: list[dict[str, Any]] = []
+        raw_records: list[RawRecord] = []
+        timestamp_records: list[tuple[RawRecord, datetime]] = []
         variable_summaries: dict[str, dict[str, Any]] = {}
         first_row_at_instant: dict[tuple[str, Any], int] = {}
 
@@ -363,7 +364,7 @@ class CSVProcessor:
                             value_column=column_name,
                         )
 
-                    record: dict[str, Any] = {
+                    record: RawRecord = {
                         "row_index": row_idx,
                         "column_name": column_name,
                         "column_position": var_col_idx,
@@ -376,6 +377,9 @@ class CSVProcessor:
                         "value_condition": ValueCondition.FINITE.value,
                         "unit_raw": unit,
                         "time_raw": time_text,
+                        "time_hours": 0.0,
+                        "ts_utc": None,
+                        "raw_metadata": None,
                     }
 
                     if isinstance(time_value, ParsedTimestamp):
@@ -396,7 +400,7 @@ class CSVProcessor:
                             "timestamp_timezone": time_value.timezone,
                             "source_offset": time_value.source_offset,
                         }
-                        timestamp_records.append(record)
+                        timestamp_records.append((record, time_value.utc))
                         continue
 
                     record["time_hours"] = time_value
@@ -404,19 +408,16 @@ class CSVProcessor:
                         record["ts_utc"] = project_instant(time_value, relative_origin)
                         record["time_source"] = "projected"
                         record["raw_metadata"] = {"time_source": "projected"}
-                    else:
-                        record["ts_utc"] = None
-                        record["raw_metadata"] = None
                     raw_records.append(record)
                     _update_time_range(summary, time_value)
 
         origin = elapsed_origin(
             self.origin_ts_utc,
-            (record["ts_utc"] for record in timestamp_records),
+            (instant for _, instant in timestamp_records),
             declared=self.origin_kind == "declared",
         )
-        for rec in timestamp_records:
-            rec["time_hours"] = 0.0 if origin is None else elapsed_hours(rec["ts_utc"], origin)
+        for rec, instant in timestamp_records:
+            rec["time_hours"] = 0.0 if origin is None else elapsed_hours(instant, origin)
             raw_records.append(rec)
             _update_time_range(variable_summaries[rec["column_name"]], rec["time_hours"])
 
@@ -427,7 +428,7 @@ class CSVProcessor:
             "variables": list(variable_summaries.values()),
             "origin_provenance": self._origin_provenance(time_groups),
             "origin_candidate_ts_utc": min(
-                (record["ts_utc"] for record in timestamp_records),
+                (instant for _, instant in timestamp_records),
                 default=None,
             ),
             "origin_ts_utc": origin,

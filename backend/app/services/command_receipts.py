@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -263,7 +263,7 @@ def receipt_experiment_references(
         .limit(1000)
         .all()
     )
-    if {row.experiment_id for row in references} != set(receipt.result_experiment_ids):
+    if receipt.result_experiment_ids != [row.experiment_id for row in references]:
         raise workspace_not_found()
     return references
 
@@ -304,7 +304,7 @@ def replay_command(
     minimum_role: str,
     capability: CapabilityName | None,
     request: CommandRequest,
-    check_visibility: Callable[[], None] = lambda: None,
+    check_visibility: Callable[[], object] = lambda: None,
 ) -> CommandOutcome | None:
     """Return an already-committed outcome for this scoped key, before any preparation.
 
@@ -350,7 +350,7 @@ def replay_retry(
     operation: str,
     idempotency_key: str,
     request: Callable[[], CommandRequest],
-    check_visibility: Callable[[], None] = lambda: None,
+    check_visibility: Callable[[], object] = lambda: None,
 ) -> CommandOutcome | None:
     """Return the committed outcome of a retry before a preparation its request depends on.
 
@@ -392,7 +392,7 @@ def replay_retry(
 
 
 @contextmanager
-def command_budget(db: Session, operation: str | None) -> Iterator[float]:
+def command_budget(db: Session, operation: str | None) -> Generator[float]:
     """Bound one command transaction by the command budget and yield its deadline.
 
     Every failure rolls the transaction back; a lock or statement timeout, a deadlock or
@@ -432,7 +432,7 @@ def _execute_command(
     capability: CapabilityName | None,
     request: CommandRequest,
     handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
+    check_visibility: Callable[[], object],
 ) -> CommandOutcome:
     """Run ``handler`` exactly once per scoped key and commit it with its receipt.
 
@@ -514,13 +514,6 @@ def _execute_command(
             ),
         )
         db.add(receipt)
-        references = result.experiments
-        if result.result_kind == "experiment":
-            references = (
-                ExperimentResultReference(
-                    result.experiment_id, result.record_revision, result.context_revision
-                ),
-            )
         db.add_all(
             CommandReceiptExperiment(
                 receipt_id=receipt.id,
@@ -529,7 +522,7 @@ def _execute_command(
                 record_revision=row.record_revision,
                 context_revision=row.context_revision,
             )
-            for row in references
+            for row in result.experiments
         )
         db.flush()
         assert_command_credential_current(db, actor)

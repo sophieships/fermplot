@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from uuid import UUID
 
@@ -83,7 +83,7 @@ _EXPLAINED = (UnknownRoleError, LastPlatformAdminError)
 
 
 @contextmanager
-def user_admin_errors() -> Iterator[None]:
+def user_admin_errors() -> Generator[None]:
     """Translate a users write's domain refusals after the command rolled back."""
     try:
         yield

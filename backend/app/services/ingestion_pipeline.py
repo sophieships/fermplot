@@ -471,7 +471,7 @@ class IngestionPipeline:
             job.status = "failed"
             job.error_message = message
             job.error_detail = detail
-            demote_empty_ingestion_artifacts(self._db, job, message, ctx)
+            demote_empty_ingestion_artifacts(self._db, job, message, ctx, error_code=detail["code"])
         self._db.flush()
         log_event(
             self._db,

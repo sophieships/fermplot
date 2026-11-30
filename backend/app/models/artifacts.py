@@ -223,7 +223,7 @@ class Artifact(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    kind: Mapped[ArtifactKindName] = mapped_column(String(24), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     state: Mapped[ArtifactState] = mapped_column(
         String(10), nullable=False, server_default=text("'active'")

@@ -1,6 +1,6 @@
 """Shared private-response policies, bounded batch validation and command transport."""
 
-from collections.abc import Awaitable, Callable, Iterable, Iterator
+from collections.abc import Callable, Coroutine, Generator, Iterable
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any
@@ -56,7 +56,7 @@ from app.services.command_receipts import (
 )
 from app.services.platform_commands import execute_platform_command, lock_catalog
 
-RouteHandler = Callable[[Request], Awaitable[Response]]
+RouteHandler = Callable[[Request], Coroutine[object, None, Response]]
 
 
 @dataclass(frozen=True)
@@ -94,7 +94,7 @@ def _route_class(wrap: Callable[[RouteHandler], RouteHandler]) -> type[APIRoute]
 
 
 @contextmanager
-def private_refusals() -> Iterator[None]:
+def private_refusals() -> Generator[None]:
     """Keep every refusal raised inside the block out of shared caches."""
     try:
         yield
@@ -198,7 +198,7 @@ def run_scoped_command(
     command: CommandRequest,
     *,
     handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
+    check_visibility: Callable[[], object],
     minimum_role: str,
     capability: CapabilityName | None,
 ) -> CommandOutcome:
@@ -228,7 +228,7 @@ def run_prepared_command[Prepared](
     *,
     prepare: Callable[[], Prepared],
     handler: Callable[[CommandContext, Prepared], CommandResult],
-    check_visibility: Callable[[], None],
+    check_visibility: Callable[[], object],
     minimum_role: str,
     capability: CapabilityName | None,
 ) -> CommandOutcome:
@@ -287,6 +287,10 @@ def run_command(
     name, raw_id = target
     scoped_id = parse_id_or_not_found(raw_id)
     workspace_id = active_workspace(actor).id
+
+    def check_visibility() -> None:
+        visible(db, workspace_id, scoped_id)
+
     outcome = run_scoped_command(
         request,
         db,
@@ -298,7 +302,7 @@ def run_command(
             body=body or {},
         ),
         handler=lambda context: handler(context, scoped_id),
-        check_visibility=lambda: visible(db, workspace_id, scoped_id),
+        check_visibility=check_visibility,
         minimum_role=minimum_role,
         capability=None,
     )
@@ -307,10 +311,12 @@ def run_command(
     return command_receipt(
         receipt,
         RunCommandReceiptRead,
-        result=RunCommandResultRead(
-            kind=receipt.result_kind,
-            id=receipt.result_id,
-            data_revision=receipt.result_record_revision,
+        result=RunCommandResultRead.model_validate(
+            {
+                "kind": receipt.result_kind,
+                "id": receipt.result_id,
+                "data_revision": receipt.result_record_revision,
+            }
         ),
     )
 
@@ -364,22 +370,21 @@ def versioned_command_response[ReceiptT: CommandReceiptRead, ResultT: BaseModel]
 ) -> ReceiptT:
     """Return a versioned reference receipt with its retained result ETag and replay marker."""
     receipt = outcome.receipt
+    result_id = receipt.result_id
+    revision = receipt.result_record_revision
+    if result_id is None or revision is None:
+        raise ValueError(f"Receipt {receipt.id} has no versioned result")
+    result = result_model.model_validate(
+        {"kind": receipt.result_kind, "id": result_id, "record_revision": str(revision)}
+    )
     apply_receipt_headers(
         response,
         receipt,
         replayed=outcome.replayed,
-        etag=versioned_etag(receipt.result_kind, receipt.result_id, receipt.result_record_revision),
+        etag=versioned_etag(receipt.result_kind, result_id, revision),
         location=location,
     )
-    return command_receipt(
-        receipt,
-        model,
-        result=result_model(
-            kind=receipt.result_kind,
-            id=receipt.result_id,
-            record_revision=str(receipt.result_record_revision),
-        ),
-    )
+    return command_receipt(receipt, model, result=result)
 
 
 def _takes(dependant: Dependant, dependency: Callable[..., object]) -> bool:

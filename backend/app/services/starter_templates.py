@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 
+from app.core.artifact_vocabulary import ArtifactKindName
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.kernel.wire import NO_STORE
 from app.schemas.artifact_templates import (
@@ -19,7 +20,6 @@ from app.schemas.artifact_templates import (
     TemplateSlotRead,
     TemplateSlotType,
 )
-from app.schemas.artifacts import ArtifactKindName
 from app.schemas.boards import BoardMode
 
 NARRATIVE_KIND = "markdown:v1"
