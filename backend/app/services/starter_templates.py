@@ -13,7 +13,14 @@ from fastapi import HTTPException
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.kernel.wire import NO_STORE
-from app.schemas.artifact_templates import TemplateItemRead, TemplateRead, TemplateSlotRead
+from app.schemas.artifact_templates import (
+    TemplateItemRead,
+    TemplateRead,
+    TemplateSlotRead,
+    TemplateSlotType,
+)
+from app.schemas.artifacts import ArtifactKindName
+from app.schemas.boards import BoardMode
 
 NARRATIVE_KIND = "markdown:v1"
 
@@ -23,7 +30,7 @@ class TemplateSlot:
     """One typed value a template requires before any of its items can be prepared."""
 
     name: str
-    slot_type: str
+    slot_type: TemplateSlotType
     required: bool = True
     minimum: int | None = None
     maximum: int | None = None
@@ -38,7 +45,7 @@ class TemplateItem:
     """
 
     item_key: str
-    kind: str
+    kind: ArtifactKindName
     title: str
     spec: dict
     cites: tuple[str, ...] = ()
@@ -53,7 +60,7 @@ class StarterTemplate:
     version: int
     title: str
     description: str
-    mode: str
+    mode: BoardMode
     slots: tuple[TemplateSlot, ...]
     items: tuple[TemplateItem, ...]
 

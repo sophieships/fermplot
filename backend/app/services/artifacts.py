@@ -54,7 +54,9 @@ from app.schemas.artifacts import (
     ArtifactSpec,
     ArtifactVersionPage,
     ArtifactVersionRead,
+    DataState,
     DataStateReason,
+    RenderState,
 )
 from app.schemas.auth import Principal
 from app.services.artifact_kinds import PreparedArtifact, definition_scope, prepare_artifact
@@ -354,8 +356,10 @@ def cell_reasons(
     )
 
 
-def compare_input_vector(edges: Edges, current: InputVector) -> tuple[str, list[DataStateReason]]:
-    """Compare the frozen edges to the current vector and report the data state."""
+def compare_input_vector(
+    edges: Edges, current: InputVector
+) -> tuple[DataState, list[DataStateReason]]:
+    """Report data freshness by comparing frozen edges with current inputs."""
     reasons: set[DataStateReason] = set()
     unavailable = False
     for edge in edges:
@@ -415,7 +419,7 @@ def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
     return True
 
 
-def _render_state(materialization: ArtifactMaterialization) -> str:
+def _render_state(materialization: ArtifactMaterialization) -> RenderState:
     return "supported" if payload_is_supported(materialization) else "unsupported"
 
 
@@ -454,20 +458,22 @@ def _artifact_read(
     freshness_of: ArtifactFreshness | None,
     head_spec: dict | None,
 ) -> ArtifactRead:
-    return ArtifactRead(
-        id=artifact.id,
-        kind=artifact.kind,
-        title=artifact.title,
-        state=artifact.state,
-        record_revision=artifact.record_revision,
-        version_count=artifact.version_count,
-        head_version_id=artifact.head_version_id,
-        head_materialization_id=artifact.head_materialization_id,
-        creator=artifact_attribution(artifact),
-        created_at=artifact.created_at,
-        archived_at=artifact.archived_at,
-        freshness=freshness_of,
-        scope=None if head_spec is None else definition_scope(artifact.kind, head_spec),
+    return ArtifactRead.model_validate(
+        {
+            "id": artifact.id,
+            "kind": artifact.kind,
+            "title": artifact.title,
+            "state": artifact.state,
+            "record_revision": artifact.record_revision,
+            "version_count": artifact.version_count,
+            "head_version_id": artifact.head_version_id,
+            "head_materialization_id": artifact.head_materialization_id,
+            "creator": artifact_attribution(artifact),
+            "created_at": artifact.created_at,
+            "archived_at": artifact.archived_at,
+            "freshness": freshness_of,
+            "scope": None if head_spec is None else definition_scope(artifact.kind, head_spec),
+        }
     )
 
 
@@ -545,37 +551,41 @@ def page_freshness(
 
 
 def _version_read(version: ArtifactVersion) -> ArtifactVersionRead:
-    return ArtifactVersionRead(
-        id=version.id,
-        artifact_id=version.artifact_id,
-        kind=version.kind,
-        version_number=version.version_number,
-        title=version.title,
-        definition_hash=version.definition_hash,
-        spec=version.spec,
-        author=artifact_attribution(version),
-        created_at=version.created_at,
+    return ArtifactVersionRead.model_validate(
+        {
+            "id": version.id,
+            "artifact_id": version.artifact_id,
+            "kind": version.kind,
+            "version_number": version.version_number,
+            "title": version.title,
+            "definition_hash": version.definition_hash,
+            "spec": version.spec,
+            "author": artifact_attribution(version),
+            "created_at": version.created_at,
+        }
     )
 
 
 def _dependency_read(edge: ArtifactDependency) -> ArtifactDependencyRead:
-    return ArtifactDependencyRead(
-        edge_kind=edge.edge_kind,
-        run_id=edge.run_id,
-        acquisition_id=edge.acquisition_id,
-        data_source_id=edge.data_source_id,
-        source_sha256=edge.source_sha256,
-        experiment_id=edge.experiment_id,
-        response_id=edge.response_id,
-        spec_version_id=edge.spec_version_id,
-        analysis_run_id=edge.analysis_run_id,
-        analysis_result_id=edge.analysis_result_id,
-        scientific_input_manifest_id=edge.scientific_input_manifest_id,
-        materialization_id=edge.materialization_id,
-        data_revision=edge.data_revision,
-        context_revision=edge.context_revision,
-        catalogue_epoch=edge.catalogue_epoch,
-        digest=edge.digest,
+    return ArtifactDependencyRead.model_validate(
+        {
+            "edge_kind": edge.edge_kind,
+            "run_id": edge.run_id,
+            "acquisition_id": edge.acquisition_id,
+            "data_source_id": edge.data_source_id,
+            "source_sha256": edge.source_sha256,
+            "experiment_id": edge.experiment_id,
+            "response_id": edge.response_id,
+            "spec_version_id": edge.spec_version_id,
+            "analysis_run_id": edge.analysis_run_id,
+            "analysis_result_id": edge.analysis_result_id,
+            "scientific_input_manifest_id": edge.scientific_input_manifest_id,
+            "materialization_id": edge.materialization_id,
+            "data_revision": edge.data_revision,
+            "context_revision": edge.context_revision,
+            "catalogue_epoch": edge.catalogue_epoch,
+            "digest": edge.digest,
+        }
     )
 
 
@@ -598,19 +608,21 @@ def _materialization_read(
         renderer_build=row.renderer_build,
         captured_at=row.captured_at,
         created_at=row.created_at,
-        input_manifest=ArtifactManifestRead(
-            id=manifest.id,
-            manifest_kind=manifest.manifest_kind,
-            root_sha256=manifest.root_sha256,
-            selection=manifest.selection,
-            catalog_fingerprint=manifest.catalog_fingerprint,
-            catalogue_epoch=manifest.catalogue_epoch,
-            discovered_series_count=manifest.discovered_series_count,
-            original_point_count=manifest.original_point_count,
-            retained_point_count=manifest.retained_point_count,
-            reduction_algorithm=manifest.reduction_algorithm,
-            reduction_version=manifest.reduction_version,
-            dependencies=[_dependency_read(edge) for edge in edges],
+        input_manifest=ArtifactManifestRead.model_validate(
+            {
+                "id": manifest.id,
+                "manifest_kind": manifest.manifest_kind,
+                "root_sha256": manifest.root_sha256,
+                "selection": manifest.selection,
+                "catalog_fingerprint": manifest.catalog_fingerprint,
+                "catalogue_epoch": manifest.catalogue_epoch,
+                "discovered_series_count": manifest.discovered_series_count,
+                "original_point_count": manifest.original_point_count,
+                "retained_point_count": manifest.retained_point_count,
+                "reduction_algorithm": manifest.reduction_algorithm,
+                "reduction_version": manifest.reduction_version,
+                "dependencies": [_dependency_read(edge) for edge in edges],
+            }
         ),
         freshness=freshness(db, workspace_id, artifact, row),
     )
@@ -927,8 +939,8 @@ def _new_version(
 
 def insert_artifact(
     db: Session, context: CommandContext, spec: ArtifactSpec, prepared: PreparedArtifact
-) -> Artifact:
-    """Insert an artifact, its first definition and its first evidence, and audit it.
+) -> tuple[Artifact, UUID]:
+    """Insert and audit a new artifact, returning it and its first materialization ID.
 
     The heads are set on the artifact row itself: both pointers are deferrable, so the
     identity, its definition and its evidence are all published or none of them are. The
@@ -968,7 +980,7 @@ def insert_artifact(
             "payload_hash": materialization.payload_hash,
         },
     )
-    return artifact
+    return artifact, materialization.id
 
 
 def create_artifact(
@@ -976,7 +988,7 @@ def create_artifact(
 ) -> CommandResult:
     """Fence the prepared inputs, then publish one new artifact and its first evidence."""
     fence_input_vector(db, context.workspace_id, prepared)
-    artifact = insert_artifact(db, context, spec, prepared)
+    artifact, _ = insert_artifact(db, context, spec, prepared)
     return CommandResult(
         status_code=201,
         result_kind="artifact",

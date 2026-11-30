@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -235,14 +234,15 @@ def _prepare_timeseries(
     workspace_id = active_workspace(actor).id
     result = build_series_result(db, actor, spec.query)
     edges, sources = _series_edges(db, workspace_id, result)
-    labels = dict(
-        db.execute(
+    labels = {
+        run_id: name
+        for run_id, name in db.execute(
             select(Run.id, Run.name).where(
                 Run.id.in_({item.run_id for item in result.series}),
                 Run.workspace_id == workspace_id,
             )
-        ).all()
-    )
+        )
+    }
     payload = SeriesPayload(
         kind="timeseries:v1",
         sources=[SourceEvidence(**source) for source in sources],
@@ -331,7 +331,7 @@ def _deciding_responses(selection: PreparedSelection) -> set[UUID]:
     for control in (selection.value_filter, selection.sort):
         if control is not None and control.kind == "response":
             deciding.add(control.response_id)
-    return cast(set[UUID], deciding - {None})
+    return {response_id for response_id in deciding if response_id is not None}
 
 
 def _pinned_cells(
@@ -495,10 +495,10 @@ def _summary_for(
 
 @dataclass(frozen=True)
 class _KpiScope:
-    """The candidates, eligible entries and exclusions one declared KPI scope covers."""
+    """The candidates, contributors and exclusions one declared KPI scope covers."""
 
     candidate_count: int
-    entries: tuple[tuple[PreparedRun, PreparedCell], ...]
+    contributors: list[KpiContributor]
     exclusions: dict[str, int]
 
 
@@ -510,7 +510,7 @@ def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> _KpiSc
     denominators here is what keeps them describing the same runs the contributors,
     the edges and the reported statistic do.
     """
-    candidates, entries, excluded = 0, [], Counter()
+    candidates, contributors, excluded = 0, [], Counter()
     for row in study.rows:
         for cell in row.cells:
             if cell.response_id != response_id:
@@ -522,12 +522,27 @@ def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> _KpiSc
             if spec.sample_role is not None and role != spec.sample_role:
                 continue
             candidates += 1
+            scalar = cell.scalar
+            value = scalar.value if scalar is not None else None
             reason = summary_exclusion(row, cell)
-            if reason is None:
-                entries.append((row, cell))
-            else:
+            if reason is not None:
                 excluded[reason] += 1
-    return _KpiScope(candidates, tuple(entries), dict(sorted(excluded.items())))
+                continue
+            contributors.append(
+                KpiContributor.model_validate(
+                    {
+                        "run_id": row.id,
+                        "run_label": row.name,
+                        "sample_role": role,
+                        "block_label": block,
+                        "value": value,
+                        "analysis_run_id": cell.analysis_run_id,
+                        "analysis_result_id": cell.analysis_result_id,
+                        "input_manifest_id": cell.input_manifest_id,
+                    }
+                )
+            )
+    return _KpiScope(candidates, contributors, dict(sorted(excluded.items())))
 
 
 _RANGE_FIELDS = {
@@ -547,7 +562,7 @@ def _kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: _KpiScope) -> flo
     if spec.statistic == "candidate_count":
         return float(scope.candidate_count)
     if spec.statistic == "eligible_count":
-        return float(len(scope.entries))
+        return float(len(scope.contributors))
     block = next((item for item in summary.blocks if item.block_label == spec.block_label), None)
     if block is None:
         raise ArtifactPreparationError("artifact_kpi_block_not_present")
@@ -585,21 +600,9 @@ def _prepare_kpi(
         value=value,
         unit_symbol=unit,
         candidate_count=scope.candidate_count,
-        eligible_count=len(scope.entries),
+        eligible_count=len(scope.contributors),
         exclusions=scope.exclusions,
-        contributors=[
-            KpiContributor(
-                run_id=row.id,
-                run_label=row.name,
-                sample_role=row.unit.sample_role if row.unit is not None else None,
-                block_label=row.unit.block_label if row.unit is not None else None,
-                value=cell.scalar.value,
-                analysis_run_id=cell.analysis_run_id,
-                analysis_result_id=cell.analysis_result_id,
-                input_manifest_id=cell.input_manifest_id,
-            )
-            for row, cell in scope.entries
-        ],
+        contributors=scope.contributors,
     )
     pinned = _pinned_cells(study, cohort, {spec.response_id})
     cells = _frozen_cells(pinned)
@@ -699,13 +702,6 @@ def _inline_nodes(block: NarrativeBlock) -> list[NarrativeInline]:
     return list(block.content)
 
 
-_PREPARERS = {
-    TimeseriesSpec: _prepare_timeseries,
-    ResponseTableSpec: _prepare_response_table,
-    KpiSpec: _prepare_kpi,
-    MarkdownSpec: _prepare_markdown,
-}
-
 # The one place a kind's name, its two schemas and its preparation mode are declared.
 KIND_REGISTRY = (
     ("timeseries:v1", TimeseriesSpec, SeriesPayload, "Time series", True),
@@ -737,15 +733,15 @@ def definition_scope(kind: str, spec: dict) -> ArtifactScope:
             response_count=None,
             citation_count=len(cited) or None,
         )
-    runs = definition.query.run_ids
     if isinstance(definition, TimeseriesSpec):
         metrics = definition.query.metric_ids
         return ArtifactScope(
-            run_count=len(runs),
+            run_count=len(definition.query.run_ids),
             metric_count=len(metrics) if metrics else None,
             response_count=None,
             citation_count=None,
         )
+    runs = definition.query.run_ids
     responses = (
         [definition.response_id]
         if isinstance(definition, KpiSpec)
@@ -777,7 +773,15 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
             preconditions were not met.
         ExperimentRefused: The prepared study refused the selection.
     """
-    payload, edges, manifest, extra = _PREPARERS[type(spec)](db, actor, spec)
+    match spec:
+        case TimeseriesSpec():
+            payload, edges, manifest, extra = _prepare_timeseries(db, actor, spec)
+        case ResponseTableSpec():
+            payload, edges, manifest, extra = _prepare_response_table(db, actor, spec)
+        case KpiSpec():
+            payload, edges, manifest, extra = _prepare_kpi(db, actor, spec)
+        case MarkdownSpec():
+            payload, edges, manifest, extra = _prepare_markdown(db, actor, spec)
     ordered = [{**edge, "ordinal": index} for index, edge in enumerate(edges)]
     canonical_payload = canonical_object(payload, ARTIFACT_V1)
     body = canonical_bytes(canonical_payload, ARTIFACT_V1)

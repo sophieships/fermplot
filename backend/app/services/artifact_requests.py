@@ -51,19 +51,21 @@ def public_revision(job: Job) -> int:
 
 
 def _request_read(row: ArtifactMaterializationRequest, job: Job) -> ArtifactRequestRead:
-    return ArtifactRequestRead(
-        id=row.id,
-        artifact_id=row.artifact_id,
-        target_version_id=row.target_version_id,
-        kind=row.kind,
-        state=job.state,
-        failure_code=job.error_code,
-        attempt_count=job.attempt_count,
-        materialization_id=row.materialization_id,
-        control_revision=public_revision(job),
-        cancel_requested_at=job.cancel_requested_at,
-        created_at=row.created_at,
-        finished_at=job.finished_at,
+    return ArtifactRequestRead.model_validate(
+        {
+            "id": row.id,
+            "artifact_id": row.artifact_id,
+            "target_version_id": row.target_version_id,
+            "kind": row.kind,
+            "state": job.state,
+            "failure_code": job.error_code,
+            "attempt_count": job.attempt_count,
+            "materialization_id": row.materialization_id,
+            "control_revision": public_revision(job),
+            "cancel_requested_at": job.cancel_requested_at,
+            "created_at": row.created_at,
+            "finished_at": job.finished_at,
+        }
     )
 
 
