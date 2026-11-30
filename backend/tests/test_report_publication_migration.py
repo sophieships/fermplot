@@ -6,13 +6,11 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from tests.artifact_graph_fixtures import Graph, _seed_domain, _write_graph
 from tests.migration_fixtures import (
     _audit_rows,
     migration_database as migration_database,
     DIGEST,
-    Graph,
-    _seed_domain,
-    _write_graph,
     _alembic,
     OTHER_DIGEST,
     _refused,

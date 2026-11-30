@@ -5,19 +5,21 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
+from tests.artifact_graph_fixtures import (
+    Graph,
+    _INSERT_ARTIFACT,
+    _INSERT_MANIFEST,
+    _INSERT_VERSION,
+    _seed_domain,
+    _write_graph,
+)
 from tests.migration_fixtures import (
     _audit_rows,
     migration_database as migration_database,
     _alembic,
     DIGEST,
-    Graph,
     OTHER_DIGEST,
-    _INSERT_ARTIFACT,
-    _INSERT_MANIFEST,
-    _INSERT_VERSION,
     _refused,
-    _seed_domain,
-    _write_graph,
     migrated_engine as migrated_engine,
 )
 
