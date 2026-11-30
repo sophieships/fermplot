@@ -1,7 +1,7 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { requestUrl } from '@/__tests__/request-url';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
 import { experimentsAPI } from '../experiments';
 
@@ -41,7 +41,6 @@ const experiment = {
   updated_at: '2026-08-02T00:00:00Z',
 };
 
-
 describe('experimentsAPI', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
 
@@ -62,7 +61,8 @@ describe('experimentsAPI', () => {
     const result = await experimentsAPI.list({ status: ['planned', 'completed'], limit: 50 });
 
     expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
-      path: '/api/experiments', params: { status: ['planned', 'completed'], limit: '50' },
+      path: '/api/experiments',
+      params: { status: ['planned', 'completed'], limit: '50' },
     });
     expect(result.experiments[0].name).toBe('DOE-1');
     expect(result.experiments[0].run_count).toBe(3);

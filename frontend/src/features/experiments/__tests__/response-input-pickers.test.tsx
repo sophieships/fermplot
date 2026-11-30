@@ -1,31 +1,41 @@
-import { useState } from 'react';
-import { ResponseSpecFields } from '../components/response-spec-fields';
-import { specDraft, type SpecDraft } from '../lib/response-drafts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { RunStatus } from '@/lib/run-status';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
 import type {
   ResponseAcquisitionPage,
   ResponseInputRun,
 } from '@/lib/validation/response-input-discovery.schema';
 import { ResponseBindingsEditor } from '../components/response-bindings-editor';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { ResponseSpecFields } from '../components/response-spec-fields';
+import { type SpecDraft, specDraft } from '../lib/response-drafts';
 
-vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
-  responseInputAPI: {
-    runs: vi.fn(),
-    acquisitions: vi.fn(),
-    events: vi.fn(),
-    phases: vi.fn(),
-    metrics: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/response-input-discovery',
+  () =>
+    ({
+      responseInputAPI: {
+        runs: vi.fn(),
+        acquisitions: vi.fn(),
+        events: vi.fn(),
+        phases: vi.fn(),
+        metrics: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
+);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace' }));
 vi.mock('@/providers/auth-provider', () => ({ useCurrentUser: () => auth }));
 const study = {
@@ -260,7 +270,13 @@ describe('Response binding discovery', () => {
 
 describe('Event and phase choices', () => {
   const eventId = (n: number) => `cccccccc-1111-4222-8333-44444444444${n}`;
-  const pageOf = { context: { study, run }, total: 53, limit: 50, offset: 50, selection_mode: 'page' as const };
+  const pageOf = {
+    context: { study, run },
+    total: 53,
+    limit: 50,
+    offset: 50,
+    selection_mode: 'page' as const,
+  };
 
   it('numbers events that would read the same by their position across pages', async () => {
     const user = userEvent.setup();

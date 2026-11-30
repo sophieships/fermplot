@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { PageSchema } from './common.schema';
 
-export const OrganismCodeSchema = z.string().regex(/^[a-z][a-z0-9_]*$/).max(50);
+export const OrganismCodeSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]*$/)
+  .max(50);
 
 const OrganismSchema = z.object({
   code: OrganismCodeSchema,

@@ -1,7 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { jsonResponse } from '@/__tests__/json-response';
+import { navigation } from '@/__tests__/navigation-mock';
+import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
@@ -13,14 +16,21 @@ import {
   boardReceipt,
   runComparisonTemplate,
 } from './board-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { chooseOption } from '@/__tests__/select-option';
-import { navigation } from '@/__tests__/navigation-mock';
 
-vi.mock('@/lib/api/endpoints/boards', () => ({
-  boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
-  templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>);
+vi.mock(
+  '@/lib/api/endpoints/boards',
+  () =>
+    ({
+      boardsAPI: {
+        list: vi.fn(),
+        get: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        archive: vi.fn(),
+      },
+      templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
+);
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -125,7 +135,12 @@ describe('boards list', () => {
           mode: 'grid',
           item_count: 3,
           authorship: 'human',
-          creator: { principal_id: '00000000-0000-0000-0000-000000000200', principal_type: 'user', actor_name: 'Developer', credential_kind: 'delegated' },
+          creator: {
+            principal_id: '00000000-0000-0000-0000-000000000200',
+            principal_type: 'user',
+            actor_name: 'Developer',
+            credential_kind: 'delegated',
+          },
           template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: null },
         }),
       ])
@@ -138,7 +153,7 @@ describe('boards list', () => {
     const draft = within(row).getByText('Drafted by an agent credential');
     expect(draft).toHaveAttribute(
       'title',
-      'Drafted under an agent credential held by Developer. It stays a draft until a person has reviewed it; publishing or archiving it is that person\'s decision, never the agent\'s.'
+      "Drafted under an agent credential held by Developer. It stays a draft until a person has reviewed it; publishing or archiving it is that person's decision, never the agent's."
     );
     expect(
       await within(row).findByText('From Run comparison with interpretation')
@@ -207,7 +222,10 @@ describe('boards list', () => {
       next_cursor: null,
       total: 1,
     };
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(body))));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse(body)))
+    );
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });
@@ -265,7 +283,19 @@ describe('boards list', () => {
 });
 
 it('keeps the service API-key label distinct from a delegated human draft', async () => {
-  list.mockResolvedValue(boardPage([boardRead({ authorship: 'agent', creator: { principal_id: boardIds.principal, principal_type: 'service', actor_name: 'Bench agent', credential_kind: 'api_key' } })]));
+  list.mockResolvedValue(
+    boardPage([
+      boardRead({
+        authorship: 'agent',
+        creator: {
+          principal_id: boardIds.principal,
+          principal_type: 'service',
+          actor_name: 'Bench agent',
+          credential_kind: 'api_key',
+        },
+      }),
+    ])
+  );
   renderWithProviders(<BoardsView />);
   expect(await screen.findByText('Written by an agent')).not.toHaveAttribute('title');
   expect(screen.queryByText('Drafted by an agent credential')).toBeNull();

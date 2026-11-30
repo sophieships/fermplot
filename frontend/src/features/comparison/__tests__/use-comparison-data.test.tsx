@@ -1,16 +1,20 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import type { CompareAlignment } from '../lib/compare-alignment';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
+import type { CompareAlignment } from '../lib/compare-alignment';
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { compare: vi.fn(), get: vi.fn(), list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { compare: vi.fn(), get: vi.fn(), list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
@@ -21,18 +25,14 @@ vi.mock('@/lib/error-utils', async (importOriginal) => ({
   logError: vi.fn(),
 }));
 
-import {
-  runsAPI,
-  type RunComparisonResponse,
-  type RunsListParams,
-} from '@/lib/api/endpoints/runs';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { type RunComparisonResponse, type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { CLOCK_ALIGNMENT_FALLBACK_NOTICE, useComparisonData } from '../hooks/use-comparison-data';
 import {
   clockSpanFallbackNotice,
   shouldFallbackToRelativeAlignment,
 } from '../lib/comparison-chart-options';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
@@ -327,7 +327,10 @@ describe('the clock-time fallback', () => {
       const [alignment, setAlignment] = useState<CompareAlignment>('clock');
       return {
         alignment,
-        data: useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment }, setAlignment),
+        data: useComparisonData(
+          { runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment },
+          setAlignment
+        ),
       };
     });
 
@@ -474,7 +477,12 @@ describe('shouldFallbackToRelativeAlignment', () => {
     expect(
       shouldFallbackToRelativeAlignment(
         response({
-          alignment: { mode: 'absolute', x_field: 'timestamps', sparse: true, interpolation: 'none' },
+          alignment: {
+            mode: 'absolute',
+            x_field: 'timestamps',
+            sparse: true,
+            interpolation: 'none',
+          },
           series: [],
         })
       )
@@ -557,7 +565,10 @@ it('discovers and pins fresh inputs on focus and reconnect, and says nothing', a
 it('reads every revision in one list call and the catalog from one run', async () => {
   vi.mocked(runsAPI.list).mockImplementation(listRevisions((id) => (id === RUN_A ? '3' : '5')));
   renderHook(() =>
-    useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' }, vi.fn())
+    useComparisonData(
+      { runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' },
+      vi.fn()
+    )
   );
 
   await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(1));
@@ -584,7 +595,10 @@ it('says a selected run is gone instead of comparing without it', async () => {
     offset: 0,
   } as never);
   const { result } = renderHook(() =>
-    useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' }, vi.fn())
+    useComparisonData(
+      { runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' },
+      vi.fn()
+    )
   );
 
   await waitFor(() =>

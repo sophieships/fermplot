@@ -1,28 +1,32 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CurationPanel } from '../components/curation-panel';
 import { APIError } from '@/lib/api/errors';
+import { CurationPanel } from '../components/curation-panel';
 import { renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
-vi.mock('@/lib/api/endpoints/curation', () => ({
-  curationAPI: {
-    listRunActions: vi.fn(),
-    listRunCurationMetrics: vi.fn(),
-    listMetricMeasurements: vi.fn(),
-    markInvalid: vi.fn(),
-    markSuspect: vi.fn(),
-    restoreQuality: vi.fn(),
-    addDeviationNote: vi.fn(),
-    editValue: vi.fn(),
-    reverseAction: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
+vi.mock(
+  '@/lib/api/endpoints/curation',
+  () =>
+    ({
+      curationAPI: {
+        listRunActions: vi.fn(),
+        listRunCurationMetrics: vi.fn(),
+        listMetricMeasurements: vi.fn(),
+        markInvalid: vi.fn(),
+        markSuspect: vi.fn(),
+        restoreQuality: vi.fn(),
+        addDeviationNote: vi.fn(),
+        editValue: vi.fn(),
+        reverseAction: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>
+);
 
-import { curationAPI } from '@/lib/api/endpoints/curation';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { curationAPI } from '@/lib/api/endpoints/curation';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const sourceId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -176,9 +180,7 @@ describe('CurationPanel', () => {
   it('retries a quality action whose answer was lost with the same key', async () => {
     const user = userEvent.setup();
     const onRunDataChanged = vi.fn();
-    vi.mocked(curationAPI.markSuspect).mockRejectedValueOnce(
-      new APIError(502, 'Bad Gateway')
-    );
+    vi.mocked(curationAPI.markSuspect).mockRejectedValueOnce(new APIError(502, 'Bad Gateway'));
     render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await waitFor(() =>

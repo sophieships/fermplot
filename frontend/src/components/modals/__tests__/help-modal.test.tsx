@@ -1,11 +1,14 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
 import { ONBOARDING_STEPS } from '@/lib/onboarding';
 import { HelpModal } from '../help-modal';
-import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
 
-vi.mock('@/components/keyboard-shortcuts-provider', () => import('@/__tests__/keyboard-shortcuts-mock'));
+vi.mock(
+  '@/components/keyboard-shortcuts-provider',
+  () => import('@/__tests__/keyboard-shortcuts-mock')
+);
 
 describe('HelpModal', () => {
   beforeEach(() => {

@@ -1,13 +1,18 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '../app-sidebar';
-import { navigation } from '@/__tests__/navigation-mock';
-import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
 
 const authMocks = vi.hoisted(() => ({ platformRoles: [] as string[] }));
-const capabilityMocks = vi.hoisted(() => ({ artifacts: false, reports: false, loading: false, error: null as Error | null }));
+const capabilityMocks = vi.hoisted(() => ({
+  artifacts: false,
+  reports: false,
+  loading: false,
+  error: null as Error | null,
+}));
 const accessRequestMocks = vi.hoisted(() => ({
   pendingCount: null as number | null,
   usePendingAccessRequestCount: vi.fn(),
@@ -15,7 +20,10 @@ const accessRequestMocks = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/components/keyboard-shortcuts-provider', () => import('@/__tests__/keyboard-shortcuts-mock'));
+vi.mock(
+  '@/components/keyboard-shortcuts-provider',
+  () => import('@/__tests__/keyboard-shortcuts-mock')
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -34,7 +42,10 @@ vi.mock('@/components/nav-user', () => ({ NavUser: () => null }));
 vi.mock('@/components/modals/settings-modal', () => ({ SettingsModal: () => null }));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
-    enabled: (capability: string) => capability === 'artifacts' ? capabilityMocks.artifacts : capability === 'reports' && capabilityMocks.reports,
+    enabled: (capability: string) =>
+      capability === 'artifacts'
+        ? capabilityMocks.artifacts
+        : capability === 'reports' && capabilityMocks.reports,
     isLoading: capabilityMocks.loading,
     error: capabilityMocks.error,
   }),
@@ -196,14 +207,26 @@ it('shows Reports only after successful enabled discovery', () => {
   const view = renderSidebar();
   expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports');
   capabilityMocks.loading = true;
-  view.rerender(<SidebarProvider><AppSidebar /></SidebarProvider>);
+  view.rerender(
+    <SidebarProvider>
+      <AppSidebar />
+    </SidebarProvider>
+  );
   expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
   capabilityMocks.loading = false;
   capabilityMocks.error = new Error('Discovery failed');
-  view.rerender(<SidebarProvider><AppSidebar /></SidebarProvider>);
+  view.rerender(
+    <SidebarProvider>
+      <AppSidebar />
+    </SidebarProvider>
+  );
   expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
   capabilityMocks.error = null;
   capabilityMocks.reports = false;
-  view.rerender(<SidebarProvider><AppSidebar /></SidebarProvider>);
+  view.rerender(
+    <SidebarProvider>
+      <AppSidebar />
+    </SidebarProvider>
+  );
   expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
 });

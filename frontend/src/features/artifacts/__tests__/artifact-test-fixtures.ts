@@ -1,8 +1,7 @@
 import { within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
-import { chooseOption } from '@/__tests__/select-option';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
-import { ArtifactDependencyReadSchema } from '@/lib/validation/artifacts.schema';
+import { chooseOption } from '@/__tests__/select-option';
 import type {
   ArtifactDetail,
   ArtifactFreshness,
@@ -12,6 +11,7 @@ import type {
   ArtifactRequestRead,
   ArtifactVersionRead,
 } from '@/lib/validation/artifacts.schema';
+import { ArtifactDependencyReadSchema } from '@/lib/validation/artifacts.schema';
 
 export const ids = {
   artifact: '11111111-1111-4111-8111-111111111111',

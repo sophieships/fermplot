@@ -1,14 +1,14 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderOptions, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
 import RunsView from '@/features/runs/runs-view';
 import type { RequestConfig } from '@/lib/api/types';
-import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -22,74 +22,90 @@ beforeEach(() => {
 // Hoisted so the `vi.mock` factory below, which runs before this module's body, can see it.
 const mockRunsGet = vi.hoisted(() => vi.fn());
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    list: vi.fn(),
-    facets: vi.fn(),
-    summary: vi.fn().mockResolvedValue({ sparkline_metric: null, columns: [], runs: [] }),
-    get: mockRunsGet,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await mockRunsGet(id, config),
-      etag: null,
-    })),
-    getData: vi.fn(),
-    getEvents: vi.fn().mockResolvedValue({ events: [] }),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        list: vi.fn(),
+        facets: vi.fn(),
+        summary: vi.fn().mockResolvedValue({ sparkline_metric: null, columns: [], runs: [] }),
+        get: mockRunsGet,
+        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
+          notModified: false as const,
+          data: await mockRunsGet(id, config),
+          etag: null,
+        })),
+        getData: vi.fn(),
+        getEvents: vi.fn().mockResolvedValue({ events: [] }),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
-vi.mock('@/lib/api/endpoints/curation', () => ({
-  curationAPI: {
-    listRunActions: vi
-      .fn()
-      .mockResolvedValue({ run_id: 'run-42', total: 0, limit: 50, offset: 0, actions: [] }),
-    markInvalid: vi.fn(),
-    markSuspect: vi.fn(),
-    restoreQuality: vi.fn(),
-    addDeviationNote: vi.fn(),
-    editValue: vi.fn(),
-    reverseAction: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
+vi.mock(
+  '@/lib/api/endpoints/curation',
+  () =>
+    ({
+      curationAPI: {
+        listRunActions: vi
+          .fn()
+          .mockResolvedValue({ run_id: 'run-42', total: 0, limit: 50, offset: 0, actions: [] }),
+        markInvalid: vi.fn(),
+        markSuspect: vi.fn(),
+        restoreQuality: vi.fn(),
+        addDeviationNote: vi.fn(),
+        editValue: vi.fn(),
+        reverseAction: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>
+);
 
-vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
-  metricMappingsAPI: {
-    listForRun: vi.fn().mockResolvedValue({
-      mappings: [],
-      total: 0,
-      limit: 200,
-      offset: 0,
-      has_more: false,
-    }),
-    confirm: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>);
+vi.mock(
+  '@/lib/api/endpoints/metric-mappings',
+  () =>
+    ({
+      metricMappingsAPI: {
+        listForRun: vi.fn().mockResolvedValue({
+          mappings: [],
+          total: 0,
+          limit: 200,
+          offset: 0,
+          has_more: false,
+        }),
+        confirm: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>
+);
 
 vi.mock('@/components/charts/run-time-series-chart', () => ({
   RunTimeSeriesChart: () => <div>chart</div>,
 }));
 
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: {
-    list: vi.fn().mockResolvedValue({
-      analysis_runs: [],
-      total: 0,
-      limit: 20,
-      offset: 0,
-      has_more: false,
-    }),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: {
+        list: vi.fn().mockResolvedValue({
+          analysis_runs: [],
+          total: 0,
+          limit: 20,
+          offset: 0,
+          has_more: false,
+        }),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
 
-import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
-import { RunStatus } from '@/lib/run-status';
-import { runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
+import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
+import { RunStatus } from '@/lib/run-status';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   const client = createTestQueryClient();
@@ -191,7 +207,10 @@ describe('RunsView — Compare navigation', () => {
     await user.click(screen.getByTestId('compare-runs-button'));
 
     expect(navigation.push).toHaveBeenCalledOnce();
-    const destination = new URL(navigation.push.mock.lastCall?.[0] as string, 'https://fermplot.test');
+    const destination = new URL(
+      navigation.push.mock.lastCall?.[0] as string,
+      'https://fermplot.test'
+    );
     expect(destination.pathname).toBe('/analytics/compare');
     expect(destination.searchParams.get('runs')).toBe('run-1,run-2');
   });

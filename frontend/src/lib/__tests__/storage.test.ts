@@ -4,8 +4,8 @@ import { blockSessionStorage, fakeStorage, sessionStore } from '@/__tests__/sess
 import {
   readSessionJson,
   readStored,
-  removeSession,
   readStoredJson,
+  removeSession,
   removeSignedInStorage,
   signedInStorageKey,
   writeSessionJson,
@@ -94,8 +94,14 @@ describe('signed-in history', () => {
     ]);
     const original = Object.getOwnPropertyDescriptor(window, 'localStorage');
     const originalTab = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
-    Object.defineProperty(window, 'localStorage', { value: fakeStorage(store), configurable: true });
-    Object.defineProperty(window, 'sessionStorage', { value: fakeStorage(tab), configurable: true });
+    Object.defineProperty(window, 'localStorage', {
+      value: fakeStorage(store),
+      configurable: true,
+    });
+    Object.defineProperty(window, 'sessionStorage', {
+      value: fakeStorage(tab),
+      configurable: true,
+    });
     try {
       expect(signedInStorageKey('alice:ws-1', 'palette.recent')).toBe(
         'fermplot.signed-in.alice:ws-1.palette.recent'

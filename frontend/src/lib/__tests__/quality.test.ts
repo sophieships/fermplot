@@ -5,7 +5,10 @@ import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER, qualityParam } from 
 import type { Quality } from '../validation/common.schema';
 
 const rows: { quality: Quality; in_default_read: boolean }[] = JSON.parse(
-  readFileSync(path.resolve(__dirname, '../../../../docs/contracts/fixtures/quality-default-read.json'), 'utf8')
+  readFileSync(
+    path.resolve(__dirname, '../../../../docs/contracts/fixtures/quality-default-read.json'),
+    'utf8'
+  )
 );
 
 describe('default quality filter', () => {
@@ -15,7 +18,10 @@ describe('default quality filter', () => {
 
   it('asks for the default set in canonical order', () => {
     expect(qualityParam(DEFAULT_QUALITY_FILTER)).toBe(
-      rows.filter((row) => row.in_default_read).map((row) => row.quality).join(',')
+      rows
+        .filter((row) => row.in_default_read)
+        .map((row) => row.quality)
+        .join(',')
     );
   });
 

@@ -36,7 +36,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { curationAPI } from '@/lib/api/endpoints/curation';
+import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
+import { formatTimestamp } from '@/lib/format-timestamp';
+import { humanizeCode, processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type {
   CurationAction,
@@ -45,14 +49,10 @@ import type {
   PointAddress,
   StoredPoint,
 } from '@/lib/validation/curation.schema';
-import { countLabel } from '@/lib/count-label';
-import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
-import { formatTimestamp } from '@/lib/format-timestamp';
-import { humanizeCode, processStatusMeta } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 import { useCurationCommand } from '../hooks/use-curation-command';
 import { type CurationJobOutcome, useReversalJob } from '../hooks/use-curation-job';
+import { runKeys } from '../lib/query-keys';
 import { CURATION_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 

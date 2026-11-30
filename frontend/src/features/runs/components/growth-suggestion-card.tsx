@@ -15,11 +15,11 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGrowthSuggestion } from '@/features/runs/hooks/use-growth-suggestion';
 import { useRunData } from '@/features/runs/hooks/use-run-data';
+import type { GrowthSuggestion } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { acquisitionTitleSuffixes } from '@/lib/series-identity';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { GrowthSuggestion } from '@/lib/api/endpoints/runs';
 
 function rounded(value: number): string {
   // Number() drops the zeros toPrecision pads: 0.42 stays "0.42".

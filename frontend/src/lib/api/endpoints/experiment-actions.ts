@@ -1,21 +1,21 @@
 import type { z } from 'zod';
 import { experimentEtag } from '@/lib/api/entity-tag';
-import { apiClient } from '../client';
-import type { RequestConfig } from '../types';
-import { ValidationError } from '../errors';
-import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
 import {
   COMPLETION_PIN_PAGE_SIZE,
-  CompletionSnapshotPageSchema,
   CompletionSnapshotDetailSchema,
-  ReferenceRunPageSchema,
-  ExperimentExportSchema,
-  MoveReceiptSchema,
-  type ExperimentTransition,
-  type ReferenceRunAdd,
-  type ExperimentDuplicate,
+  CompletionSnapshotPageSchema,
   type ExecutionMoveBatch,
+  type ExperimentDuplicate,
+  ExperimentExportSchema,
+  type ExperimentTransition,
+  MoveReceiptSchema,
+  type ReferenceRunAdd,
+  ReferenceRunPageSchema,
 } from '@/lib/validation/experiment-actions.schema';
+import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
+import { apiClient } from '../client';
+import { ValidationError } from '../errors';
+import type { RequestConfig } from '../types';
 import type { VersionedDesign } from './experiment-design';
 
 export type ExperimentExportParams = {
@@ -44,7 +44,10 @@ async function versioned<T>(
     !response.etag ||
     !new RegExp(`^"experiment:${id}:(0|[1-9][0-9]*)"$`).test(response.etag)
   )
-    throw new ValidationError('The experiment response did not include its current revision.', null);
+    throw new ValidationError(
+      'The experiment response did not include its current revision.',
+      null
+    );
   return { data: response.data, etag: response.etag };
 }
 function command(
@@ -59,7 +62,10 @@ function command(
     ...config,
     cache: 'no-store',
     schema: ExperimentReceiptSchema,
-    headers: { 'Idempotency-Key': key, 'If-Match': experimentEtag({ id, record_revision: revision }) },
+    headers: {
+      'Idempotency-Key': key,
+      'If-Match': experimentEtag({ id, record_revision: revision }),
+    },
   });
 }
 export const experimentActionsAPI = {

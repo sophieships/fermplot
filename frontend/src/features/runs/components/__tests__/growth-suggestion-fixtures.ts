@@ -32,7 +32,9 @@ export function fixtureSuggestionCandidate(
 }
 
 /** An answer with no series chosen; each outcome overrides what it sets. */
-export function fixtureGrowthSuggestion(overrides: Partial<GrowthSuggestion> = {}): GrowthSuggestion {
+export function fixtureGrowthSuggestion(
+  overrides: Partial<GrowthSuggestion> = {}
+): GrowthSuggestion {
   return {
     run_id: SUGGESTION_RUN_ID,
     data_revision: '3',
@@ -51,7 +53,9 @@ export function fixtureGrowthSuggestion(overrides: Partial<GrowthSuggestion> = {
   };
 }
 
-export function fixtureSuggestedGrowth(overrides: Partial<GrowthSuggestion> = {}): GrowthSuggestion {
+export function fixtureSuggestedGrowth(
+  overrides: Partial<GrowthSuggestion> = {}
+): GrowthSuggestion {
   return fixtureGrowthSuggestion({
     outcome: 'suggested',
     metric: DCW_METRIC,

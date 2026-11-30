@@ -1,8 +1,8 @@
 'use client';
 
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
-import { cn } from '@/lib/utils';
 import { countLabel } from '@/lib/count-label';
+import { cn } from '@/lib/utils';
 
 interface GroupRowProps {
   groupKey: string;
@@ -38,11 +38,12 @@ export function GroupRow({
             'focus-visible:ring-ring/50 transition-colors outline-none hover:bg-[color-mix(in_srgb,var(--accent)_55%,var(--muted))] focus-visible:ring-[3px]'
           )}
         >
-          <Chevron aria-hidden="true" className="text-muted-foreground mr-[7px] size-3.5 shrink-0" />
+          <Chevron
+            aria-hidden="true"
+            className="text-muted-foreground mr-[7px] size-3.5 shrink-0"
+          />
           <span className="text-foreground font-medium">{groupName}</span>
-          <span className="ml-2 font-mono tabular-nums">
-            {countLabel(groupCount, 'run')} here
-          </span>
+          <span className="ml-2 font-mono tabular-nums">{countLabel(groupCount, 'run')} here</span>
         </button>
       </td>
     </tr>

@@ -1,23 +1,40 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { AnalyticsSummary } from '@/features/analytics/components/analytics-summary';
-import { RunStatus } from '@/lib/run-status';
-import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 import type {
   RunFacetField,
   RunFacets,
   RunFacetsResponse,
   RunListItem,
 } from '@/lib/api/endpoints/runs';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { RunStatus } from '@/lib/run-status';
+import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 
-vi.mock('@/lib/api/endpoints/analysis', () => ({ analysisAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
-vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn(), facets: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({ analysisAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/analysis')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({ ingestionsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/ingestions')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({ runsAPI: { list: vi.fn(), facets: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/runs')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));

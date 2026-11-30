@@ -1,7 +1,10 @@
-import { RetainedRateContextSchema, RateApprovalSchema } from './experiment-responses.schema';
 import { z } from 'zod';
 import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
-import { ScientificSpecV1Schema } from './experiment-responses.schema';
+import {
+  RateApprovalSchema,
+  RetainedRateContextSchema,
+  ScientificSpecV1Schema,
+} from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
 import {
   DigestSchema,
@@ -17,7 +20,6 @@ import { AcquisitionReadSchema } from './series.schema';
 
 export const PREVIEW_REQUEST_BYTES = 64 * 1024;
 export const PREVIEW_TOTAL_SECONDS = 10;
-
 
 export const ResponsePreviewRequestSchema = z
   .object({ run_id: UuidSchema, spec: ScientificSpecV1Schema })
@@ -48,22 +50,20 @@ const RetainedPlanIdentitySchema = z.discriminatedUnion('schema_version', [
   z.object({
     schema_version: z.literal(2),
     ...planFields,
-    consumed_approval: z
-      .object({
-        ...approvalFields,
-        canonical_unit_id: UuidSchema,
-        absent_unit: z.enum(['withhold', 'adopt_canonical']),
-      }),
+    consumed_approval: z.object({
+      ...approvalFields,
+      canonical_unit_id: UuidSchema,
+      absent_unit: z.enum(['withhold', 'adopt_canonical']),
+    }),
   }),
   z.object({
     schema_version: z.literal(1),
     ...planFields,
-    consumed_approval: z
-      .object({
-        ...approvalFields,
-        canonical_unit_id: UuidSchema.nullable(),
-        dimensionless: z.boolean(),
-      }),
+    consumed_approval: z.object({
+      ...approvalFields,
+      canonical_unit_id: UuidSchema.nullable(),
+      dimensionless: z.boolean(),
+    }),
   }),
 ]);
 

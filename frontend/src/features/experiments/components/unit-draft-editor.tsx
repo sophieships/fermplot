@@ -1,13 +1,13 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Button } from '@/components/ui/button';
 import { humanizeCode } from '@/lib/status';
 import {
-  SampleRoleSchema,
   DesignRoleSchema,
   ReplicateKindSchema,
+  SampleRoleSchema,
 } from '@/lib/validation/experiment-design.schema';
 import type { UnitDraft } from '../lib/design-drafts';
 import { designSelectClass, designTextareaClass, plannedUnitLabel } from '../lib/design-utils';

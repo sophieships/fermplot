@@ -1,9 +1,9 @@
+import { describe, expect, it } from 'vitest';
 import {
   FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
   fixtureDescriptor,
+  fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { describe, expect, it } from 'vitest';
 import {
   AssayResultCreateRequestSchema,
   AssayResultReadSchema,

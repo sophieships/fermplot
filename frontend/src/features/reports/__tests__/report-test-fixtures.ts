@@ -1,11 +1,11 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import {
   PublicationManifestSchema,
+  type PublicationSourceStatus,
   ReportPublicationDetailSchema,
   ReportPublicationReceiptSchema,
-  type PublicationSourceStatus,
 } from '@/lib/validation/reports.schema';
 
 const FIXTURES = path.resolve(

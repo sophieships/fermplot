@@ -1,4 +1,4 @@
-import { QualitySchema, type Quality } from '@/lib/validation/common.schema';
+import { type Quality, QualitySchema } from '@/lib/validation/common.schema';
 
 /**
  * Widening this without widening the server's default makes the client disagree with the

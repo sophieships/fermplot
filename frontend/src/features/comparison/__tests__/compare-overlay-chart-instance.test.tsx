@@ -24,7 +24,14 @@ function twoRunPanel(): CohortPanel {
     ...panel,
     series: [
       runA,
-      { ...runA, seriesId: 'titer-b', seriesName: 'run_b', runId: 'run-b', runName: 'run_b', slot: 1 },
+      {
+        ...runA,
+        seriesId: 'titer-b',
+        seriesName: 'run_b',
+        runId: 'run-b',
+        runName: 'run_b',
+        slot: 1,
+      },
     ],
   };
 }

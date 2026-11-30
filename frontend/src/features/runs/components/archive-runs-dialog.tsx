@@ -49,9 +49,7 @@ export function ArchiveRunsDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            Archive {countLabel(count, 'run')}?
-          </AlertDialogTitle>
+          <AlertDialogTitle>Archive {countLabel(count, 'run')}?</AlertDialogTitle>
           <AlertDialogDescription>
             Nothing is deleted — filter by the archived status to find and restore them.
           </AlertDialogDescription>

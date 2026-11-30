@@ -45,10 +45,14 @@ export function buildBindings(template: TemplateRead, values: SlotValues): Bindi
         continue;
       }
       if (slot.minimum !== null && ids.length < slot.minimum) {
-        errors.push(`${slotLabel(slot)}: at least ${slot.minimum} are needed; ${ids.length} given.`);
+        errors.push(
+          `${slotLabel(slot)}: at least ${slot.minimum} are needed; ${ids.length} given.`
+        );
       }
       if (slot.maximum !== null && ids.length > slot.maximum) {
-        errors.push(`${slotLabel(slot)}: at most ${slot.maximum} are allowed; ${ids.length} given.`);
+        errors.push(
+          `${slotLabel(slot)}: at most ${slot.maximum} are allowed; ${ids.length} given.`
+        );
       }
       supplied[slot.name] = ids;
       continue;

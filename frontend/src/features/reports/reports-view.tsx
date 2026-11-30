@@ -14,8 +14,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatTimestampIn } from '@/lib/format-timestamp';
-import { useReportPages } from './hooks/use-reports';
 import { SourceStatus } from './components/source-status';
+import { useReportPages } from './hooks/use-reports';
 
 export default function ReportsView() {
   const query = useReportPages();

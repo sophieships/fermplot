@@ -1,6 +1,6 @@
+import type { CommandRefusal } from '@/hooks/use-receipt-command';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { CommandRefusal } from '@/hooks/use-receipt-command';
 
 export const RENAME_DENIED = 'Renaming a run needs the scientist role in this workspace.';
 export const ORGANISM_DENIED = 'Setting the organism needs the scientist role in this workspace.';

@@ -11,7 +11,7 @@ import {
   KpiPayloadSchema,
   SeriesPayloadSchema,
 } from '../artifacts.schema';
-import { TableQuerySchema, SeriesQuerySchema } from '../scientific-queries.schema';
+import { SeriesQuerySchema, TableQuerySchema } from '../scientific-queries.schema';
 
 describe('shared payload fixtures', () => {
   it('classifies every fixture the backend publishes', () => {

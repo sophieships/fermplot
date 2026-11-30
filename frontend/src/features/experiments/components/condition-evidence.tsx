@@ -1,7 +1,7 @@
 import type {
   Condition,
-  Factor,
   DesignCatalogUnit,
+  Factor,
 } from '@/lib/validation/experiment-design.schema';
 import { factorUnitLabel } from '../lib/design-utils';
 

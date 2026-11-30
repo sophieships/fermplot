@@ -1,14 +1,14 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/lib/run-status';
-import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail, RunReceipt } from '@/lib/api/endpoints/runs';
-import type { Organism, OrganismListResponse } from '@/lib/validation/organisms.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
 import { chooseOption } from '@/__tests__/select-option';
+import type { RunDetail, RunReceipt } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import type { RequestConfig } from '@/lib/api/types';
+import { RunStatus } from '@/lib/run-status';
+import type { Organism, OrganismListResponse } from '@/lib/validation/organisms.schema';
 
 const runId = 'run-a';
 
@@ -23,24 +23,36 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: state.get,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await state.get(id, config),
-      etag: null,
-    })),
-    getEvents: state.getEvents,
-    update: state.update,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/organisms', () => ({
-  organismsAPI: { list: state.listOrganisms },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/organisms')>);
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: { list: state.listAnalysisRuns },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: state.get,
+        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
+          notModified: false as const,
+          data: await state.get(id, config),
+          etag: null,
+        })),
+        getEvents: state.getEvents,
+        update: state.update,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/organisms',
+  () =>
+    ({
+      organismsAPI: { list: state.listOrganisms },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/organisms')>
+);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: { list: state.listAnalysisRuns },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',

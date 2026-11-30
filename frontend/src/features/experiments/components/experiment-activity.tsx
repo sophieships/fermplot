@@ -1,15 +1,15 @@
 'use client';
 
-import { humanizeCode } from '@/lib/status';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { formatTimestamp } from '@/lib/format-timestamp';
+import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designFieldLabels } from '../lib/design-utils';
-import { formatTimestamp } from '@/lib/format-timestamp';
 
 const operationLabels: Record<string, string> = {
   'experiment.create': 'Created experiment',
@@ -48,9 +48,7 @@ const fieldLabels: Record<string, string> = {
 function readableValue(field: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return 'Not set';
   if (typeof value === 'string')
-    return field === 'experiment_type' || field === 'status'
-      ? humanizeCode(value)
-      : value;
+    return field === 'experiment_type' || field === 'status' ? humanizeCode(value) : value;
   return typeof value === 'number' || typeof value === 'boolean' ? String(value) : 'Value recorded';
 }
 function asRecord(value: unknown): Record<string, unknown> {

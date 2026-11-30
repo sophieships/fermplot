@@ -3,8 +3,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_METRIC_PRESET,
-  METRIC_PRESETS,
   defaultSelection,
+  METRIC_PRESETS,
   parseMetricPreset,
   presetForSelection,
   resolvePreset,

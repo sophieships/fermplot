@@ -11,10 +11,10 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useMemo } from 'react';
+import { EChart } from '@/components/charts/echart';
 import { useChartTheme } from '@/lib/chart-theme';
 import { artifactChartOption } from '@/lib/render/artifact-chart-option';
 import type { EvidenceRenderOptions, RenderChart } from '@/lib/render/artifact-rendering';
-import { EChart } from '@/components/charts/echart';
 
 echarts.use([
   TooltipComponent,
