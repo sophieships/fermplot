@@ -24,33 +24,35 @@ def action_response(
     outcomes: Sequence[SourceOutcome] = (),
 ) -> CurationActionResponse:
     """Build the public response shape for one curation action."""
-    return CurationActionResponse(
-        id=action.id,
-        action_type=action.action_type,
-        status=action.status,
-        replay_outcomes=[
-            CurationReplayOutcomeRead(
-                data_source_id=outcome.data_source_id,
-                outcome=outcome.outcome,
-                orphan_reason=outcome.orphan_reason,
-            )
-            for outcome in outcomes
-        ],
-        actor=action.actor,
-        reason=action.reason,
-        note=action.note,
-        affected_count=sum(
-            identity.get("kind") == "measurement" for identity in action.target_identity or []
-        ),
-        target_identity=action.target_identity,
-        selection_query=action.selection_query,
-        before_state=action.before_state,
-        after_state=action.after_state,
-        audit_target_metadata=action.audit_target_metadata,
-        reversed_action_id=action.reversed_action_id,
-        reversed_by_action_id=action.reversed_by_action_id,
-        created_at=action.created_at,
-        updated_at=action.updated_at,
+    return CurationActionResponse.model_validate(
+        {
+            "id": action.id,
+            "action_type": action.action_type,
+            "status": action.status,
+            "replay_outcomes": [
+                CurationReplayOutcomeRead(
+                    data_source_id=outcome.data_source_id,
+                    outcome=outcome.outcome,
+                    orphan_reason=outcome.orphan_reason,
+                )
+                for outcome in outcomes
+            ],
+            "actor": action.actor,
+            "reason": action.reason,
+            "note": action.note,
+            "affected_count": sum(
+                identity.get("kind") == "measurement" for identity in action.target_identity or []
+            ),
+            "target_identity": action.target_identity,
+            "selection_query": action.selection_query,
+            "before_state": action.before_state,
+            "after_state": action.after_state,
+            "audit_target_metadata": action.audit_target_metadata,
+            "reversed_action_id": action.reversed_action_id,
+            "reversed_by_action_id": action.reversed_by_action_id,
+            "created_at": action.created_at,
+            "updated_at": action.updated_at,
+        }
     )
 
 
