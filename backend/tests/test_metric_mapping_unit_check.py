@@ -30,7 +30,9 @@ def test_a_state_that_disagrees_with_the_unit_is_refused(grams_per_liter, state,
     unit_id = grams_per_liter if with_unit else None
 
     with pytest.raises(IntegrityError, match="chk_metric_mappings_unit_resolution_unit"):
-        seed_mapping(unit_resolution=state, unit_id=unit_id)
+        seed_mapping(
+            unit_resolution=state, unit_id=unit_id, unit_origin="mapping" if with_unit else None
+        )
 
 
 @pytest.mark.parametrize(
@@ -45,7 +47,9 @@ def test_a_state_that_disagrees_with_the_unit_is_refused(grams_per_liter, state,
 def test_a_state_that_agrees_with_the_unit_is_stored(grams_per_liter, state, with_unit):
     unit_id = grams_per_liter if with_unit else None
 
-    mapping_id = seed_mapping(unit_resolution=state, unit_id=unit_id)
+    mapping_id = seed_mapping(
+        unit_resolution=state, unit_id=unit_id, unit_origin="mapping" if with_unit else None
+    )
 
     with SessionLocal() as db:
         stored = db.get(MetricMapping, mapping_id)

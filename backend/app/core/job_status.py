@@ -2,11 +2,14 @@
 
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Literal
 
 from sqlalchemy import func
 
 from app.core.clock import statement_time
 from app.core.state_machine import Move, Predicate, StateMachine
+
+JobStateName = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 
 
 class JobState(StrEnum):

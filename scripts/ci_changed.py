@@ -14,7 +14,6 @@ from pathlib import Path, PurePosixPath
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models")
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 
-# The files that decide what CI runs: a change to one runs every lane.
 GATE_DEFINITION = (
     "Makefile",
     "make/",
@@ -105,12 +104,9 @@ SCIENTIFIC_CASE_INPUTS = (
     "sample-data/",
 )
 
-# A pull request touching one of these runs its full lanes before merge: alpha holds a
-# durable database, and the gate definition decides what runs. Every other pull request
-# runs the bounded gate and is fully validated on main.
+# Alpha holds a durable database, so migration diffs need full validation before merge.
 SENSITIVE: dict[str, tuple[str, ...]] = {
     "migrations": ("backend/alembic/",),
-    "gate definition": GATE_DEFINITION,
 }
 
 

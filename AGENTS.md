@@ -24,8 +24,10 @@ needs fixing.
   the selected contract-conformance pins, scientific regression tests and analysis scoring
   tests, and the test files the diff adds or edits. Every test file the diff adds or edits
   runs outside the caps; a conftest or helper module is not a test file. A
-  backend dependency file adds the backend dependency audit. Only a `SENSITIVE` prefix
-  in `scripts/ci_changed.py` (migrations and the gate definition) runs the full lanes.
+  backend dependency file adds the backend dependency audit. Migration diffs
+  (`SENSITIVE` in `scripts/ci_changed.py`) run their full lanes on the pull request.
+  Gate-definition diffs (`GATE_DEFINITION`) run the bounded gate plus the gate's own
+  test files outside the cap. The merge train runs every lane for those diffs.
   Main keeps one active run and the newest pending snapshot; every main run runs every
   lane. `make publish-images` requires a green CI run on main for the exact commit, or
   the merge train's status on it.
@@ -62,6 +64,10 @@ needs fixing.
   diff from that base, and the train leaves it waiting ("its base is ...") until its base
   is main. When the parent merges, GitHub retargets it to main once the parent's branch
   is deleted; if it still shows the parent's branch, run `gh pr edit <n> --base main`.
+  Change the base before pushing a merge of main into the child, never after: a base
+  change starts no `pull_request` run, so the run from that push measured the child
+  against the parent's branch (for #2738, 1,681 new lines, over the size block), and a
+  re-run reuses that base.
   `queue-priority` in place of `queue` puts a pull request at the front of the train; a
   suspect still rides first. A pull request that repairs the train or CI rides with
   `queue` and `queue-priority`. Merge one outside the train only when the train cannot

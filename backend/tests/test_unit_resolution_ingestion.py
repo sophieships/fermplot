@@ -378,6 +378,7 @@ def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
     with SessionLocal() as db:
         mapping = db.get(MetricMapping, mapping_for(run_id, "Glucose").id)
         mapping.unit_id = db.query(Unit).filter(Unit.symbol == "mg/L").one().id
+        mapping.unit_origin = "mapping"
         mapping.unit_resolution = "resolved"
         mapping.is_confirmed = True
         db.commit()
