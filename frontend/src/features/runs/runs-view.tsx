@@ -137,6 +137,7 @@ function RunsViewContent() {
   } = useRunsFilters();
   const offset = (page - 1) * RUNS_PAGE_SIZE;
   const scaleL = Number(filters.scaleL);
+  const matchesNothing = filters.status.length === 0 && filters.undeclaredStatus.length > 0;
 
   const discoveryParams = useMemo<RunsListParams>(
     () => ({
@@ -188,6 +189,15 @@ function RunsViewContent() {
 
   const loadData = useCallback(async () => {
     requestControllerRef.current?.abort();
+    if (matchesNothing) {
+      requestControllerRef.current = null;
+      setRuns([]);
+      setTotal(0);
+      setError(null);
+      setHasLoaded(true);
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     requestControllerRef.current = controller;
     try {
@@ -231,7 +241,7 @@ function RunsViewContent() {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [correctPage, discoveryParams, offset]);
+  }, [correctPage, discoveryParams, matchesNothing, offset]);
 
   const reload = useCallback(() => {
     loadData().catch((failure: unknown) => setError(getApiErrorMessage(failure)));
@@ -298,7 +308,7 @@ function RunsViewContent() {
     try {
       const exported: RunView[] = [];
       let matched = 0;
-      while (true) {
+      while (!matchesNothing) {
         const response = await runsAPI.list(
           { ...discoveryParams, limit: EXPORT_PAGE_SIZE, offset: exported.length },
           { signal: controller.signal }

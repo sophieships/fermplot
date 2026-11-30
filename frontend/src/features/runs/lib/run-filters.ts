@@ -6,7 +6,7 @@ import {
   IconTag,
   IconTags,
 } from '@tabler/icons-react';
-import type { RunFacets, RunSummary } from '@/lib/api/endpoints/runs';
+import type { RunFacets } from '@/lib/api/endpoints/runs';
 import { RunStatus } from '@/lib/run-status';
 import { runStatusMeta } from '@/lib/status';
 import { EMPTY_RUN_FILTERS, type RunsFilterState } from '../types';
@@ -178,22 +178,22 @@ export interface FilterChip {
   clear: Partial<RunsFilterState>;
 }
 
-export const STATUS_OPTIONS: readonly RunSummary['status'][] = [
+export const STATUS_OPTIONS: readonly RunStatus[] = [
   RunStatus.DRAFT,
   RunStatus.RUNNING,
   RunStatus.COMPLETED,
   RunStatus.ARCHIVED,
 ];
 
-function statusChip(statuses: readonly RunSummary['status'][]): FilterChip {
-  const labels = statuses.map((status) => runStatusMeta(status).label);
+function statusChip(statuses: readonly RunStatus[], undeclared: readonly string[]): FilterChip {
+  const labels = [...statuses.map((status) => runStatusMeta(status).label), ...undeclared];
   return {
     key: 'status',
     attribute: 'Status',
     operator: labels.length === 1 ? 'is' : 'is any of',
     value: labels.join(', '),
     icon: IconTag,
-    clear: { status: [] },
+    clear: { status: [], undeclaredStatus: [] },
   };
 }
 
@@ -207,8 +207,8 @@ export function filterChips(
 ): FilterChip[] {
   const chips: FilterChip[] = [];
 
-  if (filters.status.length > 0) {
-    chips.push(statusChip(filters.status));
+  if (filters.status.length > 0 || filters.undeclaredStatus.length > 0) {
+    chips.push(statusChip(filters.status, filters.undeclaredStatus));
   }
 
   if (filters.experimentId) {

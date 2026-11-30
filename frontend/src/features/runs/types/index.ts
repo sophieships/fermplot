@@ -1,4 +1,5 @@
 import type { RunSummary } from '@/lib/api/endpoints/runs';
+import type { RunStatus } from '@/lib/run-status';
 
 export interface RunView {
   id: string;
@@ -25,7 +26,9 @@ export interface RunView {
 
 export interface RunsFilterState {
   // Empty means every status the list shows, which excludes archived unless it is named.
-  status: RunSummary['status'][];
+  status: RunStatus[];
+  // A status the run machine does not declare matches no run, so it never widens the list.
+  undeclaredStatus: string[];
   searchQuery: string;
   program: string;
   site: string;
@@ -46,6 +49,7 @@ export interface RunsFilterState {
 
 export const EMPTY_RUN_FILTERS: RunsFilterState = {
   status: [],
+  undeclaredStatus: [],
   searchQuery: '',
   program: '',
   site: '',
