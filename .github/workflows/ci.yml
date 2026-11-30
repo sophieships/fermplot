@@ -294,8 +294,10 @@ jobs:
         run: scripts/check-conflict-markers.sh
 
       # --- Sphinx documentation (main only) -----------------------------------------
+      # Pull-request runs need it too: the integration tests run `make mcp-serve`, whose
+      # dependency sync includes the docs group (eralchemy2 -> pygraphviz builds from source).
       - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
-        if: github.event_name != 'pull_request' && runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted'
         run: *install-graphviz
 
       - name: Install docs dependencies

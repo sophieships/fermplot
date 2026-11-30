@@ -3,6 +3,7 @@
 import { IconDeviceFloppy, IconRotate, IconShieldExclamation } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
+import { toast } from 'sonner';
 import { TablePagination } from '@/components/table-pagination';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -114,18 +115,20 @@ function ReverseActionDialog({
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
 
-  async function submitReverse() {
+  function submitReverse() {
     const trimmedReason = reason.trim();
     if (trimmedReason.length < 3) {
       setReasonError('Reason must be at least 3 characters.');
       return;
     }
     setReasonError(null);
-    const reversed = await onReverse(action.id, trimmedReason);
-    if (reversed) {
-      setOpen(false);
-      setReason('');
-    }
+    onReverse(action.id, trimmedReason)
+      .then((reversed) => {
+        if (!reversed) return;
+        setOpen(false);
+        setReason('');
+      })
+      .catch((failure: unknown) => setReasonError(getApiErrorMessage(failure)));
   }
 
   return (
@@ -241,8 +244,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const metrics = metricList.data?.metrics ?? NO_METRICS;
   const selected = rows.data ?? NO_POINTS;
   const readError = history.error ?? metricList.error ?? rows.error;
-  const shownError =
-    error ?? command.error ?? (readError ? getApiErrorMessage(readError) : null);
+  const shownError = error ?? command.error ?? (readError ? getApiErrorMessage(readError) : null);
 
   const finishMutation = useCallback(
     async (
@@ -268,6 +270,10 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     [refetchHistory, refetchMetrics, refetchRows, metricId, onRunDataChanged]
   );
   const reverseJob = useReversalJob(runId, settleReverseJob);
+
+  function handleActionFailure(failure: unknown) {
+    toast.error(getApiErrorMessage(failure));
+  }
 
   async function submitSelectionAction() {
     const points = selected.map(pointAddress);
@@ -314,12 +320,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     const trimmedValue = editValue.trim();
     const numericValue = Number(trimmedValue);
     const editPoint = selected.find((point) => pointKey(point) === editPointKey);
-    if (
-      !editPoint ||
-      !editReason.trim() ||
-      !trimmedValue ||
-      !Number.isFinite(numericValue)
-    ) {
+    if (!editPoint || !editReason.trim() || !trimmedValue || !Number.isFinite(numericValue)) {
       setError('Measurement, numeric value, and reason are required.');
       return;
     }
@@ -364,7 +365,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     } else if (outcome.job.status === 'completed') {
       void finishMutation('Curation action reversed.', outcome.job.result?.data_revision);
     } else if (outcome.job.status === 'superseded') {
-      void finishMutation('Replaced by a newer reprocess.', outcome.job.result?.data_revision, true);
+      void finishMutation(
+        'Replaced by a newer reprocess.',
+        outcome.job.result?.data_revision,
+        true
+      );
     } else {
       setError(outcome.job.safe_error_message ?? 'The reversal could not be completed.');
       void refetchHistory();
@@ -451,7 +456,12 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 {/* title goes on the wrapper span: `disabled:pointer-events-none` suppresses
                     hover on the button, so a title on the button itself never fires. */}
                 <span title={writeBlockedReason}>
-                  <Button onClick={submitSelectionAction} disabled={submitting || rows.isFetching}>
+                  <Button
+                    onClick={() => {
+                      submitSelectionAction().catch(handleActionFailure);
+                    }}
+                    disabled={submitting || rows.isFetching}
+                  >
                     <IconDeviceFloppy className="mr-2 size-4" />
                     Apply
                   </Button>
@@ -507,7 +517,12 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                       <Button variant="outline" onClick={() => setEditOpen(false)}>
                         Cancel
                       </Button>
-                      <Button onClick={submitEditValue} disabled={submitting}>
+                      <Button
+                        onClick={() => {
+                          submitEditValue().catch(handleActionFailure);
+                        }}
+                        disabled={submitting}
+                      >
                         Confirm edit
                       </Button>
                     </DialogFooter>
