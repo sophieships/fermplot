@@ -1,8 +1,6 @@
 'use client';
 
 import { IconSearch } from '@tabler/icons-react';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { Fragment } from 'react';
 import { useBreadcrumbTitleOverride } from '@/components/breadcrumb-title-provider';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
@@ -20,6 +18,7 @@ import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { buildBreadcrumbs } from '@/lib/breadcrumbs';
 import { formatShortcutKey } from '@/lib/keyboard-shortcuts';
+import { Link, usePathname } from '@/lib/navigation';
 
 /** The app's single breadcrumb trail. */
 function HeaderBreadcrumbs(): React.ReactElement {

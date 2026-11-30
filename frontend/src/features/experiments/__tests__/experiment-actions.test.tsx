@@ -33,7 +33,7 @@ import { transitionAvailable } from '../lib/lifecycle';
 import { type MoveDraft, prepareMoves } from '../lib/move-drafts';
 
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace', unavailable: false }));
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: auth.scopeKey,

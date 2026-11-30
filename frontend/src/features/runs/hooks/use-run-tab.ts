@@ -1,9 +1,9 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
 import { useQueryWriter } from '@/hooks/use-query-writer';
+import { useSearchParams } from '@/lib/navigation';
 
 export interface UseRunTabResult {
   activeTab: RunTab;

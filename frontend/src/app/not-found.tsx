@@ -1,10 +1,9 @@
 'use client';
 
 import { IconArrowLeft, IconHome } from '@tabler/icons-react';
-import Link from 'next/link';
-
 import { Button } from '@/components/ui/button';
 import { WorkspaceAppShell } from '@/components/workspace-app-shell';
+import { Link } from '@/lib/navigation';
 
 // The root not-found must live at the app root, outside the (dashboard) group, so the
 // shell is wrapped here.

@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 

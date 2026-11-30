@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -8,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { isAPIError } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import type { PublicationManifest } from '@/lib/validation/reports.schema';
 import { FrozenItem } from './components/frozen-item';

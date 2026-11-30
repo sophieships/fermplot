@@ -1,7 +1,7 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
 import * as React from 'react';
+import { usePathname } from '@/lib/navigation';
 
 // The pathname is stored with the title, so a stale title never labels the next page.
 interface BreadcrumbTitleEntry {

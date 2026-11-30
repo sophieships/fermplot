@@ -1,11 +1,11 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { batchHref } from '@/lib/batch-href';
 import { countLabel, pluralize } from '@/lib/count-label';
+import { Link } from '@/lib/navigation';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { humanizeCode } from '@/lib/status';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
