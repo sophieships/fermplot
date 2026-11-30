@@ -25,9 +25,8 @@ from sqlalchemy.orm import Session
 PLACEHOLDER_DSN = "postgresql+psycopg://compile-only@127.0.0.1:1/compile-only"
 os.environ.setdefault("DATABASE_URL", PLACEHOLDER_DSN)
 
-from app.core.authorization import (
-    scope_workspace_query,  # noqa: E402  (needs the DSN above at import time)
-)
+# The imports below need the DSN above at import time.
+from app.core.authorization import scope_workspace_query  # noqa: E402
 from app.models.domain import Run  # noqa: E402
 from app.schemas.auth import Principal, WorkspaceAccess  # noqa: E402
 from app.services.channel_fetch import stored_channel_statement  # noqa: E402
