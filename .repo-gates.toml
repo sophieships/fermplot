@@ -140,8 +140,6 @@ package = "app"
 count = "cycles"
 cwd = "backend"
 target = 0
-due = 2026-12-13
-pace_start = { date = 2026-11-29, value = 4 }
 
 [metrics.metric."backend.modules_in_cycles"]
 tool = "grimp"
@@ -149,8 +147,6 @@ package = "app"
 count = "modules"
 cwd = "backend"
 target = 0
-due = 2026-12-13
-pace_start = { date = 2026-11-29, value = 12 }
 
 [metrics.metric."frontend.import_cycles"]
 tool = "madge"
@@ -158,8 +154,6 @@ root = "src"
 ts_config = "tsconfig.json"
 cwd = "frontend"
 target = 0
-due = 2026-12-20
-pace_start = { date = 2026-11-29, value = 3 }
 
 [metrics.metric."backend.vulture_findings"]
 tool = "vulture"
@@ -169,15 +163,11 @@ ignore_decorators = ["@cli.command", "@*router.*", "@field_validator", "@model_v
 ignore_field_bases = ["BaseModel", "TypedDict"]
 cwd = "backend"
 target = 0
-due = 2026-12-20
-pace_start = { date = 2026-11-29, value = 188 }
 
 [metrics.metric."frontend.knip_findings"]
 tool = "knip"
 cwd = "frontend"
 target = 0
-due = 2026-12-27
-pace_start = { date = 2026-11-29, value = 139 }
 
 [metrics.metric."frontend.response_schema_suppressions"]
 tool = "recorded"
@@ -192,8 +182,6 @@ target = 0
 [metrics.metric."backend.type_errors"]
 tool = "recorded"
 target = 0
-due = 2026-12-31
-pace_start = { date = 2026-11-29, value = 315 }
 
 [metrics.ignore_list.vulture_whitelist]
 kind = "lines"
