@@ -94,8 +94,7 @@ const UploadView = lazy(() => import('@/features/upload/upload-view'));
 export function parseSearch(searchStr: string): Record<string, string | string[]> {
   const search: Record<string, string | string[]> = {};
   for (const [key, value] of new URLSearchParams(searchStr)) {
-    const previous = search[key];
-    search[key] = previous === undefined ? value : [previous, value].flat();
+    search[key] = Object.hasOwn(search, key) ? [search[key], value].flat() : value;
   }
   return search;
 }
@@ -339,8 +338,8 @@ const routeTree = root.addChildren([
   createRoute({
     getParentRoute: () => root,
     path: '/dashboard',
-    beforeLoad: () => {
-      throw redirect({ to: '/', replace: true });
+    beforeLoad: ({ location }) => {
+      throw redirect({ to: '/', search: location.search, replace: true });
     },
   }),
 ]);

@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Link, type Router, usePathname, useRouter, useSearchParams } from '@/lib/navigation';
 import { parseSearch, stringifySearch } from '@/router';
 
@@ -25,6 +25,8 @@ function Probe() {
       <p>{usePathname()}</p>
       <p data-testid="q">{JSON.stringify(searchParams.getAll('q'))}</p>
       <Link href="/runs/abc?tab=data">Run</Link>
+      <Link href="#notes">Notes</Link>
+      <Link href="https://docs.example.org/guide">Guide</Link>
       <button type="button" onClick={() => setRenders((count) => count + 1)}>
         Render again
       </button>
@@ -57,6 +59,7 @@ async function settle() {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   seen.routers = [];
   seen.searchParams = [];
 });
@@ -84,6 +87,44 @@ describe('navigation wrapper', () => {
 
     document.removeEventListener('click', browserDefault);
     expect(router.state.location.href).toBe('/');
+  });
+
+  it('leaves another origin and a fragment of this page to the browser', async () => {
+    const router = renderAt('/runs/abc');
+    await screen.findByText('/runs/abc');
+    const preventedByApp: boolean[] = [];
+    const browserDefault = (event: Event) => {
+      preventedByApp.push(event.defaultPrevented);
+      event.preventDefault();
+    };
+    document.addEventListener('click', browserDefault);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Notes' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Guide' }));
+    await settle();
+
+    document.removeEventListener('click', browserDefault);
+    expect(preventedByApp).toEqual([false, false]);
+    expect(router.state.location.href).toBe('/runs/abc');
+  });
+
+  it('replaces the page, not pushes, when it replaces with another origin', async () => {
+    renderAt('/runs/abc');
+    await screen.findByText('/runs/abc');
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+
+    act(() => seen.routers[0].replace('https://docs.example.org/guide'));
+
+    expect(replace).toHaveBeenCalledWith('https://docs.example.org/guide');
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('reads a key named like an Object property as its own value', () => {
+    expect(parseSearch('?constructor=literal&toString=one&toString=two')).toEqual({
+      constructor: 'literal',
+      toString: ['one', 'two'],
+    });
   });
 
   it('keeps search values as the raw strings in the URL', async () => {

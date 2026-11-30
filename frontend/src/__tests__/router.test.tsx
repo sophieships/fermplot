@@ -103,10 +103,10 @@ describe('app routes', () => {
     expect(await screen.findByText('Page not found')).toBeInTheDocument();
   });
 
-  it('sends /dashboard to /', async () => {
-    const router = renderAt('/dashboard');
+  it('sends /dashboard to / with its query', async () => {
+    const router = renderAt('/dashboard?sample=one&sample=two');
 
     expect(await screen.findByText('Dashboard content')).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/');
+    expect(router.state.location.href).toBe('/?sample=one&sample=two');
   });
 });

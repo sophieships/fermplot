@@ -1,4 +1,5 @@
 import {
+  type AnyRouter,
   useRouter as useRouterContext,
   useParams as useRouterParams,
   useRouterState,
@@ -17,14 +18,19 @@ export interface Router {
   replace(href: string): void;
 }
 
+function locate(router: AnyRouter, href: string): { current: URL; target: URL } {
+  const current = new URL(router.history.location.href, window.location.origin);
+  return { current, target: new URL(href, current) };
+}
+
 export function useRouter(): Router {
   const router = useRouterContext();
   return useMemo(() => {
     const go = (href: string, replace: boolean) => {
-      const current = new URL(router.history.location.href, window.location.origin);
-      const target = new URL(href, current);
+      const { current, target } = locate(router, href);
       if (target.origin !== current.origin) {
-        window.location.assign(target.href);
+        if (replace) window.location.replace(target.href);
+        else window.location.assign(target.href);
         return;
       }
       void router.navigate({ href: target.pathname + target.search + target.hash, replace });
@@ -48,8 +54,18 @@ export function useParams<T extends Record<string, string>>(): T {
 
 type LinkProps = Omit<ComponentProps<'a'>, 'href'> & { href: string; prefetch?: false };
 
+// The browser follows these itself: another origin, so the anchor's referrerPolicy holds, and
+// a fragment of this page, so `hashchange` fires.
+function browserFollows({ current, target }: { current: URL; target: URL }): boolean {
+  if (target.origin !== current.origin) return true;
+  return (
+    target.hash !== '' && target.pathname === current.pathname && target.search === current.search
+  );
+}
+
 export function Link({ href, onClick, ...anchor }: LinkProps) {
   delete anchor.prefetch;
+  const tanstackRouter = useRouterContext();
   const router = useRouter();
   return (
     <a
@@ -65,7 +81,8 @@ export function Link({ href, onClick, ...anchor }: LinkProps) {
           event.shiftKey ||
           event.altKey ||
           (anchor.target !== undefined && anchor.target !== '_self') ||
-          anchor.download !== undefined
+          anchor.download !== undefined ||
+          browserFollows(locate(tanstackRouter, href))
         ) {
           return;
         }
