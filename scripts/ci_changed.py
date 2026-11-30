@@ -45,6 +45,7 @@ BACKEND_SCRIPTS = (
     "infra/alpha/bootstrap-host.sh",
 )
 
+# Files outside backend/ that backend tests read; a change to one runs Backend.
 BACKEND_TEST_INPUTS = {
     ".gitignore",
     "docs/ops/canonical-unit-plan-20260905.json",
@@ -56,6 +57,7 @@ BACKEND_TEST_INPUTS = {
     "scripts/reformat-branch",
 }
 
+# Contract files the backend tests read; the rest of docs/ is prose no test reads.
 TESTED_CONTRACTS = ("docs/contracts/mcp/", "docs/contracts/delegated-credentials.md")
 INERT_PREFIXES = (
     ".claude/",
@@ -202,12 +204,17 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             "scripts/check-next-public-args.sh",
         }:
             lanes.enable("frontend")
+            # test_test_changed.py and test_golden_fixture_selection.py build the real
+            # frontend import graph, and test_changed_test_file_selection.py names an ESLint test.
             if (
                 path in {
                     "frontend/eslint-rules/no-swallowed-errors.test.mjs",
                     "frontend/src/app/globals.css",
                 }
-                or (path.startswith("frontend/src/") and repo_path.suffix in FRONTEND_SOURCE_SUFFIXES)
+                or (
+                    path.startswith("frontend/src/")
+                    and repo_path.suffix in FRONTEND_SOURCE_SUFFIXES
+                )
             ):
                 lanes.enable("backend")
         elif path.startswith("backend/app/models/"):
