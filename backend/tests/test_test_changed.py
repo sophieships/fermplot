@@ -507,7 +507,7 @@ def test_a_generator_change_selects_the_analysis_scoring_with_the_other_syntheti
 @pytest.mark.parametrize(
     "component, guard",
     [
-        ("metric-panel", "metric-panel-option"),
+        ("metric-panel-chart", "metric-panel-option"),
         ("run-time-series-chart", "run-time-series-option"),
     ],
 )
