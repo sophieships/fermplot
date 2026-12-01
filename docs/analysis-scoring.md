@@ -37,7 +37,12 @@ the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 | `growth_rate_on_amounts` | `growth_rate_on_amounts:v1` on biomass over the truth window as an `interval` window | `mu_max_fit_1_per_h + D` | runs with both fields |
 | `biomass_yield_on_glucose` | `yield:v1`, dry cell weight formed over glucose consumed, over an `all` window | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
 | `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
-| `ethanol_yield_ceiling` | the same yield | at most 2 × 46.069 / 180.156 = 0.5114 g/g (glucose to two ethanol and two CO2) | runs with an ethanol column |
+| `biomass_yield_ceiling` | the biomass yield | at most `yield_ceiling_g_per_g` of CH1.8O0.5N0.2 on C6H12O6 = 0.7811 g/g | runs with dry cell weight and glucose columns |
+| `ethanol_yield_ceiling` | the ethanol yield | at most `yield_ceiling_g_per_g` of C2H6O on C6H12O6 = 0.5114 g/g (glucose to two ethanol and two CO2) | runs with ethanol and glucose columns |
+
+A ceiling is the most product a gram of glucose gives when every electron of the
+glucose ends in the product (`core/composition.py`, `yield_ceiling_g_per_g`). The biomass
+formula has no ash fraction, as the generator's dry cell weight has none.
 
 The biomass yield's truth is taken from the ledger and not from `truth_metrics.Yxs_net_*`,
 which divides by every carbon source of the model; the balance is asked for glucose alone.

@@ -15,6 +15,7 @@ from uuid import UUID
 
 import numpy as np
 
+from app.core.composition import Formula, FormulaKind, read_formula, yield_ceiling_g_per_g
 from app.schemas.balance_specs import (
     BalanceCalculation,
     BalanceMethodName,
@@ -56,9 +57,10 @@ SAMPLED_VOLUME = "Sampled Volume (L)"
 GLUCOSE_DELIVERED = "Glucose Delivered (kg)"
 GRAMS_PER_KG = 1000.0
 MAX_BRACKET_GAP_HOURS = 0.5
-ETHANOL_G_PER_MOL = 46.069
-GLUCOSE_G_PER_MOL = 180.156
-ETHANOL_ON_GLUCOSE_CEILING = 2 * ETHANOL_G_PER_MOL / GLUCOSE_G_PER_MOL
+GLUCOSE_FORMULA = read_formula("C6H12O6", FormulaKind.MOLECULAR)
+ETHANOL_FORMULA = read_formula("C2H6O", FormulaKind.MOLECULAR)
+# The generator's dry cell weight carries no ash, so its biomass formula describes every gram.
+BIOMASS_FORMULA = read_formula("CH1.8O0.5N0.2", FormulaKind.EMPIRICAL)
 
 _SERIES = UUID(int=0)
 _SERIES_BASIS = SpecOutput(unit_id=_SERIES)
@@ -327,11 +329,27 @@ def ethanol_yield(run: CorpusRun) -> RunScore:
     return result if isinstance(result, Refused) else Measured(result.value, float(truth))
 
 
-def ethanol_yield_ceiling(run: CorpusRun) -> RunScore:
-    """Ethanol on glucose over the run, for every run with an ethanol channel."""
-    if ETHANOL not in run.channels:
+def yield_ceiling_on_glucose(product: Formula) -> float:
+    """Return the most grams of ``product`` a gram of glucose gives by the electron balance."""
+    ceiling = yield_ceiling_g_per_g(product, GLUCOSE_FORMULA)
+    assert ceiling is not None, "a scored product is reduced and has a formula"
+    return ceiling
+
+
+def _formed_on_glucose(run: CorpusRun, formed: str) -> RunScore:
+    if formed not in run.channels or GLUCOSE not in run.channels:
         return None
-    return _yield_on_glucose(run, run.channels[ETHANOL])
+    return _yield_on_glucose(run, run.channels[formed])
+
+
+def ethanol_yield_ceiling(run: CorpusRun) -> RunScore:
+    """Ethanol on glucose over the run, for every run with ethanol and glucose channels."""
+    return _formed_on_glucose(run, ETHANOL)
+
+
+def biomass_yield_ceiling(run: CorpusRun) -> RunScore:
+    """Dry cell weight on glucose over the run, for every run with both channels."""
+    return _formed_on_glucose(run, DRY_CELL_WEIGHT)
 
 
 def _ledger_net_formed_g(run: CorpusRun, pool: str) -> float | None:
@@ -359,5 +377,14 @@ QUANTITIES: tuple[Quantity, ...] = (
     Quantity("growth_rate_on_amounts", growth_on_amounts),
     Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
-    Quantity("ethanol_yield_ceiling", ethanol_yield_ceiling, ceiling=ETHANOL_ON_GLUCOSE_CEILING),
+    Quantity(
+        "biomass_yield_ceiling",
+        biomass_yield_ceiling,
+        ceiling=yield_ceiling_on_glucose(BIOMASS_FORMULA),
+    ),
+    Quantity(
+        "ethanol_yield_ceiling",
+        ethanol_yield_ceiling,
+        ceiling=yield_ceiling_on_glucose(ETHANOL_FORMULA),
+    ),
 )
