@@ -2,13 +2,11 @@ import { render, waitFor } from '@testing-library/react';
 import * as echarts from 'echarts/core';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { MetricPanel } from '../metric-panel';
+import { MetricPanel } from '../metric-panel-chart';
 import { RunTimeSeriesChart } from '../run-time-series-chart';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { twoRunTiterChart } from './fixtures/metric-panel-chart';
 import { singleUnitRun } from './fixtures/synthetic-runs';
-
-vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
 
 const noop = () => undefined;
 const canvasContext = new Proxy(

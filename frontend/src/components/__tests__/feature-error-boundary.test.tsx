@@ -1,15 +1,12 @@
-import { render, screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { FeatureErrorBoundary } from '../feature-error-boundary';
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const originalError = console.error;
 beforeEach(() => {
   console.error = vi.fn();
-  navigation.pathname = '/runs';
 });
 afterEach(() => {
   console.error = originalError;
@@ -20,8 +17,9 @@ function ThrowingComponent({ message }: { message: string }): never {
 }
 
 describe('FeatureErrorBoundary', () => {
-  it('renders children when there is no error', () => {
-    render(
+  it('renders children when there is no error', async () => {
+    await renderAt(
+      '/runs',
       <FeatureErrorBoundary featureName="Runs">
         <div>Normal content</div>
       </FeatureErrorBoundary>
@@ -30,7 +28,8 @@ describe('FeatureErrorBoundary', () => {
   });
 
   it('names the feature and shows the error when a child throws', async () => {
-    render(
+    const { router } = await renderAt(
+      '/runs',
       <FeatureErrorBoundary featureName="Runs">
         <ThrowingComponent message="Render failed" />
       </FeatureErrorBoundary>
@@ -39,7 +38,8 @@ describe('FeatureErrorBoundary', () => {
     expect(screen.getByText('Render failed')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
-    expect(navigation.push).toHaveBeenCalledWith('/');
+    await waitFor(() => expect(router.state.location.href).toBe('/'));
+    expect(router.history.length).toBe(2);
   });
 
   it('offers a reload instead of a retry when a lazy chunk failed', async () => {
@@ -51,9 +51,10 @@ describe('FeatureErrorBoundary', () => {
     });
 
     try {
-      render(
+      await renderAt(
+        '/runs',
         <FeatureErrorBoundary featureName="Runs">
-          <ThrowingComponent message="Loading chunk 4821 failed." />
+          <ThrowingComponent message="Failed to fetch dynamically imported module: /assets/x.js" />
         </FeatureErrorBoundary>
       );
 
@@ -72,7 +73,8 @@ describe('FeatureErrorBoundary', () => {
       return <div>Normal content</div>;
     }
 
-    render(
+    await renderAt(
+      '/runs',
       <FeatureErrorBoundary featureName="Runs">
         <ToggleComponent />
       </FeatureErrorBoundary>

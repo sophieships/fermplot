@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -8,7 +9,6 @@ import { ExperimentStatusBadge } from '@/features/experiments/components/experim
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatDate } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 
 function runCount(count: number): string {
   return count === 1 ? '1 run' : `${formatCount(count)} runs`;
@@ -42,7 +42,7 @@ export function ExperimentsOverview(): React.ReactElement {
       <div className="flex items-center justify-between gap-4">
         <p className="text-sm text-muted-foreground">No experiments yet</p>
         <Button asChild variant="outline" size="sm">
-          <Link href="/experiments">Create an experiment</Link>
+          <Link to="/experiments">Create an experiment</Link>
         </Button>
       </div>
     );
@@ -52,7 +52,8 @@ export function ExperimentsOverview(): React.ReactElement {
         {experiments.map((experiment) => (
           <li key={experiment.id}>
             <Link
-              href={`/experiments/${experiment.id}`}
+              to="/experiments/$id"
+              params={{ id: experiment.id }}
               className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 rounded-md px-2 py-2 text-sm hover:bg-accent focus-visible:bg-accent sm:grid-cols-[minmax(0,1fr)_6rem_5rem_10rem]"
             >
               <span className="min-w-0">
@@ -90,7 +91,7 @@ export function ExperimentsOverview(): React.ReactElement {
         </CardTitle>
         <CardAction>
           <Button asChild variant="ghost" size="sm">
-            <Link href="/experiments">All experiments</Link>
+            <Link to="/experiments">All experiments</Link>
           </Button>
         </CardAction>
       </CardHeader>

@@ -23,7 +23,7 @@ function sentKeys(): string[] {
 }
 
 async function write(text: string) {
-  renderWithProviders(
+  await renderWithProviders(
     <BoardTextCell
       items={[]}
       held={false}

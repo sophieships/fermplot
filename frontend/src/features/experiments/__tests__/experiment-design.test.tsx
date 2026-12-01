@@ -131,7 +131,9 @@ describe.each(unknownKinds)('factor kind %s', (unknown) => {
         ...snapshot,
         data: { ...snapshot.data, factors: [unsupported, pressure], total: 2 },
       });
-      renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+      await renderWithProviders(
+        <DesignFactorsPanel experimentId={id} active readOnlyReason={null} />
+      );
       const user = userEvent.setup();
 
       const row = await screen.findByRole('row', { name: /Temperature/ });
@@ -170,7 +172,9 @@ describe.each(unknownKinds)('factor kind %s', (unknown) => {
         etag: snapshot.etag,
         data: { assignments: [], total: 0, limit: 2, offset: 0 },
       });
-      renderWithProviders(<DesignConditionsPanel experimentId={id} active readOnlyReason={null} />);
+      await renderWithProviders(
+        <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+      );
       const user = userEvent.setup();
       const select = await screen.findByLabelText('Planned unit');
       await within(select).findByRole('option', { name: 'Selected unit' });
@@ -184,7 +188,7 @@ describe.each(unknownKinds)('factor kind %s', (unknown) => {
         ok: false,
         errors: ['Temperature — planned: Unknown factor type'],
       });
-      const editor = renderWithProviders(
+      const editor = await renderWithProviders(
         <ConditionDraftEditor draft={draft} kind="planned" units={[]} update={vi.fn()} />
       );
       expect(within(editor.container).getByText('Unknown factor type')).toBeVisible();
@@ -195,14 +199,14 @@ describe.each(unknownKinds)('factor kind %s', (unknown) => {
 
 it.each(['', '__proto__', 'paired_batch'])(
   'keeps unfamiliar stored unit values visible as Unknown (%s)',
-  (value) => {
+  async (value) => {
     const draft = unitDraft({
       ...plannedUnit,
       sample_role: value,
       design_role: value,
       replicate_kind: value,
     });
-    renderWithProviders(
+    await renderWithProviders(
       <UnitDraftEditor draft={draft} index={0} update={vi.fn()} onRemove={vi.fn()} />
     );
 
@@ -222,7 +226,7 @@ it.each(['__proto__', 'paused'])(
   'disables a design save when the current study state becomes %s',
   async (status) => {
     const onAssignRuns = vi.fn();
-    const view = renderWithProviders(
+    const view = await renderWithProviders(
       <ExperimentDesign experiment={experiment} active onAssignRuns={onAssignRuns} />
     );
     const user = userEvent.setup();
@@ -258,7 +262,9 @@ it.each(['__proto__', 'paused'])(
       status: status as ExperimentDetail['status'],
       record_revision: '2',
     });
-    renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+    await renderWithProviders(
+      <DesignFactorsPanel experimentId={id} active readOnlyReason={null} />
+    );
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
     await user.type(screen.getByRole('textbox', { name: 'Name' }), ' revised');
@@ -330,14 +336,14 @@ it('offers no page edit when every factor on the page is retired', async () => {
     ...snapshot,
     data: { ...snapshot.data, factors: [{ ...factor, retired_at: experiment.created_at }] },
   });
-  renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
   await screen.findByRole('button', { name: 'Add factor' });
   expect(screen.queryByRole('button', { name: 'Edit page' })).toBeNull();
 });
 it('recovers a lost-response batch with the same body, key and original revision', async () => {
   vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(new NetworkError('Lost response'));
   const user = userEvent.setup();
-  renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
   await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'Feed');
@@ -355,7 +361,7 @@ it('retains a conflicted draft and requires explicit revision review before anot
     new APIError(412, 'Precondition failed')
   );
   const user = userEvent.setup();
-  renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
   await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'My draft');
@@ -383,7 +389,7 @@ it('retains a conflicted draft and requires explicit revision review before anot
 it('advances the suggested order for repeated paste and preserves an explicitly edited order', async () => {
   const onApply = vi.fn();
   const user = userEvent.setup();
-  const view = renderWithProviders(
+  const view = await renderWithProviders(
     <DesignUnitPaste firstPosition={1} disabled={false} onApply={onApply} />
   );
   await user.click(screen.getByText('Paste planned units'));
@@ -429,7 +435,9 @@ it('validates pasted conditions using the selected planned unit identity', async
   });
   const prepare = vi.spyOn(designDrafts, 'prepareConditions');
   const user = userEvent.setup();
-  renderWithProviders(<DesignConditionsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(
+    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+  );
   await user.selectOptions(await screen.findByLabelText('Planned unit'), unitId);
   await user.click(await screen.findByRole('button', { name: 'Edit planned conditions' }));
   await user.click(screen.getByText('Paste planned conditions for this unit'));

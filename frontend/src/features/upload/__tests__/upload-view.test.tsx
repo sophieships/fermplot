@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
   ingestionJob,
@@ -14,7 +15,6 @@ import UploadView from '../upload-view';
 
 const state = vi.hoisted(() => ({ role: 'viewer' }));
 
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock(
   '@/lib/api',
   () =>
@@ -77,7 +77,8 @@ vi.mock('@/providers/auth-provider', () => ({
 
 function renderView() {
   const client = createTestQueryClient();
-  return render(
+  return renderAt(
+    '/upload',
     <QueryClientProvider client={client}>
       <UploadView />
     </QueryClientProvider>
@@ -85,9 +86,9 @@ function renderView() {
 }
 
 describe('upload page by workspace role', () => {
-  it('disables file selection for a viewer and says why', () => {
+  it('disables file selection for a viewer and says why', async () => {
     state.role = 'viewer';
-    renderView();
+    await renderView();
 
     expect(screen.getByRole('button', { name: 'Browse for files' })).toBeDisabled();
     expect(
@@ -98,9 +99,9 @@ describe('upload page by workspace role', () => {
     expect(input).toBeDisabled();
   });
 
-  it('lets a technician choose a file', () => {
+  it('lets a technician choose a file', async () => {
     state.role = 'technician';
-    renderView();
+    await renderView();
 
     const input = document.getElementById('file-browse-input') as HTMLInputElement;
     expect(input).toBeEnabled();
@@ -149,7 +150,7 @@ it('finds an upload still in flight after a reload and follows it to its result'
       }),
     })
   );
-  renderView();
+  await renderView();
 
   expect(await screen.findByText(/data\.csv is safely stored/)).toBeInTheDocument();
   expect(ingestionsAPI.list).toHaveBeenCalledWith(

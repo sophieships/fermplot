@@ -12,7 +12,6 @@ import {
   versionedDetail,
   versionRead,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
-import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
@@ -48,7 +47,6 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('../components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string; series: { name: string }[] } }) => (
     <div data-testid="chart">
@@ -63,7 +61,6 @@ const read = vi.mocked(artifactsAPI.get);
 beforeEach(() => {
   vi.clearAllMocks();
   session.role = 'technician';
-  navigation.pathname = '/artifacts/a';
   read.mockResolvedValue(versionedDetail());
   vi.mocked(artifactsAPI.versions).mockResolvedValue({
     schema_version: 1,
@@ -80,12 +77,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 function render() {
-  return renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />);
+  return renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
+    url: `/artifacts/${ids.artifact}`,
+  });
 }
 
 describe('artifact evidence', () => {
   it('draws the chart and repeats every retained point in its table', async () => {
-    render();
+    await render();
     expect(await screen.findByTestId('chart')).toHaveTextContent('Synthetic artifact titer');
     const table = await screen.findByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(7);
@@ -95,7 +94,7 @@ describe('artifact evidence', () => {
   });
 
   it('keeps the data table behind a control and names every run on the chart', async () => {
-    render();
+    await render();
     await screen.findByTestId('chart');
 
     const disclosure = screen.getByText('Show data: Synthetic artifact titer (g/L-artifact)');
@@ -109,7 +108,7 @@ describe('artifact evidence', () => {
   });
 
   it('drops a run from the chart when its legend entry is switched off', async () => {
-    render();
+    await render();
     await screen.findByTestId('chart');
     expect(screen.getByTestId('drawn-runs').textContent).toBe('Artifact run 0, Artifact run 1');
 
@@ -120,15 +119,15 @@ describe('artifact evidence', () => {
     expect(screen.getByTestId('drawn-runs').textContent).toBe('Artifact run 0, Artifact run 1');
   });
 
-  it('holds a skeleton while the artifact is in flight', () => {
+  it('holds a skeleton while the artifact is in flight', async () => {
     read.mockReturnValue(new Promise(() => undefined));
-    const { container } = render();
+    const { container } = await render();
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(screen.queryByRole('tab', { name: 'Results' })).not.toBeInTheDocument();
   });
 
   it('says when the data was captured and from which runs', async () => {
-    render();
+    await render();
     const captured = await screen.findByText(/^Captured/);
     expect(captured.querySelector('time')).toHaveAttribute('dateTime', '2026-09-02T00:00:00Z');
     expect(
@@ -151,7 +150,7 @@ describe('artifact evidence', () => {
         }),
       })
     );
-    render();
+    await render();
     expect(
       await screen.findByText('Prepared cohort incomplete: The selected cohort is truncated')
     ).toBeInTheDocument();
@@ -165,7 +164,7 @@ describe('artifact evidence', () => {
         }),
       })
     );
-    render();
+    await render();
     expect(await screen.findByTitle('Data changed: a consumed run changed')).toBeInTheDocument();
   });
 
@@ -177,7 +176,7 @@ describe('artifact evidence', () => {
         }),
       })
     );
-    render();
+    await render();
     expect(
       await screen.findByTitle('Data unavailable: a consumed run was archived')
     ).toBeInTheDocument();
@@ -192,7 +191,7 @@ describe('artifact evidence', () => {
         }),
       })
     );
-    render();
+    await render();
     expect(
       await screen.findByTitle('Data unavailable: the artifact a citation names was archived')
     ).toBeInTheDocument();
@@ -208,7 +207,7 @@ describe('artifact evidence', () => {
         artifact: artifactRead({ freshness: freshness({ render_state: 'unsupported' }) }),
       })
     );
-    render();
+    await render();
     expect(
       await screen.findByText(/This version of fermPlot cannot display this evidence\./)
     ).toBeInTheDocument();
@@ -222,13 +221,13 @@ describe('artifact evidence', () => {
         head_materialization: null,
       })
     );
-    render();
+    await render();
     expect(await screen.findByText('This artifact has no results yet.')).toBeInTheDocument();
   });
 
   it('reports an artifact that is not visible in this workspace', async () => {
     read.mockRejectedValue(new APIError(404, 'Not found'));
-    render();
+    await render();
     expect(
       await screen.findByText('This artifact is not visible in this workspace.')
     ).toBeInTheDocument();
@@ -250,7 +249,7 @@ describe('artifact access by workspace role', () => {
     session.role = 'viewer';
     serveRunningJob();
     const user = userEvent.setup();
-    render();
+    await render();
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     expect(await screen.findByText('Running')).toBeInTheDocument();
@@ -263,7 +262,7 @@ describe('artifact access by workspace role', () => {
   it('gives a technician every artifact control', async () => {
     serveRunningJob();
     const user = userEvent.setup();
-    render();
+    await render();
     await screen.findByTestId('chart');
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     await screen.findByText('Running');
@@ -285,7 +284,7 @@ describe('artifact commands', () => {
       result: { kind: 'artifact', id: ids.artifact, record_revision: '4' },
     });
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     await waitFor(() =>
       expect(artifactsAPI.refresh).toHaveBeenCalledWith(
@@ -304,7 +303,7 @@ describe('artifact commands', () => {
       new APIError(412, 'Precondition failed', { detail: { code: 'precondition_failed' } })
     );
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(await screen.findByText(/Nothing was saved/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
@@ -326,7 +325,7 @@ describe('artifact commands', () => {
     });
     vi.mocked(artifactsAPI.archive).mockResolvedValue(receipt);
     const user = userEvent.setup();
-    render();
+    await render();
 
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
@@ -345,7 +344,7 @@ describe('artifact commands', () => {
       new APIError(404, 'Not Found', { detail: { code: 'not_found' } })
     );
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(
       await screen.findByText('This resource is unavailable in this workspace.')
@@ -357,7 +356,7 @@ describe('artifact commands', () => {
       new APIError(404, 'Not Found', { detail: { code: 'metric_not_found' } })
     );
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(
       await screen.findByText('A metric this selection names is not in the current catalog.')
@@ -369,7 +368,7 @@ describe('artifact commands', () => {
       new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
     );
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(
       await screen.findByText(/The inputs changed while this command was being prepared/)
@@ -382,7 +381,7 @@ describe('artifact commands', () => {
         artifact: artifactRead({ state: 'archived', archived_at: '2026-09-03T00:00:00Z' }),
       })
     );
-    render();
+    await render();
     expect(await screen.findByRole('button', { name: 'Update data' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'New version' })).toBeDisabled();
@@ -411,7 +410,7 @@ describe('committing against a reviewed revision', () => {
     });
     vi.mocked(artifactsAPI.refresh).mockResolvedValue(receipt);
     const user = userEvent.setup();
-    render();
+    await render();
 
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     await user.click(await screen.findByRole('button', { name: 'View results' }));
@@ -438,7 +437,7 @@ describe('committing against a reviewed revision', () => {
       operation: 'artifacts.add_version',
     });
     const user = userEvent.setup();
-    const { rerender } = renderWithProviders(
+    const { rerender } = await renderWithProviders(
       <ArtifactVersionDialog
         artifactId={ids.artifact}
         kind="timeseries:v1"
@@ -479,7 +478,7 @@ describe('committing against a reviewed revision', () => {
 describe('artifact history and preparation', () => {
   it('marks the head definition in the version history', async () => {
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('tab', { name: 'History' }));
     const row = await screen.findByRole('row', { name: /^v2/ });
     expect(within(row).getByText('Current')).toBeInTheDocument();
@@ -492,7 +491,7 @@ describe('artifact history and preparation', () => {
       next_cursor: null,
     });
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     expect(await screen.findByText('Running')).toBeInTheDocument();
     expect(screen.getByText('no output yet')).toBeInTheDocument();
@@ -508,7 +507,7 @@ describe('artifact history and preparation', () => {
       next_cursor: null,
     });
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('tab', { name: /Jobs/ }));
     expect(await screen.findByText('Unknown status')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
@@ -528,7 +527,7 @@ describe('artifact history and preparation', () => {
       next_cursor: null,
     });
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     expect(await screen.findByText('Failed')).toBeInTheDocument();
     expect(screen.getByText('Inputs changed')).toBeInTheDocument();
@@ -559,7 +558,7 @@ describe('artifact history and preparation', () => {
       versionedDetail({ artifact: artifactRead({ title: 'Republished titer' }) })
     );
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     await screen.findByText('Running');
 
@@ -579,7 +578,7 @@ describe('artifact history and preparation', () => {
   });
 
   it('offers no jobs tab when no background job was ever requested', async () => {
-    render();
+    await render();
     await screen.findByTestId('chart');
     await waitFor(() => expect(artifactsAPI.requests).toHaveBeenCalled());
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
@@ -592,7 +591,7 @@ describe('artifact history and preparation', () => {
 describe('keyboard operability', () => {
   it('reaches the tabs and the commands with the keyboard alone', async () => {
     const user = userEvent.setup();
-    render();
+    await render();
     await screen.findByTestId('chart');
 
     const results = screen.getByRole('tab', { name: 'Results' });

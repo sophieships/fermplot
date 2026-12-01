@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import { profileMatch } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
 import { makeQueryClient } from '@/lib/query-client';
 import { job } from '../../__tests__/destination-fixtures';
@@ -24,7 +25,7 @@ it('counts the staged files again for the next outcome, after one was consumed',
     </QueryClientProvider>
   );
   count.mockResolvedValue({ count: 2 });
-  const view = render(outcomes(false));
+  const view = await renderAt('/', outcomes(false));
   await screen.findByText('· 2 staged files match');
 
   count.mockResolvedValue({ count: 1 });
@@ -34,10 +35,11 @@ it('counts the staged files again for the next outcome, after one was consumed',
   expect(screen.queryByText('· 2 staged files match')).toBeNull();
 });
 
-it('shows an unrecognized ingestion job status without labeling it queued', () => {
+it('shows an unrecognized ingestion job status without labeling it queued', async () => {
   const detail = job('running', { current_step: null });
   Reflect.set(detail, 'status', 'paused_for_review');
-  render(
+  await renderAt(
+    '/',
     <UploadQueuedAlert
       acceptedUpload={{
         job_id: plainUploadAccepted.job_id,

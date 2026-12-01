@@ -1,5 +1,6 @@
 'use client';
 
+import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,7 +18,6 @@ import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
-import { useRouter } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import {
   type ExperimentDuplicate,
@@ -38,7 +38,7 @@ import { ExperimentReferencePicker } from './experiment-reference-picker';
 import { StudyUnitSelection } from './study-unit-selection';
 
 function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const capabilities = useSessionCapabilities();
   const sourceKnown = isKnownExperimentStatus(experiment.status);
   const allowed = sourceKnown && capabilities.can('experiments.duplicate');
@@ -127,7 +127,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
   function openCreated(receipt: ExperimentActionReceipt | null) {
     if (receipt?.result.kind !== 'experiment') return;
     dismiss();
-    router.push(`/experiments/${receipt.result.id}`);
+    void navigate({ to: '/experiments/$id', params: { id: receipt.result.id } });
   }
   if (denied || isAccessRefusal(units.error)) return <DesignUnavailable />;
   return (

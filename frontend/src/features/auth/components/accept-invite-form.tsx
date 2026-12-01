@@ -1,9 +1,11 @@
 'use client';
 
+import { getRouteApi, Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { authAPI } from '@/lib/api/endpoints/auth';
-import { Link } from '@/lib/navigation';
 import { type SetPasswordCopy, SetPasswordForm } from './set-password-form';
+
+const inviteRoute = getRouteApi('/_auth/invite/accept');
 
 const COPY: SetPasswordCopy = {
   checkingTitle: 'Checking your invite…',
@@ -20,8 +22,10 @@ const previewInvite = (token: string) => authAPI.invitePreview(token);
 const acceptInvite = (input: { token: string; password: string }) => authAPI.acceptInvite(input);
 
 export function AcceptInviteForm(): React.ReactElement {
+  const { token = '' } = inviteRoute.useSearch();
   return (
     <SetPasswordForm
+      token={token}
       idPrefix="invite"
       preview={previewInvite}
       submit={acceptInvite}
@@ -29,13 +33,13 @@ export function AcceptInviteForm(): React.ReactElement {
       invalidActions={
         <>
           <Button asChild className="w-full">
-            <Link href="/forgot-password">Email me a new sign-in link</Link>
+            <Link to="/forgot-password">Email me a new sign-in link</Link>
           </Button>
           <Button asChild variant="outline" className="w-full">
-            <Link href="/request-access">Request access again</Link>
+            <Link to="/request-access">Request access again</Link>
           </Button>
           <Button asChild variant="ghost" className="w-full">
-            <Link href="/login">Back to sign in</Link>
+            <Link to="/login">Back to sign in</Link>
           </Button>
         </>
       }

@@ -48,7 +48,7 @@ const SOURCE_B = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.useRealTimers());
 
-function mountWithOpenReversal() {
+async function mountWithOpenReversal() {
   vi.mocked(curationAPI.listRunActions).mockResolvedValue({
     run_id: RUN_ID,
     total: 1,
@@ -64,14 +64,14 @@ function mountWithOpenReversal() {
     ],
   });
   const onRunDataChanged = vi.fn();
-  renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
+  await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
   return onRunDataChanged;
 }
 
 it('resumes the reversal the server holds open after a remount', async () => {
   let finish: (job: IngestionJobDetail) => void = () => {};
   vi.mocked(ingestionsAPI.get).mockReturnValue(new Promise((done) => (finish = done)));
-  const onRunDataChanged = mountWithOpenReversal();
+  const onRunDataChanged = await mountWithOpenReversal();
 
   expect(await screen.findByRole('status')).toHaveTextContent('Reversal in progress.');
   const reverse = screen.getByRole('button', { name: 'Reverse Remap metric' });
@@ -113,7 +113,7 @@ it.each(['history', 'detail'])(
       vi.mocked(ingestionsAPI.get).mockResolvedValueOnce(detail);
     }
 
-    mountWithOpenReversal();
+    await mountWithOpenReversal();
 
     const reverse = await screen.findByRole('button', { name: 'Reverse Remap metric' });
     if (surface === 'detail') {
@@ -168,7 +168,7 @@ it('marks an applied action that a reprocess orphaned on one of its sources and 
   });
   vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
   vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
-  renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
+  await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
 
   const replayedRow = (await screen.findByRole('cell', { name: 'Mark suspect' })).closest('tr')!;
   const orphanedRow = screen.getByRole('cell', { name: 'Edit value' }).closest('tr')!;
@@ -203,7 +203,7 @@ it.each(['needs_review', 'completed', 'constructor'])(
     });
     vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
     vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
-    renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
+    await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
 
     const row = await screen.findByRole('row', { name: /Mark suspect/ });
     expect(within(row).getByText('Unknown status')).toHaveClass('bg-status-neutral-bg');
@@ -215,7 +215,7 @@ it.each(['needs_review', 'completed', 'constructor'])(
 it('stops reading reversal status after ten failed reads, keeps reversing locked, and retries on request', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.mocked(ingestionsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable'));
-  mountWithOpenReversal();
+  await mountWithOpenReversal();
   const reverse = await screen.findByRole('button', { name: 'Reverse Remap metric' });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(600_000);
@@ -279,7 +279,7 @@ describe('reversing a remap', () => {
   async function reverseWithJob(job: Partial<IngestionJobDetail>) {
     vi.mocked(ingestionsAPI.get).mockResolvedValue(ingestionJob({ id: JOB_ID, ...job }));
     const onRunDataChanged = vi.fn();
-    renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
+    await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
     await reverseRemap();
     return onRunDataChanged;
   }
@@ -292,7 +292,7 @@ describe('reversing a remap', () => {
       })
     );
     const onRunDataChanged = vi.fn();
-    renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
+    await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
 
     const button = await reverseRemap();
 

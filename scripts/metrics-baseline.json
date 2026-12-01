@@ -1,18 +1,19 @@
 {
- "commit": "c1b372aea507e123f5f06f5d4dfd719e998a5d03",
+ "commit": "cbf373ccc4c733a0e5e77fcad6c7b2ed55886d7c",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 2,
   "backend.modules_in_cycles": 7,
   "frontend.import_cycles": 0,
   "backend.vulture_findings": 66,
-  "frontend.knip_findings": 85,
+  "frontend.knip_findings": 68,
   "frontend.response_schema_suppressions": 2,
-  "frontend.set_state_in_effect_suppressions": 27,
+  "frontend.set_state_in_effect_suppressions": 26,
   "repo.over_cap_files": 118,
   "backend.type_errors": 87.0,
   "frontend.cross_feature_imports": 163,
-  "backend.test_type_errors": 3142.0
+  "backend.test_type_errors": 3142.0,
+  "frontend.route_js_budget_bytes": 8457439
  },
  "detail": {},
  "split_groups": {},

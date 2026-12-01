@@ -26,10 +26,11 @@ help:
 	@echo "  make types-baseline        Rewrite backend/ty-baseline.json after fixing type errors"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
-	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
-	@echo "  make ci-frontend-static    Just the build-arg guard, lint, format check and typecheck"
+	@echo "  make ci-frontend           Run frontend lint/typecheck/tests/build"
+	@echo "  make ci-frontend-static    Just lint, format check and typecheck"
 	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
-	@echo "  make ci-frontend-build     Just the production build"
+	@echo "  make ci-frontend-build     Just the production build and its per-route JavaScript budget"
+	@echo "  make frontend-bundle-budget  Record the build's per-route gzip sizes in frontend/bundle-budget.json"
 	@echo "  make ci-browser-journey    Chromium journey on the JWT production build and compose test database"
 	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
 	@echo "  make ci-doc-style          Check plain-language documentation"
@@ -94,12 +95,11 @@ help:
 	@echo "  make metrics-baseline      Tighten the baseline to every metric that improved"
 	@echo "  make lint-session-commits  Fail on a session commit outside the runners not in"
 	@echo "                             backend/session-commit-allowlist.txt"
-	@echo "  make hooks                 Enable .githooks (the pre-commit file-size cap) for this clone"
+	@echo "  make public-text BASE_REF=origin/main  Fail when a commit since BASE_REF names a private detail"
+	@echo "  make hooks                 Enable .githooks (file-size cap, public text) for this clone"
 	@echo "  make check-hooks           Warn if .githooks is not enabled"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
-	@echo "                             Needs .env.publish for the frontend's NEXT_PUBLIC_* values:"
-	@echo "                               cp .env.publish.example .env.publish"
 	@echo "                             One-time login for the push credential:"
 	@echo "                               gh auth refresh -s write:packages,read:packages"
 	@echo "                               gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin"
@@ -240,7 +240,6 @@ CI_VITEST_WORKERS ?= 4
 ci-frontend: ci-frontend-static ci-frontend-test ci-frontend-build
 
 ci-frontend-static:
-	bash scripts/check-next-public-args.sh
 	$(FRONTEND_INSTALL)
 	cd frontend && bun run lint
 	cd frontend && bun run check
@@ -256,10 +255,10 @@ test-frontend:
 	$(FRONTEND_INSTALL)
 	cd frontend && VITEST_MAX_WORKERS=$(CI_VITEST_WORKERS) bun run test:run $(FRONTEND_TEST_PATHS)
 
-# Build through Node, not `bun run build`, to match docker/frontend/Dockerfile.
 ci-frontend-build:
 	$(FRONTEND_INSTALL)
-	cd frontend && bun run generate:api-types && node node_modules/next/dist/bin/next build
+	cd frontend && bun run build
+	cd frontend && bun run check:bundle-budget
 
 ci-conflict-markers:
 	scripts/check-conflict-markers.sh

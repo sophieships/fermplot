@@ -1,5 +1,6 @@
 'use client';
 
+import { getRouteApi } from '@tanstack/react-router';
 import { useCallback } from 'react';
 import { useDebounce } from 'use-debounce';
 import { FIRST_PAGE, pageFromQuery, useUrlQueryState } from '@/hooks/use-url-query-state';
@@ -7,6 +8,9 @@ import {
   type ExperimentStatusFilter,
   ExperimentStatusFilterSchema,
 } from '@/lib/validation/experiments.schema';
+import type { ExperimentsSearch } from '@/lib/validation/search.schema';
+
+const experimentsRoute = getRouteApi('/_dashboard/experiments');
 
 export interface ExperimentsFilterState {
   searchQuery: string;
@@ -18,36 +22,37 @@ interface ExperimentsQueryState {
   page: number;
 }
 
-function toQueryString({ filters, page }: ExperimentsQueryState): string {
-  const params = new URLSearchParams();
-  if (filters.searchQuery) params.set('search', filters.searchQuery);
-  if (filters.status) params.set('status', filters.status);
-  if (page > FIRST_PAGE) params.set('page', String(page));
-  return params.toString();
+function toQuery({ filters, page }: ExperimentsQueryState): ExperimentsSearch {
+  return {
+    search: filters.searchQuery || undefined,
+    status: filters.status ?? undefined,
+    page: page > FIRST_PAGE ? String(page) : undefined,
+  };
 }
 
 // The server declares `status` a Literal and 422s anything else, which would replace the
 // whole list with an error; an unknown value reads as "all".
-function initialStatus(searchParams: URLSearchParams): ExperimentStatusFilter | null {
-  const parsed = ExperimentStatusFilterSchema.safeParse(searchParams.get('status'));
+function initialStatus(status: string | undefined): ExperimentStatusFilter | null {
+  const parsed = ExperimentStatusFilterSchema.safeParse(status);
   return parsed.success ? parsed.data : null;
 }
 
-function fromQuery(searchParams: URLSearchParams): ExperimentsQueryState {
+function fromQuery(search: ExperimentsSearch): ExperimentsQueryState {
   return {
     filters: {
-      searchQuery: searchParams.get('search') || '',
-      status: initialStatus(searchParams),
+      searchQuery: search.search || '',
+      status: initialStatus(search.status),
     },
-    page: pageFromQuery(searchParams),
+    page: pageFromQuery(search.page),
   };
 }
 
 export function useExperimentsFilters() {
   // Search edits replace after a pause: a push per keystroke would fill history.
   const { state, commit, commitDebounced, setPage, correctPage } = useUrlQueryState(
+    experimentsRoute.useSearch(),
     fromQuery,
-    toQueryString,
+    toQuery,
     300
   );
   const { filters, page } = state;

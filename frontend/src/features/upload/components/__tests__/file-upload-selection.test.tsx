@@ -1,8 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import type { FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { plainUploadAccepted } from '../../__tests__/upload-fixtures';
@@ -63,14 +64,16 @@ function dropZone(): HTMLElement {
   return input.parentElement;
 }
 
+// Awaiting renderAt yields after the draw, and the timezone read settles in that gap.
 function renderUpload(ui: ReactElement) {
   const client = createTestQueryClient();
-  const view = render(ui, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
-  return view;
+  return act(() =>
+    renderAt('/', ui, {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    })
+  );
 }
 
 function pendingUntilAborted(_file: File, config?: { signal?: AbortSignal }): Promise<never> {
@@ -93,7 +96,7 @@ describe('FileUpload default timezone', () => {
   it('asks for a timezone when the workspace default comes back empty', async () => {
     getTimezone.mockResolvedValue({ timezone: '  ' });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('data.csv');
     await settle();
 
@@ -104,7 +107,7 @@ describe('FileUpload default timezone', () => {
   it('asks for a timezone and keeps the upload disabled when the default cannot be read', async () => {
     getTimezone.mockRejectedValue(new Error('settings unavailable'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('data.csv');
     await settle();
 
@@ -115,7 +118,7 @@ describe('FileUpload default timezone', () => {
 
   it('keeps the upload disabled while the default timezone loads', async () => {
     getTimezone.mockReturnValue(new Promise(() => undefined));
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('data.csv');
     await settle();
 
@@ -130,7 +133,7 @@ describe('FileUpload file kind', () => {
   it('logs a header check that fails', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     inferFileKind.mockRejectedValue(new Error('header unreadable'));
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('data.csv');
     await settle();
 
@@ -143,7 +146,7 @@ describe('FileUpload file kind', () => {
   it('does not log a header check cancelled by removing the file', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     inferFileKind.mockImplementation(pendingUntilAborted);
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('data.csv');
     await settle();
 
@@ -155,7 +158,7 @@ describe('FileUpload file kind', () => {
 
   it('keeps reading the new header when an earlier check is cancelled', async () => {
     inferFileKind.mockImplementation(pendingUntilAborted);
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('first.csv');
     await settle();
 
@@ -169,7 +172,7 @@ describe('FileUpload file kind', () => {
   });
 
   it('does not open the layout review for a file read as time series', async () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('data.csv');
     await settle();
 
@@ -179,8 +182,8 @@ describe('FileUpload file kind', () => {
 });
 
 describe('FileUpload selection', () => {
-  it('lists nothing before a file is chosen', () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+  it('lists nothing before a file is chosen', async () => {
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
 
     expect(screen.queryByRole('heading', { name: 'Selected Files:' })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -188,7 +191,7 @@ describe('FileUpload selection', () => {
   });
 
   it('removes only the file asked for', async () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('one.csv', 'two.csv');
     await settle();
 
@@ -199,7 +202,7 @@ describe('FileUpload selection', () => {
   });
 
   it('marks the drop zone while a file is dragged over it and adds the dropped file', async () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     expect(screen.getByText('Drag and drop a file here')).toBeInTheDocument();
 
     fireEvent.dragOver(dropZone());
@@ -220,16 +223,16 @@ describe('FileUpload selection', () => {
 describe('FileUpload without upload permission', () => {
   const reason = 'Viewers cannot upload files.';
 
-  it('shows the reason and a disabled browse button', () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" readOnlyReason={reason} />);
+  it('shows the reason and a disabled browse button', async () => {
+    await renderUpload(<FileUpload scopeKey="user:workspace" readOnlyReason={reason} />);
 
     expect(screen.getByText(reason)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Browse for files' })).toBeDisabled();
     expect(screen.queryByText('Drag and drop a file here')).toBeNull();
   });
 
-  it('offers the browse label and drop zone when uploads are allowed', () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+  it('offers the browse label and drop zone when uploads are allowed', async () => {
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
 
     expect(screen.queryByRole('button', { name: 'Browse for files' })).toBeNull();
     expect(screen.getByText('Browse for files')).toBeInTheDocument();
@@ -237,7 +240,7 @@ describe('FileUpload without upload permission', () => {
   });
 
   it('ignores a dropped file', async () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" readOnlyReason={reason} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" readOnlyReason={reason} />);
 
     fireEvent.drop(dropZone(), { dataTransfer: { files: [csv('dropped.csv')] } });
     await settle();
@@ -245,8 +248,10 @@ describe('FileUpload without upload permission', () => {
     expect(screen.queryByRole('heading', { name: 'Selected Files:' })).toBeNull();
   });
 
-  it('does not keep a drag that started while uploads were refused', () => {
-    const view = renderUpload(<FileUpload scopeKey="user:workspace" readOnlyReason={reason} />);
+  it('does not keep a drag that started while uploads were refused', async () => {
+    const view = await renderUpload(
+      <FileUpload scopeKey="user:workspace" readOnlyReason={reason} />
+    );
     fireEvent.dragOver(dropZone());
 
     view.rerender(<FileUpload scopeKey="user:workspace" />);
@@ -255,7 +260,7 @@ describe('FileUpload without upload permission', () => {
   });
 
   it('hides staging for files chosen before uploads were refused', async () => {
-    const view = renderUpload(<FileUpload scopeKey="user:workspace" />);
+    const view = await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('one.csv', 'two.csv');
     await settle();
     expect(screen.getByRole('button', { name: 'Stage 2 files' })).toBeInTheDocument();
@@ -297,7 +302,7 @@ describe('FileUpload plain upload', () => {
 
   it('shows progress while the file is sent', async () => {
     plainUpload.mockReturnValue(new Promise(() => undefined));
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('data.csv');
     await settle();
 
@@ -313,7 +318,7 @@ describe('FileUpload plain upload', () => {
     plainUpload.mockResolvedValue(completed);
     const onUploadComplete = vi.fn();
     const onUploadQueued = vi.fn();
-    const view = renderUpload(
+    const view = await renderUpload(
       <FileUpload
         scopeKey="user:workspace"
         onUploadComplete={onUploadComplete}
@@ -357,7 +362,7 @@ describe('FileUpload plain upload', () => {
     plainUpload.mockResolvedValue(receipt);
     const onUploadComplete = vi.fn();
     const onUploadQueued = vi.fn();
-    renderUpload(
+    await renderUpload(
       <FileUpload onUploadComplete={onUploadComplete} onUploadQueued={onUploadQueued} />
     );
     choose('data.csv');
@@ -379,7 +384,7 @@ describe('FileUpload plain upload', () => {
   it('shows a failed upload as an error', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     plainUpload.mockRejectedValue(new Error('connection reset'));
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     choose('data.csv');
     await settle();
 

@@ -1,8 +1,8 @@
 'use client';
 
+import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
-import { usePathname, useRouter, useSearchParams } from '@/lib/navigation';
 
 export const FIRST_PAGE = 1;
 
@@ -10,8 +10,8 @@ export type HistoryMode = 'push' | 'replace';
 
 // `?page=abc`, `?page=0` or a float degrades to the first page rather than an offset the
 // list cannot show (#538).
-export function pageFromQuery(searchParams: URLSearchParams): number {
-  const value = Number(searchParams.get('page'));
+export function pageFromQuery(page: string | undefined): number {
+  const value = Number(page);
   return Number.isInteger(value) && value >= FIRST_PAGE ? value : FIRST_PAGE;
 }
 
@@ -23,28 +23,30 @@ export interface UrlQueryState<S> {
   correctPage: (page: number) => void;
 }
 
-export function useUrlQueryState<S extends { page: number }>(
-  fromQuery: (searchParams: URLSearchParams) => S,
-  toQuery: (state: S) => string,
+export function useUrlQueryState<
+  S extends { page: number },
+  Q extends Record<string, string | string[] | undefined>,
+>(
+  search: Q,
+  fromQuery: (search: Q) => S,
+  toQuery: (state: S) => Q,
   debounceMs: number
 ): UrlQueryState<S> {
   const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
+  const searchStr = router.options.stringifySearch(search);
 
-  const [state, setState] = useState<S>(() => fromQuery(searchParams));
+  const [state, setState] = useState<S>(() => fromQuery(search));
   // The query string this hook last wrote or mounted with; any other value on the URL came
   // from outside (palette, pasted link, back/forward) and wins.
-  const syncedQueryRef = useRef(searchParams.toString());
+  const syncedQueryRef = useRef(searchStr);
 
   const writeUrl = useCallback(
-    (queryString: string, history: HistoryMode) => {
-      syncedQueryRef.current = queryString;
-      const url = queryString ? `${pathname}?${queryString}` : pathname;
-      if (history === 'push') router.push(url);
-      else router.replace(url);
+    (query: Q, history: HistoryMode) => {
+      syncedQueryRef.current = router.options.stringifySearch(query);
+      void navigate({ to: '.', search: query, replace: history === 'replace' });
     },
-    [pathname, router]
+    [navigate, router]
   );
 
   // Everything a commit needs is read through this ref so `commit` keeps a stable identity:
@@ -96,16 +98,15 @@ export function useUrlQueryState<S extends { page: number }>(
 
   // /runs is already mounted when the palette pushes /runs?program=…, so the lazy useState
   // initializer never runs again; this effect re-seeds the state from the URL (#470).
-  const queryString = searchParams.toString();
   useEffect(() => {
-    if (queryString === syncedQueryRef.current) return;
+    if (searchStr === syncedQueryRef.current) return;
     // A pending debounced write would rewrite the URL from pre-navigation state.
     writeDebounced.cancel();
-    syncedQueryRef.current = queryString;
-    const seeded = latest.current.fromQuery(new URLSearchParams(queryString));
+    syncedQueryRef.current = searchStr;
+    const seeded = latest.current.fromQuery(search);
     latest.current = { ...latest.current, state: seeded };
     setState(seeded);
-  }, [queryString, writeDebounced]);
+  }, [search, searchStr, writeDebounced]);
 
   return { state, commit, commitDebounced, setPage, correctPage };
 }

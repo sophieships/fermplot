@@ -61,14 +61,7 @@ LANES: dict[str, Lane] = {
         Lane("ci-frontend-static", deps=("frontend-env",), cpu=2, expected=12),
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),
         Lane("lint-imports", deps=("backend-env", "frontend-env"), cpu=1, expected=10),
-        # Hard dependency: the Makefile drops Next's own lint/type pass from the build only
-        # under CI_STATIC_CHECKED=1, which start() sets for this lane.
-        Lane(
-            "ci-frontend-build",
-            deps=("frontend-env", "ci-frontend-static"),
-            cpu=4,
-            expected=30,
-        ),
+        Lane("ci-frontend-build", deps=("frontend-env",), cpu=4, expected=30),
     )
 }
 
@@ -199,9 +192,6 @@ class Gate:
     def start(self, run: Run) -> None:
         run.log = self.log_dir / f"{run.lane.name}.log"
         env = dict(os.environ, CI_ENV_READY="1")
-        # CI_STATIC_CHECKED: ci-frontend-static is a declared dependency of the build.
-        if run.lane.name == "ci-frontend-build":
-            env["CI_STATIC_CHECKED"] = "1"
         run.started = time.monotonic()
         handle = run.log.open("w")
         run.process = subprocess.Popen(

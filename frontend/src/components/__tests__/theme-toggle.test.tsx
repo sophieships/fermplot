@@ -9,7 +9,7 @@ const themeMock = vi.hoisted(() => ({
   setTheme: vi.fn(),
 }));
 
-vi.mock('next-themes', () => ({
+vi.mock('@/components/theme-provider', () => ({
   useTheme: () => themeMock,
 }));
 

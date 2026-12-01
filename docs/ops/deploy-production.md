@@ -165,13 +165,11 @@ the standard `AWS/EC2` CPU and credit metrics before reducing the instance size.
 ```bash
 cd ~/repos/fermplot
 git checkout main && git pull
-cp .env.publish.example .env.publish   # once; then set the production values
 make publish-images
 ```
 
-`make publish-images` refuses a dirty tree, a non-`main` branch, a local `main` behind
-`origin/main`, a missing or CRLF `.env.publish`, and a `.env.publish` missing any
-`NEXT_PUBLIC_*` name. `FORCE=1` overrides the tree checks and then deliberately does
+`make publish-images` refuses a dirty tree, a non-`main` branch and a local `main` behind
+`origin/main`. `FORCE=1` overrides the tree checks and then deliberately does
 **not** move `:latest`. It also refuses a commit without a successful `ci.yml` run on
 `main` (push or dispatch) for that exact SHA, which `FORCE=1` does not override. Main
 coalesces runs, so not every merged commit has one; publish the head of a green main run.
@@ -194,8 +192,8 @@ publish the commit. To replace a bad image, merge a fix and publish the new comm
 not delete a tag to publish it again: a rebuild gives a new digest, and the deploy log
 and the slot records name the old one.
 
-`NEXT_PUBLIC_*` values are compiled into the frontend bundle at publish time. Nothing in
-`.env.prod` on the box can change them; changing one means a new publish.
+The frontend image holds no settings, so one image serves every deployment. The browser
+asks the backend for the auth mode, and `AUTH_MODE` in `.env.prod` sets it.
 
 One-time push credential, Sophie's login:
 
@@ -211,11 +209,11 @@ docker manifest inspect ghcr.io/sophieships/fermplot-backend:latest | grep archi
 docker manifest inspect ghcr.io/sophieships/fermplot-frontend:latest | grep architecture
 ```
 
-### Two-node builder: amd64 on the runner host
+### Two-node builder: amd64 on the build host
 
 `fermplot-multiarch` has two nodes: the Mac builds `linux/arm64` natively and
-`the runner host` (x86_64, over Tailscale SSH) builds `linux/amd64` natively. Under QEMU
-on the Mac the amd64 `next build` took 72 minutes (2026-08-26), long enough for the
+the build host (x86_64, over Tailscale SSH) builds `linux/amd64` natively. Under QEMU
+on the Mac the amd64 Next.js build took 72 minutes (2026-08-26), long enough for the
 buildx client session to expire, after which the push loops on
 `no active session ... context deadline exceeded`. With both legs native a frontend
 publish takes minutes.
@@ -225,7 +223,7 @@ commands add and pin the nodes):
 
 ```bash
 docker buildx create --append --name fermplot-multiarch \
-  --platform linux/amd64 ssh://sophie@<host>
+  --platform linux/amd64 ssh://<user>@<build-host>
 # Pin the Mac node to arm64. Without this buildx still hands amd64 to the Mac's
 # emulated leg, because that node advertises linux/amd64 too.
 docker buildx create --name fermplot-multiarch --node fermplot-multiarch0 \
@@ -235,7 +233,7 @@ docker buildx inspect --bootstrap fermplot-multiarch   # both nodes "running"
 
 The box needs no GHCR login: registry credentials travel from the Mac's docker config
 through the build session. The daemon must be reachable as
-`docker -H ssh://sophie@<host> info`; check that first when the node shows
+`docker -H ssh://<user>@<build-host> info`; check that first when the node shows
 `inactive`. Prove routing with a throwaway build; the amd64 line must print the box's
 CPU, not `VirtualApple`:
 
@@ -249,7 +247,7 @@ If the push stalls on `no active session`, stop the client (Ctrl-C) and run
 `make publish-images` again. A tag appears in the registry only after its whole image is
 pushed, so the rerun keeps each image whose tag exists and builds only the missing one.
 The built layers are still in the builder's cache, so that build hits `CACHED` on both
-`next build` legs and only pushes. Deploy only after a run that ends with both digests
+frontend build legs and only pushes. Deploy only after a run that ends with both digests
 printed.
 
 Docker Desktop gives the Mac node as many CPUs as its VM has (Settings > Resources); a
@@ -838,7 +836,7 @@ aws s3 ls s3://fermplot-backups-695259538164/alpha/ --human-readable | tail -7
 **Restore rehearsal runs on the Mac**, not on the box. The instance profile is write-only
 on purpose: `aws s3 cp` *down* returns `AccessDenied` there, and granting `s3:GetObject`
 would let a compromised box read its own backup history. The Mac's `aws` is
-authenticated as `arn:aws:iam::695259538164:user/<user>`.
+authenticated as `arn:aws:iam::<aws-account-id>:user/<iam-user>`.
 
 ```bash
 cd ~/repos/fermplot
@@ -961,7 +959,7 @@ Not scheduled; only after Sophie approves go-live.
    `<origin-ip>` with its own server block carrying the same
    `proxy_pass http://127.0.0.1:8080`, which needs an origin certificate covering the
    hostname (f), or a Cloudflare redirect to `https://alpha.fermplot.com`.
-2. Decide `app.<legacy>.com` at the same time; it should not outlive the rename.
+2. Decide the old personal-domain `app.` hostname at the same time; it should not outlive the rename.
 3. Retire the legacy operational surfaces afterwards: `fermPlot_server/`, and the
    production regions of `fermPlot-infrastructure/ansible/playbook.yml`, which target
    only `test.*` hosts and were never rewritten for this box. Filed follow-up, not part

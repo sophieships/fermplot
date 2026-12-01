@@ -2,6 +2,7 @@
 
 import { IconUpload } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getRouteApi, Link } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -15,7 +16,6 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { formatFileSize } from '@/lib/format-number';
-import { Link, useSearchParams } from '@/lib/navigation';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { JobOutput } from './components/job-output';
@@ -23,6 +23,8 @@ import { OpenUploads } from './components/open-uploads';
 import { StatusUnavailable } from './components/status-unavailable';
 import type { DestinationSelection } from './components/upload-destination-picker';
 import { useIngestionJobs } from './hooks/use-ingestion-jobs';
+
+const uploadRoute = getRouteApi('/_dashboard/upload');
 
 const RECENT_UPLOAD_COUNT = 5;
 const VIEWER_REASON = "You can see this workspace's uploads but not upload files.";
@@ -83,7 +85,8 @@ function RecentUploads({
               <JobOutput job={job} />
             </span>
             <Link
-              href={`/runs/${job.run_id}`}
+              to="/runs/$id"
+              params={{ id: job.run_id }}
               className="text-primary underline underline-offset-4"
             >
               View run
@@ -97,12 +100,14 @@ function RecentUploads({
 
 // A study page links here with its unit preselected; anything malformed is ignored rather
 // than sent, since the server would 422 it.
-function initialDestinationFromUrl(params: URLSearchParams): DestinationSelection | null {
-  const experimentId = params.get('experiment_id');
-  const unitId = params.get('unit_id');
-  if (!UuidSchema.safeParse(experimentId).success || !UuidSchema.safeParse(unitId).success)
-    return null;
-  return { experimentId, unitId };
+function initialDestinationFromUrl(search: {
+  experiment_id?: string;
+  unit_id?: string;
+}): DestinationSelection | null {
+  const experimentId = UuidSchema.safeParse(search.experiment_id);
+  const unitId = UuidSchema.safeParse(search.unit_id);
+  if (!experimentId.success || !unitId.success) return null;
+  return { experimentId: experimentId.data, unitId: unitId.data };
 }
 
 export default function UploadView() {
@@ -111,8 +116,8 @@ export default function UploadView() {
   const canUpload = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const queryClient = useQueryClient();
   const capabilities = useSessionCapabilities();
-  const searchParams = useSearchParams();
-  const [initialDestination] = useState(() => initialDestinationFromUrl(searchParams));
+  const search = uploadRoute.useSearch();
+  const [initialDestination] = useState(() => initialDestinationFromUrl(search));
   // Bumped when queue state or a terminal outcome changes so this durable list stays live.
   const [uploadChanges, setUploadChanges] = useState(0);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
@@ -187,7 +192,7 @@ export default function UploadView() {
           <CardContent className="space-y-3">
             <RecentUploads refreshKey={uploadChanges} suppressUnavailable={statusUnavailable} />
             <Button asChild variant="outline" size="sm">
-              <Link href="/data-library">See all data sources</Link>
+              <Link to="/data-library">See all data sources</Link>
             </Button>
           </CardContent>
         </Card>

@@ -99,9 +99,11 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
 
 _IMPORT_RE = re.compile(
     r"""(?:^|\n)\s*(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|"""
-    r"""(?:import|vi\.mock|vi\.doMock|require)\(\s*['"]([^'"]+)['"]|"""
+    r"""(?:vi\.mock|vi\.doMock|require)\(\s*['"]([^'"]+)['"]|"""
+    r"""import\(\s*['"]([^'"]+)['"]|"""
     r"""(?:^|\n)\s*import\s*['"]([^'"]+)['"]""",
 )
+ROUTER = FRONTEND / "src" / "router.tsx"
 _TS_SUFFIXES = (".ts", ".tsx", "/index.ts", "/index.tsx", ".js", ".jsx")
 
 
@@ -131,6 +133,10 @@ def frontend_graph() -> dict[str, set[str]]:
             continue
         edges: set[str] = set()
         for match in _IMPORT_RE.finditer(text):
+            # A page loads only when a router renders it. View tests import the app's router
+            # for its location state and render no page, so its lazy pages are no edge of theirs.
+            if path == ROUTER and match.group(3) is not None:
+                continue
             specifier = next(group for group in match.groups() if group is not None)
             target = resolve_frontend_import(path, specifier)
             if target is not None:

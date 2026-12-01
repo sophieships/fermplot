@@ -51,7 +51,6 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -93,7 +92,7 @@ function narrativeCreated() {
 }
 
 async function openTextCell() {
-  renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
   await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
   await userEvent.click(screen.getByRole('button', { name: 'Add text' }));
   const cell = screen.getByRole('region', { name: 'New text' });
@@ -137,7 +136,7 @@ beforeEach(() => {
 });
 
 async function openEditor() {
-  renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
   await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
   await userEvent.click(screen.getByRole('button', { name: 'Add artifact' }));
 }
@@ -266,7 +265,7 @@ describe('adding saved evidence to an existing board', () => {
   it('re-reads the board and submits its whole arrangement plus the new item', async () => {
     vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([boardRead()]));
     vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
-    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+    await renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
     await chooseOption(
       await screen.findByRole('combobox', { name: /Add to board/ }),
@@ -292,7 +291,7 @@ describe('adding saved evidence to an existing board', () => {
     vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
     update.mockRejectedValueOnce(new UnsentRequestError('refused', []));
     update.mockResolvedValueOnce(boardReceipt());
-    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+    await renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
     await chooseOption(
       await screen.findByRole('combobox', { name: /Add to board/ }),
@@ -356,7 +355,7 @@ describe('adding saved evidence to an existing board', () => {
       );
       update.mockRejectedValueOnce(new APIError(502, 'Bad Gateway'));
       update.mockResolvedValueOnce(boardReceipt());
-      renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+      await renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
       await chooseBoardAndAdd();
       expect(await screen.findByText(/The result could not be confirmed/)).toBeInTheDocument();
@@ -382,7 +381,7 @@ describe('adding saved evidence to an existing board', () => {
     update.mockRejectedValueOnce(new APIError(502, 'Bad Gateway'));
     update.mockRejectedValueOnce(new APIError(409, 'Conflict'));
     update.mockResolvedValueOnce(boardReceipt());
-    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+    await renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
     await chooseBoardAndAdd();
     await screen.findByText(/The result could not be confirmed/);
@@ -414,7 +413,7 @@ describe('adding saved evidence to an existing board', () => {
         )
       )
     );
-    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+    await renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
     await chooseOption(
       await screen.findByRole('combobox', { name: /Add to board/ }),
@@ -433,7 +432,7 @@ describe('adding saved evidence to an existing board', () => {
 
   it('says a workspace with no active board has nowhere to place the evidence', async () => {
     vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([]));
-    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+    await renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
     expect(await screen.findByText(/This workspace has no active board yet/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add to board' })).not.toBeInTheDocument();

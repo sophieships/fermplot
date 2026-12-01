@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
   inspectionOf,
@@ -95,7 +96,8 @@ function inspection(overrides: Partial<SourceFileInspection>) {
 
 async function reviewLayout() {
   const client = createTestQueryClient();
-  render(
+  await renderAt(
+    '/',
     <QueryClientProvider client={client}>
       <FileUpload scopeKey="user:workspace" />
     </QueryClientProvider>

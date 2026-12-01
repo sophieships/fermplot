@@ -210,7 +210,7 @@ it('shows an unknown definition window and objective without enabling edits', as
     ...current,
     data: { ...current.data, responses: [response] },
   });
-  render();
+  await render();
   expect(await screen.findByText('Unknown objective')).toBeVisible();
   expect(screen.getByText(/unknown window/)).toBeVisible();
   expect(await screen.findByRole('button', { name: 'Edit response Peak titer' })).toBeDisabled();
@@ -218,7 +218,7 @@ it('shows an unknown definition window and objective without enabling edits', as
 
 describe('Responses section', () => {
   it('lists each definition with its objective, calculation and immutable spec version', async () => {
-    render();
+    await render();
     const row = await screen.findByRole('row', { name: /Peak titer/ });
     expect(row).toHaveTextContent('Target value 2.50');
     expect(row).toHaveTextContent('Maximum of Titer, every observation, in g/L');
@@ -254,7 +254,7 @@ describe('Responses section', () => {
       },
     });
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
     await user.clear(screen.getByLabelText('Label'));
     await user.type(screen.getByLabelText('Label'), 'Peak titer revised');
@@ -346,7 +346,7 @@ describe('Responses section', () => {
       data: { ...snapshot.data, responses: rows, total: 3 },
     });
     const user = userEvent.setup();
-    render();
+    await render();
     const phase = within(await screen.findByRole('row', { name: /Unknown method response/ }));
     const event = within(screen.getByRole('row', { name: /Event response/ }));
     const rate = within(screen.getByRole('row', { name: /Rate response/ }));
@@ -366,7 +366,7 @@ describe('Responses section', () => {
 
   it('saves a context-only edit without resending the spec', async () => {
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
     await user.selectOptions(screen.getByLabelText('Objective'), 'descriptive');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -382,7 +382,7 @@ describe('Responses section', () => {
 
   it('sends the full effective spec when the calculation changes', async () => {
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
     await user.click(screen.getByLabelText('Include suspect observations'));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -404,7 +404,7 @@ describe('Responses section', () => {
   it('retains a conflicted draft until the latest revision is reviewed, then sends a fresh key', async () => {
     save.mockRejectedValueOnce(new APIError(412, 'Precondition failed'));
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
     await user.clear(screen.getByLabelText('Label'));
     await user.type(screen.getByLabelText('Label'), 'Peak titer (72 h)');
@@ -429,7 +429,7 @@ describe('Responses section', () => {
   it('replays an uncertain batch with the same body, key and revision', async () => {
     save.mockRejectedValueOnce(new NetworkError('Lost response'));
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
     await user.selectOptions(screen.getByLabelText('Objective'), 'minimize');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -443,7 +443,7 @@ describe('Responses section', () => {
 
   it('declares the analysis scale of a new response and locks it on an existing one', async () => {
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Add response' }));
     const [existing, added] = screen.getAllByLabelText('Analysis scale');
     expect(existing).toBeDisabled();
@@ -465,7 +465,7 @@ describe('Responses section', () => {
   it('lets a viewer inspect definitions without any authoring control', async () => {
     const user = userEvent.setup();
     access.write = false;
-    render();
+    await render();
     await screen.findByRole('row', { name: /Peak titer/ });
     expect(
       screen.getByText('Planning changes are unavailable in this workspace.')
@@ -481,7 +481,7 @@ describe('Responses section', () => {
   it('drops a private draft when the study is no longer visible', async () => {
     save.mockRejectedValueOnce(new APIError(404, 'Not found'));
     const user = userEvent.setup();
-    render();
+    await render();
     await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
     await user.selectOptions(screen.getByLabelText('Objective'), 'minimize');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));

@@ -1,11 +1,11 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { formatCount } from '@/lib/format-number';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
 interface Column {
@@ -87,10 +87,8 @@ export function ExperimentsTable({
                 <tr key={experiment.id} className="group/row h-[46px]">
                   <td className={cn(CELL_CLASS, 'group-hover/row:bg-accent/55')}>
                     <Link
-                      href={`/experiments/${experiment.id}`}
-                      // prefetch={false}: there is no loading.tsx above /experiments/[id], so Next
-                      // would fetch the whole RSC payload for every visible row.
-                      prefetch={false}
+                      to="/experiments/$id"
+                      params={{ id: experiment.id }}
                       className="block truncate leading-tight font-medium outline-none hover:underline focus-visible:underline"
                     >
                       {experimentDisplayName(experiment)}

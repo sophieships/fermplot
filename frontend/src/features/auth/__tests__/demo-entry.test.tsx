@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
@@ -9,7 +9,7 @@ import {
   versionRead,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { principalFixture } from '@/__tests__/fixtures/principal';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
@@ -44,8 +44,6 @@ vi.mock(
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const principal = principalFixture({
   id: '00000000-0000-0000-0000-000000000300',
@@ -115,14 +113,11 @@ describe('DemoEntry', () => {
       metrics: [metricItem(lead.biomass, 'biomass'), metricItem(lead.glucose, 'glucose')],
       total: 2,
     });
-    render(<DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />);
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledOnce());
-    const destination = new URL(
-      navigation.replace.mock.lastCall?.[0] as string,
-      'https://fermplot.test'
-    );
-    expect(destination.pathname).toBe('/analytics/compare');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/analytics/compare'));
+    expect(router.history.length).toBe(1);
+    const destination = new URL(router.state.location.href, 'https://fermplot.test');
     expect(destination.searchParams.get('runs')).toBe(runIds.join(','));
     expect(destination.searchParams.get('metrics')).toBe('glucose,biomass');
     expect(artifactsAPI.list).toHaveBeenCalledWith(
@@ -136,9 +131,10 @@ describe('DemoEntry', () => {
   it('goes to the runs when the workspace has no overlay', async () => {
     vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
     vi.mocked(artifactsAPI.list).mockResolvedValue(page([]));
-    render(<DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />);
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    expect(router.history.length).toBe(1);
     expect(artifactsAPI.get).not.toHaveBeenCalled();
   });
 
@@ -146,25 +142,26 @@ describe('DemoEntry', () => {
     vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
     vi.mocked(artifactsAPI.list).mockResolvedValue(page([artifactRead({ id: lead.id })]));
     vi.mocked(artifactsAPI.get).mockResolvedValue(overlay(lead.id, runIds.slice(0, 1), null));
-    render(<DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />);
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
   });
 
   it('goes to the runs when the artifacts cannot be read', async () => {
     vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
     vi.mocked(artifactsAPI.list).mockRejectedValue(new APIError(503, 'Service Unavailable'));
-    render(<DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />);
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('sends a signed-in user to the app without starting a demo session', async () => {
     signedIn({ ...principal, demo: false, email: 'scientist@fermplot.com' });
-    render(<DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />);
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    expect(router.history.length).toBe(1);
     expect(authAPI.startDemo).not.toHaveBeenCalled();
     expect(signIn).not.toHaveBeenCalled();
   });
@@ -172,7 +169,7 @@ describe('DemoEntry', () => {
   it('waits for the current identity before starting the demo', async () => {
     vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
     signedIn(null, true);
-    const { rerender } = render(<DemoEntry />);
+    const { rerender } = await renderAt('/demo', <DemoEntry />);
     expect(authAPI.startDemo).not.toHaveBeenCalled();
 
     signedIn(null);
@@ -184,9 +181,9 @@ describe('DemoEntry', () => {
 
   it('sends a user the server reports as signed in to the app', async () => {
     vi.mocked(authAPI.startDemo).mockRejectedValue(new APIError(409, 'Conflict'));
-    render(<DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />);
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     expect(signIn).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -196,7 +193,7 @@ describe('DemoEntry', () => {
     [503, 'Service Unavailable'],
   ])('says the demo is unavailable on %i and links onward', async (status, text) => {
     vi.mocked(authAPI.startDemo).mockRejectedValue(new APIError(status, text));
-    render(<DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The demo is not available right now'
@@ -207,6 +204,6 @@ describe('DemoEntry', () => {
       '/request-access'
     );
     expect(signIn).not.toHaveBeenCalled();
-    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/demo');
   });
 });

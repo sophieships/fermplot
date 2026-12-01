@@ -20,7 +20,7 @@ async function openPicker(artifact: ReturnType<typeof artifactRead>) {
   vi.mocked(artifactsAPI.list).mockResolvedValue(page([artifact]));
   const onPlace = vi.fn();
   const user = userEvent.setup();
-  renderWithProviders(<BoardAddItem items={[]} disabled={false} onPlace={onPlace} />);
+  await renderWithProviders(<BoardAddItem items={[]} disabled={false} onPlace={onPlace} />);
   await user.click(screen.getByRole('button', { name: 'Add artifact' }));
   const add = await screen.findByRole('button', { name: 'Add' });
   return { add, onPlace, user };
