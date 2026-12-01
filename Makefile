@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage coverage-frontend audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -59,7 +59,8 @@ help:
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
 	@echo "                             these tests also run as part of ci-integration"
-	@echo "  make coverage              Run backend unit + integration coverage and write HTML"
+	@echo "  make coverage              Run backend unit + integration coverage and write HTML and XML"
+	@echo "  make coverage-frontend     Run frontend unit tests with coverage and write lcov"
 	@echo "  make acceptance            Run guarded local acceptance twice"
 	@echo "  make test-db-check         Validate explicit disposable test DSNs"
 	@echo "  make test-db-create        Create the validated test database"
@@ -319,9 +320,13 @@ coverage: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run coverage erase
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest --cov=app --cov-report= tests -m "not integration and not performance"
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "$(INTEGRATION_MARKERS)"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) --cov=app --cov-report= tests -m "not integration and not performance"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html --cov-report=xml tests -m "$(INTEGRATION_MARKERS)"
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
+
+coverage-frontend:
+	$(FRONTEND_INSTALL)
+	cd frontend && VITEST_MAX_WORKERS=$(CI_VITEST_WORKERS) bun run test:coverage
 
 AUDIT_BENCHMARK_ARGS ?=
 audit-contention-benchmark: test-db-check
