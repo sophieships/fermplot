@@ -34,6 +34,8 @@ COPY . .
 # generator's repository-relative path to the snapshot valid.
 COPY --from=golden openapi.json /docs/contracts/fixtures/golden/openapi.json
 RUN bun run build
+# The manifest is for the bundle budget; nginx would serve it from dist.
+RUN rm -r dist/.vite
 
 # Pinned by digest (nginx 1.30.6, the stable line): a floating tag adopts releases silently.
 FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS runner

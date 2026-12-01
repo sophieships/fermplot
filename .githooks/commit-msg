@@ -1,0 +1,12 @@
+#!/bin/sh
+ROOT="$(git rev-parse --show-toplevel)"
+CONFIG="$ROOT/.repo-gates.toml"
+# A branch from before repo-gates has none; CI checks its merge with main.
+[ -f "$CONFIG" ] || exit 0
+# shellcheck source=.githooks/repo-gates-python.sh
+. "$ROOT/.githooks/repo-gates-python.sh"
+
+# Judge the message as git will store it: without comment lines, and without the diff
+# that `git commit -v` adds below the scissors line.
+sed '/^# -\{24\} >8 -\{24\}$/,$d' "$1" | git stripspace --strip-comments \
+    | "$REPO_GATES_PY" -m repo_gates public-text --file -
