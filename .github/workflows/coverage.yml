@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: coverage-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
@@ -56,6 +56,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y graphviz libgraphviz-dev
+
+      - name: Backend environment
+        run: make backend-env
 
       - name: Relax durability on the disposable Postgres service
         env:
