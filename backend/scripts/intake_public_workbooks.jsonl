@@ -47,3 +47,25 @@
 {"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "External gas calibration", "unprofiled": "Gas readings per calibration bottle and reactor; no time column."}
 {"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "PpCB21-P_R2 (FB240904)", "profile": "20-cora-online-6.json"}
 {"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "PpCB21-PEJY_R3 (FB240904)", "profile": "20-cora-online-7.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "Description", "unprofiled": "Notes on the culture sheets; no time column."}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "Feed composition", "unprofiled": "Feed concentrations per culture; no time column."}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "D-161646 pH 4 (1)", "profile": "21-ambr250-mucic-3.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "D-161646 pH 4 (2)", "profile": "21-ambr250-mucic-4.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "D-161646 pH 3.5 (1)", "profile": "21-ambr250-mucic-5.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "D-161646 pH 3.5 (2)", "profile": "21-ambr250-mucic-6.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 pH 4 (1)", "profile": "21-ambr250-mucic-7.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 pH 4 (2)", "profile": "21-ambr250-mucic-8.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 pH 3.5 (1)", "profile": "21-ambr250-mucic-9.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 pH 3.5 (2)", "profile": "21-ambr250-mucic-10.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 pH 3 (1)", "profile": "21-ambr250-mucic-11.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 pH 3 (2)", "profile": "21-ambr250-mucic-12.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 YE 1 (1)", "profile": "21-ambr250-mucic-13.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 YE 1 (2)", "profile": "21-ambr250-mucic-14.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 YE 0.5 (1)", "profile": "21-ambr250-mucic-15.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 YE 0.5 (2)", "profile": "21-ambr250-mucic-16.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 YE 0 (1)", "profile": "21-ambr250-mucic-17.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 YE 0 (2)", "profile": "21-ambr250-mucic-18.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 glucose 10 (1)", "profile": "21-ambr250-mucic-19.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 glucose 10 (2)", "profile": "21-ambr250-mucic-20.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 glucose 50 (1)", "profile": "21-ambr250-mucic-21.json"}
+{"file": "21-ambr250-mucic/Tamminen2022_ambr_online_offline_data.xlsx", "sheet": "T2 glucose 50 (2)", "profile": "21-ambr250-mucic-22.json"}
