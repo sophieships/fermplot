@@ -1,7 +1,7 @@
 # Design language and surface specs
 
 Read this before changing any user-facing surface. The redesign it describes shipped in
-August 2026 (issues #563–#570).
+August 2026.
 
 ## The design language
 
