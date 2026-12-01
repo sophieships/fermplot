@@ -25,7 +25,7 @@ import pytest
 
 from tests.value_fidelity_oracle import API_KEY, FILE_SPECS, ingest_file
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 GOLDEN_DIR = Path(__file__).resolve().parents[2] / "docs" / "contracts" / "fixtures" / "golden"
 CORPUS = "timestamped.csv"
