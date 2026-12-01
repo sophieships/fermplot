@@ -386,21 +386,6 @@ export default function FileUpload({
             onTimezoneChange={setSelectedTimezone}
             timezoneStatus={timezoneStatus}
           />
-          {firstFile && readAs === 'ambr250_station' && (
-            <AmbrStationOptions
-              key={`${scopeKey}:${fileIdentity(firstFile)}`}
-              timezone={selectedTimezone}
-              timezoneStatus={timezoneStatus}
-              onTimezoneChange={setSelectedTimezone}
-              busy={isUploading}
-              blocked={destinationActive}
-              onUpload={(options) =>
-                void sendPlain(firstFile.name, () =>
-                  plainUpload.upload(firstFile, 'ambr250_station', selectedTimezone, options)
-                )
-              }
-            />
-          )}
           {readAs !== 'layout' && readAs !== 'ambr250_station' && (
             <div className="text-center">
               <Button
@@ -431,6 +416,25 @@ export default function FileUpload({
             </div>
           )}
         </div>
+      )}
+
+      {firstFile && readAs === 'ambr250_station' && (
+        <AmbrStationOptions
+          key={`${scopeKey}:${fileIdentity(firstFile)}`}
+          file={firstFile}
+          timezone={selectedTimezone}
+          timezoneStatus={timezoneStatus}
+          onTimezoneChange={setSelectedTimezone}
+          busy={isUploading}
+          blocked={destinationActive}
+          onUpload={(stagedId, options) =>
+            void sendPlain(firstFile.name, () =>
+              plainUpload.uploadStaged(firstFile, stagedId, 'ambr250_station', selectedTimezone, {
+                ambr_options: options,
+              })
+            )
+          }
+        />
       )}
 
       {firstFile && readAs === 'layout' && (

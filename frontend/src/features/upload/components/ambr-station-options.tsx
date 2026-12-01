@@ -1,18 +1,63 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { StationChannel } from '@/lib/api/endpoints/source-files';
 import type { AmbrUploadOptions } from '@/lib/api/endpoints/upload';
 import { AmbrIntervalSchema } from '@/lib/validation/file-upload.schema';
+import { useStationChannels } from '../hooks/use-station-channels';
+import { channelReason } from '../lib/ambr-refusals';
 import type { TimezoneStatus } from './upload-read-options';
 
 const PROPOSED_TIMEZONE = 'UTC';
 const BLOCKED_REASON = 'An ambr 250 station uploads as a new run, not into a planned unit.';
+const NO_CHANNEL_REASON = 'Choose at least one channel.';
+
+function StationChannels({
+  channels,
+  isChecked,
+  onCheck,
+}: {
+  channels: StationChannel[];
+  isChecked: (channel: StationChannel) => boolean;
+  onCheck: (key: string, checked: boolean) => void;
+}) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-1 text-sm font-medium text-foreground">Channels</legend>
+      <ul className="max-h-80 space-y-1 overflow-y-auto">
+        {channels.map((channel, index) => {
+          const reasonId = `ambr-channel-${index}-reason`;
+          return (
+            <li key={channel.variable_key}>
+              <Label className="font-normal">
+                <Checkbox
+                  checked={isChecked(channel)}
+                  disabled={channel.code !== null}
+                  aria-describedby={channel.code === null ? undefined : reasonId}
+                  onCheckedChange={(checked) => onCheck(channel.variable_key, checked === true)}
+                />
+                {channel.variable_key}
+              </Label>
+              {channel.code !== null && (
+                <p id={reasonId} className="ml-6 text-xs text-muted-foreground">
+                  {channelReason(channel.code)}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </fieldset>
+  );
+}
 
 export function AmbrStationOptions({
+  file,
   timezone,
   timezoneStatus,
   onTimezoneChange,
@@ -20,16 +65,19 @@ export function AmbrStationOptions({
   blocked,
   onUpload,
 }: {
+  file: File;
   timezone: string;
   timezoneStatus: TimezoneStatus;
   onTimezoneChange: (timezone: string) => void;
   busy: boolean;
   blocked: boolean;
-  onUpload: (options: AmbrUploadOptions | null) => void;
+  onUpload: (stagedId: string, options: AmbrUploadOptions) => void;
 }) {
   const [confirmedTimezone, setConfirmedTimezone] = useState<string | null>(null);
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  const [picked, setPicked] = useState<Readonly<Record<string, boolean>>>({});
+  const station = useStationChannels(file);
   const proposed = useRef(false);
 
   useEffect(() => {
@@ -43,9 +91,13 @@ export function AmbrStationOptions({
   const issueFor = (field: 'start' | 'end') =>
     issues.find((issue) => issue.path[0] === field)?.message ?? null;
   const confirmed = timezone !== '' && confirmedTimezone === timezone;
+  const isChecked = (channel: StationChannel) =>
+    channel.code === null && (picked[channel.variable_key] ?? channel.default);
+  const chosen = (station.channels ?? []).filter(isChecked).map((channel) => channel.variable_key);
+  const { stagedId } = station;
 
   return (
-    <div className="space-y-4">
+    <div className="mt-4 space-y-4">
       <p className="text-sm text-muted-foreground">
         Build the ZIP with <code>scripts/pack_ambr_station.py</code>.
       </p>
@@ -92,15 +144,36 @@ export function AmbrStationOptions({
           );
         })}
       </fieldset>
+      {station.reading && <p className="text-sm text-muted-foreground">Reading channels…</p>}
+      {station.error && (
+        <Alert variant="error">
+          <AlertDescription>{station.error}</AlertDescription>
+        </Alert>
+      )}
+      {station.channels && (
+        <StationChannels
+          channels={station.channels}
+          isChecked={isChecked}
+          onCheck={(key, checked) => setPicked((current) => ({ ...current, [key]: checked }))}
+        />
+      )}
+      {station.channels && chosen.length === 0 && (
+        <p className="text-sm text-muted-foreground">{NO_CHANNEL_REASON}</p>
+      )}
       {blocked && <p className="text-sm text-muted-foreground">{BLOCKED_REASON}</p>}
       <div className="text-center">
         <Button
           type="button"
           size="lg"
-          disabled={busy || blocked || !confirmed || !interval.success}
+          disabled={
+            busy || blocked || !confirmed || !interval.success || !stagedId || chosen.length === 0
+          }
           onClick={() => {
-            if (!interval.success) return;
-            onUpload(interval.data ? { interval: interval.data } : null);
+            if (!interval.success || !stagedId) return;
+            onUpload(stagedId, {
+              channels: chosen,
+              ...(interval.data && { interval: interval.data }),
+            });
           }}
         >
           Upload

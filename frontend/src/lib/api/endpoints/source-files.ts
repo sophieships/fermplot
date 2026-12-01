@@ -35,6 +35,7 @@ export type BatchFile = Schemas['BatchFileRead'];
 export type BatchReason = SourceFileBatch['reasons'][number];
 export type SourceFileBatchReceipt = Schemas['SourceFileBatchReceiptRead'];
 export type StagedSourceFileReceipt = Schemas['SourceFileReceiptRead'];
+export type StationChannel = Schemas['StationChannelRead'];
 
 /** The table to draft from: a workbook's sheet and a one-based header row, null for the proposer's. */
 export interface TableChoice {
@@ -120,6 +121,14 @@ export const sourceFilesAPI = {
         headers: { 'Content-Type': 'application/json' },
       },
       { ...config, schema: PreviewReadChecks }
+    ),
+
+  ambrChannels: (id: string, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/source-files/{source_file_id}/ambr-channels',
+      { params: { path: { source_file_id: id } } },
+      config
     ),
 
   series: (id: string, body: { layout_profile: LayoutFields }, config: RequestConfig = {}) =>
