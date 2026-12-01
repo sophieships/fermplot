@@ -98,7 +98,8 @@ The merge train lands only branches in this repository. So when Sophie accepts y
 request, she pushes your commits, unchanged, to a branch here and opens a pull request
 from it. You stay the author of every commit. She then closes your pull request with a
 link to the new one. If the review asks for changes, push them to your fork before that
-step.
+step. The maintainer's checks are in
+[docs/ops/fork-pull-requests.md](docs/ops/fork-pull-requests.md).
 
 ## Security
 

@@ -185,7 +185,8 @@ the release is a week old. Only Sophie sets or deletes
 (`ubuntu-24.04` in `ci.yml`, `ubuntu-latest` elsewhere).
 
 The merge train accepts only branches in this repository and runs every batch on the
-self-hosted runners. A manual `workflow_dispatch` of CI with `use_hosted` set runs every
+self-hosted runners. A fork pull request lands through a carrier branch
+([ops/fork-pull-requests.md](ops/fork-pull-requests.md)). A manual `workflow_dispatch` of CI with `use_hosted` set runs every
 job on `ubuntu-24.04`.
 
 On self-hosted runners, the Backend and Browser journey lanes use `fermplot-full`.
