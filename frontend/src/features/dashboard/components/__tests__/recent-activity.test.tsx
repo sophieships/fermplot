@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import type { ActivityEvent } from '@/lib/api/endpoints/activity';
 import { RecentActivity } from '../recent-activity';
 
@@ -46,7 +47,7 @@ beforeEach(() => {
 });
 
 describe('RecentActivity', () => {
-  it('shows a bulk load as one line and single events with their run', () => {
+  it('shows a bulk load as one line and single events with their run', async () => {
     mocks.activity.events = [
       event({
         kind: 'analyses',
@@ -58,7 +59,7 @@ describe('RecentActivity', () => {
       event({ kind: 'analyses', count: 24, latest_at: '2026-08-15T10:00:00Z' }),
       event({ count: 180, latest_at: '2026-08-14T09:29:50Z' }),
     ];
-    render(<RecentActivity />);
+    await renderAt('/', <RecentActivity />);
 
     const texts = rowTexts();
     expect(texts[0]).toContain('Analysis run · Growth rate');
@@ -72,22 +73,22 @@ describe('RecentActivity', () => {
     ]);
   });
 
-  it('shows a neutral activity row for an unfamiliar event kind', () => {
+  it('shows a neutral activity row for an unfamiliar event kind', async () => {
     const unfamiliar = event({ label: 'Workspace update' });
     Reflect.set(unfamiliar, 'kind', 'workspace_update');
     mocks.activity.events = [unfamiliar];
 
-    render(<RecentActivity />);
+    await renderAt('/', <RecentActivity />);
 
     expect(screen.getByRole('listitem')).toHaveTextContent('Workspace activity · Workspace update');
   });
 
-  it('prints times without a zone and names the local zone once in the heading', () => {
+  it('prints times without a zone and names the local zone once in the heading', async () => {
     mocks.activity.events = [
       event({ latest_at: '2025-02-19T12:00:00Z', run_id: 'r1', label: 'A' }),
       event({ latest_at: '2025-02-18T12:00:00Z', run_id: 'r2', label: 'B' }),
     ];
-    render(<RecentActivity />);
+    await renderAt('/', <RecentActivity />);
 
     const times = screen
       .getAllByRole('listitem')
@@ -97,16 +98,16 @@ describe('RecentActivity', () => {
     expect(screen.getAllByText(/^Local time \(.+\)$/)).toHaveLength(1);
   });
 
-  it('renders skeletons rather than an empty state while loading', () => {
+  it('renders skeletons rather than an empty state while loading', async () => {
     mocks.activity = { ...mocks.activity, isLoading: true };
-    const { container } = render(<RecentActivity />);
+    const { container } = await renderAt('/', <RecentActivity />);
 
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
     expect(screen.queryByText('No activity yet')).toBeNull();
   });
 
-  it('says there is no activity in an empty workspace and names no zone', () => {
-    render(<RecentActivity />);
+  it('says there is no activity in an empty workspace and names no zone', async () => {
+    await renderAt('/', <RecentActivity />);
 
     expect(screen.getByText('No activity yet')).toBeInTheDocument();
     expect(screen.queryByText(/^Local time/)).toBeNull();
@@ -120,7 +121,7 @@ describe('RecentActivity', () => {
       error: new Error('Activity unreachable'),
       refetch,
     };
-    render(<RecentActivity />);
+    await renderAt('/', <RecentActivity />);
 
     expect(screen.getByText('Activity unreachable')).toBeInTheDocument();
 

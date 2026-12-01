@@ -1,7 +1,7 @@
 import { beforeAll } from 'vitest';
 
 export function preloadRunsTable() {
-  // next/dynamic would transform the table inside the first test's timeout.
+  // Left to `dynamic`, the table would be transformed inside the first test's timeout.
   beforeAll(async () => {
     await import('@/features/runs/components/runs-table');
   });

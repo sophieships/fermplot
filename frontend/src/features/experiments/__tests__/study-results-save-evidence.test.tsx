@@ -81,7 +81,7 @@ beforeEach(() => {
 
 it('offers Save as artifact for a selection a definition can express', async () => {
   vi.mocked(studyResultsAPI.matrix).mockResolvedValue(study());
-  renderWithProviders(<StudyResults experiment={experiment} active />);
+  await renderWithProviders(<StudyResults experiment={experiment} active />);
 
   expect(await screen.findByRole('button', { name: 'Save as artifact' })).toBeEnabled();
   expect(
@@ -97,7 +97,7 @@ it.each(['__proto__', 'descending_nulls_last'])(
     const result = study();
     Reflect.set(result.selection, 'sort', { kind: 'run_name', direction });
     vi.mocked(studyResultsAPI.matrix).mockResolvedValue(result);
-    renderWithProviders(<StudyResults experiment={experiment} active />);
+    await renderWithProviders(<StudyResults experiment={experiment} active />);
 
     expect(
       await screen.findByText(

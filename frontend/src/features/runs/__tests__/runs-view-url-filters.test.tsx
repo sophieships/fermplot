@@ -1,10 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
-import { navigation } from '@/__tests__/navigation-mock';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -47,8 +46,6 @@ vi.mock(
       unitsAPI: { list: vi.fn(async () => []) },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
 );
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -98,6 +95,10 @@ const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
 
 preloadRunsTable();
 
+function renderRuns(search = '') {
+  return renderWithProviders(<RunsView />, { url: search ? `/runs?${search}` : '/runs' });
+}
+
 // Radix's Select drives its trigger with the pointer-capture APIs happy-dom does not
 // implement, and the scale filter below is one.
 beforeAll(() => {
@@ -109,7 +110,6 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  navigation.pathname = '/runs';
   vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
   vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   // One run, not none: an empty workspace is the onboarding state, which has no filter bar.
@@ -136,9 +136,7 @@ beforeEach(() => {
 
 describe('RunsView with a sort in the URL', () => {
   it('forwards the sort field and order to the runs request', async () => {
-    navigation.search = 'sort=start_time&order=asc';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('sort=start_time&order=asc');
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
@@ -149,23 +147,19 @@ describe('RunsView with a sort in the URL', () => {
   });
 
   it('sends the list default when the URL names no order', async () => {
-    navigation.search = '';
-
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns();
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
     expect(vi.mocked(runsAPI.list).mock.calls[0][0]).toMatchObject({
       sort: 'start_time',
       order: 'desc',
     });
-    expect(navigation.push).not.toHaveBeenCalled();
-    expect(navigation.replace).not.toHaveBeenCalledWith(expect.stringContaining('sort='));
+    expect(router.state.location.href).toBe('/runs');
+    expect(router.history.length).toBe(1);
   });
 
   it('drops a sort field the server would reject', async () => {
-    navigation.search = 'sort=workspace_id&order=asc';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('sort=workspace_id&order=asc');
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
     expect(vi.mocked(runsAPI.list).mock.calls[0][0]).toMatchObject({
@@ -184,7 +178,6 @@ describe('RunsView with a sort in the URL', () => {
   ] as const)(
     'clicking %s from "%s" sorts the server by %s %s alone and keeps the returned row order',
     async (label, query, field, order, previous) => {
-      navigation.search = query;
       const user = userEvent.setup();
       vi.mocked(runsAPI.list).mockResolvedValue({
         runs: [
@@ -205,7 +198,7 @@ describe('RunsView with a sort in the URL', () => {
         limit: 50,
         offset: 0,
       });
-      renderWithProviders(<RunsView />);
+      await renderRuns(query);
       await screen.findByRole('link', { name: 'Server Z' });
 
       await user.click(screen.getByRole('button', { name: label }));
@@ -233,20 +226,18 @@ describe('RunsView with a sort in the URL', () => {
   );
 
   it('clears the URL when a click returns to the default sort', async () => {
-    navigation.search = 'sort=start_time&order=asc';
     const user = userEvent.setup();
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns('sort=start_time&order=asc');
     await screen.findByRole('link', { name: 'Filterable Run' });
 
     await user.click(screen.getByRole('button', { name: 'Started' }));
 
-    await waitFor(() => expect(navigation.push).toHaveBeenLastCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    expect(router.history.length).toBe(2);
   });
 
   it('never sends the order to the facets route', async () => {
-    navigation.search = 'sort=name&order=desc';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('sort=name&order=desc');
 
     await waitFor(() => expect(runsAPI.facets).toHaveBeenCalled());
     const [facetParams] = vi.mocked(runsAPI.facets).mock.calls[0];
@@ -257,9 +248,7 @@ describe('RunsView with a sort in the URL', () => {
 
 describe('RunsView with palette filter params in the URL', () => {
   it('forwards organism, product, and campaign to the runs request', async () => {
-    navigation.search = 'organism=E.+coli&product=mAb-1&campaign=C-7';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('organism=E.+coli&product=mAb-1&campaign=C-7');
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
@@ -283,9 +272,7 @@ describe('RunsView with a page in the URL', () => {
   });
 
   it('opens on the page the URL names', async () => {
-    navigation.search = 'page=3';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('page=3');
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
@@ -305,15 +292,14 @@ describe('RunsView with a page in the URL', () => {
   }
 
   it('pushes the page it moves to onto the URL', async () => {
-    navigation.search = '';
     listOnePageOf(120);
 
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: /next/i }));
 
-    expect(navigation.push).toHaveBeenLastCalledWith('/runs?page=2');
-    expect(navigation.replace).not.toHaveBeenCalled();
+    await waitFor(() => expect(router.state.location.href).toBe('/runs?page=2'));
+    expect(router.history.length).toBe(2);
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ offset: 50 }),
@@ -323,32 +309,29 @@ describe('RunsView with a page in the URL', () => {
   });
 
   it('keeps the filters in the URL when it pages', async () => {
-    navigation.search = 'program=Upstream';
     listOnePageOf(120);
 
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns('program=Upstream');
 
     await userEvent.click(await screen.findByRole('button', { name: /next/i }));
 
-    expect(navigation.push).toHaveBeenLastCalledWith('/runs?program=Upstream&page=2');
+    await waitFor(() => expect(router.state.location.href).toBe('/runs?program=Upstream&page=2'));
+    expect(router.history.length).toBe(2);
   });
 
   it('replaces, without a history entry, when it corrects a page past the end', async () => {
-    navigation.search = 'page=99';
     listOnePageOf(120);
 
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns('page=99');
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenLastCalledWith('/runs?page=3'));
-    expect(navigation.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(router.state.location.href).toBe('/runs?page=3'));
+    expect(router.history.length).toBe(1);
   });
 });
 
 describe('RunsView scale filter', () => {
   it('forwards a URL scale as equal min and max bounds', async () => {
-    navigation.search = 'scale_l=250';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('scale_l=250');
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
@@ -359,7 +342,6 @@ describe('RunsView scale filter', () => {
   });
 
   it('offers the populated scale buckets in the filter builder', async () => {
-    navigation.search = '';
     vi.mocked(runsAPI.facets).mockResolvedValue({
       ...EMPTY_FACETS_RESPONSE,
       facets: {
@@ -376,7 +358,7 @@ describe('RunsView scale filter', () => {
       },
     });
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
     await userEvent.click(await screen.findByRole('option', { name: /^Scale/ }));
@@ -394,9 +376,7 @@ describe('RunsView scale filter', () => {
   });
 
   it('drops a non-numeric scale instead of turning the list into an error', async () => {
-    navigation.search = 'scale_l=big';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('scale_l=big');
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
     expect(runsAPI.list).toHaveBeenLastCalledWith(
@@ -409,9 +389,7 @@ describe('RunsView scale filter', () => {
 
 describe('RunsView with an experiment_id in the URL', () => {
   it('forwards experiment_id to the runs request', async () => {
-    navigation.search = `experiment_id=${EXPERIMENT_ID}`;
-
-    renderWithProviders(<RunsView />);
+    await renderRuns(`experiment_id=${EXPERIMENT_ID}`);
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
@@ -422,9 +400,7 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('shows a removable chip naming the filtered experiment', async () => {
-    navigation.search = `experiment_id=${EXPERIMENT_ID}`;
-
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns(`experiment_id=${EXPERIMENT_ID}`);
 
     expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent(
       'ExperimentisGlucose feed screen'
@@ -436,7 +412,7 @@ describe('RunsView with an experiment_id in the URL', () => {
       })
     );
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ experiment_id: EXPERIMENT_ID }),
@@ -446,7 +422,6 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('falls back to a prefix of the id when the name is not in the page it read', async () => {
-    navigation.search = `experiment_id=${EXPERIMENT_ID}`;
     vi.mocked(experimentsAPI.list).mockResolvedValue({
       experiments: [],
       total: 0,
@@ -454,15 +429,13 @@ describe('RunsView with an experiment_id in the URL', () => {
       offset: 0,
     });
 
-    renderWithProviders(<RunsView />);
+    await renderRuns(`experiment_id=${EXPERIMENT_ID}`);
 
     expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent('ffffffff');
   });
 
   it('drops a malformed experiment_id instead of turning the list into an error', async () => {
-    navigation.search = 'experiment_id=not-a-uuid';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('experiment_id=not-a-uuid');
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
     expect(runsAPI.list).toHaveBeenLastCalledWith(
@@ -474,19 +447,16 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('keeps the chip and the list when the names read fails', async () => {
-    navigation.search = `experiment_id=${EXPERIMENT_ID}`;
     vi.mocked(experimentsAPI.list).mockRejectedValue(new Error('names unavailable'));
 
-    renderWithProviders(<RunsView />);
+    await renderRuns(`experiment_id=${EXPERIMENT_ID}`);
 
     expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent('ffffffff');
     expect(screen.queryByText(/Error loading runs/)).toBeNull();
   });
 
   it('drops the experiment filter with Clear all', async () => {
-    navigation.search = `experiment_id=${EXPERIMENT_ID}&status=completed`;
-
-    renderWithProviders(<RunsView />);
+    await renderRuns(`experiment_id=${EXPERIMENT_ID}&status=completed`);
     await screen.findByTestId('filter-chip-experiment');
 
     await userEvent.click(screen.getByRole('button', { name: /Clear all/ }));
@@ -501,9 +471,7 @@ describe('RunsView with an experiment_id in the URL', () => {
   });
 
   it('reads no experiment names for an unfiltered list', async () => {
-    navigation.search = '';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
     expect(experimentsAPI.list).not.toHaveBeenCalled();
@@ -512,10 +480,7 @@ describe('RunsView with an experiment_id in the URL', () => {
 
 describe('RunsView filter chips and the URL', () => {
   it('turns three URL filters into three chips', async () => {
-    navigation.search =
-      'status=completed&status=archived&site=Basel+pilot&started_after=2024-07-01';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('status=completed&status=archived&site=Basel+pilot&started_after=2024-07-01');
 
     const chips = await screen.findByTestId('runs-filter-chips');
     expect(chips.querySelectorAll('[data-testid^="filter-chip-"]')).toHaveLength(3);
@@ -525,10 +490,9 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('forwards repeated statuses and the started window to the request', async () => {
-    navigation.search =
-      'status=completed&status=archived&started_after=2024-07-01&started_before=2025-07-01';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns(
+      'status=completed&status=archived&started_after=2024-07-01&started_before=2025-07-01'
+    );
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
@@ -543,9 +507,7 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('keeps a status the run machine does not declare applied, matching no run', async () => {
-    navigation.search = 'status=failed';
-
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns('status=failed');
 
     expect(await screen.findByTestId('runs-no-matches')).toBeInTheDocument();
     expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('failed');
@@ -554,13 +516,11 @@ describe('RunsView filter chips and the URL', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove filter: status is failed' }));
 
     expect(await screen.findByText('Filterable Run')).toBeInTheDocument();
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
   });
 
   it('sends only the declared statuses when the URL mixes in an undeclared one', async () => {
-    navigation.search = 'status=aborted&status=running';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('status=aborted&status=running');
 
     expect(await screen.findByTestId('filter-chip-status')).toHaveTextContent('Running, aborted');
     await waitFor(() =>
@@ -572,9 +532,7 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('drops a malformed started bound instead of turning the list into an error', async () => {
-    navigation.search = 'started_after=last-tuesday';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('started_after=last-tuesday');
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
     expect(runsAPI.list).toHaveBeenLastCalledWith(
@@ -585,9 +543,7 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('writes a chip removal back to the URL', async () => {
-    navigation.search = 'status=completed&site=Basel+pilot';
-
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns('status=completed&site=Basel+pilot');
 
     await userEvent.click(
       await screen.findByRole('button', {
@@ -595,27 +551,23 @@ describe('RunsView filter chips and the URL', () => {
       })
     );
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs?site=Basel+pilot'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs?site=Basel+pilot'));
   });
 
   it('adds a status filter from the builder and puts it in the URL', async () => {
-    navigation.search = '';
-
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
     await userEvent.click(await screen.findByRole('option', { name: /^Status/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Status is…' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Archived' }));
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs?status=archived'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs?status=archived'));
     expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Archived');
   });
 
   it('picks an experiment by name and puts its id in the URL', async () => {
-    navigation.search = '';
-
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
     await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
@@ -624,7 +576,7 @@ describe('RunsView filter chips and the URL', () => {
     await userEvent.click(await screen.findByRole('option', { name: /Glucose feed screen/ }));
 
     await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith(`/runs?experiment_id=${EXPERIMENT_ID}`)
+      expect(router.state.location.href).toBe(`/runs?experiment_id=${EXPERIMENT_ID}`)
     );
     expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent(
       'Glucose feed screen'
@@ -632,9 +584,7 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('still finds an experiment by a pasted id', async () => {
-    navigation.search = '';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
     await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
@@ -645,10 +595,9 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('says the experiments are still being read rather than that there are none', async () => {
-    navigation.search = '';
     vi.mocked(experimentsAPI.list).mockReturnValue(new Promise(() => {}));
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
     await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
@@ -697,18 +646,14 @@ describe('RunsView in a workspace with more experiments than one names page', ()
   });
 
   it('names the filter chip for an experiment past the first page', async () => {
-    navigation.search = `experiment_id=${OLDER_ID}`;
-
-    renderWithProviders(<RunsView />);
+    await renderRuns(`experiment_id=${OLDER_ID}`);
 
     await olderChipNamed();
     expect(experimentsAPI.get).toHaveBeenCalledTimes(1);
   });
 
   it('names the group of an experiment past the first page', async () => {
-    navigation.search = '';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: 'No grouping' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Grouped by experiment' }));
@@ -719,20 +664,18 @@ describe('RunsView in a workspace with more experiments than one names page', ()
   });
 
   it('names the filter chip after one failed read of that experiment', async () => {
-    navigation.search = `experiment_id=${OLDER_ID}`;
     vi.mocked(experimentsAPI.get).mockRejectedValueOnce(new Error('rate limited'));
 
-    renderWithProviders(<RunsView />);
+    await renderRuns(`experiment_id=${OLDER_ID}`);
 
     await olderChipNamed();
     expect(experimentsAPI.get).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the id prefix when that experiment cannot be read', async () => {
-    navigation.search = `experiment_id=${OLDER_ID}`;
     vi.mocked(experimentsAPI.get).mockRejectedValue(new Error('not found'));
 
-    renderWithProviders(<RunsView />);
+    await renderRuns(`experiment_id=${OLDER_ID}`);
 
     await waitFor(() => expect(experimentsAPI.get).toHaveBeenCalled());
     expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent('eeeeeeee');
@@ -742,9 +685,7 @@ describe('RunsView in a workspace with more experiments than one names page', ()
 
 describe('RunsView metric columns and the URL', () => {
   it('asks the summary route for the columns the URL names', async () => {
-    navigation.search = 'column=titer:last&column=vcd:max';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('column=titer:last&column=vcd:max');
 
     await waitFor(() =>
       expect(runsAPI.summary).toHaveBeenCalledWith(
@@ -758,9 +699,7 @@ describe('RunsView metric columns and the URL', () => {
   });
 
   it('drops a malformed column instead of turning the list into an error', async () => {
-    navigation.search = 'column=titer:median&column=vcd:max';
-
-    renderWithProviders(<RunsView />);
+    await renderRuns('column=titer:median&column=vcd:max');
 
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
     expect(runsAPI.summary).toHaveBeenLastCalledWith(
@@ -771,7 +710,6 @@ describe('RunsView metric columns and the URL', () => {
   });
 
   it('asks for every run on the page in a single call', async () => {
-    navigation.search = '';
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: Array.from({ length: 12 }, (_, index) =>
         runListItemFixture({
@@ -786,7 +724,7 @@ describe('RunsView metric columns and the URL', () => {
       offset: 0,
     });
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
     expect(vi.mocked(runsAPI.summary).mock.calls).toHaveLength(1);
@@ -805,9 +743,7 @@ describe('RunsView metric columns across an external navigation', () => {
       removeItem: (key: string) => store.delete(key),
       clear: () => store.clear(),
     });
-    navigation.search = '';
-
-    const { rerender } = renderWithProviders(<RunsView />);
+    const { router } = await renderRuns();
     await waitFor(() =>
       expect(runsAPI.summary).toHaveBeenCalledWith(
         expect.objectContaining({ columns: ['metric:titer:last'] }),
@@ -815,8 +751,7 @@ describe('RunsView metric columns across an external navigation', () => {
       )
     );
 
-    navigation.search = 'program=Upstream';
-    rerender(<RunsView />);
+    await act(() => router.navigate({ href: '/runs?program=Upstream' }));
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
@@ -845,11 +780,6 @@ describe('RunsView taking a metric column away', () => {
     return store;
   }
 
-  function lastUrl(): string {
-    const calls = [...navigation.replace.mock.calls, ...navigation.push.mock.calls];
-    return String(calls.at(-1)?.[0] ?? '');
-  }
-
   beforeEach(() => {
     vi.mocked(metricsAPI.list).mockResolvedValue({
       metrics: [TITER],
@@ -862,7 +792,7 @@ describe('RunsView taking a metric column away', () => {
       metrics: [{ ...TITER, measurement_category: 'sensor' as typeof TITER.measurement_category }],
       total: 1,
     });
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add column' }));
 
@@ -872,9 +802,8 @@ describe('RunsView taking a metric column away', () => {
 
   it('unticks a column in the picker and drops it from the URL', async () => {
     stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
-    navigation.search = 'column=titer:last';
 
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns('column=titer:last');
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add column' }));
@@ -885,7 +814,7 @@ describe('RunsView taking a metric column away', () => {
 
     await userEvent.click(row);
 
-    await waitFor(() => expect(lastUrl()).not.toContain('column=titer'));
+    await waitFor(() => expect(router.state.location.href).not.toContain('column=titer'));
     vi.unstubAllGlobals();
   });
 
@@ -894,7 +823,7 @@ describe('RunsView taking a metric column away', () => {
       params?.search === 'tit' ? { metrics: [TITER], total: 1 } : { metrics: [], total: 201 }
     );
 
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns();
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add column' }));
@@ -902,27 +831,25 @@ describe('RunsView taking a metric column away', () => {
     await userEvent.click(await screen.findByRole('option', { name: /^Titer/ }));
     await userEvent.click(await screen.findByRole('option', { name: /Titer · last/ }));
 
-    await waitFor(() => expect(lastUrl()).toContain('column=titer%3Alast'));
+    await waitFor(() => expect(router.state.location.href).toContain('column=titer%3Alast'));
   });
 
   it('removes a column from its header in one click', async () => {
     stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
-    navigation.search = 'column=titer:last';
 
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns('column=titer:last');
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
 
     await userEvent.click(await screen.findByRole('button', { name: /^Remove the Titer/ }));
 
-    await waitFor(() => expect(lastUrl()).not.toContain('column=titer'));
+    await waitFor(() => expect(router.state.location.href).not.toContain('column=titer'));
     vi.unstubAllGlobals();
   });
 
   it('clears the stored set when the last column goes', async () => {
     const store = stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
-    navigation.search = 'column=titer:last';
 
-    renderWithProviders(<RunsView />);
+    await renderRuns('column=titer:last');
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
 
     await userEvent.click(await screen.findByRole('button', { name: /^Remove the Titer/ }));
@@ -934,9 +861,7 @@ describe('RunsView taking a metric column away', () => {
 
 describe('RunsView with flagged in the URL', () => {
   it('asks the list and facets for flagged runs and shows a removable chip', async () => {
-    navigation.search = 'flagged=true';
-
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns('flagged=true');
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
@@ -956,7 +881,7 @@ describe('RunsView with flagged in the URL', () => {
       screen.getByRole('button', { name: 'Remove filter: quality has flagged points' })
     );
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ flagged: expect.anything() }),
@@ -966,9 +891,7 @@ describe('RunsView with flagged in the URL', () => {
   });
 
   it('adds the flagged filter from the filter builder', async () => {
-    navigation.search = '';
-
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
     await userEvent.click(await screen.findByRole('option', { name: /^Flagged points/ }));
@@ -979,6 +902,6 @@ describe('RunsView with flagged in the URL', () => {
         expect.anything()
       )
     );
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs?flagged=true'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs?flagged=true'));
   });
 });

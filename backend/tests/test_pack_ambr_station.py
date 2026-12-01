@@ -68,14 +68,14 @@ def test_default_pack_holds_the_core_channels_present_and_reports_the_rest(
 def test_requested_channels_are_found_by_their_line_three_key(station, tmp_path):
     output = tmp_path / "station.zip"
 
-    assert _pack(station, output, "OUR (simple) (mmol/L/h)", "Temperature_SP (°C)") == 0
+    assert _pack(station, output, "Total O₂ flow (mL/min)", "Temperature_SP (°C)") == 0
 
     with zipfile.ZipFile(output) as archive:
         keys = {
             archive.read(name).decode("utf-8-sig").splitlines()[2]
             for name in archive.namelist()[2:]
         }
-    assert keys == {"VariableKey,OUR (simple) (mmol/L/h)", "VariableKey,Temperature_SP (°C)"}
+    assert keys == {"VariableKey,Total O₂ flow (mL/min)", "VariableKey,Temperature_SP (°C)"}
 
 
 def test_a_requested_key_without_a_history_file_writes_nothing(station, tmp_path, capsys):

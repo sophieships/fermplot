@@ -10,8 +10,8 @@ import type {
   SummaryOptions,
   SummaryRunContext,
 } from '@/lib/api/endpoints/study-results';
+import { dynamic } from '@/lib/dynamic';
 import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
-import { dynamic } from '@/lib/navigation';
 import {
   blockLabel,
   EXCLUSION_LABELS,

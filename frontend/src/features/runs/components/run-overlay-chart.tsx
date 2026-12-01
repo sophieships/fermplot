@@ -21,7 +21,7 @@ import type {
 import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { countLabel } from '@/lib/count-label';
-import { dynamic } from '@/lib/navigation';
+import { dynamic } from '@/lib/dynamic';
 import {
   assayPlotKey,
   seriesCanUseRunAnnotations,

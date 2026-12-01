@@ -1,7 +1,6 @@
 import { focusManager, QueryClientProvider } from '@tanstack/react-query';
-import { act, type RenderOptions, render, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -11,13 +10,12 @@ import {
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { ThemeProvider } from '@/components/theme-provider';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -80,7 +78,7 @@ vi.mock('echarts-for-react/lib/core', async () => {
 });
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import {
   type RunComparisonResponse,
@@ -167,18 +165,18 @@ function comparison(
   };
 }
 
-function renderView(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
+function renderView(ui: ReactElement, search = `runs=${RUN_A},${RUN_B}`) {
   const client = createTestQueryClient();
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>
-        <ThemeProvider attribute="class" defaultTheme="light">
-          {children}
-        </ThemeProvider>
+        <ThemeProvider defaultTheme="light">{children}</ThemeProvider>
       </QueryClientProvider>
     );
   }
-  return render(ui, { wrapper: Wrapper, ...options });
+  return renderAt(search ? `/analytics/compare?${search}` : '/analytics/compare', ui, {
+    wrapper: Wrapper,
+  });
 }
 
 // Radix Select needs pointer capture and scrollIntoView, which happy-dom lacks; without them the listbox never opens.
@@ -196,11 +194,9 @@ function fakeTimerUser() {
   return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 }
 
-async function followUrl(view: ReturnType<typeof renderView>) {
-  navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
-  view.rerender(<CompareView />);
+async function followUrl({ router }: Awaited<ReturnType<typeof renderView>>) {
   await settleChart();
-  return new URLSearchParams(navigation.search);
+  return new URLSearchParams(router.state.location.searchStr);
 }
 
 afterEach(() => {
@@ -214,8 +210,6 @@ beforeEach(() => {
     runDetailFixture({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) })
   );
   window.localStorage.clear();
-  navigation.pathname = '/analytics/compare';
-  navigation.search = `runs=${RUN_A},${RUN_B}`;
   vi.mocked(runsAPI.list).mockImplementation(async (params) => {
     const ids = params?.ids ?? [RUN_A, RUN_B];
     return {
@@ -244,21 +238,21 @@ beforeEach(() => {
 describe('CompareView', () => {
   it('offers a viewer no way to save the comparison as an artifact', async () => {
     session.role = 'viewer';
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
     expect(screen.queryByRole('button', { name: 'Save as artifact' })).not.toBeInTheDocument();
   });
 
   it('offers a technician to save the comparison as an artifact', async () => {
     session.role = 'technician';
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
     expect(screen.getByRole('button', { name: 'Save as artifact' })).toBeEnabled();
   });
 
   it('shows a metrics failure and retries the catalog request', async () => {
     vi.mocked(runsAPI.compare).mockRejectedValue(new Error('metrics unavailable'));
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Could not load metrics: metrics unavailable');
     const before = vi.mocked(runsAPI.compare).mock.calls.length;
@@ -283,7 +277,7 @@ describe('CompareView', () => {
         },
       ],
     });
-    const view = renderView(<CompareView />);
+    const view = await renderView(<CompareView />);
     await screen.findByText('12 rows excluded by quality');
     expect(
       screen.getByText(/product_concentration.*\(g\/L\).*12 bad rows excluded/)
@@ -305,7 +299,7 @@ describe('CompareView', () => {
         ? Promise.resolve(comparison([series(RUN_A), series(RUN_B)]))
         : new Promise(() => undefined)
     );
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
 
     await screen.findByTestId('compare-skeleton');
     // Re-queried: the skeleton remounts when the resolved count arrives.
@@ -318,7 +312,7 @@ describe('CompareView', () => {
 
   it('fades the other runs in the live panels from a chip, without rebuilding them', async () => {
     const user = userEvent.setup();
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     const lineOpacities = () => {
       const patch = charted.patches.at(-1) as {
@@ -356,7 +350,7 @@ describe('CompareView', () => {
   });
 
   it('opens the cohort grid with its legend and inoculation alignment', async () => {
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
 
     await screen.findByTestId('cohort-panel-grid');
     expect(screen.getAllByTestId('metric-panel')).toHaveLength(1);
@@ -369,7 +363,7 @@ describe('CompareView', () => {
   });
 
   it('rereads the inputs on window focus without raising a banner', async () => {
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     const before = vi.mocked(runsAPI.compare).mock.calls.length;
 
@@ -383,7 +377,7 @@ describe('CompareView', () => {
   });
 
   it('keeps the chart and offers a retry when rereading the inputs fails', async () => {
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     vi.mocked(runsAPI.compare).mockRejectedValue(new Error('Network unreachable'));
 
@@ -396,7 +390,7 @@ describe('CompareView', () => {
   });
 
   it('keeps the chart and offers a retry when refreshing the metric list fails', async () => {
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     vi.mocked(runsAPI.compare).mockImplementation((body: { max_points_per_series?: number }) =>
       body.max_points_per_series === 10
@@ -417,12 +411,15 @@ describe('CompareView', () => {
 
   it('removes a run from the URL when its chip is dismissed', async () => {
     const user = userEvent.setup();
-    renderView(<CompareView />);
+    const { router } = await renderView(<CompareView />);
     await screen.findByTestId('cohort-strip');
 
     await user.click(screen.getByRole('button', { name: 'Remove run_a from the cohort' }));
 
-    expect(navigation.replace).toHaveBeenCalledWith(`/analytics/compare?runs=${RUN_B}`);
+    await waitFor(() =>
+      expect(router.state.location.href).toBe(`/analytics/compare?runs=${RUN_B}`)
+    );
+    expect(router.history.length).toBe(1);
   });
 
   it('sends one plotted request for two chip removals made while the chart settles', async () => {
@@ -430,10 +427,6 @@ describe('CompareView', () => {
     try {
       const RUN_D = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      navigation.search = `runs=${RUN_A},${RUN_B},${RUN_C},${RUN_D}`;
-      navigation.replace.mockImplementation((href: string) => {
-        navigation.search = href.split('?')[1] ?? '';
-      });
       vi.mocked(runsAPI.compare).mockImplementation(async (body: { run_ids: string[] }) =>
         comparison(
           body.run_ids.map((id) => series(id)),
@@ -445,17 +438,15 @@ describe('CompareView', () => {
           .mocked(runsAPI.compare)
           .mock.calls.map(([body]) => body)
           .filter((body) => body.max_points_per_series === undefined);
-      const view = renderView(<CompareView />);
+      await renderView(<CompareView />, `runs=${RUN_A},${RUN_B},${RUN_C},${RUN_D}`);
       await waitFor(() => expect(plottedRequests()).toHaveLength(1));
       await screen.findByTestId('cohort-panel-grid');
 
       await user.click(screen.getByRole('button', { name: 'Remove run_a from the cohort' }));
-      view.rerender(<CompareView />);
       await act(async () => {
         vi.advanceTimersByTime(400);
       });
       await user.click(screen.getByRole('button', { name: 'Remove run_b from the cohort' }));
-      view.rerender(<CompareView />);
       await act(async () => {
         vi.advanceTimersByTime(2000);
       });
@@ -468,7 +459,7 @@ describe('CompareView', () => {
   });
 
   it('lists the plotted metrics and the window as terms with tabular values', async () => {
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
 
     const terms = screen.getAllByRole('term').map((term) => term.textContent);
@@ -494,7 +485,7 @@ describe('CompareView', () => {
         )
       )
     );
-    const view = renderView(<CompareView />);
+    const view = await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h');
 
@@ -522,7 +513,7 @@ describe('CompareView', () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
       comparison([series(RUN_A), series(RUN_B, { values: [1, 9] })])
     );
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
     const order = () =>
       within(table)
@@ -553,7 +544,7 @@ describe('CompareView', () => {
         series(RUN_B, { original_point_count: 5180, downsampled: true }),
       ])
     );
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
 
     expect(within(table).getByText('5,214')).toBeInTheDocument();
@@ -577,7 +568,7 @@ describe('CompareView', () => {
       ...base,
       runs: [runSummary(RUN_A, 'run_a'), { ...runSummary(RUN_B, 'run_b'), duration_hours: 36.4 }],
     });
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
     const rows = () =>
       within(table)
@@ -614,7 +605,7 @@ describe('CompareView', () => {
       };
     });
     try {
-      renderView(<CompareView />);
+      await renderView(<CompareView />);
       const table = await screen.findByTestId('cohort-summary-table');
       expect(within(table).getByTestId('cohort-summary-more')).toBeInTheDocument();
 
@@ -636,9 +627,8 @@ describe('CompareView', () => {
     'reports failed runs $failed in the banner, legend and summary',
     async ({ failed }) => {
       const runIds = [RUN_A, ...failed];
-      navigation.search = `runs=${runIds.join(',')}`;
       vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)], runIds));
-      renderView(<CompareView />);
+      await renderView(<CompareView />, `runs=${runIds.join(',')}`);
 
       const banner = await screen.findByTestId('failed-run-banner');
       expect(banner).toHaveTextContent(
@@ -682,7 +672,7 @@ describe('CompareView', () => {
         },
       ],
     });
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
 
     const note = await screen.findByTestId('compare-exclusion-missing_anchor');
     expect(note).toHaveTextContent('run_b has no inoculation event');
@@ -700,7 +690,7 @@ describe('CompareView', () => {
         },
       ],
     });
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
 
     expect(
       await screen.findByTestId('compare-diagnostic-missing_absolute_timestamps')
@@ -712,16 +702,14 @@ describe('CompareView', () => {
       { length: 13 },
       (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
     );
-    navigation.search = `runs=${ids.join(',')}`;
-    renderView(<CompareView />);
+    await renderView(<CompareView />, `runs=${ids.join(',')}`);
 
     await waitFor(() => expect(runsAPI.compare).toHaveBeenCalled());
     expect(vi.mocked(runsAPI.compare).mock.calls[0][0]).toMatchObject({ run_ids: ids });
   });
 
   it('offers one action and one sentence when nothing is picked', async () => {
-    navigation.search = '';
-    renderView(<CompareView />);
+    await renderView(<CompareView />, '');
 
     const empty = await screen.findByTestId('compare-empty-state');
     expect(empty).toHaveTextContent('Pick 2–12 runs to compare');
@@ -757,36 +745,35 @@ describe('CompareView', () => {
         openedAt: 0,
         label: 'FP-MAB-411',
       });
-      navigation.search = '';
-      renderView(<CompareView />);
+      const { router } = await renderView(<CompareView />, '');
 
-      await waitFor(() => expect(navigation.replace).toHaveBeenCalled());
-      const query = new URLSearchParams(
-        (navigation.replace.mock.lastCall?.[0] as string).split('?')[1]
-      );
+      await waitFor(() => expect(router.state.location.searchStr).not.toBe(''));
+      const query = new URLSearchParams(router.state.location.searchStr);
       expect(query.get('runs')).toBe(`${RUN_A},${RUN_B}`);
       expect(query.get('metrics')).toBe('product_concentration');
+      expect(router.history.length).toBe(1);
     });
 
     it('stays empty when the cohort is emptied on the page', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      const view = renderView(<CompareView />);
+      const { router } = await renderView(<CompareView />);
       await settleChart();
-      navigation.replace.mockClear();
-      navigation.search = '';
-      view.rerender(<CompareView />);
+      await act(() => router.navigate({ href: '/analytics/compare', replace: true }));
 
       expect(await screen.findByTestId('compare-empty-state')).toBeInTheDocument();
       expect(screen.getByTestId('recent-cohort')).toBeInTheDocument();
-      expect(navigation.replace).not.toHaveBeenCalled();
+      expect(router.state.location.href).toBe('/analytics/compare');
     });
   });
 
   it('applies a cohort from the sheet in one write, not one per checkbox', async () => {
     const user = userEvent.setup();
-    navigation.search = `runs=${RUN_A}`;
-    renderView(<CompareView />);
+    const { router } = await renderView(<CompareView />, `runs=${RUN_A}`);
     await screen.findByTestId('cohort-strip');
+    const writes: string[] = [];
+    router.history.subscribe(({ location }) => {
+      writes.push(location.href);
+    });
 
     await user.click(screen.getByTestId('add-runs-button'));
     const sheet = await screen.findByTestId('add-runs-sheet');
@@ -801,19 +788,17 @@ describe('CompareView', () => {
     await user.click(rows[1]);
     await user.click(within(sheet).getByTestId('apply-cohort'));
 
-    expect(navigation.replace).toHaveBeenCalledTimes(1);
-    expect(
-      new URLSearchParams((navigation.replace.mock.lastCall?.[0] as string).split('?')[1]).get(
-        'runs'
-      )
-    ).toBe(`${RUN_A},${RUN_B}`);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(new URLSearchParams(router.state.location.searchStr).get('runs')).toBe(
+      `${RUN_A},${RUN_B}`
+    );
   });
 
   it('excludes a run whose stored unit is not the panel’s, and names it', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
       comparison([series(RUN_A), series(RUN_B, { unit: 'mg/L' })])
     );
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
 
     const panel = await screen.findByTestId('metric-panel');
     await waitFor(() => expect(panel).toHaveTextContent('1 of 2 runs'));
@@ -831,12 +816,10 @@ describe('CompareView', () => {
         }),
       ])
     );
-    const view = renderView(<CompareView />);
+    await renderView(<CompareView />);
     await screen.findByTestId('metric-panel');
 
     await user.click(screen.getByRole('radio', { name: 'Split panels' }));
-    navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
-    view.rerender(<CompareView />);
 
     await waitFor(() => expect(screen.getAllByTestId('metric-panel')).toHaveLength(2));
     expect(screen.getByRole('radio', { name: 'Split panels' })).toHaveAttribute(
@@ -860,7 +843,7 @@ describe('CompareView', () => {
         },
       ],
     });
-    const view = renderView(<CompareView />);
+    const { router } = await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     const presetNames = () =>
       within(screen.getByRole('radiogroup', { name: 'Metric preset' }))
@@ -868,8 +851,11 @@ describe('CompareView', () => {
         .map((radio) => radio.textContent);
     expect(presetNames()).toEqual(['Growth', 'Metabolites', 'Process', 'Gases']);
 
-    navigation.search = `runs=${RUN_A},${RUN_B}&metrics=product_concentration,glucose`;
-    view.rerender(<CompareView />);
+    await act(() =>
+      router.navigate({
+        href: `/analytics/compare?runs=${RUN_A},${RUN_B}&metrics=product_concentration,glucose`,
+      })
+    );
 
     await waitFor(() => expect(presetNames()).toContain('Custom'));
     expect(screen.getByRole('radio', { name: 'Custom' })).toHaveAttribute('aria-checked', 'true');
@@ -877,7 +863,7 @@ describe('CompareView', () => {
   });
 
   it('leaves Add runs to the cohort strip once runs are picked', async () => {
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
 
     const header = document.querySelector<HTMLElement>('[data-slot="page-header"]');
@@ -890,7 +876,7 @@ describe('CompareView', () => {
 
   it('groups both exports under one menu named for the file each writes', async () => {
     const user = userEvent.setup();
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
 
     await user.click(screen.getByRole('button', { name: 'Export' }));
@@ -902,8 +888,7 @@ describe('CompareView', () => {
   });
 
   it('keeps the runs in the order they were picked', async () => {
-    navigation.search = `runs=${RUN_B},${RUN_A}`;
-    renderView(<CompareView />);
+    await renderView(<CompareView />, `runs=${RUN_B},${RUN_A}`);
     await screen.findByTestId('cohort-panel-grid');
 
     expect(
@@ -913,7 +898,7 @@ describe('CompareView', () => {
 
   it('counts a panel’s runs only when it plots fewer than the cohort', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]));
-    renderView(<CompareView />);
+    await renderView(<CompareView />);
 
     await screen.findByTestId('cohort-panel-grid');
     expect(screen.getByTestId('metric-panel')).toHaveTextContent('1 of 2 runs');
@@ -924,8 +909,7 @@ describe('CompareView', () => {
       { length: count },
       (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
     );
-    navigation.search = `runs=${ids.join(',')}`;
-    renderView(<CompareView />);
+    await renderView(<CompareView />, `runs=${ids.join(',')}`);
 
     const strip = await screen.findByTestId('cohort-strip');
     const add = within(strip).getByRole('button', { name: /Add runs/ });

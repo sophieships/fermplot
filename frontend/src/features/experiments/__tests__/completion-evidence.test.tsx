@@ -112,7 +112,7 @@ function prepared(pins: CompletionScalarPin[] = [pin()], total = pins.length) {
 
 async function open() {
   const user = userEvent.setup();
-  renderWithProviders(<ExperimentCompletions experimentId={ids.experiment} />);
+  await renderWithProviders(<ExperimentCompletions experimentId={ids.experiment} />);
   await user.click(await screen.findByRole('button', { name: 'View retained evidence' }));
   return user;
 }

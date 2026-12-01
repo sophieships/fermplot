@@ -1,12 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { PageContainer } from '@/components/page-container';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { WorkspaceAppShell } from '../workspace-app-shell';
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
@@ -85,19 +83,18 @@ function StatefulWorkspace(): React.ReactElement {
 
 describe('WorkspaceAppShell', () => {
   beforeEach(() => {
-    navigation.pathname = '/runs';
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.mocked(useCurrentUser).mockReturnValue(currentUser('principal:workspace-a') as never);
   });
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('marks a demo session as read-only and links to the access request form', () => {
+  it('marks a demo session as read-only and links to the access request form', async () => {
     vi.mocked(useCurrentUser).mockReturnValue({
       ...currentUser('principal:workspace-a'),
       principal: { demo: true },
     } as never);
-    render(<WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>);
     expect(
       screen.getByRole('status', { name: 'Demo workspace: read-only, simulated data.' })
     ).toBeInTheDocument();
@@ -107,18 +104,19 @@ describe('WorkspaceAppShell', () => {
     );
   });
 
-  it('shows no demo banner to an ordinary session', () => {
+  it('shows no demo banner to an ordinary session', async () => {
     vi.mocked(useCurrentUser).mockReturnValue({
       ...currentUser('principal:workspace-a'),
       principal: { demo: false },
     } as never);
-    render(<WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>);
     expect(screen.queryByText(/Demo workspace/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Request access' })).not.toBeInTheDocument();
   });
 
-  it('resets the application error boundary when scope changes', () => {
-    const rendered = render(
+  it('resets the application error boundary when scope changes', async () => {
+    const rendered = await renderAt(
+      '/runs',
       <WorkspaceAppShell>
         <BrokenWorkspace shouldThrow />
       </WorkspaceAppShell>
@@ -138,8 +136,9 @@ describe('WorkspaceAppShell', () => {
     expect(screen.queryByText('Application is temporarily unavailable')).not.toBeInTheDocument();
   });
 
-  it('remounts route state when the workspace scope changes', () => {
-    const rendered = render(
+  it('remounts route state when the workspace scope changes', async () => {
+    const rendered = await renderAt(
+      '/runs',
       <WorkspaceAppShell>
         <StatefulWorkspace />
       </WorkspaceAppShell>
@@ -158,8 +157,9 @@ describe('WorkspaceAppShell', () => {
     expect(screen.getByRole('button', { name: 'Selected 0' })).toBeInTheDocument();
   });
 
-  it('gives a filling page a bounded box to scroll inside', () => {
-    render(
+  it('gives a filling page a bounded box to scroll inside', async () => {
+    await renderAt(
+      '/runs',
       <WorkspaceAppShell>
         <PageContainer fill>Runs</PageContainer>
       </WorkspaceAppShell>
@@ -171,7 +171,7 @@ describe('WorkspaceAppShell', () => {
     expect(screen.getByRole('main')).toHaveClass('min-w-0');
   });
 
-  it('offers a direct retry when identity loading fails', () => {
+  it('offers a direct retry when identity loading fails', async () => {
     const retry = vi.fn();
     vi.mocked(useCurrentUser).mockReturnValue({
       ...currentUser('anonymous'),
@@ -182,7 +182,8 @@ describe('WorkspaceAppShell', () => {
       retry,
     } as never);
 
-    render(
+    await renderAt(
+      '/runs',
       <WorkspaceAppShell>
         <p>Hidden content</p>
       </WorkspaceAppShell>

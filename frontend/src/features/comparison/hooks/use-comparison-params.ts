@@ -1,5 +1,6 @@
 'use client';
 
+import { getRouteApi } from '@tanstack/react-router';
 import { useCallback, useMemo } from 'react';
 import {
   type CompareAlignment,
@@ -20,8 +21,9 @@ import {
   SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { type QueryChanges, useQueryWriter } from '@/hooks/use-query-writer';
-import { useSearchParams } from '@/lib/navigation';
 import { type ComparisonSnapshot, parseComparisonSnapshot } from '../lib/comparison-provenance';
+
+const compareRoute = getRouteApi('/_dashboard/analytics/compare');
 
 export type ComparisonViewMode = 'grid' | 'overlay';
 
@@ -68,11 +70,11 @@ function parseIds(value: string | null): string[] {
   ];
 }
 
-function parseViewMode(value: string | null): ComparisonViewMode {
+function parseViewMode(value: string | undefined): ComparisonViewMode {
   return value === 'overlay' ? 'overlay' : 'grid';
 }
 
-function parseUnits(value: string | null): UnitReconciliation {
+function parseUnits(value: string | undefined): UnitReconciliation {
   return value === 'warn' ? 'warn' : 'strict';
 }
 
@@ -91,14 +93,14 @@ export interface ComparisonParamsApi extends ComparisonParams {
 }
 
 export function useComparisonParams(): ComparisonParamsApi {
-  const searchParams = useSearchParams();
+  const search = compareRoute.useSearch();
   // `replace`, not `push`: switching Grid and Overlay is not a history step.
-  const writeQuery = useQueryWriter('/analytics/compare');
+  const writeQuery = useQueryWriter();
 
-  const metricsParam = searchParams.get(METRICS_PARAM);
-  const runsParam = searchParams.get(RUNS_PARAM);
-  const columnsParam = searchParams.get(COLUMNS_PARAM);
-  const snapshotParam = searchParams.get('snapshot');
+  const metricsParam = search[METRICS_PARAM] ?? null;
+  const runsParam = search[RUNS_PARAM] ?? null;
+  const columnsParam = search[COLUMNS_PARAM] ?? null;
+  const snapshotParam = search.snapshot ?? null;
   const snapshot = useMemo(() => parseComparisonSnapshot(snapshotParam), [snapshotParam]);
 
   // Memoised on the raw strings: a fresh array here reaches the panels as a fresh `chart`
@@ -124,12 +126,12 @@ export function useComparisonParams(): ComparisonParamsApi {
     selectedRunIds,
     selectedMetrics,
     snapshot,
-    preset: parseMetricPreset(searchParams.get(PRESET_PARAM)),
-    showAll: searchParams.get(SHOW_ALL_PARAM) === '1',
-    showInvalidated: searchParams.get(INVALIDATED_PARAM) === '1',
-    alignment: parseCompareAlignment(searchParams.get(ALIGN_PARAM)),
-    viewMode: parseViewMode(searchParams.get(VIEW_PARAM)),
-    units: parseUnits(searchParams.get(UNITS_PARAM)),
+    preset: parseMetricPreset(search[PRESET_PARAM] ?? null),
+    showAll: search[SHOW_ALL_PARAM] === '1',
+    showInvalidated: search[INVALIDATED_PARAM] === '1',
+    alignment: parseCompareAlignment(search[ALIGN_PARAM] ?? null),
+    viewMode: parseViewMode(search[VIEW_PARAM]),
+    units: parseUnits(search[UNITS_PARAM]),
     columns,
   };
 

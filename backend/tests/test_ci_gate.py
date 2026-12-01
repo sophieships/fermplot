@@ -50,11 +50,7 @@ def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
         "ci-scientific-versions",
     }
     assert order.index("backend-env") < order.index("ci-backend-docstyle")
-    assert (
-        order.index("frontend-env")
-        < order.index("ci-frontend-static")
-        < order.index("ci-frontend-build")
-    )
+    assert order.index("frontend-env") < order.index("ci-frontend-build")
 
 
 def test_changed_lane_targets_resolve_in_the_gate():
@@ -130,15 +126,15 @@ def test_independent_lanes_complete_after_failure_and_required_preparation_block
         "test-integration",
         "ci-integration",
         "ci-compose",
+        "ci-frontend-static",
         "ci-frontend-build",
         "ci-frontend-test",
     ]
-    all_names = [*names, "backend-env", "frontend-env", "ci-frontend-static"]
+    all_names = [*names, "backend-env", "frontend-env"]
     (tmp_path / "Makefile").write_text(
         " ".join(all_names) + ":\n"
         '\t@echo "$@" >> executed\n'
         '\t@test "$$CI_ENV_READY" = 1\n'
-        '\t@if [ "$@" = ci-frontend-build ]; then test "$$CI_STATIC_CHECKED" = 1; fi\n'
         f'\t@test "$@" != "{failed}"\n'
     )
     code = """
@@ -159,16 +155,10 @@ raise SystemExit(gate.run_all())
     )
     assert result.returncode == 1, result.stderr
     executed = (tmp_path / "executed").read_text().splitlines()
-    blocked = (
-        set(names[:2])
-        if failed == "backend-env"
-        else ({"ci-frontend-build"} if failed == "ci-frontend-static" else set())
-    )
+    blocked = set(names[:2]) if failed == "backend-env" else set()
     assert set(executed) == set(all_names) - blocked
     if failed != "backend-env":
         assert executed.index("test-integration") < executed.index("ci-integration")
-    if "ci-frontend-build" in executed:
-        assert executed.index("ci-frontend-static") < executed.index("ci-frontend-build")
 
 
 def test_the_pull_request_gate_runs_its_test_lanes_together_on_six_cpus(tmp_path):

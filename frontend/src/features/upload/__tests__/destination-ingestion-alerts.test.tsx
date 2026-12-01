@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
 import FileUpload from '../components/file-upload';
@@ -80,7 +81,8 @@ const serveStudy = studyServer(mocks);
 
 async function uploadIntoUnit(): Promise<void> {
   const client = createTestQueryClient();
-  render(
+  await renderAt(
+    '/',
     <QueryClientProvider client={client}>
       <FileUpload scopeKey="user:workspace" destinationAccess={access} />
     </QueryClientProvider>

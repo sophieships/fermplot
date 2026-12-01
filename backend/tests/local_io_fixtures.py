@@ -28,7 +28,7 @@ AMBR_FIXTURES = Path(__file__).parent / "fixtures" / "ambr"
 
 @pytest.fixture
 def ambr_station_zip(tmp_path):
-    """Pack the AMBR_04 B01 fixture members into a station ZIP under `tmp_path`.
+    """Pack the FCIC_AMBR_05 B01 fixture members into a station ZIP under `tmp_path`.
 
     History members sit under `01/`. `changes` maps a member path to new bytes, or to
     None to leave it out; `order` reorders the member paths before writing.
@@ -38,6 +38,7 @@ def ambr_station_zip(tmp_path):
         members = {
             (f"01/{p.name}" if p.name.endswith(".all.csv") else p.name): p.read_bytes()
             for p in sorted(AMBR_FIXTURES.iterdir())
+            if p.name != "NOTICE"
         }
         for member, data in (changes or {}).items():
             if data is None:

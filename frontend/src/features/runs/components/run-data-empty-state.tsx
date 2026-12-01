@@ -1,9 +1,9 @@
 'use client';
 
 import { IconChartLine } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
-import { Link } from '@/lib/navigation';
 
 export function RunDataEmptyState({
   runId,
@@ -24,9 +24,13 @@ export function RunDataEmptyState({
       }
       action={
         <Button asChild size="sm">
-          <Link href={hasVariables ? `/runs/${runId}?tab=mappings` : '/upload'}>
-            {hasVariables ? 'Review column mapping' : 'Upload run data'}
-          </Link>
+          {hasVariables ? (
+            <Link to="/runs/$id" params={{ id: runId }} search={{ tab: 'mappings' }}>
+              Review column mapping
+            </Link>
+          ) : (
+            <Link to="/upload">Upload run data</Link>
+          )}
         </Button>
       }
       data-testid="run-data-empty-state"

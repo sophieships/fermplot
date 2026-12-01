@@ -1,6 +1,7 @@
 'use client';
 
 import { IconArrowsSort, IconSortAscending, IconSortDescending, IconX } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import {
   type ColumnSort,
   columnSizingFeature,
@@ -18,7 +19,6 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import type { RunSortField } from '@/lib/validation/runs.schema';
 import { useNarrowContainer } from '../hooks/use-narrow-container';
@@ -106,10 +106,8 @@ function buildOwnColumns(density: RunsDensity, onCompareRun: (run: RunView) => v
         return (
           <>
             <Link
-              href={`/runs/${run.id}`}
-              // prefetch={false}: there is no loading.tsx above /runs/[id], so Next would fetch the
-              // whole RSC payload for every visible row and the origin sheds them with 503s.
-              prefetch={false}
+              to="/runs/$id"
+              params={{ id: run.id }}
               className="block truncate leading-tight font-medium outline-none hover:underline focus-visible:underline"
               onClick={(event) => event.stopPropagation()}
             >
@@ -174,8 +172,8 @@ function buildOwnColumns(density: RunsDensity, onCompareRun: (run: RunView) => v
         // hover *and* focus-within, never hover-only: keyboard focus must reveal the actions too.
         <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
           <Link
-            href={`/runs/${run.id}`}
-            prefetch={false}
+            to="/runs/$id"
+            params={{ id: run.id }}
             onClick={(event) => event.stopPropagation()}
             className="text-primary hover:bg-accent focus-visible:ring-ring flex h-[22px] items-center rounded px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
           >

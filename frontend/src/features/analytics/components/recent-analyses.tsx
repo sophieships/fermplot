@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -14,7 +15,6 @@ import {
 import { useRecentAnalyses } from '@/features/analytics/hooks/use-recent-analyses';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 
 export function RecentAnalyses(): React.ReactElement {
   const { analyses, runNames, runNamesError, isLoading, isError, error, refetch } =
@@ -44,7 +44,7 @@ export function RecentAnalyses(): React.ReactElement {
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">No analyses in this workspace yet.</p>
         <Button asChild variant="outline" size="sm">
-          <Link href="/runs">Browse runs</Link>
+          <Link to="/runs">Browse runs</Link>
         </Button>
       </div>
     );
@@ -76,8 +76,8 @@ export function RecentAnalyses(): React.ReactElement {
                 <TableCell>
                   {analysis.run_id ? (
                     <Link
-                      href={`/runs/${analysis.run_id}`}
-                      prefetch={false}
+                      to="/runs/$id"
+                      params={{ id: analysis.run_id }}
                       className="hover:underline"
                     >
                       {runNames.get(analysis.run_id) ?? analysis.run_id}

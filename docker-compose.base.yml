@@ -91,16 +91,14 @@ services:
       dockerfile: ../docker/frontend/Dockerfile
       additional_contexts:
         golden: ./docs/contracts/fixtures/golden
+        nginx-config: ./docker/frontend
     image: fermplot-frontend:${IMAGE_TAG:-0.0.0}
     container_name: ${CONTAINER_PREFIX:-fermplot}-frontend
     depends_on:
       backend:
         condition: service_healthy
-    environment:
-      - NEXT_TELEMETRY_DISABLED=1
-      - DOCKER_ENV=true
     healthcheck:
-      test: ["CMD", "node", "-e", "const socket=require('net').connect(3000,'127.0.0.1',()=>{socket.end();process.exit(0)});socket.setTimeout(4000,()=>process.exit(1));socket.on('error',()=>process.exit(1))"]
+      test: ["CMD", "wget", "-q", "--spider", "-T", "4", "http://127.0.0.1:3000/"]
       interval: 30s
       timeout: 5s
       retries: 3

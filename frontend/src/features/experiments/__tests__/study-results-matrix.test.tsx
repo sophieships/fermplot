@@ -158,7 +158,7 @@ function render() {
 
 describe('Prepared results matrix', () => {
   it('reads the server default selection and renders the retained value with its output unit', async () => {
-    render();
+    await render();
     const row = await screen.findByRole('row', { name: /Run A/ });
     expect(row).toHaveTextContent('13.5 frozen g/L');
     expect(row).not.toHaveTextContent('Current');
@@ -173,13 +173,13 @@ describe('Prepared results matrix', () => {
     matrix.mockResolvedValue(
       study({ rows: [{ ...row, unit: { ...row.unit!, block_label: null } }] })
     );
-    render();
+    await render();
     const heading = await screen.findByRole('rowheader', { name: /^Run A/ });
     expect(heading).not.toHaveTextContent('Treatment');
     expect(heading).not.toHaveTextContent('No block declared');
   });
 
-  it('shows declared replicate kinds without a group and keeps references distinct', () => {
+  it('shows declared replicate kinds without a group and keeps references distinct', async () => {
     const cases = [
       { id: ids.run, name: 'Independent run', kind: 'independent', membership: 'home' },
       { id: ids.secondRun, name: 'Grouped run', kind: 'grouped', membership: 'home' },
@@ -200,7 +200,7 @@ describe('Prepared results matrix', () => {
         },
       })
     );
-    renderWithProviders(
+    await renderWithProviders(
       <MatrixTable study={study({ rows })} selection={emptyMatrixSelection(50)} />
     );
     expect(screen.getByRole('rowheader', { name: /Independent run/ })).toHaveTextContent(
@@ -219,7 +219,7 @@ describe('Prepared results matrix', () => {
 
   it('reflects displayed response columns and keeps at least one selected', async () => {
     const user = userEvent.setup();
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
     await waitFor(() =>
@@ -236,7 +236,7 @@ describe('Prepared results matrix', () => {
 
   it('opts into a labeled reference run only when it is explicitly chosen', async () => {
     const user = userEvent.setup();
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     expect(lastParams().reference_run_ids).toBeUndefined();
     await user.click(screen.getByRole('checkbox', { name: /Prior best/ }));
@@ -245,7 +245,7 @@ describe('Prepared results matrix', () => {
 
   it('asks the server to sort by one column and toggles the direction', async () => {
     const user = userEvent.setup();
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('button', { name: /Sort by Peak titer ascending/ }));
     await waitFor(() =>
@@ -266,7 +266,7 @@ describe('Prepared results matrix', () => {
   it('pages with the server limit and offset', async () => {
     const user = userEvent.setup();
     matrix.mockResolvedValue(study({ totals: { ...study().totals, runs: 120, home_runs: 120 } }));
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() =>
@@ -308,7 +308,7 @@ describe('Prepared results matrix', () => {
           ],
         })
       );
-      render();
+      await render();
       const row = await screen.findByRole('row', { name: /Run A/ });
       expect(row).toHaveTextContent(text);
       if (freshness !== 'current')
@@ -335,7 +335,7 @@ describe('Prepared results matrix', () => {
         ],
       })
     );
-    render();
+    await render();
     const row = await screen.findByRole('row', { name: /Run A/ });
     expect(row).toHaveTextContent('Unavailable');
     expect(row).toHaveTextContent('the retained result can no longer be read');
@@ -364,7 +364,7 @@ describe('Prepared results matrix', () => {
         ],
       })
     );
-    render();
+    await render();
     const row = await screen.findByRole('row', { name: /Run A/ });
     expect(row).toHaveTextContent('13.5 frozen g/L');
     expect(row).toHaveTextContent('Stale: the definition changed');
@@ -393,7 +393,7 @@ describe('Prepared results matrix', () => {
     Reflect.set(row.cells[0].latest_job, 'state', 'constructor');
     Reflect.set(row.cells[0].latest_job, 'failure_code', 'constructor');
     matrix.mockResolvedValue(result);
-    renderWithProviders(
+    await renderWithProviders(
       <>
         <TotalsSummary study={result} />
         <StudyResults experiment={experiment} active />
@@ -440,7 +440,7 @@ describe('Prepared results matrix', () => {
         ],
       })
     );
-    render();
+    await render();
     const row = await screen.findByRole('row', { name: /Run A/ });
     const freshnessChip = within(row).getByTitle('Stale: the definition changed');
     expect(freshnessChip).toHaveAttribute('data-slot', 'badge');
@@ -454,7 +454,7 @@ describe('Prepared results matrix', () => {
 
   it('refuses an over-capacity cohort explicitly and offers no value sort', async () => {
     matrix.mockResolvedValue(study({ cohort_complete: false, over_capacity: true }));
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     expect(screen.getByText(/too many runs to sort by value/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sort by Peak titer/ })).toBeNull();
@@ -463,7 +463,7 @@ describe('Prepared results matrix', () => {
   it('queues an explicit run and version selection at the current study revision', async () => {
     const user = userEvent.setup();
     vi.mocked(experimentResponsesAPI.recompute).mockResolvedValue(recomputeReceipt());
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
     await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
@@ -484,7 +484,7 @@ describe('Prepared results matrix', () => {
     vi.mocked(experimentResponsesAPI.recompute).mockRejectedValue(
       new APIError(412, 'Precondition Failed')
     );
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
     await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
@@ -505,7 +505,7 @@ describe('Prepared results matrix', () => {
         },
       })
     );
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
     await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
@@ -516,7 +516,7 @@ describe('Prepared results matrix', () => {
   it('hides recompute and jobs when the session does not advertise them', async () => {
     access.recompute = false;
     access.jobs = false;
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     expect(screen.queryByRole('checkbox', { name: 'Select run Run A' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Recompute/ })).toBeNull();
@@ -565,7 +565,7 @@ describe('Prepared results matrix', () => {
     matrix.mockResolvedValueOnce(queued).mockResolvedValue(finished);
     vi.useFakeTimers();
     try {
-      render();
+      await render();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
@@ -592,7 +592,7 @@ describe('Prepared results matrix', () => {
 
   it('unmounts the private cohort when the study is no longer visible', async () => {
     matrix.mockRejectedValue(new APIError(404, 'Not Found'));
-    render();
+    await render();
     expect(await screen.findByText(/This experiment design is unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Response results' })).toBeNull();
   });
@@ -605,7 +605,7 @@ describe('Matrix export', () => {
       blob: new Blob(['run,value\n'], { type: 'text/csv' }),
       filename: 'experiment-matrix.csv',
     });
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
     await waitFor(() =>
@@ -634,7 +634,7 @@ describe('Matrix export', () => {
         release = resolve;
       })
     );
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     const button = screen.getByRole('button', { name: 'Export current matrix' });
     await act(async () => {
@@ -653,7 +653,7 @@ describe('Matrix export', () => {
     vi.mocked(studyResultsAPI.exportMatrix).mockRejectedValue(
       new APIError(422, 'Unprocessable Entity', { detail: { code: 'invalid_representation' } })
     );
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('button', { name: 'Export current matrix' }));
     expect(
@@ -684,7 +684,7 @@ describe('refreshing the visible selection', () => {
       ...recomputeReceipt(),
       operation: 'experiment.responses.refresh',
     });
-    const rendered = render();
+    const rendered = await render();
     await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1));
     expect(experimentResponsesAPI.refresh).toHaveBeenCalledWith(
       ids.experiment,
@@ -723,7 +723,7 @@ describe('refreshing the visible selection', () => {
       ...recomputeReceipt(),
       operation: 'experiment.responses.refresh',
     });
-    render();
+    await render();
     await screen.findByRole('row', { name: /Run B/ });
     await waitFor(() => expect(matrix).toHaveBeenCalledTimes(2));
     expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
@@ -739,7 +739,7 @@ describe('refreshing the visible selection', () => {
     async (state) => {
       matrix.mockResolvedValue(staleStudy());
       access.recompute = state !== 'viewer';
-      renderWithProviders(
+      await renderWithProviders(
         <StudyResults
           experiment={
             state === 'completed'
@@ -777,7 +777,7 @@ describe('refreshing the visible selection', () => {
       ...recomputeReceipt(),
       operation: 'experiment.responses.refresh',
     });
-    render();
+    await render();
     const button = await screen.findByRole('button', {
       name: 'Resubmit refresh with current access',
     });
@@ -790,7 +790,7 @@ describe('refreshing the visible selection', () => {
   });
 
   it('announces an updated execution while preserving a keyboard history affordance', async () => {
-    const rendered = render();
+    const rendered = await render();
     await screen.findByRole('row', { name: /Run A/ });
     matrix.mockResolvedValue(
       study({ rows: [run({ cells: [cell({ analysis_run_id: ids.secondRun })] })] })
@@ -851,7 +851,7 @@ it('opens immutable history, compares exact science separately from metadata, an
     ],
   });
   const user = userEvent.setup();
-  render();
+  await render();
   const trigger = await screen.findByRole('button', {
     name: 'History and changes for Run A, Peak titer',
   });
@@ -978,7 +978,7 @@ describe('typed table controls', () => {
       })
     );
     const user = userEvent.setup();
-    render();
+    await render();
     await screen.findByRole('checkbox', { name: 'Feed' });
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(lastParams().offset).toBe(50));
@@ -1017,10 +1017,10 @@ describe('typed table controls', () => {
     expect(lastParams().factor_version_ids).toBeUndefined();
   });
 
-  it('labels numeric factor headers with catalogue symbols or explicit unavailable units', () => {
+  it('labels numeric factor headers with catalogue symbols or explicit unavailable units', async () => {
     const dimensional = { ...column, dimensionless: false, unit_id: ids.unit };
     const projection = study({ factor_columns: [dimensional] });
-    const view = renderWithProviders(
+    const view = await renderWithProviders(
       <MatrixTable
         study={projection}
         selection={emptyMatrixSelection(50)}
@@ -1042,7 +1042,7 @@ describe('typed table controls', () => {
     expect(screen.getByRole('columnheader', { name: 'Feed (dimensionless)' })).toBeInTheDocument();
   });
 
-  it('distinguishes same-name factor versions in headers and sort names while retaining their unit', () => {
+  it('distinguishes same-name factor versions in headers and sort names while retaining their unit', async () => {
     const versions = [factorVersion, ids.factorVersion];
     const columns = versions.map((factor_version_id) => ({
       ...column,
@@ -1051,7 +1051,7 @@ describe('typed table controls', () => {
       unit_id: ids.unit,
     }));
     const onSort = vi.fn();
-    renderWithProviders(
+    await renderWithProviders(
       <MatrixTable
         study={study({ factor_columns: columns })}
         selection={emptyMatrixSelection(50)}
@@ -1074,7 +1074,7 @@ describe('typed table controls', () => {
     }
   });
 
-  it('renders exact selected-source values, declared replicates and continued treatment context', () => {
+  it('renders exact selected-source values, declared replicates and continued treatment context', async () => {
     const original = run();
     const conditions = [
       {
@@ -1123,7 +1123,7 @@ describe('typed table controls', () => {
       conditionKind: 'recorded' as const,
       offset: 50,
     };
-    const rendered = renderWithProviders(
+    const rendered = await renderWithProviders(
       <>
         <MatrixTable study={projection} selection={selection} />
         <MatrixPageControls
