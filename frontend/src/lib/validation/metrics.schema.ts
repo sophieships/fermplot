@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { UuidSchema } from './common.schema';
 
 // Backend classification, not the UI grouping (`runs/types/index.ts` MeasurementCategory).
-export const MeasurementCategorySchema = z.enum([
+const MeasurementCategorySchema = z.enum([
   'process_variable',
   'offline_assay',
   'calculated',

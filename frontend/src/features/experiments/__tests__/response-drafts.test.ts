@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import {
-  type ResponseDefinition,
-  ResponseDefinitionSchema,
   type ScientificSpecV1,
   ScientificSpecV1Schema,
 } from '@/lib/validation/experiment-responses.schema';
@@ -132,13 +131,7 @@ describe('scientific spec schema', () => {
           missing_policy: 'no_result_with_reason',
         },
       }),
-      spec({
-        selection: {
-          window: { kind: 'all' },
-          quality: ['good', 'bad' as never],
-          missing_policy: 'no_result_with_reason',
-        },
-      }),
+      { ...spec(), selection: { ...spec().selection, quality: ['good', 'bad'] } },
       spec({
         calculation: {
           method: 'event_value:v1',
@@ -157,9 +150,6 @@ describe('scientific spec schema', () => {
     ];
     for (const candidate of rejected)
       expect(ScientificSpecV1Schema.safeParse(candidate).success).toBe(false);
-    expect(
-      ResponseDefinitionSchema.safeParse(definition({ objective: 'bigger' as never })).success
-    ).toBe(false);
   });
 });
 

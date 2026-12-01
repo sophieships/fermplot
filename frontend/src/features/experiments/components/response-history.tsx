@@ -12,15 +12,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import {
+  experimentResponsesAPI,
+  type ResponseFieldChange,
+  type ResponseHistoryEntry,
+} from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { FRESHNESS_REASON_LABELS, scalarDisplay } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
-import type {
-  ResponseFieldChange,
-  ResponseHistoryEntry,
-} from '@/lib/validation/response-history.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designSelectClass } from '../lib/design-utils';
 import { previewWindowSummary } from '../lib/preview-display';
@@ -36,7 +36,7 @@ export type ResponseHistoryTarget = {
 function publicationLabel({ publication }: ResponseHistoryEntry): string {
   if (publication === null) return '';
   if (!publication.freshness_reasons.length) return ' · Current';
-  return ` · Published · stale: ${publication.freshness_reasons.map((code) => FRESHNESS_REASON_LABELS[code]).join(', ')}`;
+  return ` · Published · stale: ${publication.freshness_reasons.map((code) => (Object.hasOwn(FRESHNESS_REASON_LABELS, code) ? FRESHNESS_REASON_LABELS[code] : 'unknown reason')).join(', ')}`;
 }
 
 function executionLabel(entry: ResponseHistoryEntry): string {
