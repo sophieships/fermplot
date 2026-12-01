@@ -572,7 +572,7 @@ In a time-series file:
 
 In an assay file:
 
-- A `value`, `sample_time_hours` or `dilution_factor` cell must be numeric unless
+- A `value`, `sample_time_hours`, `dilution_factor` or `sample_volume_ml` cell must be numeric unless
   the stored reader accepts a reporting bound for that result value. A blank
   optional cell is absent.
 - A reader that accepts a bound such as `<0.1` stores the number and the censoring
