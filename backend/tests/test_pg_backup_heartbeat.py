@@ -75,7 +75,9 @@ def test_a_verified_backup_publishes_one_heartbeat(tmp_path: Path):
     returncode, calls = _run_backup(tmp_path, failure=None)
 
     assert returncode == 0
-    assert any(call.startswith("s3 cp - s3://fermplot-backups-123456789012/alpha/") for call in calls)
+    assert any(
+        call.startswith("s3 cp - s3://fermplot-backups-123456789012/alpha/") for call in calls
+    )
     heartbeats = [call for call in calls if call.startswith("cloudwatch put-metric-data")]
     assert heartbeats == [
         (
