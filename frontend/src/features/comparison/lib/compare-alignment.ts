@@ -1,20 +1,29 @@
 import { clockLabel } from '@/components/charts/metric-panel-option';
 import type { RunComparisonRequest } from '@/lib/validation/runs.schema';
 
-export type CompareAlignment = 'inoculation' | 'induction' | 'clock';
+export const COMPARE_ALIGNMENT_IDS = ['inoculation', 'induction', 'elapsed', 'clock'] as const;
+
+export type CompareAlignment = (typeof COMPARE_ALIGNMENT_IDS)[number];
 
 export const DEFAULT_COMPARE_ALIGNMENT: CompareAlignment = 'inoculation';
 
 export interface CompareAlignmentOption {
   id: CompareAlignment;
   label: string;
+  axis: 'relative' | 'clock';
   eventAnchor: string | null;
 }
 
 export const COMPARE_ALIGNMENTS: readonly CompareAlignmentOption[] = [
-  { id: 'inoculation', label: 'Align to inoculation', eventAnchor: 'inoculation' },
-  { id: 'induction', label: 'Align to induction', eventAnchor: 'induction' },
-  { id: 'clock', label: 'Clock time', eventAnchor: null },
+  {
+    id: 'inoculation',
+    label: 'Align to inoculation',
+    axis: 'relative',
+    eventAnchor: 'inoculation',
+  },
+  { id: 'induction', label: 'Align to induction', axis: 'relative', eventAnchor: 'induction' },
+  { id: 'elapsed', label: 'Elapsed time', axis: 'relative', eventAnchor: null },
+  { id: 'clock', label: 'Clock time', axis: 'clock', eventAnchor: null },
 ];
 
 export function compareAlignmentOption(id: CompareAlignment): CompareAlignmentOption {
@@ -27,6 +36,7 @@ export function compareAlignmentOption(id: CompareAlignment): CompareAlignmentOp
 export function parseCompareAlignment(value: string | null): CompareAlignment {
   const known = COMPARE_ALIGNMENTS.find((entry) => entry.id === value);
   if (known) return known.id;
+  if (value === 'relative') return 'elapsed';
   if (value === 'absolute') return 'clock';
   return DEFAULT_COMPARE_ALIGNMENT;
 }
@@ -35,13 +45,14 @@ export function alignmentRequestFields(
   alignment: CompareAlignment
 ): Pick<RunComparisonRequest, 'alignment' | 'event_anchor'> {
   const option = compareAlignmentOption(alignment);
-  if (option.eventAnchor === null) return { alignment: 'absolute' };
+  if (option.axis === 'clock') return { alignment: 'absolute' };
+  if (option.eventAnchor === null) return { alignment: 'relative' };
   // `relative`, not `absolute`: the anchor rewrites `times`, and `absolute` would read `timestamps` and undo it.
   return { alignment: 'relative', event_anchor: option.eventAnchor };
 }
 
 export function alignmentAxisMode(alignment: CompareAlignment): 'relative' | 'clock' {
-  return alignment === 'clock' ? 'clock' : 'relative';
+  return compareAlignmentOption(alignment).axis;
 }
 
 /** The shared x span as words. Clock mode plots hours since the epoch, so it prints two dates, never "496395–496563 h". */
