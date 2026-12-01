@@ -548,7 +548,13 @@ def test_timeseries_neutralises_formula_cells_without_touching_numbers(principal
 
 
 def _data_source(source_type="csv_upload"):
-    return SimpleNamespace(id=uuid4(), source_type=source_type, created_at=NOW, checksum=None)
+    return SimpleNamespace(
+        id=uuid4(),
+        source_type=source_type,
+        created_at=NOW,
+        checksum=None,
+        source_profile_revision_id=None,
+    )
 
 
 def _upload(filename, file_path):
@@ -584,6 +590,8 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_fact
                 "member": "sources/run.csv",
                 "filename": "run.csv",
                 "data_source_id": str(data_source.id),
+                "sheet": None,
+                "source_profile": None,
                 "checksum_sha256": None,
                 "integrity": "unverified_source",
             }
@@ -614,6 +622,8 @@ def test_sources_report_each_reason_a_file_cannot_travel(upload, reason, princip
         {
             "filename": upload.filename if upload is not None else "",
             "data_source_id": str(data_source.id),
+            "sheet": None,
+            "source_profile": None,
             "source_type": "csv_upload",
             "reason": reason,
         }

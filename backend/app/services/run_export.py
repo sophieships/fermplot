@@ -513,6 +513,7 @@ def _manifest(
                         "member": source.member,
                         "filename": source.filename,
                         "data_source_id": source.data_source_id,
+                        **source.read_under,
                         "checksum_sha256": source.checksum,
                         "integrity": "verified_sha256" if source.checksum else "unverified_source",
                     }

@@ -10,11 +10,20 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from tests.layout_profile_fixtures import HOURS, document, value
+from tests.planning_fixtures import planning as planning
+from tests.source_file_split_fixtures import _drain
+from tests.source_file_split_fixtures import splitting as splitting
 from tests.test_unavailable_observations import API_KEY, _ingest
+from tests.unit_resolution_support import keyed
+from tests.upload_fixtures import _approved_revision, _stage
+from tests.workbook_fixtures import Sheet, workbook
 
 GUIDE = Path(__file__).resolve().parents[2] / "docs" / "run-bundle-pandas.md"
 BUNDLE_NAME = "fed-batch-7-1a2b3c4d.zip"
 SOURCE = "Time (h),Glucose (g/L),OD 600\n0,1.5,0.1\n1,2.5,0.2\n2,3.5,0.4\n"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+HEADER = ["Time (h)", "Glucose (g/L)"]
 
 
 def _run_guide(directory: Path, bundle: bytes) -> dict:
@@ -65,3 +74,60 @@ def test_guide_reads_each_channel_with_its_unit_and_source_digest(client, monkey
 
     with pytest.raises(ValueError, match="does not match its recorded SHA-256"):
         _run_guide(tmp_path, _with_changed_byte(exported.content, "sources/unavailable.csv"))
+    assert glucose.attrs["source_sheet"] is None
+    assert glucose.attrs["source_profile"] is None
+
+
+def _sheet(first: float) -> Sheet:
+    return Sheet([HEADER, [0, first], [1, first + 1]])
+
+
+def _staged_workbook(client, sheets: dict[str, Sheet]) -> str:
+    response = _stage(client, {}, content=workbook(sheets), filename="plate.xlsx", media=XLSX)
+    assert response.status_code == 201, response.text
+    return response.json()["result"]["id"]
+
+
+def _read_under_profile(client, engine, sheet: str, staged_id: str) -> tuple[str, str, str]:
+    layout = document(HEADER, [HOURS, value()])
+    layout["container"] = {"kind": "workbook", "sheet": sheet, "header_rows": 1}
+    example = _staged_workbook(client, {sheet: _sheet(0)})
+    profile_id, revision_id = _approved_revision(client, {}, example, layout, name=sheet)
+    planned = client.post(
+        "/api/source-file-batches",
+        headers=keyed({}),
+        json={
+            "source_profile_revision_id": revision_id,
+            "rows": [{"source_file_id": staged_id, "new_run_name": "Plate", "timezone": "UTC"}],
+            "experiment_etags": {},
+        },
+    )
+    assert planned.status_code == 201, planned.text
+    batch_id = planned.json()["result"]["id"]
+    ingesting = client.post(f"/api/source-file-batches/{batch_id}/ingest")
+    assert ingesting.status_code == 200, ingesting.text
+    _drain(engine, 1)
+    outcome = client.get(f"/api/source-file-batches/{batch_id}").json()
+    return outcome["files"][0]["run"]["id"], profile_id, revision_id
+
+
+@pytest.mark.integration
+def test_guide_names_the_sheet_and_profile_revision_a_workbook_source_was_read_under(
+    splitting, monkeypatch, tmp_path
+):
+    client, engine = splitting
+    staged = _staged_workbook(client, {"Data": _sheet(5), "Reference": _sheet(30)})
+    run_id, profile_id, revision_id = _read_under_profile(client, engine, "Reference", staged)
+    exported = client.get(f"/api/runs/{run_id}/export")
+    assert exported.status_code == 200, exported.text
+    monkeypatch.chdir(tmp_path)
+
+    guide = _run_guide(tmp_path, exported.content)
+
+    glucose = guide["frames"][("sources/plate.xlsx", "Glucose (g/L)")]
+    assert glucose.attrs["source_sheet"] == "Reference"
+    assert glucose.attrs["source_profile"] == {
+        "id": profile_id,
+        "name": "Reference",
+        "revision": {"id": revision_id, "revision_number": 1},
+    }
