@@ -12,7 +12,7 @@ export PATH
 
 DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
 ENV_FILE="${FERMPLOT_ENV_FILE:-$DEPLOY_DIR/.env.prod}"
-BUCKET="${FERMPLOT_BACKUP_BUCKET:-fermplot-backups-695259538164}"
+BUCKET="${FERMPLOT_BACKUP_BUCKET:-}"
 PREFIX="${FERMPLOT_BACKUP_PREFIX:-alpha}"
 LOG_FILE="${FERMPLOT_BACKUP_LOG:-/var/log/fermplot-backup.log}"
 # Beside the alarm that watches the heartbeat and the SNS topic it notifies.
@@ -41,6 +41,15 @@ env_value() {
     fi
     printf '%s' "$line"
 }
+
+account="$(aws sts get-caller-identity --query Account --output text)" \
+    || fail "aws sts get-caller-identity failed"
+[[ "$account" =~ ^[0-9]{12}$ ]] || fail "aws sts get-caller-identity returned no account id"
+BUCKET="${BUCKET:-fermplot-backups-$account}"
+
+# s3 cp and s3 ls cannot check the bucket owner, so check it before the first write.
+aws s3api head-bucket --bucket "$BUCKET" --expected-bucket-owner "$account" \
+    || fail "bucket $BUCKET is missing or not owned by the caller's account"
 
 [ -d "$DEPLOY_DIR" ] || fail "no deploy directory at $DEPLOY_DIR"
 [ -r "$ENV_FILE" ] || fail "cannot read $ENV_FILE"

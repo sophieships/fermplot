@@ -620,6 +620,8 @@ only its owner can read.
   `503 source_checksum_mismatch`.
 - A source without a stored checksum carries `unverified_source`. A stored path alone
   does not prove the content.
+- Each source file in the manifest names its `data_source_id`. The `observation_origin`
+  of a `timeseries.csv` row names the same ID.
 
 ## Marker groups and series colors
 

@@ -3,7 +3,10 @@
 The deployment authority for FermPlot's one deployment, `alpha.fermplot.com`.
 `docker/README.md` covers local Docker only. Host and AWS facts below were verified on
 2026-09-23. Where a command needs a value that changes, the value is named; otherwise
-the command is copy-pasteable. The service topology follows the current Compose files;
+the command is copy-pasteable. `<aws-account-id>` is the AWS account number:
+`aws sts get-caller-identity --query Account --output text` prints it. `<alpha-origin-ip>`
+is the Elastic IP: after the `terraform init` in (b), `terraform output -raw public_ip` in
+`infra/alpha/` prints it. The service topology follows the current Compose files;
 recheck host observations before a maintenance window.
 
 Section letters (a)-(m) are referenced from other docs; keep them. The
@@ -25,7 +28,7 @@ and [rebuilding alpha in a slot](empty-database-bootstrap.md) have their own fil
                        |  https, origin cert, CF-Connecting-IP
                        v
   EC2 i-0529101d9d28d56be  (t4g.medium, arm64, us-west-1)
-  EIP <origin-ip>
+  EIP <alpha-origin-ip>
         +--------------------------------------------------------+
         | host nginx (systemd, apt)                              |
         |   alpha.fermplot.com :443 <- docker/nginx/app-vhost... |
@@ -53,7 +56,7 @@ and [rebuilding alpha in a slot](empty-database-bootstrap.md) have their own fil
         +--------------------------------------------------------+
                                     | nightly pg_dump, instance profile
                                     v
-              s3://fermplot-backups-695259538164/alpha/
+              s3://fermplot-backups-<aws-account-id>/alpha/
 ```
 
 The stack has seven services. `FEATURE_REPORTS_ENABLED` enables reports; see the
@@ -65,7 +68,7 @@ never builds an image.
 Access:
 
 ```bash
-ssh fermplot-alpha           # user ubuntu, key ~/Documents/Credentials/fermPlot.pem
+ssh fermplot-alpha           # user ubuntu, key <ssh-key>
 ```
 
 `ubuntu` is in the `docker` group, so `docker` needs no `sudo`.
@@ -83,13 +86,13 @@ Already on the box; do not redo:
 | Thing | Value |
 | --- | --- |
 | Instance | `i-0529101d9d28d56be`, `t4g.medium` (arm64, about 3.8 GB RAM), us-west-1, key pair `fermplot-alpha` |
-| Elastic IP | `<origin-ip>`, associated with the instance |
+| Elastic IP | `<alpha-origin-ip>`, associated with the instance |
 | Security group | `fermplot-alpha` |
 | Root volume | gp3 20 GB |
 | Data volume | gp3 40 GB, ext4, in `/etc/fstab` by UUID with `nofail`, mounted at `/srv/fermplot` |
-| S3 bucket | `s3://fermplot-backups-695259538164`, us-east-1, versioning on, SSE-S3, block public access, lifecycle: current 35d / noncurrent 7d |
+| S3 bucket | `s3://fermplot-backups-<aws-account-id>`, us-east-1, versioning on, SSE-S3, block public access, lifecycle: current 35d / noncurrent 7d |
 | IAM | role `fermplot-alpha-backup`, attached as the instance profile; no AWS keys on the box. Inline policies: `s3:PutObject` and `s3:ListBucket` on that bucket's `alpha/` prefix; `ses:SendEmail` as `noreply@fermplot.com` on the us-east-1 `fermplot.com` identity and `fermplot-beta` configuration set; `cloudwatch:PutMetricData` in namespace `fermplot/capacity` in any region, used by the capacity metrics and the backup heartbeat (added by hand, not in Terraform) |
-| DNS | `alpha.fermplot.com` A -> `<origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
+| DNS | `alpha.fermplot.com` A -> `<alpha-origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
 `nofail` is required: without it a detached data volume stops the box booting into
 anything reachable over SSH. A drop-in from `infra/alpha/bootstrap-host.sh` sets
@@ -110,7 +113,7 @@ record are Terraform in `infra/alpha/`. State is local and outside the repositor
 cd infra/alpha
 cat > ~/.local/state/fermplot-alpha-infra/terraform.tfvars <<EOF
 operator_cidr  = "<your address>/32"
-ssh_public_key = "$(ssh-keygen -y -f ~/Documents/Credentials/fermPlot.pem)"
+ssh_public_key = "$(ssh-keygen -y -f <ssh-key>)"
 dns_cutover    = true
 EOF
 terraform init -backend-config="path=$HOME/.local/state/fermplot-alpha-infra/terraform.tfstate"
@@ -163,7 +166,7 @@ the standard `AWS/EC2` CPU and credit metrics before reducing the instance size.
 ## (c) Publishing images (on the Mac)
 
 ```bash
-cd ~/repos/fermplot
+cd <your fermplot checkout>
 git checkout main && git pull
 make publish-images
 ```
@@ -265,7 +268,7 @@ this repository:
 
 ```bash
 ssh fermplot-alpha 'docker login ghcr.io -u sophieships --password-stdin' \
-  < ~/Documents/Credentials/fermplot-ghcr-pat.txt
+  < <ghcr-token-file>
 ```
 
 ### 2. Sync the deploy directory
@@ -273,7 +276,7 @@ ssh fermplot-alpha 'docker login ghcr.io -u sophieships --password-stdin' \
 From the repo root on the Mac. These are the only files the box needs:
 
 ```bash
-cd ~/repos/fermplot
+cd <your fermplot checkout>
 rsync -av --relative \
   ./docker-compose.base.yml \
   ./docker-compose.prod.yml \
@@ -659,12 +662,12 @@ Docker against dead and stub upstreams; rerun it after changing either.
 
 ### DNS and zone mode
 
-Cloudflare zone `fermplot.com`: A record `alpha` -> `<origin-ip>`, **Proxied**. Then
+Cloudflare zone `fermplot.com`: A record `alpha` -> `<alpha-origin-ip>`, **Proxied**. Then
 SSL/TLS > Overview > **Full (strict)**. Full (strict) is what makes the origin certificate
 matter; "Flexible" sends plaintext to the box and "Full" accepts any certificate.
 
 ```bash
-dig +short alpha.fermplot.com          # Cloudflare anycast addresses, not <origin-ip>
+dig +short alpha.fermplot.com          # Cloudflare anycast addresses, not <alpha-origin-ip>
 curl -sSI https://alpha.fermplot.com/   # 200, server: cloudflare
 ```
 
@@ -690,7 +693,7 @@ After a merge to `main`, publish the images, then deploy the `sha-<short>` tag t
 publish printed. Both commands run on the Mac:
 
 ```bash
-cd ~/repos/fermplot && git checkout main && git pull && make publish-images
+cd <your fermplot checkout> && git checkout main && git pull && make publish-images
 scripts/ops/alpha-deploy.sh sha-<short>
 ```
 
@@ -761,8 +764,10 @@ first ([alpha-release.md](alpha-release.md)), or restore the database from (i).
 ## (i) Backups and restore
 
 **Backups run on the box.** `scripts/ops/pg-backup-to-s3.sh` pipes
-`pg_dump | gzip | aws s3 cp -` to `s3://fermplot-backups-695259538164/alpha/<UTC date>.sql.gz`,
-logging to `/var/log/fermplot-backup.log`. It needs no AWS keys: the instance profile
+`pg_dump | gzip | aws s3 cp -` to `s3://fermplot-backups-<aws-account-id>/alpha/<UTC date>.sql.gz`,
+logging to `/var/log/fermplot-backup.log`. It builds the bucket name from the account
+its credentials belong to; `FERMPLOT_BACKUP_BUCKET` overrides it, and
+`scripts/ops/pg-restore-rehearsal.sh` does the same. It needs no AWS keys: the instance profile
 `fermplot-alpha-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and no
 `s3:GetObject`. Versioning keeps an overwritten object for 7 days; the lifecycle rule
 expires current objects at 35.
@@ -805,17 +810,17 @@ update both from the Mac; rerunning replaces them:
 
 ```bash
 aws sns set-topic-attributes --region us-east-1 \
-  --topic-arn arn:aws:sns:us-east-1:695259538164:fermplot-ses-events --attribute-name Policy \
+  --topic-arn arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events --attribute-name Policy \
   --attribute-value '{"Version":"2012-10-17","Statement":[
-    {"Sid":"AllowSESPublish","Effect":"Allow","Principal":{"Service":"ses.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:695259538164:fermplot-ses-events","Condition":{"StringEquals":{"AWS:SourceAccount":"695259538164"}}},
-    {"Sid":"AllowAlarms","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:695259538164:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":["arn:aws:cloudwatch:us-east-1:695259538164:alarm:fermplot-backup-missed","arn:aws:cloudwatch:us-east-1:695259538164:alarm:fermplot-stuck-states","arn:aws:cloudwatch:us-east-1:695259538164:alarm:fermplot-stuck-states-missed"]}}}]}'
+    {"Sid":"AllowSESPublish","Effect":"Allow","Principal":{"Service":"ses.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events","Condition":{"StringEquals":{"AWS:SourceAccount":"<aws-account-id>"}}},
+    {"Sid":"AllowAlarms","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":["arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-backup-missed","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states-missed"]}}}]}'
 aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-backup-missed \
   --alarm-description "No verified alpha backup in 26 hours (scripts/ops/pg-backup-to-s3.sh)" \
   --namespace fermplot/capacity --metric-name backup_succeeded --dimensions Name=Prefix,Value=alpha \
   --statistic Sum --period 3600 --evaluation-periods 26 --datapoints-to-alarm 26 \
   --threshold 1 --comparison-operator LessThanThreshold --treat-missing-data breaching \
-  --alarm-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
-  --ok-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events
+  --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events \
+  --ok-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
 aws cloudwatch describe-alarms --region us-east-1 --alarm-names fermplot-backup-missed \
   --query 'MetricAlarms[].{state:StateValue,missing:TreatMissingData}'
 ```
@@ -830,7 +835,7 @@ Confirm the schedule and that objects are arriving:
 
 ```bash
 sudo crontab -l | grep pg-backup
-aws s3 ls s3://fermplot-backups-695259538164/alpha/ --human-readable | tail -7
+aws s3 ls s3://fermplot-backups-<aws-account-id>/alpha/ --human-readable | tail -7
 ```
 
 **Restore rehearsal runs on the Mac**, not on the box. The instance profile is write-only
@@ -839,7 +844,7 @@ would let a compromised box read its own backup history. The Mac's `aws` is
 authenticated as `arn:aws:iam::<aws-account-id>:user/<iam-user>`.
 
 ```bash
-cd ~/repos/fermplot
+cd <your fermplot checkout>
 ./scripts/ops/pg-restore-rehearsal.sh
 ```
 
@@ -932,13 +937,13 @@ Other unexpected containers (a second stack from an `up` in the wrong directory,
 - **Instance type is `t4g.medium`.**
 - **The Elastic IP is attached.** AWS bills an unattached Elastic IP by the hour, and a
   stop/start without an EIP leaves one behind. On the Mac, `aws ec2 describe-addresses`
-  must show an `InstanceId` for `<origin-ip>` (`--region us-west-1`).
+  must show an `InstanceId` for `<alpha-origin-ip>` (`--region us-west-1`).
 - **GitHub Actions never builds an image.** `.github/workflows/` holds only `ci.yml`, and
   `gh run list` shows no image build. Images come from `make publish-images` on the Mac.
   This protects the fleet's 2,000-minute cap.
 - **Two EBS volumes**, 20 GB root and 40 GB data, and one S3 bucket under a 35-day
   lifecycle. Watch `df -h /srv/fermplot` and
-  `aws s3 ls s3://fermplot-backups-695259538164/alpha/ --summarize --human-readable`. The
+  `aws s3 ls s3://fermplot-backups-<aws-account-id>/alpha/ --summarize --human-readable`. The
   [company-history corpus](company-history-corpus.md) costs about 11 MB of database per run, so the full 1,000 is
   10-11 GB of the data volume, and the nightly dump of it goes to S3 too. The
   retained-storage floor and allowance ([empty-database-bootstrap.md](empty-database-bootstrap.md)) come out of the same volume.
@@ -956,7 +961,7 @@ Not scheduled; only after Sophie approves go-live.
 **No data migrates.** The legacy Dash app had its own store and carried no users.
 
 1. Point `app.fermplot.com` at this stack: either a proxied record to
-   `<origin-ip>` with its own server block carrying the same
+   `<alpha-origin-ip>` with its own server block carrying the same
    `proxy_pass http://127.0.0.1:8080`, which needs an origin certificate covering the
    hostname (f), or a Cloudflare redirect to `https://alpha.fermplot.com`.
 2. Decide the old personal-domain `app.` hostname at the same time; it should not outlive the rename.
@@ -1006,7 +1011,7 @@ configuration set `fermplot-beta`: the `fermplot.com` identity has it as its def
 `EMAIL_SES_CONFIGURATION_SET=fermplot-beta` in `.env.prod` names it explicitly so a
 future identity does not lose it. Its event destination publishes `BOUNCE`, `COMPLAINT`,
 `REJECT`, `RENDERING_FAILURE` and `DELIVERY_DELAY` events to the SNS topic
-`arn:aws:sns:us-east-1:695259538164:fermplot-ses-events`, which mails
+`arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events`, which mails
 `sophie@fermplot.com` (an email subscription; live only once the "AWS Notification -
 Subscription Confirmation" mail has been confirmed). A hard bounce on an invite therefore
 reaches the administrator even though the API answered 202. AWS also reviews bounce
@@ -1015,7 +1020,7 @@ handling first when deciding production access. Verify the wiring from the Mac:
 ```bash
 aws sesv2 get-configuration-set-event-destinations --configuration-set-name fermplot-beta \
   --query 'EventDestinations[].{name:Name,enabled:Enabled,types:MatchingEventTypes}'
-aws sns list-subscriptions-by-topic --topic-arn arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
+aws sns list-subscriptions-by-topic --topic-arn arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events \
   --query 'Subscriptions[].{endpoint:Endpoint,arn:SubscriptionArn}'   # "PendingConfirmation" until confirmed
 aws iam get-role-policy --role-name fermplot-alpha-backup --policy-name <ses policy> \
   --query PolicyDocument.Statement[0].Resource        # both ARNs: the identity and the configuration set
