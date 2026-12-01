@@ -46,7 +46,7 @@ from app.services.command_receipts import (
     replay_retry,
 )
 from app.services.source_profiles import approved_layout
-from app.services.staged_source_files import claim_staged_file
+from app.services.staged_source_files import claim_staged_file, new_run_name
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +236,7 @@ def queue_plain_upload(
 
         savepoint = db.begin_nested()
         try:
+            run_name = new_run_name(db, safe_name, staged.source_profile_revision_id, claimed)
             if claimed is not None:
                 db.delete(claimed)
             uploaded = new_uploaded_file(db, staged, workspace_id, timezone)
@@ -249,6 +250,7 @@ def queue_plain_upload(
                     workspace_id=workspace_id,
                     source_kind=staged.source_kind,
                     source_profile_revision_id=staged.source_profile_revision_id,
+                    run_name=run_name,
                 )
                 new_run = True
             else:

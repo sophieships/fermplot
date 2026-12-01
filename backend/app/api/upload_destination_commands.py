@@ -39,7 +39,7 @@ from app.services.command_receipts import (
 )
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.source_profiles import approved_layout
-from app.services.staged_source_files import claim_staged_file
+from app.services.staged_source_files import claim_staged_file, new_run_name
 from app.services.upload_destination import check_destination_visibility, lock_destination
 
 _OPERATION = "experiments.upload_destination"
@@ -191,6 +191,7 @@ def queue_destination_upload(
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
         if staged.source_profile_revision_id is not None:
             approved_layout(db, workspace_id, staged.source_profile_revision_id, hold=True)
+        run_name = new_run_name(db, safe_name, staged.source_profile_revision_id, claimed)
         if claimed is not None:
             db.delete(claimed)
         uploaded = new_uploaded_file(db, staged, workspace_id, interpretation.timezone)
@@ -203,6 +204,7 @@ def queue_destination_upload(
             workspace_id=workspace_id,
             source_kind=staged.source_kind,
             source_profile_revision_id=staged.source_profile_revision_id,
+            run_name=run_name,
         )
         stored_path = publish_uploaded_file(staged, uploaded)
         job = queue_destination_ingestion(

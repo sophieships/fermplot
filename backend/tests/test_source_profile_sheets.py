@@ -7,11 +7,13 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementChannel, StagedSourceFileLayout
+from app.models.domain import Measurement, MeasurementChannel, Run, StagedSourceFileLayout
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, document, value
+from tests.planning_fixtures import _design_seed
 from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import _drain, _split
 from tests.source_file_split_fixtures import splitting as splitting
+from tests.test_source_profile_matching import _upload
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import _approved_revision, _stage
 from tests.workbook_fixtures import Cell, Sheet, workbook
@@ -205,6 +207,71 @@ def test_a_file_holding_the_revisions_table_is_taken_and_fails_with_the_reads_re
             for model in (Measurement, MeasurementChannel)
         ]
     assert stored == [0, 0]
+
+
+def _run_names(engine, run_ids: list[str]) -> list[str]:
+    with Session(engine) as db:
+        return list(db.scalars(select(Run.name).where(Run.id.in_(map(UUID, run_ids)))))
+
+
+def test_two_profiles_reading_two_sheets_of_one_workbook_name_two_runs(splitting):
+    client, engine = splitting
+    sheets = {"pH 4 (1)": _table("mg/L"), "pH 4 (2)": _table("mg/L", "Lactate")}
+    first, second = (_staged(client, sheets) for _ in range(2))
+    glucose, lactate = _revision(client, "pH 4 (1)"), _revision(client, "pH 4 (2)", "Lactate")
+
+    uploads = [_upload(client, {}, first, glucose), _upload(client, {}, second, lactate)]
+
+    assert [upload.status_code for upload in uploads] == [202, 202], [u.text for u in uploads]
+    assert sorted(_run_names(engine, [upload.json()["run_id"] for upload in uploads])) == [
+        "plate (pH 4 (1))",
+        "plate (pH 4 (2))",
+    ]
+
+
+def test_a_batch_names_a_units_run_after_its_sheet_only_in_a_workbook_of_several(splitting):
+    client, engine = splitting
+    data = _revision(client, "Data")
+    long_name = f"{'p' * 250}.xlsx"
+    several = _stage(
+        client,
+        {},
+        content=workbook({"Data": _table("mg/L", first=40), "Notes": _table("g/L")}),
+        filename=long_name,
+        media=XLSX,
+    ).json()["result"]["id"]
+    alone = _staged(client, {"Data": _table("mg/L", first=50)})
+    named = _staged(client, {"Data": _table("mg/L", first=60), "Notes": _table("g/L", first=5)})
+    experiment_id, _, units = _design_seed(client)
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    rows = [
+        {
+            "source_file_id": staged,
+            "destination": {"experiment_id": experiment_id, "unit_id": unit["id"]},
+            "timezone": "UTC",
+        }
+        for staged, unit in zip((several, alone), units[:2], strict=True)
+    ]
+    rows.append({"source_file_id": named, "new_run_name": "Chosen", "timezone": "UTC"})
+    plan = client.post(
+        "/api/source-file-batches",
+        headers=keyed({}),
+        json={
+            "source_profile_revision_id": data,
+            "rows": rows,
+            "experiment_etags": {experiment_id: etag},
+        },
+    )
+    assert plan.status_code == 201, plan.text
+    batch_id = plan.json()["result"]["id"]
+
+    ingesting = client.post(f"/api/source-file-batches/{batch_id}/ingest")
+    outcome = client.get(f"/api/source-file-batches/{batch_id}").json()
+
+    assert ingesting.status_code == 200, ingesting.text
+    names = [entry["run"]["name"] for entry in outcome["files"]]
+    assert names == [f"{'p' * 248} (Data)", "plate", "Chosen"]
+    assert len(names[0]) == 255
 
 
 @pytest.mark.parametrize("name", ["S" * 32, ""], ids=["too_long", "empty"])

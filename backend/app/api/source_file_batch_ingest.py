@@ -53,6 +53,7 @@ from app.services.staged_source_files import (
     LAYOUT_NOT_MATCHED,
     claim_staged_file,
     matching_revision,
+    new_run_name,
     staged_bytes,
     staged_duplicates,
 )
@@ -129,6 +130,7 @@ def _place(
             run.timezone = interpretation.timezone
     elif file.new_run_name is not None and taken_names(db, workspace_id, {file.new_run_name}):
         raise Refusal(RefusalKind.CONFLICT, "run_name_taken")
+    run_name = file.new_run_name or new_run_name(db, staged.safe_name, revision.id, claimed)
     if claimed is not None:
         db.delete(claimed)
     uploaded = new_uploaded_file(db, staged, workspace_id, file.timezone)
@@ -142,7 +144,7 @@ def _place(
             workspace_id=workspace_id,
             source_kind=staged.source_kind,
             source_profile_revision_id=file.source_profile_revision_id,
-            run_name=file.new_run_name,
+            run_name=run_name,
         )
         return _Placed(run, True, uploaded, source, experiment)
     source = attach_to_existing_run(

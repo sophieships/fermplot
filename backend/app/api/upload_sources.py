@@ -122,17 +122,17 @@ def create_run_and_datasource(
     workspace_id: uuid.UUID,
     source_kind: str,
     source_profile_revision_id: uuid.UUID | None,
+    run_name: str,
     source_id: uuid.UUID | None = None,
-    run_name: str | None = None,
 ) -> tuple[Run, DataSource]:
     """Create a new run and attached data source for an uploaded file.
 
-    The source takes the uploaded file's id and the run the file's stem unless the
-    caller names them, as a split does for each of its series.
+    The source takes the uploaded file's id unless the caller names another, as a split
+    does for each of its series.
     """
     db_run = Run(
         workspace_id=workspace_id,
-        name=Path(safe_name).stem if run_name is None else run_name,
+        name=run_name,
         status=RunStatus.DRAFT,
         timezone=interpretation.timezone,
         run_metadata={"source_file": safe_name},
