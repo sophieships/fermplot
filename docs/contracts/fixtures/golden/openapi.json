@@ -25518,7 +25518,7 @@
         "type": "object"
       },
       "SampleCreateRequest": {
-        "description": "Request body for one run-scoped sample; needs ``sample_time_hours`` or ``sample_ts_utc``.",
+        "description": "Request body for one run-scoped sample; needs ``sample_time_hours`` or ``sample_ts_utc``.\n\n``volume_ml`` is the broth the sample removed from the vessel, not the volume assayed.",
         "properties": {
           "metadata": {
             "anyOf": [
@@ -25628,6 +25628,18 @@
               }
             ],
             "title": "Timezone"
+          },
+          "volume_ml": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Ml"
           }
         },
         "required": [
@@ -25690,7 +25702,7 @@
         "type": "object"
       },
       "SampleRead": {
-        "description": "Run-scoped sample record with time and source provenance.",
+        "description": "Run-scoped sample record with time and source provenance.\n\n``volume_ml`` is the broth the sample removed from the vessel, ``None`` when not recorded.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -25835,6 +25847,17 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "volume_ml": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Ml"
           }
         },
         "required": [
@@ -25851,6 +25874,7 @@
           "source_type",
           "run_event_id",
           "phase_label",
+          "volume_ml",
           "metadata",
           "created_at",
           "updated_at"

@@ -41,6 +41,7 @@ def create_sample(
     time_source: str = "manual",
     source_type: str | None = None,
     phase_label: str | None = None,
+    volume_ml: float | None = None,
     data_source_id: UUID | str | None = None,
     ingestion_job_id: UUID | str | None = None,
     metadata: dict[str, Any] | None = None,
@@ -65,6 +66,7 @@ def create_sample(
         time_source=time_source,
         source_type=source_type,
         phase_label=phase_label,
+        volume_ml=volume_ml,
         sample_metadata=metadata,
     )
     db.add(sample)

@@ -39,6 +39,7 @@ def sample_read(sample: Sample) -> SampleRead:
         source_type=sample.source_type,
         run_event_id=sample.run_event_id,
         phase_label=sample.phase_label,
+        volume_ml=sample.volume_ml,
         metadata=sample.sample_metadata,
         created_at=sample.created_at,
         updated_at=sample.updated_at,

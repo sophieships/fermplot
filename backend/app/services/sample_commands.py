@@ -94,6 +94,7 @@ def create_sample(
         time_source=payload.time_source,
         source_type=payload.source_type,
         phase_label=payload.phase_label,
+        volume_ml=payload.volume_ml,
         metadata=payload.metadata,
     )
     stage_required_audit(
@@ -107,6 +108,7 @@ def create_sample(
             "sample_code": sample.sample_code,
             "sample_time_hours": sample.sample_time_hours,
             "time_source": sample.time_source,
+            "volume_ml": sample.volume_ml,
         },
         workspace_id=run.workspace_id,
     )
