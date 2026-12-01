@@ -195,6 +195,7 @@ fingerprints were stored is never matched. At most 64 are compared, the most rec
 approved first, against a file of their container kind; `matches_limited` is true when
 more were left out. Exact matches come first, then partial ones, each by profile name.
 Each match names the sheet its revision's layout reads (`sheet`, null for a delimited file).
+
 - **Exact.** The file read under the revision's layout, with every container check,
   gives the revision's fingerprint: the same decode facts, the same header cells in the
   same order and positions, the same units row and, for a two-row header, the same group
