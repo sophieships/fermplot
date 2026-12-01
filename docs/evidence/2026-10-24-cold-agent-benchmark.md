@@ -3,8 +3,8 @@
 A **cold agent** is a model with no memory of the repository. One agent (Opus, effort
 medium) per arm per question. **Turns** = tool calls + files opened, self-reported.
 Correctness was judged against each arm's own source. The old arm is the slice base
-`ec08db56`. The new arm is the slice branch that merged as PR #1485, measured at
-`f3ed5e77`; the third arm adds `docs/agents/write-path.md` at `6f567065`.
+`1c19a500`. The new arm is the slice branch that merged as PR #1485, measured at
+`d47acfb7`; the third arm adds `docs/agents/write-path.md` at `db8fba78`.
 
 ## Question 1: rename a run
 

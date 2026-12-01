@@ -8,7 +8,7 @@ byte-identical to that file's corpus and no truth value it used changed, so its 
 stand.
 
 Measured on Sophie's laptop (macOS) with `make analysis-scoring CORPUS=<directory>` on the
-branch `feat/2066-scoring-harness` at the commit that adds this file: main at `0d3bac442`
+branch `feat/2066-scoring-harness` at the commit that adds this file: main at `841673547`
 plus the growth-window change of #2071 and the harness.
 `docs/analysis-scoring.md` defines the row.
 

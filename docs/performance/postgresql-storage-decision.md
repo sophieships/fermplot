@@ -15,7 +15,7 @@ All figures are measured on the same checked-in 12-run preview (fingerprint
 host and PostgreSQL 16.14 settings recorded in
 [the same-dataset baseline](same-dataset-baseline.md). The read figures are the
 2026-08-29 section of [bounded-run-data.md](bounded-run-data.md), from PR #619
-(merge `d25bf26d`), at the product default cap, immediate-repeat posture:
+(merge `f030fee3`), at the product default cap, immediate-repeat posture:
 
 | Workload | DB phase (budget) | Total (budget) |
 | --- | ---: | ---: |

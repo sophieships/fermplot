@@ -5,7 +5,7 @@
 
 This inventory places every machine in
 `docs/evidence/2026-11-06-implicit-state-machines.md`, and the eight a census at
-`02898cbd7` (2026-11-07) found beyond it, that still exist: declared, enforced by a
+`390a1d314` (2026-11-07) found beyond it, that still exist: declared, enforced by a
 hand-written guard, or left implicit. Paths are relative to `backend/app/`; migrations are named by number in
 `backend/alembic/versions/`.
 
@@ -113,7 +113,7 @@ A machine with neither is under "Left implicit".
 
 ## Census 2 (2026-11-08)
 
-`docs/evidence/2026-11-08-implicit-state-machines-census-2.md` read the code at `62d04479b`
+`docs/evidence/2026-11-08-implicit-state-machines-census-2.md` read the code at `7707466f1`
 against this inventory. This section places what it found beyond the 48 above that still
 exist, all left implicit: six stored sub-states, eight machines outside the database and
 twelve client machines, 74 in all. It also names the nine frontend machines counted above. Frontend

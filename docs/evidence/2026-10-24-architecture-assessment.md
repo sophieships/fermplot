@@ -1,6 +1,6 @@
 # Architecture assessment, 2026-10-24
 
-Measured on the repository at `ec08db56` (the base of the run slice) and on the slice
+Measured on the repository at `1c19a500` (the base of the run slice) and on the slice
 branch that merged as PR #1485; the branch head measured is named in each row or file. Alpha, the only deployment, was read through a
 read-only session on 2026-10-23 and 2026-10-24; no write reached it. Alpha holds synthetic
 data only.
@@ -18,7 +18,7 @@ first set of changes that follows the ADRs.
 | Handlers kept their tests when they moved | mutation testing with mutmut on the run routes and handlers, before and after | see `2026-10-24-mutation-scores-run-slice.md` |
 | Frontend logic moved into hooks took its tests with it | mutation testing with Stryker on the runs hooks, components and endpoint module | see the same file |
 | The new tree is discoverable to a cold agent | one fresh agent per arm answers the same question | see `2026-10-24-cold-agent-benchmark.md` |
-| The condition column costs tests, not behaviour | the backend suite at `3c6170f9`, the slice head | 1,467 integration and 3,702 unit tests pass; ten test files changed to state NaN conditions and two were added; migration tests that seed a historical schema through the ORM needed Core inserts and a deferred column |
+| The condition column costs tests, not behaviour | the backend suite at `4f29bb42`, the slice head | 1,467 integration and 3,702 unit tests pass; ten test files changed to state NaN conditions and two were added; migration tests that seed a historical schema through the ORM needed Core inserts and a deferred column |
 
 Not measured: `pg_stat_statements` is not installed on alpha and was not enabled. The
 per-row cost of the loader on the product writers (ADR-0007) waits for `make ci-scale`

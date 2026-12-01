@@ -4,7 +4,7 @@ A **state machine** here is any row, value or client variable that moves through
 states: a status column, a set of nullable timestamps whose combination means a state,
 a flag, or a frontend union. It is **implicit** when no single place lists its states and
 allowed moves. This file records every one found in the backend, the migrations and the
-frontend at `f345cb05a` (main, 2026-11-06), and what is wrong with each.
+frontend at `e923e6999` (main, 2026-11-06), and what is wrong with each.
 
 Method: read-only. Five Claude agents each read one area end to end (async jobs,
 scientific execution, domain lifecycles, identity and plumbing, frontend). The

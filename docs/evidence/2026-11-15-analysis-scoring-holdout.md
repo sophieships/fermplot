@@ -6,7 +6,7 @@ change to the analysis was developed on: the Analysis tab's growth rate
 exponential window, and the reactor balance's growth rate on amounts and ethanol yield
 (`contracts/reactor-balance.md`). `docs/analysis-scoring.md` defines each row.
 
-Measured at `78355ee81` (branch `feat/2066-scoring-harness`: main at `e38f580fa` plus the
+Measured at `97227dedb` (branch `feat/2066-scoring-harness`: main at `c6a1668de` plus the
 growth-window change of #2071 and the harness) on Sophie's laptop (macOS), in process,
 with no database.
 

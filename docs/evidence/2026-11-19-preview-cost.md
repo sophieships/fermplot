@@ -5,7 +5,7 @@ Wall time and memory of one unsaved response preview (`prepare_scalar_preview`,
 previews could run inline in the API process. The cutoff Sophie accepted was p95 ≤ 1 s and
 peak ≤ 100 MB on the largest input the preview allows (`PREVIEW_ROW_LIMIT`, 1,000,000 rows).
 
-Measured at `9b7e84078` (main at `28a251019` plus the instrument) on Sophie's laptop (macOS,
+Measured at `9b7e84078` (main at `6e43dafb5` plus the instrument) on Sophie's laptop (macOS,
 12 cores, Python 3.13.11, PostgreSQL 16.16 in the compose test server), between 08:33 and
 08:40 UTC. Other sessions were running at the same time, and the load average was 72 to 222,
 so the times are high and vary a lot. Memory does not depend on load.

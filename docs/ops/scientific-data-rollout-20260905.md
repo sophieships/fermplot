@@ -222,7 +222,7 @@ cache-invalidation steps pass.
 ## Rehearsal evidence
 
 The completed rehearsal used the 2026-09-05 backup (1,008,957,654 compressed bytes)
-and release code `dd42a1b0`. Restore finished successfully in 299.02 seconds with
+and release code `69ba373d`. Restore finished successfully in 299.02 seconds with
 `psql` stopping on SQL errors. The isolated server was PostgreSQL 16.14 on an
 Apple M2 Max Mac with 32 GiB RAM, a private Unix socket and no TCP listener.
 No production service, database, volume or image was changed.

@@ -4,13 +4,13 @@ What fermPlot makes of each file that `backend/scripts/intake_public_set.jsonl` 
 each workbook sheet, the profile comes from `backend/scripts/intake_public_workbooks.jsonl`.
 The set now holds 21 files. File 21 is new: the ambr 250 workbook of Zenodo record 5846028 (CC BY 4.0).
 
-Run on the tree of `5779ddda3` on Sophie's laptop (macOS, 12 cores, Python 3.13.11), from the
+Run on the tree of `727d19867` on Sophie's laptop (macOS, 12 cores, Python 3.13.11), from the
 repository root:
 
     make intake-public-set
 
 The command downloaded or reused each file, checked its size and SHA-256, and exited 0.
-The 20 files before this one gave the same rows at `24127ce6f`.
+The 20 files before this one gave the same rows at `541461d50`.
 
 ## Outcome per file
 

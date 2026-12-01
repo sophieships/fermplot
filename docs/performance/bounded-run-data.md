@@ -73,7 +73,7 @@ network transfer.
 
 ## Matched pre-change application baseline
 
-The pre-change application was rerun from exact commit `25557c9` in a fresh
+The pre-change application was rerun from exact commit `d5dee32` in a fresh
 detached worktree and process. It used the same restored deterministic corpus,
 dense run, ordered set of 12 runs, workspace, loopback client, timing middleware,
 response-byte boundary, and `random_page_cost=1.1` posture as the after-state
@@ -272,7 +272,7 @@ and server are unchanged: Apple M2 Max with 32 GiB RAM on macOS 26.6.1, Python
 session used `random_page_cost=1.1`. No statistics reset, index change, schema
 change, server setting, or database outside the guarded test target was used.
 
-"Before" is exact commit `0f57f3b` (the merge of #612) in a separate detached
+"Before" is exact commit `ec6b180` (the merge of #612) in a separate detached
 worktree and process on its own port; "after" is this branch. Both used the same
 restored corpus, the same dense run, the same ordered set of 12 runs, the same
 workspace and persona, the same loopback client, the same timing middleware, and
@@ -314,7 +314,7 @@ comparison shape) because interpreter memory behaviour, not request work,
 dominates it at this size; the DB column is the stable one. Second, the
 validation column is not a clean attribution: the before commit still built its
 responses through `model_validate`, and #618 replaced that with direct model
-construction on `main` after `0f57f3b`, so part of that sub-millisecond column
+construction on `main` after `ec6b180`, so part of that sub-millisecond column
 belongs to #618 rather than to this branch.
 
 ### PostgreSQL plans

@@ -4,7 +4,7 @@ How often the study effects model (`contracts/study-effects.md`) covers a known 
 its 95% interval, and how often it calls a term or effect resolved when the truth is no
 effect, on 400 regenerated campaigns of the alpha pilot study's design.
 
-Measured at `3c773919e` (branch `test/2107-effects-calibration`: main at `a5a459f46` plus
+Measured at `3c773919e` (branch `test/2107-effects-calibration`: main at `7597a81e0` plus
 the instrument) on Sophie's laptop (macOS), in process, with no database, started
 12:15 UTC, one process, about 4 h 10 min. `STUDY_MODEL_VERSION` 1, `EVALUATOR_VERSION` 2,
 generator revision `v4-mechanistic-6`. The rounding rule of #2183 merged afterwards.

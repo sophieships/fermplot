@@ -3,7 +3,7 @@
 This census uses the definitions of `docs/evidence/2026-11-06-implicit-state-machines.md`
 and adds two kinds of holder: state that lives in a process (a variable, a thread, a
 mutable set, the order of messages on a pipe) and state kept in the browser. It compares
-the code at `62d04479b` (main, 2026-11-08) with `docs/contracts/state-machine-inventory.md`
+the code at `7707466f1` (main, 2026-11-08) with `docs/contracts/state-machine-inventory.md`
 as locked that day, and records every machine the inventory does not place, every row that
 no longer matches the code, and what is wrong with each. Backend paths are relative to
 `backend/app/`, frontend paths to `frontend/src/`.
@@ -28,7 +28,7 @@ values, and compared them with
 | Backend outside the database | 13 | 12; MCP drafts are placed |
 | Frontend | 26: 18 implicit, 8 read a declared vocabulary or a union | the inventory counts 11 frontend machines and names none |
 
-No table and no state column was added between `02898cbd7` and `62d04479b`; migrations
+No table and no state column was added between `390a1d314` and `7707466f1`; migrations
 0060 to 0070 tighten guards on placed machines. Four inventory rows no longer match the
 code. Six snapshot vocabularies are not pinned.
 
@@ -193,7 +193,7 @@ marks a draft refused although the first send committed.
 
 ## Frontend
 
-The eleven frontend machines the first census found, at `62d04479b`:
+The eleven frontend machines the first census found, at `7707466f1`:
 
 | Machine | State |
 |---|---|

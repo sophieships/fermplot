@@ -3,9 +3,9 @@
 **Mutation testing** changes the code on purpose, one small change (a **mutant**) at a
 time, and runs the tests. A mutant the tests catch is **killed**. One they do not catch
 **survived**. The **score** is killed over the mutants the selected tests cover. A low score
-means the tests do not see the behaviour. The before arm is the slice base `ec08db56`. The
-after arm is the slice branch that merged as PR #1485, at `ea43f19f` for the backend and
-`f3ed5e77` for the frontend.
+means the tests do not see the behaviour. The before arm is the slice base `1c19a500`. The
+after arm is the slice branch that merged as PR #1485, at `7edc78c0` for the backend and
+`d47acfb7` for the frontend.
 
 ## Backend, mutmut 3.8.0
 

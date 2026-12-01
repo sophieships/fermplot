@@ -1,6 +1,6 @@
 # Concurrent ingestion and audit contention
 
-Measured on 2026-09-05 against `e7fbadec`, when every audit insert held the audit
+Measured on 2026-09-05 against `6995100e`, when every audit insert held the audit
 chain-head row until its transaction ended. ADR-0009 cites this measurement for removing
 the chain.
 
