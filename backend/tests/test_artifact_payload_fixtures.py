@@ -24,6 +24,9 @@ SUPPORTED = {
     ),
     "response-table-v1": "9cfffdd52bbacd26dad75539458fff94f3b051197346e29686133dae10d013d1",
     "kpi-v1": "c8c07be5b08e4dbb833bf5d6028df98e2eb010ea73218eb211e06e82211243c3",
+    "kpi-v1-before-run-labels": (
+        "0dac4f6a6101e242fa39ce64e57f63aa340c2a1c624648bb572c7e525839c371"
+    ),
     "markdown-v1": "3ae3ffd7063ad8cc9863b6df41fffe5be3468f7c5d314c1344be955a748797bf",
 }
 UNSUPPORTED = (
@@ -56,10 +59,14 @@ def _load(name):
 
 
 @pytest.mark.parametrize(("name", "payload_hash"), sorted(SUPPORTED.items()))
-def test_supported_payload_fixtures_validate_and_hash_to_their_pinned_digest(name, payload_hash):
+def test_supported_payload_fixtures_validate_and_round_trip_to_their_pinned_digest(
+    name, payload_hash
+):
     document = _load(name)
-    PAYLOADS.validate_json(json.dumps(document))
+    payload = PAYLOADS.validate_json(json.dumps(document))
     assert payload_digest(canonical_object(document, ARTIFACT_V1)) == payload_hash
+    reserialized = PAYLOADS.dump_python(payload, mode="json")
+    assert payload_digest(canonical_object(reserialized, ARTIFACT_V1)) == payload_hash
 
 
 @pytest.mark.parametrize("name", UNSUPPORTED)
