@@ -183,6 +183,8 @@ host and command.
 - [Public intake set](docs/evidence/2026-11-30-intake-public-set.md): which of 21 public
   instrument files fermPlot reads, which it refuses and with which code, and which have no
   layout yet.
+- [Backend test coverage](docs/evidence/2026-12-01-backend-coverage.md): statement and
+  branch coverage of the backend package by its unit and integration tests, in one run.
 - [Mutation scores on the run slice](docs/evidence/2026-10-24-mutation-scores-run-slice.md):
   the share of deliberate small changes to the run endpoints and the frontend run code
   that their tests catch.
