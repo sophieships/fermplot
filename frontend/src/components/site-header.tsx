@@ -1,6 +1,7 @@
 'use client';
 
 import { IconSearch } from '@tabler/icons-react';
+import { Link, useLocation } from '@tanstack/react-router';
 import { Fragment } from 'react';
 import { useBreadcrumbTitleOverride } from '@/components/breadcrumb-title-provider';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
@@ -18,11 +19,10 @@ import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { buildBreadcrumbs } from '@/lib/breadcrumbs';
 import { formatShortcutKey } from '@/lib/keyboard-shortcuts';
-import { Link, usePathname } from '@/lib/navigation';
 
 /** The app's single breadcrumb trail. */
 function HeaderBreadcrumbs(): React.ReactElement {
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const resolvedIdLabel = useBreadcrumbTitleOverride();
   const crumbs = buildBreadcrumbs(pathname, resolvedIdLabel);
 
@@ -38,7 +38,9 @@ function HeaderBreadcrumbs(): React.ReactElement {
                   <BreadcrumbPage className="truncate font-medium">{crumb.label}</BreadcrumbPage>
                 ) : crumb.href ? (
                   <BreadcrumbLink asChild className="whitespace-nowrap">
-                    <Link href={crumb.href}>{crumb.label}</Link>
+                    <Link to={crumb.href} activeOptions={{ exact: true }}>
+                      {crumb.label}
+                    </Link>
                   </BreadcrumbLink>
                 ) : (
                   <span className="whitespace-nowrap">{crumb.label}</span>

@@ -27,7 +27,6 @@ vi.mock(
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock(
   '@/lib/api/endpoints/runs',
   () =>
@@ -88,7 +87,7 @@ beforeEach(() => {
 
 async function previewTitledRun(user: ReturnType<typeof userEvent.setup>) {
   const onSaved = vi.fn();
-  renderWithProviders(
+  await renderWithProviders(
     <ArtifactEditor initial={emptyDraft('timeseries:v1')} onSaved={onSaved} onCancel={vi.fn()} />
   );
   await user.type(screen.getByLabelText('Title'), 'Titer');

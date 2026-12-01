@@ -69,9 +69,9 @@ function receipt(operation: string) {
   };
 }
 
-function renderPanel() {
+async function renderPanel() {
   const onRunDataChanged = vi.fn();
-  render(<DataSourcesPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+  await render(<DataSourcesPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
   return onRunDataChanged;
 }
 
@@ -89,7 +89,7 @@ describe('DataSourcesPanel', () => {
       ) as never
     );
 
-    renderPanel();
+    await renderPanel();
 
     expect(await screen.findByText('stamped.csv')).toBeInTheDocument();
     const controls = screen.getAllByRole('checkbox', { name: CLAIM });
@@ -104,7 +104,7 @@ describe('DataSourcesPanel', () => {
       listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
     );
 
-    renderPanel();
+    await renderPanel();
 
     expect(await screen.findByRole('checkbox', { name: CLAIM })).toBeChecked();
     expect(screen.getByText(/declared by dana tech, 2 nov 2026/i)).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe('DataSourcesPanel', () => {
       ) as never
     );
 
-    renderPanel();
+    await renderPanel();
 
     const profile = await screen.findByRole('link', { name: 'Bioreactor export, revision 2' });
     expect(profile).toHaveAttribute('href', `/data-library/source-profiles/${profileId}`);
@@ -144,7 +144,7 @@ describe('DataSourcesPanel', () => {
     vi.mocked(dataSourcesAPI.declareClockAlignment).mockResolvedValue(
       receipt('data_source.clock_alignment.declare') as never
     );
-    const onRunDataChanged = renderPanel();
+    const onRunDataChanged = await renderPanel();
 
     await userEvent.click(await screen.findByRole('checkbox', { name: CLAIM }));
 
@@ -166,7 +166,7 @@ describe('DataSourcesPanel', () => {
     vi.mocked(dataSourcesAPI.withdrawClockAlignment).mockResolvedValue(
       receipt('data_source.clock_alignment.withdraw') as never
     );
-    const onRunDataChanged = renderPanel();
+    const onRunDataChanged = await renderPanel();
 
     await userEvent.click(await screen.findByRole('checkbox', { name: CLAIM }));
 
@@ -185,7 +185,7 @@ describe('DataSourcesPanel', () => {
       listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
     );
 
-    renderPanel();
+    await renderPanel();
 
     const control = await screen.findByRole('checkbox', { name: CLAIM });
     expect(control).toBeChecked();

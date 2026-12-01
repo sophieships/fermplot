@@ -1,7 +1,7 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Link } from '@/lib/navigation';
 
 export function ExperimentDetailSkeleton() {
   return (
@@ -21,7 +21,7 @@ export function ExperimentNotFound() {
     <div className="flex flex-col items-center justify-center py-16 text-center">
       <h2 className="mb-4 text-xl font-semibold">Experiment not found</h2>
       <Link
-        href="/experiments"
+        to="/experiments"
         className="text-primary underline underline-offset-4 hover:text-primary/80"
       >
         Back to experiments

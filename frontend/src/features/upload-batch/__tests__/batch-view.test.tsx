@@ -1,8 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionStore } from '@/__tests__/session-storage';
 import type { runsAPI } from '@/lib/api/endpoints/runs';
@@ -74,7 +74,6 @@ vi.mock('@/features/runs/lib/export', async (original) => ({
   ...(await original<typeof import('@/features/runs/lib/export')>()),
   downloadBlob: download,
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
 }));
@@ -89,7 +88,9 @@ const CLOCK: LayoutFields = {
 function open(names: string[], { layout = ELAPSED, batchId = null as string | null } = {}) {
   profiles.revision.mockResolvedValue(approvedRevision(layout));
   files.list.mockResolvedValue(staged(names, ['done.csv']));
-  render(
+  const batch = batchId ? `&batch=${batchId}` : '';
+  return renderAt(
+    `/data-library/source-profiles/${PROFILE}/batch?revision=${REVISION}${batch}`,
     <QueryClientProvider client={createTestQueryClient()}>
       <BatchView profileId={PROFILE} revisionId={REVISION} batchId={batchId} />
     </QueryClientProvider>
@@ -151,7 +152,7 @@ beforeEach(() => {
 
 describe('BatchView planning', () => {
   it('fills each row from the template and leaves names it cannot settle empty', async () => {
-    open(['F1_a.csv', 'F2_b.csv', 'F3_c.csv', 'notes.csv', 'done.csv']);
+    await open(['F1_a.csv', 'F2_b.csv', 'F3_c.csv', 'notes.csv', 'done.csv']);
     await fillTemplate('{run}_{skip}.csv');
 
     await waitFor(() => expect(destination('F1_a.csv')).toHaveValue('run'));
@@ -171,7 +172,7 @@ describe('BatchView planning', () => {
   });
 
   it('fills the rows a CSV names, as the template would, and leaves the rest', async () => {
-    open(['F1_a.csv', 'F2_b.csv', 'other.csv']);
+    await open(['F1_a.csv', 'F2_b.csv', 'other.csv']);
     const csv = new File(['file name,run\nF1_a.csv,F1\nF2_b.csv,Fresh run\n'], 'map.csv', {
       type: 'text/csv',
     });
@@ -184,21 +185,21 @@ describe('BatchView planning', () => {
   });
 
   it('says why a CSV cannot fill', async () => {
-    open(['F1_a.csv']);
+    await open(['F1_a.csv']);
     const csv = new File(['file name,run\nF1_a.csv,\n'], 'map.csv', { type: 'text/csv' });
     fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [csv] } });
     expect(await screen.findByText('Row 2 of the CSV needs a file name and a run.')).toBeVisible();
   });
 
   it('says why a template cannot fill', async () => {
-    open(['F1_a.csv']);
+    await open(['F1_a.csv']);
     await fillTemplate('{vessel}.csv');
     expect(await screen.findByText('{vessel} is not a placeholder.')).toBeVisible();
     expect(runs.list).not.toHaveBeenCalled();
   });
 
   it('holds ingest while two files name the same new run', async () => {
-    open(['a.csv', 'b.csv']);
+    await open(['a.csv', 'b.csv']);
     fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of a.csv' }), {
       target: { value: 'new' },
     });
@@ -222,7 +223,7 @@ describe('BatchView planning', () => {
         },
       })
     );
-    open(['F1_a.csv', 'F2_b.csv']);
+    await open(['F1_a.csv', 'F2_b.csv']);
     await fillTemplate('{run}_{skip}.csv');
     await waitFor(() => expect(ingestButton()).toBeEnabled());
     fireEvent.click(ingestButton());
@@ -240,7 +241,7 @@ describe('BatchView planning', () => {
 
   it('asks for a zone only when the layout has clock times, with an override per file', async () => {
     files.planBatch.mockResolvedValue(RECEIPT);
-    open(['F1_a.csv', 'F2_b.csv'], { layout: CLOCK });
+    await open(['F1_a.csv', 'F2_b.csv'], { layout: CLOCK });
     expect(await screen.findByRole('combobox', { name: 'Timezone' })).toHaveValue('Europe/Berlin');
     await fillTemplate('{run}_{skip}.csv');
     await waitFor(() => expect(ingestButton()).toBeEnabled());
@@ -258,7 +259,7 @@ describe('BatchView planning', () => {
 
   it('offers the units of the batch study first and sends the tag of that study', async () => {
     files.planBatch.mockResolvedValue(RECEIPT);
-    open(['a.csv']);
+    await open(['a.csv']);
     const studies = await screen.findByRole('combobox', { name: 'Study' });
     await within(studies).findByRole('option', { name: 'Feed screen' });
     fireEvent.change(studies, { target: { value: STUDY } });
@@ -286,7 +287,7 @@ describe('BatchView planning', () => {
 
   it('asks no timezone for elapsed times and sends none', async () => {
     files.planBatch.mockResolvedValue(RECEIPT);
-    open(['F2_b.csv']);
+    await open(['F2_b.csv']);
     await fillTemplate('{run}_{skip}.csv');
     await waitFor(() => expect(ingestButton()).toBeEnabled());
     expect(screen.queryByRole('combobox', { name: 'Timezone' })).toBeNull();
@@ -308,7 +309,7 @@ describe('BatchView ingest', () => {
       .mockResolvedValueOnce(batchRead({ pending: 1, ingesting: 1 }))
       .mockResolvedValueOnce(batchRead({ ingested: 2 }));
     files.readBatch.mockResolvedValue(batchRead({ ingested: 2 }));
-    open(['F1_a.csv', 'F2_b.csv'], { layout: CLOCK });
+    const { router } = await open(['F1_a.csv', 'F2_b.csv'], { layout: CLOCK });
     await fillTemplate('{run}_{skip}.csv');
     await waitFor(() => expect(ingestButton()).toBeEnabled());
     fireEvent.click(ingestButton());
@@ -333,9 +334,12 @@ describe('BatchView ingest', () => {
       ],
     });
     expect(files.ingestBatch).toHaveBeenCalledWith(BATCH, expect.anything());
-    expect(navigation.replace).toHaveBeenCalledWith(
-      `/data-library/source-profiles/${PROFILE}/batch?revision=${REVISION}&batch=${BATCH}`
+    await waitFor(() =>
+      expect(router.state.location.href).toBe(
+        `/data-library/source-profiles/${PROFILE}/batch?revision=${REVISION}&batch=${BATCH}`
+      )
     );
+    expect(router.history.length).toBe(1);
     const counts = await screen.findByRole('status');
     await waitFor(() =>
       expect(within(counts).getByText('Ingested').nextSibling).toHaveTextContent('2')
@@ -366,7 +370,7 @@ describe('BatchView ingest', () => {
     });
     files.ingestBatch.mockResolvedValue(read);
     files.readBatch.mockResolvedValue(read);
-    open([], { batchId: BATCH });
+    await open([], { batchId: BATCH });
 
     const reasons = await screen.findByRole('list', { name: 'Reasons' });
     const lines = within(reasons).getAllByRole('button');

@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { openRun, renderPage } from '@/__tests__/run-detail-page';
+import { renderPage } from '@/__tests__/run-detail-page';
 import { chooseOption } from '@/__tests__/select-option';
 import type { RunDetail, RunReceipt, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
@@ -19,8 +19,6 @@ const state = vi.hoisted(() => ({
   listAnalysisRuns: vi.fn(),
   role: 'scientist' as string | undefined,
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -139,7 +137,6 @@ function organismField(): HTMLElement {
 
 beforeEach(() => {
   state.role = 'scientist';
-  openRun(runId);
   state.update.mockReset();
   state.listOrganisms.mockReset();
   state.listOrganisms.mockResolvedValue(page(ACTIVE));
@@ -154,7 +151,7 @@ describe('set organism from run detail', () => {
       state.get.mockResolvedValue(run({ organism: ECOLI, strain: 'K-12', data_revision: '1' }));
       return receipt();
     });
-    renderPage();
+    await renderPage(`/runs/${runId}`);
     const user = await openOrganismDialog();
 
     await chooseOption(organismField(), 'Escherichia coli', user);
@@ -175,7 +172,7 @@ describe('set organism from run detail', () => {
   it('sends both fields as null for None and disables the strain', async () => {
     state.get.mockResolvedValue(run({ organism: ECOLI, strain: 'K-12' }));
     state.update.mockResolvedValue(receipt());
-    renderPage();
+    await renderPage(`/runs/${runId}`);
     const user = await openOrganismDialog();
 
     expect(screen.getByLabelText('Strain')).toHaveValue('K-12');
@@ -195,7 +192,7 @@ describe('set organism from run detail', () => {
   it('sends an emptied strain as null', async () => {
     state.get.mockResolvedValue(run({ organism: ECOLI, strain: 'K-12' }));
     state.update.mockResolvedValue(receipt());
-    renderPage();
+    await renderPage(`/runs/${runId}`);
     const user = await openOrganismDialog();
 
     await user.clear(screen.getByLabelText('Strain'));
@@ -213,7 +210,7 @@ describe('set organism from run detail', () => {
   it('offers the run’s inactive organism as its current value', async () => {
     state.get.mockResolvedValue(run({ organism: HUMAN, strain: 'HEK293' }));
     state.update.mockResolvedValue(receipt());
-    renderPage();
+    await renderPage(`/runs/${runId}`);
     const user = await openOrganismDialog();
 
     expect(organismField()).toHaveTextContent('Homo sapiens');
@@ -244,7 +241,7 @@ describe('set organism from run detail', () => {
     state.listOrganisms
       .mockResolvedValueOnce(page(ACTIVE, ACTIVE.length + 1))
       .mockResolvedValueOnce(page([more], ACTIVE.length + 1, ACTIVE.length));
-    renderPage();
+    await renderPage(`/runs/${runId}`);
     const user = await openOrganismDialog();
 
     await user.click(organismField());
@@ -265,7 +262,7 @@ describe('set organism from run detail', () => {
         },
       })
     );
-    renderPage();
+    await renderPage(`/runs/${runId}`);
     const user = await openOrganismDialog();
 
     await chooseOption(organismField(), 'Escherichia coli', user);
@@ -281,7 +278,7 @@ describe('set organism from run detail', () => {
 
   it('explains a 403', async () => {
     state.update.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
-    renderPage();
+    await renderPage(`/runs/${runId}`);
     const user = await openOrganismDialog();
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -293,7 +290,7 @@ describe('set organism from run detail', () => {
 
   it('is disabled for a viewer, who is told why', async () => {
     state.role = 'viewer';
-    renderPage();
+    await renderPage(`/runs/${runId}`);
     const user = userEvent.setup();
     await user.click(await screen.findByTestId('run-actions-menu'));
 

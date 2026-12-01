@@ -136,14 +136,14 @@ it('offers no page edit when every factor on the page is retired', async () => {
     ...snapshot,
     data: { ...snapshot.data, factors: [{ ...factor, retired_at: experiment.created_at }] },
   });
-  renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
   await screen.findByRole('button', { name: 'Add factor' });
   expect(screen.queryByRole('button', { name: 'Edit page' })).toBeNull();
 });
 it('recovers a lost-response batch with the same body, key and original revision', async () => {
   vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(new NetworkError('Lost response'));
   const user = userEvent.setup();
-  renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
   await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'Feed');
@@ -161,7 +161,7 @@ it('retains a conflicted draft and requires explicit revision review before anot
     new APIError(412, 'Precondition failed')
   );
   const user = userEvent.setup();
-  renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
   await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'My draft');
@@ -189,7 +189,7 @@ it('retains a conflicted draft and requires explicit revision review before anot
 it('advances the suggested order for repeated paste and preserves an explicitly edited order', async () => {
   const onApply = vi.fn();
   const user = userEvent.setup();
-  const view = renderWithProviders(
+  const view = await renderWithProviders(
     <DesignUnitPaste firstPosition={1} disabled={false} onApply={onApply} />
   );
   await user.click(screen.getByText('Paste planned units'));
@@ -250,7 +250,9 @@ it('validates pasted conditions using the selected planned unit identity', async
   });
   const prepare = vi.spyOn(designDrafts, 'prepareConditions');
   const user = userEvent.setup();
-  renderWithProviders(<DesignConditionsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(
+    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+  );
   await user.selectOptions(await screen.findByLabelText('Planned unit'), unitId);
   await user.click(await screen.findByRole('button', { name: 'Edit planned conditions' }));
   await user.click(screen.getByText('Paste planned conditions for this unit'));

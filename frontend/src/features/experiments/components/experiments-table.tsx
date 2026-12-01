@@ -1,10 +1,10 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 
@@ -87,7 +87,8 @@ export function ExperimentsTable({
                 <tr key={experiment.id} className="group/row h-[46px]">
                   <td className={cn(CELL_CLASS, 'group-hover/row:bg-accent/55')}>
                     <Link
-                      href={`/experiments/${experiment.id}`}
+                      to="/experiments/$id"
+                      params={{ id: experiment.id }}
                       className="block truncate leading-tight font-medium outline-none hover:underline focus-visible:underline"
                     >
                       {experimentDisplayName(experiment)}

@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { downloadBlob } from '@/features/runs/lib/export';
@@ -33,7 +32,6 @@ import { transitionAvailable } from '../lib/lifecycle';
 import { type MoveDraft, prepareMoves } from '../lib/move-drafts';
 
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace', unavailable: false }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: auth.scopeKey,
@@ -235,7 +233,7 @@ async function chooseLifecycle(label: string) {
   return user;
 }
 it('completes on a conclusion alone while the server raises no incomplete evidence', async () => {
-  renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
   const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
   expect(screen.queryByRole('checkbox')).toBeNull();
@@ -255,7 +253,7 @@ it('offers completion without runs and shows the server refusal', async () => {
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
     new APIError(409, 'Conflict', { detail: { code: 'completion_requires_home_execution' } })
   );
-  renderWithProviders(<ExperimentLifecycle experiment={{ ...experiment, run_count: 0 }} />);
+  await renderWithProviders(<ExperimentLifecycle experiment={{ ...experiment, run_count: 0 }} />);
   const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Nothing ran');
   await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
@@ -271,7 +269,7 @@ it('classifies a legacy archive with the status it restores to', async () => {
     editable: false,
   };
   vi.mocked(experimentsAPI.get).mockResolvedValue(legacy);
-  renderWithProviders(<ExperimentLifecycle experiment={legacy} />);
+  await renderWithProviders(<ExperimentLifecycle experiment={legacy} />);
   const user = await chooseLifecycle('Classify experiment');
   await user.selectOptions(screen.getByLabelText('Historical state'), 'archived');
   expect(screen.queryByLabelText('Conclusion')).toBeNull();
@@ -296,7 +294,7 @@ it('names every refused reason and resubmits only after an explicit acknowledgem
       },
     })
   );
-  renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
   const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
   await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
@@ -332,7 +330,7 @@ it('replays an uncertain lifecycle command exactly and preserves the draft durin
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
     new NetworkError('Lost response')
   );
-  const view = renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  const view = await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
   const user = await chooseLifecycle('Archive experiment');
   await user.type(screen.getByLabelText('Reason'), 'Retain completed development work');
   await user.click(screen.getByRole('button', { name: 'Archive experiment' }));
@@ -361,7 +359,7 @@ it('requires deliberate revision review after a conflict and clears scope-privat
     name: 'Updated study',
     record_revision: '2',
   });
-  const view = renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  const view = await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
   const user = await chooseLifecycle('Archive experiment');
   await user.type(screen.getByLabelText('Reason'), 'My retained reason');
   await user.click(screen.getByRole('button', { name: 'Archive experiment' }));
@@ -387,7 +385,7 @@ it('requires deliberate revision review after a conflict and clears scope-privat
   expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument();
 });
 it('adds separately labeled references with an explicit display order', async () => {
-  renderWithProviders(<ExperimentReferences experiment={experiment} active />);
+  await renderWithProviders(<ExperimentReferences experiment={experiment} active />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Add reference run' }));
   await user.click(await screen.findByRole('button', { name: 'Select Reference run' }));
@@ -412,7 +410,7 @@ it('says why Add reference run is unavailable at the reference limit', async () 
     data: { references: [], total: 12, limit: 20, offset: 0 },
     etag: `"experiment:${id}:1"`,
   });
-  renderWithProviders(<ExperimentReferences experiment={experiment} active />);
+  await renderWithProviders(<ExperimentReferences experiment={experiment} active />);
   await waitFor(() =>
     expect(screen.getByRole('region', { name: 'Reference runs' })).toHaveTextContent(
       'An experiment can have at most 12 active references. Remove one to add another.'
@@ -421,7 +419,7 @@ it('says why Add reference run is unavailable at the reference limit', async () 
   expect(screen.getByRole('button', { name: 'Add reference run' })).toBeDisabled();
 });
 it('names what a follow-up copies and what stays with the source', async () => {
-  renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+  await renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
   const scope = screen.getByTestId('follow-up-scope');
@@ -433,7 +431,9 @@ it('names what a follow-up copies and what stays with the source', async () => {
   );
 });
 it('duplicates planned units only after explicit legacy role classification and reference choice', async () => {
-  renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+  const { router } = await renderWithProviders(<ExperimentDuplicate experiment={experiment} />, {
+    url: `/experiments/${id}`,
+  });
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
   await user.type(screen.getByLabelText('Follow-up name'), 'Next feed study');
@@ -454,7 +454,8 @@ it('duplicates planned units only after explicit legacy role classification and 
     '1',
     expect.any(Object)
   );
-  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/experiments/${otherId}`));
+  await waitFor(() => expect(router.state.location.href).toBe(`/experiments/${otherId}`));
+  expect(router.history.length).toBe(2);
 });
 it('requires the complete parent map and explicit reference removal for atomic moves', () => {
   const destination = { ...experiment, id: otherId };
@@ -551,7 +552,7 @@ it('exports an explicit historical source and exposes bounded selection metadata
     completion: { id },
   };
   vi.mocked(experimentActionsAPI.export).mockResolvedValue(manifest);
-  renderWithProviders(<ExperimentDesignExport experimentId={id} snapshot={snapshot} />);
+  await renderWithProviders(<ExperimentDesignExport experimentId={id} snapshot={snapshot} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Export retained design' }));
   expect(screen.getByText(/Downloads up to 50 units/)).toBeInTheDocument();
@@ -571,8 +572,8 @@ it('exports an explicit historical source and exposes bounded selection metadata
     'More units remain outside this selection'
   );
 });
-it('shows completion names and exact pinned condition decimals from retained evidence', () => {
-  renderWithProviders(
+it('shows completion names and exact pinned condition decimals from retained evidence', async () => {
+  await renderWithProviders(
     <CompletionEvidence
       snapshot={snapshot}
       pinsLoading={false}

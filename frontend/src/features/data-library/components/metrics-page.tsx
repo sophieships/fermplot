@@ -1,6 +1,7 @@
 'use client';
 
 import { IconAlertCircle, IconPlus } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageContainer } from '@/components/page-container';
@@ -19,7 +20,6 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isNetworkError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { Link } from '@/lib/navigation';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
 import { useMetrics } from '../hooks/use-metrics';
@@ -39,7 +39,7 @@ function MetricsHeader(): React.ReactElement {
       title="Metrics"
       actions={
         <Button asChild variant="outline" size="sm">
-          <Link href="/data-library">Back to data library</Link>
+          <Link to="/data-library">Back to data library</Link>
         </Button>
       }
     />

@@ -1,5 +1,5 @@
+import { useLocation } from '@tanstack/react-router';
 import { useLayoutEffect } from 'react';
-import { usePathname, useSearchParams } from '@/lib/navigation';
 
 export interface ObservedRoute {
   pathname: string;
@@ -13,9 +13,8 @@ export function RouteObserver({
   onChange: (href: string) => void;
   routeRef: { current: ObservedRoute };
 }) {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const href = searchParams.size > 0 ? `${pathname}?${searchParams.toString()}` : pathname;
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const href = useLocation({ select: (location) => location.pathname + location.searchStr });
 
   useLayoutEffect(() => {
     routeRef.current = { pathname, href };

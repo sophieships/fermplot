@@ -1,5 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { NeedsAttention } from '../needs-attention';
 
@@ -57,20 +58,20 @@ beforeEach(() => {
 });
 
 describe('NeedsAttention', () => {
-  it('says what it checked when nothing failed and nothing is flagged', () => {
-    render(<NeedsAttention />);
+  it('says what it checked when nothing failed and nothing is flagged', async () => {
+    await renderAt('/', <NeedsAttention />);
 
     expect(screen.getByText('No failed ingestions or flagged runs')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Flagged runs/ })).toBeNull();
   });
 
-  it('lists failed ingestions without a flagged section when no run is flagged', () => {
+  it('lists failed ingestions without a flagged section when no run is flagged', async () => {
     mocks.attention.failedIngestions = [
       failedJob('a'),
       failedJob('b', { filename: '', run_name: 'Fed-batch B' }),
     ];
     mocks.attention.failedTotal = 7;
-    render(<NeedsAttention />);
+    await renderAt('/', <NeedsAttention />);
 
     const section = screen.getByRole('heading', { name: /Failed ingestions/ }).closest('section');
     if (!section) throw new Error('no failed-ingestion section');
@@ -87,13 +88,13 @@ describe('NeedsAttention', () => {
     expect(screen.queryByText('No failed ingestions or flagged runs')).toBeNull();
   });
 
-  it('lists flagged runs with their suspect and bad point counts', () => {
+  it('lists flagged runs with their suspect and bad point counts', async () => {
     mocks.attention.flaggedRuns = [
       { id: 'r1', name: 'Fed-batch A', quality: { good: 900, suspect: 12, bad: 1 } },
       { id: 'r2', name: 'Fed-batch B', quality: { good: 10, suspect: 1, bad: 3 } },
     ];
     mocks.attention.flaggedTotal = 2;
-    render(<NeedsAttention />);
+    await renderAt('/', <NeedsAttention />);
 
     const links = screen.getAllByRole('link');
     expect(links.map((link) => [link.getAttribute('href'), link.textContent])).toEqual([
@@ -102,14 +103,14 @@ describe('NeedsAttention', () => {
     ]);
   });
 
-  it('links the flagged runs beyond the listed five to the library filtered to flagged runs', () => {
+  it('links the flagged runs beyond the listed five to the library filtered to flagged runs', async () => {
     mocks.attention.flaggedRuns = ['r1', 'r2', 'r3', 'r4', 'r5'].map((id) => ({
       id,
       name: `Run ${id}`,
       quality: { good: 10, suspect: 1, bad: 0 },
     }));
     mocks.attention.flaggedTotal = 22;
-    render(<NeedsAttention />);
+    await renderAt('/', <NeedsAttention />);
 
     const section = screen.getByRole('heading', { name: /Flagged runs/ }).closest('section');
     if (!section) throw new Error('no flagged-run section');

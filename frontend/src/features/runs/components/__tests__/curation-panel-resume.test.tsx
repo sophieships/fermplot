@@ -42,7 +42,7 @@ const SOURCE_B = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.useRealTimers());
 
-function mountWithOpenReversal() {
+async function mountWithOpenReversal() {
   vi.mocked(curationAPI.listRunActions).mockResolvedValue({
     run_id: RUN_ID,
     total: 1,
@@ -66,14 +66,14 @@ function mountWithOpenReversal() {
     jobs: [{ id: JOB_ID, data_source_id: 'ds-1', status: 'running', created_at: '' }],
   });
   const onRunDataChanged = vi.fn();
-  renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
+  await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
   return onRunDataChanged;
 }
 
 it('resumes the reversal the server holds open after a remount', async () => {
   let finish: (job: unknown) => void = () => {};
   vi.mocked(ingestionsAPI.get).mockReturnValue(new Promise((done) => (finish = done)) as never);
-  const onRunDataChanged = mountWithOpenReversal();
+  const onRunDataChanged = await mountWithOpenReversal();
 
   expect(await screen.findByRole('status')).toHaveTextContent('Reversal in progress.');
   const reverse = screen.getByRole('button', { name: 'Reverse Remap metric' });
@@ -131,7 +131,7 @@ it('marks an applied action that a reprocess orphaned on one of its sources and 
   } as never);
   vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
   vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
-  renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
+  await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
 
   const replayedRow = (await screen.findByRole('cell', { name: 'Mark suspect' })).closest('tr')!;
   const orphanedRow = screen.getByRole('cell', { name: 'Edit value' }).closest('tr')!;
@@ -146,7 +146,7 @@ it('marks an applied action that a reprocess orphaned on one of its sources and 
 it('stops reading reversal status after ten failed reads, keeps reversing locked, and retries on request', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.mocked(ingestionsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable'));
-  mountWithOpenReversal();
+  await mountWithOpenReversal();
   const reverse = await screen.findByRole('button', { name: 'Reverse Remap metric' });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(600_000);

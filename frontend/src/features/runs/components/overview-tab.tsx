@@ -1,6 +1,7 @@
 'use client';
 
 import { IconChevronRight } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import type * as React from 'react';
 import { useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
@@ -21,7 +22,6 @@ import { countLabel } from '@/lib/count-label';
 import { formatFieldValue } from '@/lib/format-field';
 import { NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { cn } from '@/lib/utils';
 
@@ -58,7 +58,12 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
       <dd className="mt-0.5 flex min-w-0 max-w-full flex-wrap items-center gap-2 break-words text-sm font-medium">
         {summary}
         <Button asChild variant="link" size="sm" className="h-auto p-0">
-          <Link href={`/runs/${runId}?tab=analysis`} data-testid="open-analysis-tab">
+          <Link
+            to="/runs/$id"
+            params={{ id: runId }}
+            search={{ tab: 'analysis' }}
+            data-testid="open-analysis-tab"
+          >
             Open analysis
           </Link>
         </Button>

@@ -1,10 +1,10 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
 import { principalFixture } from '@/__tests__/fixtures/principal';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import { LoginForm } from '../components/login-form';
@@ -20,8 +20,6 @@ vi.mock(
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const principal = principalFixture();
 
@@ -42,9 +40,9 @@ describe('LoginForm', () => {
     cleanup();
   });
 
-  it('submits the credentials, seeds the provider and goes to /runs', async () => {
+  it('submits the credentials, seeds the provider and goes to /runs in place of sign-in', async () => {
     vi.mocked(authAPI.login).mockResolvedValue(principal);
-    render(<LoginForm />);
+    const { router } = await renderAt('/login', <LoginForm />);
 
     await fillAndSubmit();
 
@@ -53,12 +51,13 @@ describe('LoginForm', () => {
       password: 'correct horse',
     });
     expect(signIn).toHaveBeenCalledWith(principal);
-    expect(navigation.replace).toHaveBeenCalledWith('/runs');
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    expect(router.history.length).toBe(1);
   });
 
   it('offers the demo only when the server says it is available', async () => {
     vi.mocked(authAPI.demoAvailability).mockResolvedValue({ available: true });
-    render(<LoginForm />);
+    await renderAt('/login', <LoginForm />);
 
     expect(await screen.findByRole('link', { name: 'Try the demo' })).toHaveAttribute(
       'href',
@@ -71,7 +70,7 @@ describe('LoginForm', () => {
     ['unreachable', () => Promise.reject(new APIError(503, 'Service Unavailable'))],
   ])('hides the demo when the server reports it %s', async (_case, answer) => {
     vi.mocked(authAPI.demoAvailability).mockImplementation(answer);
-    render(<LoginForm />);
+    await renderAt('/login', <LoginForm />);
 
     await waitFor(() => expect(authAPI.demoAvailability).toHaveBeenCalled());
     await Promise.resolve();
@@ -80,7 +79,7 @@ describe('LoginForm', () => {
 
   it('shows one generic message on 401 and keeps the field values', async () => {
     vi.mocked(authAPI.login).mockRejectedValue(new APIError(401, 'Unauthorized'));
-    render(<LoginForm />);
+    const { router } = await renderAt('/login', <LoginForm />);
 
     await fillAndSubmit('ada@example.com', 'wrong');
 
@@ -88,12 +87,12 @@ describe('LoginForm', () => {
     expect(screen.getByLabelText('Email')).toHaveValue('ada@example.com');
     expect(screen.getByLabelText('Password')).toHaveValue('wrong');
     expect(signIn).not.toHaveBeenCalled();
-    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/login');
   });
 
   it('shows a distinct message on 429', async () => {
     vi.mocked(authAPI.login).mockRejectedValue(new APIError(429, 'Too Many Requests'));
-    render(<LoginForm />);
+    await renderAt('/login', <LoginForm />);
 
     await fillAndSubmit();
 
@@ -104,7 +103,7 @@ describe('LoginForm', () => {
     vi.mocked(authAPI.login).mockImplementation(() => {
       throw new ValidationError('Request validation failed', null);
     });
-    render(<LoginForm />);
+    await renderAt('/login', <LoginForm />);
 
     await fillAndSubmit('not-an-email', 'whatever');
 
@@ -115,26 +114,24 @@ describe('LoginForm', () => {
     ['same-origin', 'next=%2Fruns%2Fabc%3Ftab%3Ddata', '/runs/abc?tab=data'],
     ['external', 'next=https%3A%2F%2Fevil.example', '/runs'],
   ])('resolves the %s ?next= after sign-in', async (_case, search, destination) => {
-    navigation.search = search;
     vi.mocked(authAPI.login).mockResolvedValue(principal);
-    render(<LoginForm />);
+    const { router } = await renderAt(`/login?${search}`, <LoginForm />);
 
     await fillAndSubmit();
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith(destination));
+    await waitFor(() => expect(router.state.location.href).toBe(destination));
   });
 
   it('sends an already-signed-in visitor on to next', async () => {
-    navigation.search = 'next=%2Fanalytics';
     mockCurrentUser({ isAuthenticated: true });
-    render(<LoginForm />);
+    const { router } = await renderAt('/login?next=%2Fanalytics', <LoginForm />);
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/analytics'));
+    await waitFor(() => expect(router.state.location.href).toBe('/analytics'));
     expect(authAPI.login).not.toHaveBeenCalled();
   });
 
-  it('binds labels to inputs and links to the access request form', () => {
-    render(<LoginForm />);
+  it('binds labels to inputs and links to the access request form', async () => {
+    await renderAt('/login', <LoginForm />);
 
     expect(screen.getByLabelText('Email')).toHaveAttribute('type', 'email');
     expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password');

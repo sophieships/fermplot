@@ -1,15 +1,14 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { openRun, renderPage } from '@/__tests__/run-detail-page';
-import RunDetailView from '@/features/runs/run-detail-view';
+import { renderPage } from '@/__tests__/run-detail-page';
 import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
 
 const runId = 'run-a';
+const runUrl = `/runs/${runId}`;
 
 const state = vi.hoisted(() => ({
   get: vi.fn<typeof runsAPI.get>(),
@@ -17,12 +16,6 @@ const state = vi.hoisted(() => ({
   listAnalysisRuns: vi.fn(),
   growthSuggestion: vi.fn<typeof runsAPI.growthSuggestion>(),
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
-
-beforeEach(() => {
-  openRun(runId);
-});
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -84,8 +77,7 @@ function run(hasData = true): RunDetail {
 }
 
 function renderOverview() {
-  navigation.search = 'tab=overview';
-  renderPage();
+  return renderPage(`${runUrl}?tab=overview`);
 }
 
 function analysisRun() {
@@ -118,8 +110,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('opens the tab named in the URL', async () => {
-    navigation.search = 'tab=analysis';
-    renderPage();
+    await renderPage(`${runUrl}?tab=analysis`);
 
     expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
     await waitFor(() =>
@@ -132,7 +123,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('opens a run with data on its charts', async () => {
-    renderPage();
+    await renderPage(runUrl);
 
     expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
@@ -141,88 +132,73 @@ describe('run detail tab addressing', () => {
 
   it('opens a run without data on the overview', async () => {
     state.get.mockResolvedValue(run(false));
-    renderPage();
+    await renderPage(runUrl);
 
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('opens the overview when the URL names it on a run with data', async () => {
-    navigation.search = 'tab=overview';
-    renderPage();
+    await renderOverview();
 
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
     expect(screen.queryByTestId('data-tab-skeleton')).not.toBeInTheDocument();
   });
 
   it('falls back to the landing tab for a tab name it does not know', async () => {
-    navigation.search = 'tab=not-a-tab';
-    renderPage();
+    await renderPage(`${runUrl}?tab=not-a-tab`);
 
     expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
     expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
   });
 
-  it('names the overview in the URL when it is chosen on a run that opens on Data', async () => {
-    renderPage();
+  it.each([
+    [
+      'names the overview in the URL when it is chosen on a run that opens on Data',
+      runUrl,
+      'Overview',
+      `${runUrl}?tab=overview`,
+    ],
+    ['writes the selected tab into the URL', runUrl, 'Analysis', `${runUrl}?tab=analysis`],
+    [
+      'drops the tab parameter when the landing tab is selected',
+      `${runUrl}?tab=analysis`,
+      'Data',
+      runUrl,
+    ],
+    [
+      'keeps query parameters it does not own',
+      `${runUrl}?foo=bar`,
+      'Analysis',
+      `${runUrl}?foo=bar&tab=analysis`,
+    ],
+  ])('%s', async (_case, url, tab, written) => {
+    const { router } = await renderPage(url);
     await screen.findByTestId('run-detail-title');
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    await userEvent.click(screen.getByRole('tab', { name: tab }));
 
-    expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}?tab=overview`);
-  });
-
-  it('writes the selected tab into the URL', async () => {
-    renderPage();
-    await screen.findByTestId('run-detail-title');
-
-    await userEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
-
-    expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}?tab=analysis`);
-  });
-
-  it('drops the tab parameter when the landing tab is selected', async () => {
-    navigation.search = 'tab=analysis';
-    renderPage();
-    await screen.findByTestId('run-detail-title');
-
-    await userEvent.click(screen.getByRole('tab', { name: 'Data' }));
-
-    expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}`);
-  });
-
-  it('keeps query parameters it does not own', async () => {
-    navigation.search = 'foo=bar';
-    renderPage();
-    await screen.findByTestId('run-detail-title');
-
-    await userEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
-
-    expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}?foo=bar&tab=analysis`);
+    await waitFor(() => expect(router.state.location.href).toBe(written));
+    expect(router.history.length).toBe(1);
   });
 
   it('switches the rendered panel when the URL changes', async () => {
     state.get.mockResolvedValue(run(false));
-    const view = renderPage();
+    const { router } = await renderPage(runUrl);
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
-    navigation.search = 'tab=analysis';
-    view.rerender(<RunDetailView />);
+    await act(() => router.navigate({ href: `${runUrl}?tab=analysis` }));
 
     expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
     expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
-    navigation.search = '';
-    view.rerender(<RunDetailView />);
+    await act(() => router.navigate({ href: runUrl }));
 
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
     expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
   });
 
   it('reads the events once for the tab count and the Events tab', async () => {
-    navigation.search = 'tab=events';
     state.getEvents.mockResolvedValue({
       run_id: runId,
       total: 1,
@@ -238,7 +214,7 @@ describe('run detail tab addressing', () => {
         },
       ],
     });
-    renderPage();
+    await renderPage(`${runUrl}?tab=events`);
 
     expect(await screen.findByRole('cell', { name: 'Feed started' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Events 1' })).toBeInTheDocument();
@@ -246,7 +222,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('summarizes the latest analysis on the overview and links to the tab', async () => {
-    renderOverview();
+    await renderOverview();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
     await waitFor(() => expect(summary).toHaveTextContent('growth_rate'));
@@ -272,14 +248,14 @@ describe('run detail tab addressing', () => {
       offset: 0,
       has_more: false,
     });
-    renderOverview();
+    await renderOverview();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
     await waitFor(() => expect(summary).toHaveTextContent('Study response: Minimum · completed'));
   });
 
   it('reads one analysis run for the overview line, not a page of them', async () => {
-    renderOverview();
+    await renderOverview();
 
     await screen.findByTestId('latest-analysis-summary');
     expect(state.listAnalysisRuns).toHaveBeenCalledWith({ run_id: runId, limit: 1, offset: 0 });
@@ -298,7 +274,7 @@ describe('run detail tab addressing', () => {
       offset: 0,
       has_more: false,
     });
-    renderOverview();
+    await renderOverview();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
     await waitFor(() => expect(summary).toHaveTextContent('1 warning'));
@@ -306,7 +282,7 @@ describe('run detail tab addressing', () => {
 
   it('does not report a failed history read as "no analysis"', async () => {
     state.listAnalysisRuns.mockRejectedValue(new APIError(500, 'Server Error'));
-    renderOverview();
+    await renderOverview();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
     await waitFor(() => expect(summary).toHaveTextContent('Could not load'));
@@ -321,7 +297,7 @@ describe('run detail tab addressing', () => {
       offset: 0,
       has_more: false,
     });
-    renderOverview();
+    await renderOverview();
 
     expect(await screen.findByText('No analysis yet')).toBeInTheDocument();
   });
@@ -350,7 +326,7 @@ describe('run detail header', () => {
         [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
     });
-    renderOverview();
+    await renderOverview();
 
     const page = await screen.findByTestId('run-detail-page');
     expect(page).not.toHaveClass('overflow-x-hidden');
@@ -382,11 +358,13 @@ describe('run detail header', () => {
 
   it('opens a comparison of this run from its Compare button', async () => {
     state.get.mockResolvedValue(run());
-    renderPage();
+    const { router } = await renderPage(runUrl);
 
     await userEvent.click(await screen.findByTestId('compare-run-button'));
 
-    expect(navigation.push).toHaveBeenCalledWith(`/analytics/compare?runs=${runId}`);
+    await waitFor(() =>
+      expect(router.state.location.href).toBe(`/analytics/compare?runs=${runId}`)
+    );
   });
 });
 
@@ -402,7 +380,6 @@ describe('run detail overview corpus details', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    navigation.search = 'tab=overview';
     state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
     state.listAnalysisRuns.mockResolvedValue({
       analysis_runs: [],
@@ -420,7 +397,7 @@ describe('run detail overview corpus details', () => {
 
   it('names each corpus field in the Details panel', async () => {
     state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
-    renderPage();
+    await renderOverview();
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toEqual(
@@ -445,7 +422,7 @@ describe('run detail overview corpus details', () => {
       strain: 'K-12',
       metadata: { ...CORPUS_METADATA, organism: 'E. coli' },
     });
-    renderPage();
+    await renderOverview();
     await screen.findByTestId('run-detail-title');
 
     const entries = detailEntries();
@@ -457,7 +434,7 @@ describe('run detail overview corpus details', () => {
 
   it('dashes the organism and strain of a run that names none', async () => {
     state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
-    renderPage();
+    await renderOverview();
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toEqual(expect.arrayContaining(['Organism: --', 'Strain: --']));
@@ -465,7 +442,7 @@ describe('run detail overview corpus details', () => {
 
   it('names the source file in the Details panel, and repeats nothing', async () => {
     state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
-    renderPage();
+    await renderOverview();
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toContain('Source file: batch-17.csv');
@@ -488,7 +465,7 @@ describe('run detail overview corpus details', () => {
         expected_demo_tags: ['pathology', 'investigate'],
       },
     });
-    renderPage();
+    await renderOverview();
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toEqual(
@@ -520,7 +497,7 @@ describe('run detail overview corpus details', () => {
       ...run(),
       metadata: { program: 'Upstream', scale_l: 2 },
     });
-    renderPage();
+    await renderOverview();
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toEqual(expect.arrayContaining(['Program: Upstream', 'Site: --']));
@@ -529,7 +506,7 @@ describe('run detail overview corpus details', () => {
 
   it('shows nothing at all for a run that carries no corpus fields', async () => {
     state.get.mockResolvedValue({ ...run(), metadata: { source_file: 'qa.csv' } });
-    renderPage();
+    await renderOverview();
     await screen.findByTestId('run-detail-title');
 
     expect(screen.queryByText('Program')).toBeNull();
@@ -542,7 +519,7 @@ describe('run detail overview corpus details', () => {
       ...run(),
       metadata: { program: 'Upstream', site: '  ', scale_l: { nested: true } },
     });
-    renderPage();
+    await renderOverview();
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toEqual(

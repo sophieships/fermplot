@@ -1,7 +1,7 @@
 import { IconArrowLeft, IconHome } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { WorkspaceAppShell } from '@/components/workspace-app-shell';
-import { Link } from '@/lib/navigation';
 
 // The router renders not-found from the root route, outside the dashboard layout, so the
 // shell is wrapped here.
@@ -23,7 +23,7 @@ function NotFoundContent() {
 
       <div className="flex gap-4">
         <Button asChild>
-          <Link href="/">
+          <Link to="/">
             <IconHome className="h-4 w-4" />
             Go home
           </Link>

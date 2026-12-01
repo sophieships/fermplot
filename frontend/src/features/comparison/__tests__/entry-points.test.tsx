@@ -1,22 +1,17 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type RenderOptions, render, screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyRunFacets, runListItemFixture as runSummary } from '@/__tests__/fixtures/run';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { ThemeProvider } from '@/components/theme-provider';
 import RunsView from '@/features/runs/runs-view';
 import { RunStatus } from '@/lib/run-status';
 
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
-
 preloadRunsTable();
-
-beforeEach(() => {
-  navigation.pathname = '/runs';
-});
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -37,11 +32,10 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 
-function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
+function renderWithProviders(ui: ReactElement) {
   const client = createTestQueryClient();
   function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -50,7 +44,7 @@ function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wr
       </QueryClientProvider>
     );
   }
-  return render(ui, { wrapper: Wrapper, ...options });
+  return renderAt('/runs', ui, { wrapper: Wrapper });
 }
 
 describe('SelectionToolbar — Compare entry point', () => {
@@ -59,8 +53,8 @@ describe('SelectionToolbar — Compare entry point', () => {
     vi.mocked(runsAPI.facets).mockResolvedValue({ facets: emptyRunFacets, total: 2 });
   });
 
-  it('disables Compare past the cohort cap', () => {
-    renderWithProviders(
+  it('disables Compare past the cohort cap', async () => {
+    await renderWithProviders(
       <SelectionToolbar
         selectedCount={13}
         onClearSelection={vi.fn()}
@@ -71,8 +65,8 @@ describe('SelectionToolbar — Compare entry point', () => {
     expect(screen.getByTestId('compare-runs-button')).toBeDisabled();
   });
 
-  it('renders nothing visible when selectedCount is 0', () => {
-    renderWithProviders(
+  it('renders nothing visible when selectedCount is 0', async () => {
+    await renderWithProviders(
       <SelectionToolbar
         selectedCount={0}
         onClearSelection={vi.fn()}
@@ -102,18 +96,14 @@ describe('RunsView — Compare navigation', () => {
 
   it('opens a comparison containing the runs selected from the loaded list', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<RunsView />);
+    const { router } = await renderWithProviders(<RunsView />);
 
     await user.click(await screen.findByRole('checkbox', { name: 'Select Run A' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Run B' }));
     await user.click(screen.getByTestId('compare-runs-button'));
 
-    expect(navigation.push).toHaveBeenCalledOnce();
-    const destination = new URL(
-      navigation.push.mock.lastCall?.[0] as string,
-      'https://fermplot.test'
-    );
-    expect(destination.pathname).toBe('/analytics/compare');
-    expect(destination.searchParams.get('runs')).toBe('run-1,run-2');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/analytics/compare'));
+    expect(router.history.length).toBe(2);
+    expect(new URLSearchParams(router.state.location.searchStr).get('runs')).toBe('run-1,run-2');
   });
 });

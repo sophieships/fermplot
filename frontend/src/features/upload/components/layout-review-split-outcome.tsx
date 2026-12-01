@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -9,7 +10,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import type { LayoutSplit } from '../hooks/use-layout-split';
 import { IngestionStatus } from './ingestion-status';
@@ -67,7 +67,8 @@ export function SplitOutcome({ outcome }: { outcome: LayoutSplit['outcome'] }) {
               <TableCell className="font-mono">{one.series}</TableCell>
               <TableCell>
                 <Link
-                  href={`/runs/${one.run.id}`}
+                  to="/runs/$id"
+                  params={{ id: one.run.id }}
                   className="text-primary underline underline-offset-4 [overflow-wrap:anywhere]"
                 >
                   {one.run.name}

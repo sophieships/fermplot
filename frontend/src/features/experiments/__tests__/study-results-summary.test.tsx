@@ -118,7 +118,7 @@ beforeEach(() => {
 
 async function openSummary() {
   const user = userEvent.setup();
-  renderWithProviders(<StudyResults experiment={experiment} active />);
+  await renderWithProviders(<StudyResults experiment={experiment} active />);
   await screen.findByRole('row', { name: /Run A/ });
   await user.click(screen.getByRole('tab', { name: 'Summary' }));
   await screen.findByRole('region', { name: /Eligible runs for Peak titer/ });
