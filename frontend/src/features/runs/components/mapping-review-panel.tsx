@@ -17,11 +17,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
+import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
-import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useMappingCommand } from '../hooks/use-mapping-command';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
@@ -33,6 +33,20 @@ interface MappingReviewPanelProps {
 
 const MAPPINGS_PAGE_SIZE = 100;
 
+const RESOLUTION_METHODS = {
+  exact: true,
+  fuzzy: true,
+  auto_created: true,
+  manual: true,
+  fallback: true,
+  unresolved: true,
+  profile: true,
+} satisfies Record<MetricMapping['resolution_method'], true>;
+
+function hasKnownResolutionMethod(mapping: MetricMapping): boolean {
+  return Object.hasOwn(RESOLUTION_METHODS, mapping.resolution_method);
+}
+
 function UnitCell({
   mapping,
   children,
@@ -40,12 +54,15 @@ function UnitCell({
   mapping: MetricMapping;
   children?: React.ReactNode;
 }): React.ReactElement {
-  const label = {
+  const labels: Record<string, string> = {
     resolved: 'Resolved',
     absent: 'No unit assigned',
     absent_default: 'Metric default',
     explicit_unresolved: 'Unknown unit',
-  }[mapping.unit_resolution];
+  };
+  const label = Object.hasOwn(labels, mapping.unit_resolution)
+    ? labels[mapping.unit_resolution]
+    : 'Unknown unit resolution';
   const unresolved = mapping.unit_resolution === 'explicit_unresolved';
   const unit = formatUnitSymbol(mapping.unit?.symbol);
 
@@ -135,6 +152,7 @@ function MappingState({
   disabled: boolean;
   onConfirm: () => void;
 }): React.ReactElement | null {
+  if (!hasKnownResolutionMethod(mapping)) return <Badge variant="secondary">Unknown</Badge>;
   // The rule was approved with its revision. Confirming would keep this binding after a later
   // revision changes the rule.
   if (mapping.resolution_method === 'profile' && !mapping.is_confirmed) {
@@ -331,7 +349,8 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                           </Button>
                         </div>
                       ) : (
-                        canReview && (
+                        canReview &&
+                        hasKnownResolutionMethod(mapping) && (
                           <UnitConfirm
                             key={mapping.current_metric?.id ?? ''}
                             mapping={mapping}
@@ -342,7 +361,11 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                       )}
                     </UnitCell>
                   </TableCell>
-                  <TableCell>{humanizeCode(mapping.resolution_method)}</TableCell>
+                  <TableCell>
+                    {hasKnownResolutionMethod(mapping)
+                      ? humanizeCode(mapping.resolution_method)
+                      : 'Unknown resolution method'}
+                  </TableCell>
                   <TableCell>{Math.round(mapping.confidence)}%</TableCell>
                   <TableCell>{mapping.source_data_context.raw_count ?? '—'}</TableCell>
                   <TableCell className="text-right">

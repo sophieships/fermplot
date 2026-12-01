@@ -1,4 +1,4 @@
-import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
+import type { MeasurementCategory } from '@/lib/api/endpoints/metrics';
 
 export interface PlottableMetric {
   code: string;
@@ -34,7 +34,11 @@ export function groupMetricsByCategory<Metric extends PlottableMetric>(
 ): MetricGroup<Metric>[] {
   return CATEGORY_ORDER.map((category) => ({
     label: category === null ? UNCATEGORISED_LABEL : METRIC_CATEGORY_LABEL[category],
-    metrics: metrics.filter((metric) => (metric.category ?? null) === category),
+    metrics: metrics.filter((metric) => {
+      const known =
+        metric.category !== null && Object.hasOwn(METRIC_CATEGORY_LABEL, metric.category);
+      return (known ? metric.category : null) === category;
+    }),
   })).filter((group) => group.metrics.length > 0);
 }
 

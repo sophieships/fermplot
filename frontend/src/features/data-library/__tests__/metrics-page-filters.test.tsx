@@ -5,17 +5,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
 import { toast } from '@/__tests__/toast-mock';
-import type { Metric } from '@/lib/validation/metrics.schema';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import type { Metric } from '@/lib/api/endpoints/metrics';
 import { MetricsPage } from '../components/metrics-page';
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), isAdmin: false }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), create: vi.fn(), isAdmin: false }));
 
 vi.mock(
   '@/lib/api/endpoints/metrics',
   () =>
-    ({ metricsAPI: { list: mocks.list, create: mocks.create } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
+    ({
+      metricsAPI: { list: mocks.list, get: mocks.get, create: mocks.create },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
 );
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -27,20 +28,11 @@ vi.mock('@/providers/auth-provider', () => ({
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function metric(code: string, displayName: string, isReviewed = true): Metric {
-  return {
+  return metricFixture(code, displayName, {
     id: '00000000-0000-4000-8000-000000000001',
-    code,
-    display_name: displayName,
-    is_active: true,
     is_reviewed: isReviewed,
     measurement_category: 'process_variable',
-    description: null,
-    is_timeseries: true,
-    alternative_names: [],
-    sub_metrics: [],
-    created_at: '2026-10-01T00:00:00Z',
-    updated_at: '2026-10-01T00:00:00Z',
-  };
+  });
 }
 
 function listing(metrics: Metric[]) {
@@ -63,8 +55,39 @@ function renderPage() {
 
 beforeEach(() => {
   mocks.list.mockReset();
+  mocks.get.mockReset();
   mocks.create.mockReset();
   mocks.isAdmin = false;
+});
+
+it('keeps a metric visible under Uncategorized for a new measurement category', async () => {
+  mocks.list.mockResolvedValue(
+    listing([
+      metricFixture('titer', 'Titer', {
+        measurement_category: 'concentration_sensor' as Metric['measurement_category'],
+      }),
+    ])
+  );
+  await renderPage();
+
+  expect(await screen.findByText('Titer')).toBeInTheDocument();
+  expect(screen.getByText('Uncategorized')).toBeInTheDocument();
+});
+
+it('shows neutral labels for unfamiliar classifications in metric detail', async () => {
+  mocks.list.mockResolvedValue(listing([metric('titer', 'Titer')]));
+  mocks.get.mockResolvedValue(
+    metricFixture('titer', 'Titer', {
+      measurement_category: 'sensor' as Metric['measurement_category'],
+      quantity_kind: 'concentration_rate' as Metric['quantity_kind'],
+    })
+  );
+  await renderPage();
+
+  await userEvent.click(await screen.findByRole('button', { name: /Titer/ }));
+
+  expect(await screen.findByText('Unknown category')).toBeInTheDocument();
+  expect(screen.getByText('Unknown quantity kind')).toBeInTheDocument();
 });
 
 it('keeps the Create metric dialog closed after a save succeeds during a list error', async () => {

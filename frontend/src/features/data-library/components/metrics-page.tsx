@@ -18,9 +18,9 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { Metric } from '@/lib/api/endpoints/metrics';
 import { isNetworkError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { Metric } from '@/lib/validation/metrics.schema';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
 import { useMetrics } from '../hooks/use-metrics';
 import { useMetricsAdmin } from '../hooks/use-metrics-admin';

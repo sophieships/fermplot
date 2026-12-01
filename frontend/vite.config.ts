@@ -31,6 +31,7 @@ export default defineConfig(({ isPreview }) => ({
   },
   preview: isPreview ? { headers: imageHeaders() } : undefined,
   build: {
+    manifest: true,
     rolldownOptions: {
       output: {
         // A chunk that builds a schema runs after Zod's chunk, not after the entry, so

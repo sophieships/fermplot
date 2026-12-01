@@ -26,7 +26,7 @@ type DesignUnitPageParams = DesignPageParams & {
 };
 
 /** A study page read with the ETag that proves which experiment revision it belongs to. */
-export async function readVersionedPage<T>(
+async function readVersionedPage<T>(
   id: string,
   resource: VersionedResource,
   schema: z.ZodSchema<T>,

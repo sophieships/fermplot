@@ -1,8 +1,10 @@
-import { type UnitListResponse, UnitListResponseSchema } from '@/lib/validation/units.schema';
-import { apiClient } from '../client';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+
+export type UnitSummary = components['schemas']['UnitResponse'];
 
 export const unitsAPI = {
   list: (config: RequestConfig = {}) =>
-    apiClient.get<UnitListResponse>('/units', { ...config, schema: UnitListResponseSchema }),
+    openapiRequest('get', '/api/units', {}, { ...config, schema: undefined }),
 };

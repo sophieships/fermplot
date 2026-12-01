@@ -15,10 +15,10 @@ import {
   type RunEligibilityExclusion,
   runsAPI,
 } from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { SampleRead } from '@/lib/validation/samples.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const RevisionMismatchDetailSchema = z.object({

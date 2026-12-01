@@ -3,11 +3,11 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { catalogueStatusAPI } from '@/lib/api/endpoints/catalogue-status';
-import { useCurrentUser } from '@/providers/auth-provider';
 import { StaleCatalogueBanner } from '../stale-catalogue-banner';
 
+const auth = vi.hoisted(() => ({ isSwitching: false }));
 vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: vi.fn(),
+  useCurrentUser: () => currentUser(),
 }));
 
 vi.mock('@/lib/api/endpoints/catalogue-status', () => ({
@@ -16,16 +16,15 @@ vi.mock('@/lib/api/endpoints/catalogue-status', () => ({
 
 const WORKSPACE_ID = '7b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3';
 
-function currentUser(overrides: Record<string, unknown> = {}) {
+function currentUser() {
   return {
     principal: { active_workspace: { id: WORKSPACE_ID } },
     isLoading: false,
-    isSwitching: false,
+    isSwitching: auth.isSwitching,
     isAuthenticated: true,
     isWorkspaceReady: true,
     scopeKey: 'principal:workspace-a',
     error: null,
-    ...overrides,
   };
 }
 
@@ -39,7 +38,7 @@ function renderBanner(client = createTestQueryClient()) {
 
 describe('StaleCatalogueBanner', () => {
   beforeEach(() => {
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser() as never);
+    auth.isSwitching = false;
   });
 
   afterEach(() => vi.clearAllMocks());
@@ -72,7 +71,7 @@ describe('StaleCatalogueBanner', () => {
   });
 
   it('asks nothing and shows nothing while the workspace is switching', () => {
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser({ isSwitching: true }) as never);
+    auth.isSwitching = true;
     renderBanner();
     expect(catalogueStatusAPI.get).not.toHaveBeenCalled();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();

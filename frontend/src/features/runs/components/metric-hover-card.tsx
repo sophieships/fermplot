@@ -8,11 +8,11 @@ import {
   type RunTimeAxisMode,
   zonedClockLabel,
 } from '@/components/charts/metric-panel-option';
+import type { Censoring } from '@/lib/api/endpoints/samples';
 import { formatAssayValue, formatElapsedHours } from '@/lib/format-measurement';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
-import type { Censoring } from '@/lib/validation/samples.schema';
 
 export interface MetricHoverRow {
   code: string;

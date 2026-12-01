@@ -2,7 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render as renderElement, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeSample } from '@/__tests__/fixtures/run';
+import { jsonResponse } from '@/__tests__/json-response';
+import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { APIError } from '@/lib/api/errors';
 import { AssayEntryForm } from '../assay-entry-form';
 
@@ -47,27 +50,27 @@ const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const GRAMS_PER_LITRE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 const unitsResponse = [
-  {
+  unitFixture({
     id: GRAMS_PER_LITRE_ID,
     symbol: 'g/L',
     name: 'Grams per litre',
     unit_type: 'concentration',
     base_unit_id: null,
-  },
-  {
+  }),
+  unitFixture({
     id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
     symbol: '%',
     name: 'Percent',
     unit_type: 'ratio',
     base_unit_id: null,
-  },
-  {
+  }),
+  unitFixture({
     id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
     symbol: '1',
     name: 'Dimensionless',
     unit_type: 'dimensionless',
     base_unit_id: null,
-  },
+  }),
 ];
 
 function render(element: ReactElement) {
@@ -78,39 +81,33 @@ function render(element: ReactElement) {
 const metricsResponse = {
   total: 3,
   metrics: [
-    {
+    metricFixture('glucose', 'Glucose', {
       id: 'm1',
-      code: 'glucose',
-      display_name: 'Glucose',
       measurement_category: 'offline_assay',
       default_unit_id: GRAMS_PER_LITRE_ID,
       is_timeseries: false,
       is_active: true,
       is_reviewed: true,
       updated_at: '2026-06-01T00:00:00Z',
-    },
-    {
+    }),
+    metricFixture('do_percent', 'Dissolved Oxygen', {
       id: 'm2',
-      code: 'do_percent',
-      display_name: 'Dissolved Oxygen',
       measurement_category: 'process_variable',
       default_unit_id: null,
       is_timeseries: true,
       is_active: true,
       is_reviewed: true,
       updated_at: '2026-06-01T00:00:00Z',
-    },
-    {
+    }),
+    metricFixture('legacy_assay', 'Legacy Assay', {
       id: 'm3',
-      code: 'legacy_assay',
-      display_name: 'Legacy Assay',
       measurement_category: 'offline_assay',
       default_unit_id: null,
       is_timeseries: false,
       is_active: false,
       is_reviewed: true,
       updated_at: '2026-06-01T00:00:00Z',
-    },
+    }),
   ],
 };
 
@@ -124,18 +121,12 @@ async function chooseAnalyte(name: string): Promise<void> {
 }
 
 function catalogueMetric(code: string, displayName: string, alternativeNames: string[] = []) {
-  return {
+  return metricFixture(code, displayName, {
     id: `metric-${code}`,
-    code,
-    display_name: displayName,
     alternative_names: alternativeNames,
     measurement_category: 'offline_assay',
-    default_unit_id: null,
     is_timeseries: false,
-    is_active: true,
-    is_reviewed: true,
-    updated_at: '2026-06-01T00:00:00Z',
-  };
+  });
 }
 
 // 200 metrics sort before Optical Density, so it is the 201st and on no first page.
@@ -158,7 +149,7 @@ function serveLargeCatalogue(): void {
     return {
       total: matches.length,
       metrics: matches.slice(offset, offset + (params?.limit ?? 50)),
-    } as never;
+    };
   });
 }
 
@@ -191,10 +182,12 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('AssayEntryForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(metricsAPI.list).mockResolvedValue(metricsResponse as never);
+    vi.mocked(metricsAPI.list).mockResolvedValue(metricsResponse);
     vi.mocked(unitsAPI.list).mockResolvedValue(unitsResponse);
     vi.mocked(samplesAPI.create).mockResolvedValue(
       commandReceipt('sample.create', 'sample', SAMPLE_ID, '8')
@@ -381,8 +374,44 @@ describe('AssayEntryForm', () => {
     expect(onCreated).toHaveBeenCalledWith('9');
   });
 
+  it('rejects an unexpected sample receipt kind and reuses the key on retry', async () => {
+    const { samplesAPI: actualSamples } = await vi.importActual<
+      typeof import('@/lib/api/endpoints/samples')
+    >('@/lib/api/endpoints/samples');
+    vi.mocked(samplesAPI.create)
+      .mockImplementationOnce(actualSamples.create)
+      .mockImplementationOnce(actualSamples.create);
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(jsonResponse(commandReceipt('sample.create', 'run', RUN_ID)))
+      .mockResolvedValueOnce(
+        jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID, '8'))
+      );
+    vi.stubGlobal('fetch', fetch);
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await fillRequiredFields();
+    await save();
+
+    expect(
+      await screen.findByText(
+        'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.'
+      )
+    ).toBeInTheDocument();
+    expect(assayResultsAPI.create).not.toHaveBeenCalled();
+
+    await save();
+
+    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
+    const keys = fetch.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get('Idempotency-Key')
+    );
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   it('reuses an existing sample with the same code instead of creating one', async () => {
-    const existing = {
+    const existing = makeSample({
       id: SAMPLE_ID,
       run_id: RUN_ID,
       sample_code: 'S-001',
@@ -390,10 +419,8 @@ describe('AssayEntryForm', () => {
       time_source: 'manual',
       created_at: '2026-06-01T00:00:00Z',
       updated_at: '2026-06-01T00:00:00Z',
-    };
-    render(
-      <AssayEntryForm runId={RUN_ID} existingSamples={[existing as never]} onCreated={vi.fn()} />
-    );
+    });
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[existing]} onCreated={vi.fn()} />);
 
     await fillRequiredFields();
     await save();
