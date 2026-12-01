@@ -8,6 +8,7 @@ on:
     paths:
       - backend/app/services/scientific_methods.py
       - backend/app/services/unit_conversion.py
+      - .github/workflows/mutation.yml
 
 permissions:
   contents: read
@@ -27,6 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/toolchain
+      # The docs group's eralchemy2 -> pygraphviz needs Graphviz headers to build;
+      # self-hosted runners have them preinstalled.
+      - name: Install Graphviz development headers for the docs dependency group
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y graphviz libgraphviz-dev
       - name: Measure and check the mutation score
         env:
           HOST_SLOT: ${{ runner.environment == 'self-hosted' && 'ci-slot fermplot --' || '' }}
