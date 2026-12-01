@@ -47,6 +47,7 @@ const sampleRead: SampleRead = {
   source_type: 'manual',
   run_event_id: null,
   phase_label: null,
+  volume_ml: null,
   metadata: null,
   created_at: '2026-06-01T00:00:00Z',
   updated_at: '2026-06-01T00:00:00Z',

@@ -40,6 +40,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
 
   const [sampleCode, setSampleCode] = useState('');
   const [sampleTime, setSampleTime] = useState('');
+  const [sampleVolume, setSampleVolume] = useState('');
   const [analyte, setAnalyte] = useState<MetricListItem | null>(null);
   // null follows the chosen analyte's canonical unit; a string is the scientist's own pick.
   const [chosenUnitSymbol, setChosenUnitSymbol] = useState<string | null>(null);
@@ -67,11 +68,16 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     setNote('');
   }
 
-  async function resolveSampleId(): Promise<string | null> {
+  function knownSampleId(code: string): string | undefined {
+    return (
+      existingSamples.find((sample) => sample.sample_code === code)?.id ??
+      createdSampleIds.current.get(code)
+    );
+  }
+
+  async function resolveSampleId(volumeMl: number | undefined): Promise<string | null> {
     const trimmedCode = sampleCode.trim();
-    const existing =
-      existingSamples.find((sample) => sample.sample_code === trimmedCode)?.id ??
-      createdSampleIds.current.get(trimmedCode);
+    const existing = knownSampleId(trimmedCode);
     if (existing) return existing;
 
     const receipt = await command.createSample({
@@ -79,6 +85,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
       sample_time_hours: Number(sampleTime),
       time_source: 'manual',
       source_type: 'manual',
+      ...(volumeMl !== undefined && { volume_ml: volumeMl }),
     });
     if (!receipt) return null;
     if (receipt.result.kind !== 'sample') {
@@ -99,6 +106,18 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     if (sampleTime.trim() === '' || !Number.isFinite(numericTime)) {
       setError('Sample time (hours) must be a number.');
       return;
+    }
+    let volumeMl: number | undefined;
+    if (sampleVolume.trim() !== '') {
+      volumeMl = Number(sampleVolume);
+      if (!Number.isFinite(volumeMl) || volumeMl <= 0) {
+        setError('Sample volume must be a positive number.');
+        return;
+      }
+      if (knownSampleId(sampleCode.trim())) {
+        setError('This sample already exists; its volume is recorded only when it is created.');
+        return;
+      }
     }
     if (!analyte) {
       setError('Select an analyte.');
@@ -135,7 +154,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
 
     setSubmitting(true);
     setError(null);
-    resolveSampleId()
+    resolveSampleId(volumeMl)
       .then((sampleId) => (sampleId ? command.createAssayResult(sampleId, payload) : null))
       .then((receipt) => {
         if (!receipt) return;
@@ -171,6 +190,16 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
               value={sampleTime}
               onChange={(event) => setSampleTime(event.target.value)}
               placeholder="e.g. 24"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="assay-sample-volume">Sample volume (mL, optional)</Label>
+            <Input
+              id="assay-sample-volume"
+              type="number"
+              value={sampleVolume}
+              onChange={(event) => setSampleVolume(event.target.value)}
+              placeholder="e.g. 5"
             />
           </div>
           <div className="space-y-2">
