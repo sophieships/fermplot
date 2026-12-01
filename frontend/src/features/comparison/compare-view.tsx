@@ -13,8 +13,8 @@ import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-d
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useSlotColor } from '@/lib/chart-theme';
+import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { dynamic } from '@/lib/navigation';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { AddRunsSheet } from './components/add-runs-sheet';

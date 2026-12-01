@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -27,10 +28,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
-import { batchHref } from '@/lib/batch-href';
+import { batchLink } from '@/lib/batch-link';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import type { SourceProfile } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -146,7 +146,7 @@ export default function SourceProfileView({ profileId }: { profileId: string }) 
                   <TableCell className="text-right">
                     {revision.state === 'approved' && (
                       <Button asChild variant="outline" size="sm">
-                        <Link href={batchHref(profile.id, revision.id)}>Batch ingest</Link>
+                        <Link {...batchLink(profile.id, revision.id)}>Batch ingest</Link>
                       </Button>
                     )}
                   </TableCell>

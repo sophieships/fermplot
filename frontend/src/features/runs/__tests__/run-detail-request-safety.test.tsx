@@ -1,10 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { openRun, renderPage } from '@/__tests__/run-detail-page';
-import RunDetailView from '@/features/runs/run-detail-view';
+import type { AppRouter } from '@/__tests__/memory-router';
+import { renderPage } from '@/__tests__/run-detail-page';
 import type { RunDetail, RunEventsResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
@@ -14,8 +13,6 @@ const state = vi.hoisted(() => ({
   getEvents: vi.fn<typeof runsAPI.getEvents>(),
   listAnalysisRuns: vi.fn(),
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -54,6 +51,12 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function openRunB(router: AppRouter) {
+  return act(() =>
+    router.navigate({ to: '/runs/$id', params: { id: 'run-b' }, search: (current) => current })
+  );
+}
+
 function run(id: string, name: string): RunDetail {
   return {
     description: null,
@@ -81,7 +84,6 @@ function run(id: string, name: string): RunDetail {
 
 describe('RunDetailView request ownership', () => {
   beforeEach(() => {
-    openRun('run-a');
     state.get.mockReset();
     state.getEvents.mockReset();
     state.getEvents.mockResolvedValue({
@@ -103,7 +105,7 @@ describe('RunDetailView request ownership', () => {
     state.get.mockResolvedValue(run('run-a', 'Run A'));
     state.getEvents.mockRejectedValue(new Error('Events unavailable'));
 
-    renderPage();
+    await renderPage('/runs/run-a');
 
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
     const alert = await screen.findByRole('alert');
@@ -126,11 +128,10 @@ describe('RunDetailView request ownership', () => {
       return second.promise;
     });
 
-    const view = renderPage();
+    const view = await renderPage('/runs/run-a');
     await waitFor(() => expect(state.get).toHaveBeenCalledWith('run-a', expect.anything()));
 
-    openRun('run-b');
-    view.rerender(<RunDetailView />);
+    await openRunB(view.router);
     await waitFor(() => expect(state.get).toHaveBeenCalledWith('run-b', expect.anything()));
     expect(firstSignal?.aborted).toBe(true);
 
@@ -142,7 +143,6 @@ describe('RunDetailView request ownership', () => {
   });
 
   it('aborts and ignores prior event responses after navigation', async () => {
-    navigation.search = 'tab=events';
     const first = deferred<RunEventsResponse>();
     const second = deferred<RunEventsResponse>();
     let firstSignal: AbortSignal | null | undefined;
@@ -157,12 +157,11 @@ describe('RunDetailView request ownership', () => {
       return second.promise;
     });
 
-    const view = renderPage();
+    const view = await renderPage('/runs/run-a?tab=events');
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
     await waitFor(() => expect(state.getEvents).toHaveBeenCalledWith('run-a', expect.anything()));
 
-    openRun('run-b');
-    view.rerender(<RunDetailView />);
+    await openRunB(view.router);
     await waitFor(() => expect(firstSignal?.aborted).toBe(true));
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run B');
     await waitFor(() => expect(state.getEvents).toHaveBeenCalledWith('run-b', expect.anything()));
@@ -204,7 +203,6 @@ describe('RunDetailView request ownership', () => {
   });
 
   it('hides prior detail and event state in the route-change render', async () => {
-    navigation.search = 'tab=events';
     const secondRun = deferred<RunDetail>();
     state.get.mockImplementation((runId: string) =>
       runId === 'run-a' ? Promise.resolve(run('run-a', 'Run A')) : secondRun.promise
@@ -225,12 +223,11 @@ describe('RunDetailView request ownership', () => {
       total: 1,
     });
 
-    const view = renderPage();
+    const view = await renderPage('/runs/run-a?tab=events');
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
     expect(await screen.findByText('Run A event')).toBeInTheDocument();
 
-    openRun('run-b');
-    view.rerender(<RunDetailView />);
+    await openRunB(view.router);
 
     expect(screen.queryByTestId('run-detail-title')).not.toBeInTheDocument();
     expect(screen.queryByText('Run A event')).not.toBeInTheDocument();
@@ -245,11 +242,10 @@ describe('RunDetailView request ownership', () => {
       runId === 'run-a' ? Promise.reject(failure) : secondRun.promise
     );
 
-    const view = renderPage();
+    const view = await renderPage('/runs/run-a');
     expect(await screen.findByText(shown)).toBeInTheDocument();
 
-    openRun('run-b');
-    view.rerender(<RunDetailView />);
+    await openRunB(view.router);
 
     expect(screen.queryByText(shown)).not.toBeInTheDocument();
   });

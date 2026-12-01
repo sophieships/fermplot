@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError, NetworkError, ValidationError } from '@/lib/api/errors';
 import FileUpload from '../components/file-upload';
@@ -85,9 +86,9 @@ import {
 
 const serveStudy = studyServer(mocks);
 
-function renderUpload(ui: ReactElement) {
+async function renderUpload(ui: ReactElement) {
   const client = createTestQueryClient();
-  const view = render(ui, {
+  const view = await renderAt('/', ui, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
@@ -115,7 +116,7 @@ afterEach(() => {
 
 describe('Upload into a planned unit', () => {
   it('shows the study and unit context', async () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
 
     await chooseUnitDestination();
 
@@ -133,7 +134,7 @@ describe('Upload into a planned unit', () => {
       unit(unitId, { note }),
       unit(boundUnitId, { current_run_id: runId }),
     ]);
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
 
     await chooseUnitDestination();
 
@@ -147,7 +148,7 @@ describe('Upload into a planned unit', () => {
   });
 
   it('sends the closed destination with its key and exact If-Match, then reports queued', async () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
     await selectFile();
 
@@ -173,7 +174,7 @@ describe('Upload into a planned unit', () => {
   it('acknowledges the binding only from the published result and refreshes the study', async () => {
     const onDestinationBound = vi.fn();
     mocks.ingestionGet.mockResolvedValue(job('completed'));
-    renderUpload(
+    await renderUpload(
       <FileUpload
         scopeKey="user:workspace"
         destinationAccess={access}
@@ -215,7 +216,7 @@ describe('Upload into a planned unit', () => {
           'The planned destination or upload authority changed. Upload again with the current destination.',
       })
     );
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
     await selectFile();
     vi.useFakeTimers();
@@ -236,7 +237,7 @@ describe('Upload into a planned unit', () => {
         detail: { code: 'precondition_failed', current_record_revision: '5', etag: '"x"' },
       })
     );
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
     await selectFile();
     await act(async () => {
@@ -283,7 +284,7 @@ describe('Upload into a planned unit', () => {
     'keeps the exact request when %s and only allows its identical replay',
     async (_case, error, wording) => {
       mocks.toDestination.mockRejectedValueOnce(error);
-      renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+      await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
       await chooseUnitDestination();
       await selectFile();
       await act(async () => {
@@ -320,7 +321,9 @@ describe('Upload into a planned unit', () => {
 
   it('sends once while an upload is in flight and starts fresh after a scope change discards it', async () => {
     mocks.toDestination.mockImplementationOnce(() => new Promise(() => undefined));
-    const view = renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    const view = await renderUpload(
+      <FileUpload scopeKey="user:workspace" destinationAccess={access} />
+    );
     await chooseUnitDestination();
     await selectFile();
     const upload = screen.getByRole('button', { name: 'Upload into planned unit' });
@@ -347,7 +350,7 @@ describe('Upload into a planned unit', () => {
     mocks.toDestination.mockRejectedValueOnce(
       new APIError(409, 'Conflict', { detail: { code: 'unit_bound' } })
     );
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
     await selectFile();
     await act(async () => {
@@ -361,7 +364,7 @@ describe('Upload into a planned unit', () => {
   });
 
   it('clears the destination but keeps the file when the workspace hides the study', async () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
     await selectFile();
     mocks.toDestination.mockRejectedValueOnce(new APIError(404, 'Not Found'));
@@ -378,7 +381,7 @@ describe('Upload into a planned unit', () => {
 
   it('clears the destination when the context read is refused', async () => {
     mocks.experimentGet.mockRejectedValue(new APIError(404, 'Not Found'));
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     fireEvent.click(
       screen.getByRole('radio', { name: 'A new run bound to a planned unit in an experiment' })
     );
@@ -395,7 +398,7 @@ describe('Upload into a planned unit', () => {
     mocks.experimentGet.mockRejectedValue(
       Object.assign(new Error('Proxy refused the request'), { status: 404 })
     );
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     fireEvent.click(
       screen.getByRole('radio', { name: 'A new run bound to a planned unit in an experiment' })
     );
@@ -412,7 +415,9 @@ describe('Upload into a planned unit', () => {
   });
 
   it('holds the selection through a transient capability check and drops it on withdrawal', async () => {
-    const view = renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    const view = await renderUpload(
+      <FileUpload scopeKey="user:workspace" destinationAccess={access} />
+    );
     await chooseUnitDestination();
     await selectFile();
 
@@ -448,7 +453,7 @@ describe('Upload into a planned unit', () => {
   });
 
   it('starts from a study link with the unit preselected and its context loaded', async () => {
-    renderUpload(
+    await renderUpload(
       <FileUpload
         scopeKey="user:workspace"
         destinationAccess={access}
@@ -465,7 +470,7 @@ describe('Upload into a planned unit', () => {
   });
 
   it('blocks the upload when the reviewed unit is no longer empty', async () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
     serveStudy(experiment(), [unit(unitId, { current_run_id: runId })]);
     await act(async () => {
@@ -497,7 +502,7 @@ describe('Upload into a planned unit', () => {
         fingerprint: 'a'.repeat(64),
       },
     });
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await selectFile();
     await act(async () => {});
 

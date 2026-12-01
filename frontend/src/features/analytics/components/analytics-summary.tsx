@@ -1,10 +1,10 @@
 import { IconGitCompare } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FacetBreakdown } from '@/features/analytics/components/facet-breakdown';
 import { RecentAnalyses } from '@/features/analytics/components/recent-analyses';
 import { StatsCards } from '@/features/dashboard/components/stats-cards';
-import { Link } from '@/lib/navigation';
 
 export function AnalyticsSummary(): React.ReactElement {
   return (
@@ -19,7 +19,7 @@ export function AnalyticsSummary(): React.ReactElement {
         </CardHeader>
         <CardContent>
           <Button asChild>
-            <Link href="/analytics/compare">
+            <Link to="/analytics/compare">
               <IconGitCompare className="h-4 w-4" />
               Compare runs
             </Link>

@@ -1,10 +1,10 @@
 'use client';
 
+import { useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import { useSidebar } from '@/components/ui/sidebar';
 import type { KeyboardShortcutsContextValue, ModalId } from '@/lib/keyboard-shortcuts';
 import { getIsMac, isInputElement, KEYBOARD_SHORTCUTS } from '@/lib/keyboard-shortcuts';
-import { useRouter } from '@/lib/navigation';
 
 const KeyboardShortcutsContext = React.createContext<KeyboardShortcutsContextValue | null>(null);
 
@@ -15,7 +15,7 @@ interface KeyboardShortcutsProviderProps {
 export function KeyboardShortcutsProvider({
   children,
 }: KeyboardShortcutsProviderProps): React.ReactElement {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { toggleSidebar } = useSidebar();
   const [isMac, setIsMac] = React.useState(false);
   // One id, not a set: two Radix dialogs open at once left `pointer-events: none` on the
@@ -63,7 +63,7 @@ export function KeyboardShortcutsProvider({
 
       switch (shortcut.action.type) {
         case 'navigate':
-          router.push(shortcut.action.path);
+          void navigate({ to: shortcut.action.path });
           break;
         case 'toggleSidebar':
           toggleSidebar();
@@ -76,7 +76,7 @@ export function KeyboardShortcutsProvider({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [router, toggleSidebar, toggleModal]);
+  }, [navigate, toggleSidebar, toggleModal]);
 
   const contextValue = React.useMemo<KeyboardShortcutsContextValue>(
     () => ({

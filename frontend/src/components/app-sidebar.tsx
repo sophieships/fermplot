@@ -19,6 +19,7 @@ import {
   IconUpload,
   IconUserPlus,
 } from '@tabler/icons-react';
+import { Link, useLocation } from '@tanstack/react-router';
 import type * as React from 'react';
 import { FermplotMark } from '@/components/brand/fermplot-mark';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
@@ -38,7 +39,6 @@ import { usePendingAccessRequestCount } from '@/hooks/use-pending-access-request
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { activeNavUrl } from '@/lib/nav-active';
-import { Link, usePathname } from '@/lib/navigation';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 interface NavSecondaryItem {
@@ -144,7 +144,7 @@ function navGroups(
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): React.ReactElement {
   const { openModal } = useKeyboardShortcuts();
   const { principal } = useCurrentUser();
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
   const pendingCount = usePendingAccessRequestCount({ enabled: isPlatformAdmin });
   const capabilities = useSessionCapabilities();
@@ -165,7 +165,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild className="data-[slot=sidebar-menu-button]:!p-1.5">
-              <Link href="/">
+              <Link to="/">
                 <FermplotMark className="!size-5" />
                 <span className="text-base font-semibold">fermPlot</span>
               </Link>

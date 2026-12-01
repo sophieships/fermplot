@@ -1,12 +1,12 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designFieldLabels } from '../lib/design-utils';
@@ -152,7 +152,11 @@ function BindingHistory({ before, after }: { before: unknown; after: unknown }) 
             current = asRecord(newRows[id]);
           return (
             <div key={id} className="space-y-1 rounded border p-3">
-              <Link className="text-primary underline underline-offset-4" href={`/runs/${id}`}>
+              <Link
+                className="text-primary underline underline-offset-4"
+                to="/runs/$id"
+                params={{ id }}
+              >
                 Run {id.slice(0, 8)}
               </Link>
               <p>

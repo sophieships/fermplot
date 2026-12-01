@@ -1,8 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeAssay, makeSample, runPhaseFixture } from '@/__tests__/fixtures/run';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
   FIXTURE_ACQUISITION_ID,
@@ -10,8 +11,6 @@ import {
   fixtureOrigin,
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 // ECharts mounts on a canvas happy-dom cannot paint; the stub reports the data it was given.
 vi.mock('@/components/charts/metric-panel', () => ({
@@ -103,7 +102,6 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -356,9 +354,13 @@ function useWideRun(): string[] {
   return wideVariables.map((variable) => variable.variable_name);
 }
 
-function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
+function renderTab({
+  search = '',
+  ...props
+}: Partial<Parameters<typeof DataTab>[0]> & { search?: string } = {}) {
   const client = createTestQueryClient();
-  return render(
+  return renderAt(
+    search ? `/runs/${RUN_ID}?${search}` : `/runs/${RUN_ID}`,
     <DataTab
       runName="Test Run"
       catalogFingerprint={'a'.repeat(64)}
@@ -403,7 +405,7 @@ describe('DataTab cache address', () => {
   }
 
   it('names the server release beside the revision and catalog', async () => {
-    renderTab({ serverRelease: 'sha-first' });
+    await renderTab({ serverRelease: 'sha-first' });
 
     await screen.findAllByTestId('metric-panel');
     expect(vi.mocked(runsAPI.getData)).toHaveBeenCalledWith(
@@ -416,7 +418,7 @@ describe('DataTab cache address', () => {
   it('asks for a fresh run record when only the release is stale', async () => {
     vi.mocked(runsAPI.getData).mockRejectedValue(mismatch('0', 'a'.repeat(64)));
     const onDataRevisionObserved = vi.fn();
-    renderTab({ serverRelease: 'sha-first', onDataRevisionObserved });
+    await renderTab({ serverRelease: 'sha-first', onDataRevisionObserved });
 
     await waitFor(() => expect(onDataRevisionObserved).toHaveBeenCalled());
     expect(onDataRevisionObserved.mock.calls.every((call) => call.length === 0)).toBe(true);
@@ -425,7 +427,7 @@ describe('DataTab cache address', () => {
   it('installs the current revision and catalog when they are stale', async () => {
     vi.mocked(runsAPI.getData).mockRejectedValue(mismatch('3', 'b'.repeat(64)));
     const onDataRevisionObserved = vi.fn();
-    renderTab({ serverRelease: 'sha-first', onDataRevisionObserved });
+    await renderTab({ serverRelease: 'sha-first', onDataRevisionObserved });
 
     await waitFor(() => expect(onDataRevisionObserved).toHaveBeenCalledWith('3', 'b'.repeat(64)));
   });
@@ -433,7 +435,7 @@ describe('DataTab cache address', () => {
 
 describe('DataTab default view', () => {
   it('opens on a preset rather than on every metric', async () => {
-    renderTab();
+    await renderTab();
 
     await screen.findAllByTestId('metric-panel');
     expect(panelMetrics()).toEqual(['Optical Density (600nm)']);
@@ -443,15 +445,14 @@ describe('DataTab default view', () => {
     ['a cap note, since the cap did not bite', 'metric-cap-note'],
     ['the overlay chart, which is the exception', 'run-overlay-chart'],
   ])('shows no %s', async (_, testId) => {
-    renderTab();
+    await renderTab();
 
     await screen.findAllByTestId('metric-panel');
     expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
   });
 
   it('links the preset panels with shared bounds, ordered colors and removable chips', async () => {
-    navigation.search = 'preset=process';
-    renderTab();
+    await renderTab({ search: 'preset=process' });
 
     await screen.findAllByTestId('metric-panel');
     const panels = screen.getAllByTestId('metric-panel');
@@ -479,16 +480,14 @@ describe('DataTab panel footnotes', () => {
         variables: [{ ...variables[0], original_point_count: 50_000, downsampled: true }],
       })
     );
-    navigation.search = 'preset=process';
-    renderTab();
+    await renderTab({ search: 'preset=process' });
 
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveTextContent('showing 3 of 50,000 points · extrema preserved');
   });
 
   it('claims nothing about decimation when the server did none', async () => {
-    navigation.search = 'preset=process';
-    renderTab();
+    await renderTab({ search: 'preset=process' });
 
     const panels = await screen.findAllByTestId('metric-panel');
     expect(panels[0]).toHaveTextContent('showing 3 points');
@@ -501,14 +500,14 @@ describe('DataTab panel footnotes', () => {
         variables: [{ ...variables[5], times: [], values: [] }, variables[0]],
       })
     );
-    renderTab();
+    await renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveTextContent('1 independent assay observation · no downsampling');
   });
 
   it('puts an offline result on the panel of the metric it measured', async () => {
-    renderTab();
+    await renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveAttribute('data-metric', 'Optical Density (600nm)');
@@ -527,7 +526,7 @@ describe('DataTab panel footnotes', () => {
         ],
       })
     );
-    renderTab();
+    await renderTab();
 
     await screen.findByTestId('run-data-empty-state');
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
@@ -545,7 +544,7 @@ describe('DataTab panel footnotes', () => {
         assay_censored_total: 1,
       })
     );
-    renderTab();
+    await renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveAttribute('data-metric', 'Optical Density (600nm)');
@@ -560,7 +559,7 @@ describe('DataTab panel footnotes', () => {
         assay_results: [{ ...assayResult, unit_symbol: 'mg/L' }],
       })
     );
-    renderTab();
+    await renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveAttribute('data-assays', '1');
@@ -587,7 +586,7 @@ describe('DataTab panel footnotes', () => {
         ],
       })
     );
-    renderTab();
+    await renderTab();
 
     await screen.findByTestId('metric-panel');
     expect(screen.getByTestId('unit-resolution-notice')).toHaveTextContent('Glucose (grams/L)');
@@ -607,11 +606,10 @@ describe('DataTab diagnostic quality', () => {
   }
 
   it('asks for invalidated points, labels the view, and flags them on the panel', async () => {
-    navigation.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation((_runId, params) =>
       Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData())
     );
-    renderTab();
+    await renderTab({ search: 'preset=process' });
     await screen.findAllByTestId('metric-panel');
     const user = userEvent.setup();
 
@@ -653,9 +651,8 @@ describe('DataTab diagnostic quality', () => {
   // The label follows the response, not the checkbox, so a server that ignores or
   // clamps the request cannot leave the view claiming to show invalidated points.
   it('leaves the label off when the server answers with the default set', async () => {
-    navigation.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockResolvedValue(runData());
-    renderTab();
+    await renderTab({ search: 'preset=process' });
     await screen.findAllByTestId('metric-panel');
     const user = userEvent.setup();
 
@@ -673,11 +670,10 @@ describe('DataTab diagnostic quality', () => {
 
   // The overlay marks flagged points, so no layout may hold the toggle off.
   it('asks for the diagnostic read in the overlay layout as well', async () => {
-    navigation.search = 'preset=process&layout=overlay';
     vi.mocked(runsAPI.getData).mockImplementation((_runId, params) =>
       Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData())
     );
-    renderTab();
+    await renderTab({ search: 'preset=process&layout=overlay' });
     await screen.findByTestId('run-overlay-chart');
     const toggle = screen.getByRole('checkbox', { name: /Show invalidated points/ });
     expect(toggle).not.toBeDisabled();
@@ -704,7 +700,7 @@ describe('DataTab diagnostic quality', () => {
           : diagnosticRunData()
       )
     );
-    renderTab();
+    await renderTab();
 
     const toggle = await screen.findByRole('checkbox', {
       name: /Show invalidated points/,
@@ -720,7 +716,6 @@ describe('DataTab diagnostic quality', () => {
 
 describe('DataTab controls', () => {
   it('a metric added by a new revision appears while a filtered and zoomed read is active', async () => {
-    navigation.search = 'all=1';
     let resolveFiltered: (() => void) | undefined;
     let resolveManifest: (() => void) | undefined;
     let zoomed = false;
@@ -741,7 +736,7 @@ describe('DataTab controls', () => {
         else resolveManifest = () => resolve(response);
       });
     });
-    const view = renderTab();
+    const view = await renderTab({ search: 'all=1' });
     await screen.findByRole('button', { name: 'Remove Acidity (pH)' });
     await userEvent.click(screen.getByRole('button', { name: 'Zoom Acidity (pH)' }));
     await waitFor(() => expect(zoomed).toBe(true));
@@ -767,7 +762,6 @@ describe('DataTab controls', () => {
   });
 
   it('a metric removed by a new revision stops being offered and requested', async () => {
-    navigation.search = 'metrics=ph,do';
     vi.mocked(runsAPI.getData).mockImplementation((_runId, params) =>
       Promise.resolve(
         runData(
@@ -779,7 +773,7 @@ describe('DataTab controls', () => {
         )
       )
     );
-    const view = renderTab();
+    const view = await renderTab({ search: 'metrics=ph,do' });
     await screen.findByRole('button', { name: 'Remove Dissolved Oxygen' });
 
     view.rerender(
@@ -805,12 +799,11 @@ describe('DataTab controls', () => {
   });
 
   it('debounces a bounded selected-metric read and keeps the last chart visible', async () => {
-    navigation.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation((_runId, params) => {
       if (params?.start_hours !== undefined) return new Promise(() => undefined);
       return Promise.resolve(runData());
     });
-    renderTab();
+    await renderTab({ search: 'preset=process' });
     await screen.findAllByTestId('metric-panel');
     const user = userEvent.setup();
 
@@ -835,7 +828,6 @@ describe('DataTab controls', () => {
   });
 
   it('aborts an obsolete bounded read when the reader resets the window', async () => {
-    navigation.search = 'preset=process';
     let boundedSignal: AbortSignal | undefined;
     vi.mocked(runsAPI.getData).mockImplementation((_runId, params, config) => {
       if (params?.start_hours !== undefined) {
@@ -844,7 +836,7 @@ describe('DataTab controls', () => {
       }
       return Promise.resolve(runData());
     });
-    renderTab();
+    await renderTab({ search: 'preset=process' });
     await screen.findAllByTestId('metric-panel');
 
     await userEvent.click(screen.getByRole('button', { name: 'Zoom Acidity (pH)' }));
@@ -856,42 +848,40 @@ describe('DataTab controls', () => {
   });
 
   it('writes the preset to the URL and drops any hand-picked metrics', async () => {
-    renderTab();
+    const { router } = await renderTab({ search: 'metrics=ph,do' });
     await screen.findAllByTestId('metric-panel');
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('radio', { name: 'Process' }));
 
-    await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?preset=process`)
-    );
+    await waitFor(() => expect(router.state.location.href).toBe(`/runs/${RUN_ID}?preset=process`));
+    expect(router.history.length).toBe(1);
   });
 
   it('writes the plotted metrics when a chip is removed', async () => {
-    navigation.search = 'preset=process';
-    renderTab();
+    const { router } = await renderTab({ search: 'preset=process' });
     await screen.findAllByTestId('metric-panel');
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: 'Remove Acidity (pH)' }));
 
     await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith(
+      expect(router.state.location.href).toBe(
         `/runs/${RUN_ID}?preset=process&metrics=do%2Ctemperature%2Cagitation%2Cvessel_weight`
       )
     );
+    expect(router.history.length).toBe(1);
   });
 
   it('reads as Custom once the chips no longer match a preset', async () => {
-    navigation.search = 'preset=process&metrics=ph,do';
-    renderTab();
+    await renderTab({ search: 'preset=process&metrics=ph,do' });
 
     await screen.findAllByTestId('metric-panel');
     expect(screen.getByRole('radio', { name: 'Custom' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('keeps "show all" opt-in and off by default', async () => {
-    renderTab();
+    await renderTab();
     await screen.findAllByTestId('metric-panel');
 
     const showAll = screen.getByRole('checkbox', { name: /Show all/ });
@@ -900,8 +890,7 @@ describe('DataTab controls', () => {
   });
 
   it('plots everything the run carries once "show all" is asked for', async () => {
-    navigation.search = 'all=1';
-    renderTab();
+    await renderTab({ search: 'all=1' });
 
     await screen.findAllByTestId('metric-panel');
     expect(panelMetrics()).toHaveLength(variables.length);
@@ -909,7 +898,7 @@ describe('DataTab controls', () => {
 
   it('says how many it will plot when the run carries more than the cap', async () => {
     useWideRun();
-    renderTab();
+    await renderTab();
     await screen.findAllByTestId('metric-panel');
 
     const showAll = screen.getByRole('checkbox', { name: /Show first/ });
@@ -919,8 +908,7 @@ describe('DataTab controls', () => {
 
   it('plots the cap, and names the metrics it left out', async () => {
     useWideRun();
-    navigation.search = 'all=1';
-    renderTab();
+    await renderTab({ search: 'all=1' });
 
     await screen.findAllByTestId('metric-panel');
     expect(panelMetrics()).toHaveLength(12);
@@ -931,8 +919,7 @@ describe('DataTab controls', () => {
 
   it('caps a hand-written ?metrics= list too, and says so', async () => {
     const codes = useWideRun();
-    navigation.search = `metrics=${codes.join(',')}`;
-    renderTab();
+    await renderTab({ search: `metrics=${codes.join(',')}` });
 
     await screen.findAllByTestId('metric-panel');
     expect(panelMetrics()).toHaveLength(12);
@@ -940,7 +927,7 @@ describe('DataTab controls', () => {
   });
 
   it('offers only the four presets while the chips match one', async () => {
-    renderTab();
+    await renderTab();
     await screen.findAllByTestId('metric-panel');
 
     const presets = within(screen.getByRole('radiogroup', { name: 'Metric preset' }));
@@ -953,33 +940,32 @@ describe('DataTab controls', () => {
   });
 
   it('shows Custom selected, and inert, once the chips are hand-picked', async () => {
-    navigation.search = 'metrics=ph,do';
-    renderTab();
+    const { router } = await renderTab({ search: 'metrics=ph,do' });
     await screen.findAllByTestId('metric-panel');
     const custom = screen.getByRole('radio', { name: 'Custom' });
     expect(custom).toHaveAttribute('aria-checked', 'true');
     expect(custom).not.toBeDisabled();
 
-    navigation.replace.mockClear();
+    const writes = vi.fn();
+    router.history.subscribe(writes);
     await userEvent.setup().click(custom);
 
-    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
     expect(panelMetrics()).toEqual(['Acidity (pH)', 'Dissolved Oxygen']);
   });
 
   it('offers Clock time only when the run has a start to convert against', async () => {
-    renderTab();
+    await renderTab();
     await screen.findAllByTestId('metric-panel');
 
     expect(screen.getByRole('radio', { name: 'Clock time' })).toBeDisabled();
   });
 
   it('hands the panels the x mode named in the URL', async () => {
-    navigation.search = 'x=clock';
     vi.mocked(runsAPI.getData).mockResolvedValue(
       runData({ origin_ts_utc: '2026-08-17T02:00:00Z', origin_kind: 'declared' })
     );
-    renderTab();
+    await renderTab({ search: 'x=clock' });
 
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveAttribute('data-x-mode', 'clock');
@@ -988,8 +974,7 @@ describe('DataTab controls', () => {
 
 describe('DataTab overlay', () => {
   it('replaces the grid with one chart when the URL asks for it', async () => {
-    navigation.search = 'layout=overlay&preset=process';
-    renderTab();
+    await renderTab({ search: 'layout=overlay&preset=process' });
 
     expect(await screen.findByTestId('run-overlay-chart')).toHaveTextContent(
       'ph,do,temperature,agitation,vessel_weight'
@@ -1001,7 +986,7 @@ describe('DataTab overlay', () => {
 describe('DataTab empty states', () => {
   it('explains an ingestion that mapped no columns instead of drawing an empty grid', async () => {
     vi.mocked(runsAPI.getData).mockResolvedValue(runData({ unified_time: [], variables: [] }));
-    renderTab();
+    await renderTab();
 
     expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
     expect(screen.getByText(/produced no mapped columns/)).toBeInTheDocument();
@@ -1028,7 +1013,7 @@ describe('DataTab empty states', () => {
     const onDataRevisionObserved = vi.fn();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      renderTab({ onDataRevisionObserved });
+      await renderTab({ onDataRevisionObserved });
 
       const processing = await screen.findByTestId('run-data-processing-state');
       expect(processing).toHaveTextContent('Processing upload');
@@ -1057,7 +1042,7 @@ describe('DataTab empty states', () => {
         variables: [{ ...variables[0], times: [], values: [] }],
       })
     );
-    renderTab();
+    await renderTab();
 
     expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
     expect(
@@ -1070,8 +1055,7 @@ describe('DataTab empty states', () => {
   });
 
   it('uses the page’s empty state when every chip has been removed', async () => {
-    navigation.search = 'metrics=';
-    renderTab();
+    await renderTab({ search: 'metrics=' });
 
     const empty = await screen.findByTestId('no-metrics-empty-state');
     expect(empty).toHaveTextContent('No metrics selected');
@@ -1085,7 +1069,7 @@ describe('DataTab assay overlay reads', () => {
     vi.mocked(runsAPI.getData).mockResolvedValue(
       runData({ sample_total: 5200, assay_result_total: 5100 })
     );
-    renderTab();
+    await renderTab();
 
     expect(await screen.findByText(/The assay overlay is incomplete/)).toHaveTextContent(
       'Loaded 1 of 5100 results. Loaded 1 of 5200 samples.'
@@ -1094,7 +1078,7 @@ describe('DataTab assay overlay reads', () => {
 
   it('fails the whole dataset when a companion cannot be read', async () => {
     vi.mocked(runsAPI.getData).mockRejectedValue(new Error('Scientific dataset unavailable'));
-    renderTab();
+    await renderTab();
     expect(await screen.findByText('Scientific dataset unavailable')).toBeInTheDocument();
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });
@@ -1110,7 +1094,7 @@ describe('DataTab assay overlay reads', () => {
       )
       .mockResolvedValue(runData({ variables: [variables[5]] }));
 
-    const view = renderTab();
+    const view = await renderTab();
     view.rerender(
       <QueryClientProvider client={createTestQueryClient()}>
         <DataTab
@@ -1134,8 +1118,7 @@ describe('DataTab phase bands', () => {
     vi.mocked(runsAPI.getData).mockResolvedValue(
       runData({ origin_ts_utc: '2026-01-01T00:00:00Z', origin_kind: 'declared' })
     );
-    navigation.search = 'preset=process';
-    renderTab();
+    await renderTab({ search: 'preset=process' });
 
     const panels = await screen.findAllByTestId('metric-panel');
     for (const panel of panels) {
@@ -1158,8 +1141,7 @@ describe('DataTab phase bands', () => {
         ],
       })
     );
-    navigation.search = 'preset=process';
-    renderTab();
+    await renderTab({ search: 'preset=process' });
 
     const panels = await screen.findAllByTestId('metric-panel');
     await waitFor(() => expect(panels[0]).toHaveAttribute('data-band', ''));
@@ -1170,7 +1152,7 @@ describe('DataTab phase bands', () => {
 describe('DataTab loading state', () => {
   it('reserves the grid it is about to fill', async () => {
     vi.mocked(runsAPI.getData).mockReturnValue(new Promise(() => {}));
-    renderTab();
+    await renderTab();
 
     expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
     expect(screen.getAllByTestId('metric-panel-skeleton')).toHaveLength(4);
@@ -1179,8 +1161,7 @@ describe('DataTab loading state', () => {
 
 describe('DataTab y axis scale (#803)', () => {
   it('carries `log` from the URL to the panel it names, and to no other', async () => {
-    navigation.search = 'preset=process&log=ph';
-    renderTab();
+    await renderTab({ search: 'preset=process&log=ph' });
 
     await screen.findAllByTestId('metric-panel');
     const scales = new Map(
@@ -1194,15 +1175,15 @@ describe('DataTab y axis scale (#803)', () => {
   });
 
   it('writes the choice to the URL, keyed by metric code', async () => {
-    navigation.search = 'preset=process';
-    renderTab();
+    const { router } = await renderTab({ search: 'preset=process' });
     await screen.findAllByTestId('metric-panel');
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Log Acidity (pH)' }));
 
     await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?preset=process&log=ph`)
+      expect(router.state.location.href).toBe(`/runs/${RUN_ID}?preset=process&log=ph`)
     );
+    expect(router.history.length).toBe(1);
   });
 });
 
@@ -1217,9 +1198,9 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
     ineligibility_reason: 'canonical_unit_missing',
     count: 2,
   };
+  const search = 'metrics=ph,od_600';
 
   beforeEach(() => {
-    navigation.search = 'metrics=ph,od_600';
     vi.mocked(runsAPI.getData).mockImplementation((_runId, params) =>
       Promise.resolve(
         runData({ assay_results: [], assay_eligibility_exclusions: [withheldOd600] }, params)
@@ -1228,7 +1209,7 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
   });
 
   it('keeps the metric on the chip bar and says why its results are withheld', async () => {
-    renderTab();
+    await renderTab({ search });
 
     const chip = await screen.findByTestId('unavailable-metric-chip');
     expect(chip).toHaveTextContent('Optical Density (600nm)not plotted');
@@ -1239,7 +1220,6 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
   });
 
   it('says no plottable metric is selected when every requested metric is withheld', async () => {
-    navigation.search = 'metrics=od_600';
     vi.mocked(runsAPI.getData).mockImplementation(() =>
       Promise.resolve(
         runData({
@@ -1249,7 +1229,7 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
         })
       )
     );
-    renderTab();
+    await renderTab({ search: 'metrics=od_600' });
 
     await screen.findByTestId('unavailable-metric-chip');
     expect(screen.getByTestId('no-metrics-empty-state')).toHaveTextContent(
@@ -1264,7 +1244,7 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
         runData({ assay_results: [], eligibility_exclusions: [withheldOd600] }, params)
       )
     );
-    renderTab();
+    await renderTab({ search });
 
     expect(await screen.findByTestId('unavailable-metrics-notice')).toHaveTextContent(
       'Optical Density (600nm) is not plotted: 2 results withheld; the notes below give each reason.'
@@ -1272,7 +1252,7 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
   });
 
   it('keeps the withheld count on the selected-metric read', async () => {
-    renderTab();
+    await renderTab({ search });
 
     await waitFor(() =>
       expect(runsAPI.getData).toHaveBeenLastCalledWith(
@@ -1287,24 +1267,22 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
   });
 
   it('keeps the unavailable metric requested when another chip is removed', async () => {
-    renderTab();
+    const { router } = await renderTab({ search });
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole('button', { name: 'Remove Acidity (pH)' }));
 
-    await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?metrics=od_600`)
-    );
+    await waitFor(() => expect(router.state.location.href).toBe(`/runs/${RUN_ID}?metrics=od_600`));
+    expect(router.history.length).toBe(1);
   });
 
   it('drops the unavailable metric from the URL when its own chip is removed', async () => {
-    renderTab();
+    const { router } = await renderTab({ search });
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole('button', { name: 'Remove Optical Density (600nm)' }));
 
-    await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?metrics=ph`)
-    );
+    await waitFor(() => expect(router.state.location.href).toBe(`/runs/${RUN_ID}?metrics=ph`));
+    expect(router.history.length).toBe(1);
   });
 });

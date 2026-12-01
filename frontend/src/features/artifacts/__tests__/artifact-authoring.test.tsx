@@ -5,7 +5,6 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
-import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
@@ -39,7 +38,6 @@ vi.mock(
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock(
   '@/lib/api/endpoints/runs',
   () =>
@@ -172,9 +170,9 @@ beforeEach(() => {
   });
 });
 
-function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {
+async function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {
   const onSaved = vi.fn();
-  renderWithProviders(
+  await renderWithProviders(
     <ArtifactEditor initial={emptyDraft(kind)} onSaved={onSaved} onCancel={vi.fn()} />
   );
   return onSaved;
@@ -183,7 +181,7 @@ function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {
 describe('artifact authoring', () => {
   it('refuses an incomplete definition without calling the server', async () => {
     const user = userEvent.setup();
-    editor();
+    await editor();
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText('This definition is not complete:')).toBeInTheDocument();
     expect(preview).not.toHaveBeenCalled();
@@ -192,7 +190,7 @@ describe('artifact authoring', () => {
   it('sends the closed specification the fields describe', async () => {
     preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
     const user = userEvent.setup();
-    editor();
+    await editor();
     await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Find metrics' }));
     await user.click(await screen.findByRole('option', { name: /^Titer/ }));
@@ -220,7 +218,7 @@ describe('artifact authoring', () => {
   it('draws the preview with the renderer the saved evidence uses', async () => {
     preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
     const user = userEvent.setup();
-    editor();
+    await editor();
     await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
 
@@ -231,7 +229,7 @@ describe('artifact authoring', () => {
   it('reports a refused preview as preparing nothing', async () => {
     preview.mockRejectedValue(new APIError(422, 'Unprocessable', { detail: { code: 'refused' } }));
     const user = userEvent.setup();
-    editor();
+    await editor();
     await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText(/nothing was prepared/)).toBeInTheDocument();
@@ -247,7 +245,7 @@ describe('artifact authoring', () => {
       })
     );
     const user = userEvent.setup();
-    editor();
+    await editor();
     await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
@@ -262,7 +260,7 @@ describe('artifact authoring', () => {
       })
     );
     const user = userEvent.setup();
-    editor();
+    await editor();
     await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
@@ -272,7 +270,7 @@ describe('artifact authoring', () => {
 
   it('offers background preparation only for a kind the catalogue supports', async () => {
     const user = userEvent.setup();
-    editor();
+    await editor();
     const select = await screen.findByLabelText('Preparation');
     await chooseOption(select, 'Prepare in the background', user);
     expect(select).toHaveTextContent('Prepare in the background');
@@ -280,7 +278,7 @@ describe('artifact authoring', () => {
 
   it('says a narrative is prepared inline instead of offering a request it would refuse', async () => {
     const user = userEvent.setup();
-    editor('markdown:v1');
+    await editor('markdown:v1');
     const select = await screen.findByLabelText('Preparation');
     expect(
       await screen.findByText(/Narrative artifacts cannot be prepared in the background/)
@@ -295,7 +293,7 @@ describe('artifact authoring', () => {
   it('reports an unsupported preview payload rather than drawing part of it', async () => {
     preview.mockResolvedValue(previewRead(artifactFixture('timeseries-unequal-lengths')));
     const user = userEvent.setup();
-    editor();
+    await editor();
     await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
@@ -307,7 +305,7 @@ describe('artifact authoring', () => {
   it('saves with an idempotency key and hands back the committed artifact', async () => {
     create.mockResolvedValue(createReceipt('artifact'));
     const user = userEvent.setup();
-    const onSaved = editor();
+    const onSaved = await editor();
     await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Save artifact' }));
 
@@ -322,13 +320,14 @@ describe('artifact authoring', () => {
     create.mockResolvedValue(createReceipt('artifact_request'));
     request.mockResolvedValue(requestRead({ state: 'queued' }));
     const user = userEvent.setup();
-    renderWithProviders(<ArtifactAuthoring />);
+    const { router } = await renderWithProviders(<ArtifactAuthoring />, { url: '/artifacts' });
     await user.click(screen.getByRole('button', { name: 'New artifact' }));
     const dialog = await screen.findByRole('dialog', { name: 'New artifact' });
     await titleRun(user, dialog);
     await saveInBackground(user, dialog);
 
-    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/artifacts/${ids.artifact}`));
+    await waitFor(() => expect(router.state.location.href).toBe(`/artifacts/${ids.artifact}`));
+    expect(router.history.length).toBe(2);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0][1]).toBe('async');
@@ -338,7 +337,7 @@ describe('artifact authoring', () => {
     create.mockResolvedValue(createReceipt('artifact_request'));
     request.mockRejectedValue(new APIError(503, 'Unavailable'));
     const user = userEvent.setup();
-    const onSaved = editor();
+    const onSaved = await editor();
     await titleRun(user);
     const save = screen.getByRole('button', { name: 'Save artifact' });
     await user.click(save);
@@ -352,7 +351,7 @@ describe('artifact authoring', () => {
 
   it('refuses a role-scoped count KPI at the form, before the request', async () => {
     const user = userEvent.setup();
-    editor('kpi:v1');
+    await editor('kpi:v1');
     await user.type(screen.getByLabelText('Title'), 'Eligible runs');
     await chooseOption(screen.getByLabelText('Experiment'), 'Titer study', user);
     await chooseOption(screen.getByLabelText('Response'), 'Final titer', user);
@@ -368,7 +367,7 @@ describe('artifact authoring', () => {
 
   it('reorders narrative blocks from the keyboard', async () => {
     const user = userEvent.setup();
-    editor('markdown:v1');
+    await editor('markdown:v1');
     await user.click(screen.getByRole('button', { name: 'Add heading' }));
     await user.type(screen.getByLabelText('Paragraph'), 'The treatment ran higher.');
     await user.type(screen.getByLabelText('Heading'), 'Findings');
@@ -385,7 +384,7 @@ describe('artifact authoring', () => {
 
   it('leaves the keyboard on the block that moved', async () => {
     const user = userEvent.setup();
-    editor('markdown:v1');
+    await editor('markdown:v1');
     await user.click(screen.getByRole('button', { name: 'Add heading' }));
     await user.type(screen.getByLabelText('Heading'), 'Findings');
 
@@ -400,7 +399,7 @@ describe('artifact authoring', () => {
   it('sends a narrative as closed nodes, never as markup', async () => {
     preview.mockResolvedValue(previewRead(artifactFixture('markdown-v1')));
     const user = userEvent.setup();
-    editor('markdown:v1');
+    await editor('markdown:v1');
     await user.type(screen.getByLabelText('Title'), 'Findings');
     await user.type(screen.getByLabelText('Paragraph'), '<script>alert(1)</script>');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
@@ -417,7 +416,7 @@ describe('artifact authoring', () => {
   it("picks acquisitions by name from the selected runs' time-series acquisitions", async () => {
     preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
     const user = userEvent.setup();
-    editor();
+    await editor();
     await titleRun(user);
     await screen.findByRole('checkbox', { name: `${RUN_NAME} · Acquisition 2` });
     await user.click(screen.getByRole('checkbox', { name: `${RUN_NAME} · pH probe` }));
@@ -435,7 +434,7 @@ describe('artifact authoring', () => {
 
   it('drops a chosen acquisition when its run is no longer selected', async () => {
     const user = userEvent.setup();
-    editor();
+    await editor();
     await pickRun(user);
     await user.click(await screen.findByRole('checkbox', { name: `${RUN_NAME} · pH probe` }));
     await user.click(screen.getByRole('checkbox', { name: RUN_NAME }));
@@ -452,7 +451,7 @@ describe('artifact authoring', () => {
   it('cites a workspace artifact by title and sends its saved evidence', async () => {
     preview.mockResolvedValue(previewRead(artifactFixture('markdown-v1')));
     const user = userEvent.setup();
-    editor('markdown:v1');
+    await editor('markdown:v1');
     await user.type(screen.getByLabelText('Title'), 'Findings');
     await user.type(screen.getByLabelText('Paragraph'), 'Titer rose ');
     await user.click(screen.getByRole('combobox', { name: 'Cited artifacts' }));

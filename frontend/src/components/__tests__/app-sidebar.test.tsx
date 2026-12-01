@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '../app-sidebar';
 
@@ -17,8 +17,6 @@ const accessRequestMocks = vi.hoisted(() => ({
   pendingCount: null as number | null,
   usePendingAccessRequestCount: vi.fn(),
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/components/keyboard-shortcuts-provider',
@@ -51,8 +49,9 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
   }),
 }));
 
-function renderSidebar() {
-  return render(
+function renderSidebar(url = '/') {
+  return renderAt(
+    url,
     <SidebarProvider>
       <AppSidebar />
     </SidebarProvider>
@@ -70,21 +69,21 @@ describe('AppSidebar information architecture', () => {
     capabilityMocks.error = null;
   });
 
-  it('lists the saved-evidence surfaces only while the artifacts capability is on', () => {
-    const { unmount } = renderSidebar();
+  it('lists the saved-evidence surfaces only while the artifacts capability is on', async () => {
+    const { unmount } = await renderSidebar();
     for (const name of ['Artifacts', 'Boards']) {
       expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
     }
     unmount();
 
     capabilityMocks.artifacts = true;
-    renderSidebar();
+    await renderSidebar();
     expect(screen.getByRole('link', { name: 'Artifacts' })).toHaveAttribute('href', '/artifacts');
     expect(screen.getByRole('link', { name: 'Boards' })).toHaveAttribute('href', '/boards');
   });
 
-  it('groups the analysis and data surfaces under their headings', () => {
-    renderSidebar();
+  it('groups the analysis and data surfaces under their headings', async () => {
+    await renderSidebar();
 
     for (const label of ['Analyze', 'Data']) {
       expect(screen.getByText(label)).toBeInTheDocument();
@@ -104,13 +103,13 @@ describe('AppSidebar information architecture', () => {
     }
   });
 
-  it('shows the Admin group only to platform admins', () => {
-    renderSidebar();
+  it('shows the Admin group only to platform admins', async () => {
+    await renderSidebar();
     expect(screen.queryByText('Admin')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Access requests' })).not.toBeInTheDocument();
 
     authMocks.platformRoles = ['admin'];
-    renderSidebar();
+    await renderSidebar();
     expect(screen.getByText('Admin')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Access requests' })).toHaveAttribute(
       'href',
@@ -118,41 +117,41 @@ describe('AppSidebar information architecture', () => {
     );
   });
 
-  it('asks for the pending count only on behalf of platform admins', () => {
-    renderSidebar();
+  it('asks for the pending count only on behalf of platform admins', async () => {
+    await renderSidebar();
     expect(accessRequestMocks.usePendingAccessRequestCount).toHaveBeenCalledWith({
       enabled: false,
     });
 
     authMocks.platformRoles = ['admin'];
-    renderSidebar();
+    await renderSidebar();
     expect(accessRequestMocks.usePendingAccessRequestCount).toHaveBeenLastCalledWith({
       enabled: true,
     });
   });
 
-  it('shows the pending count beside Access requests, and nothing when it is unknown', () => {
+  it('shows the pending count beside Access requests, and nothing when it is unknown', async () => {
     authMocks.platformRoles = ['admin'];
     accessRequestMocks.pendingCount = 3;
-    const { unmount } = renderSidebar();
+    const { unmount } = await renderSidebar();
     expect(screen.getByRole('status', { name: '3 pending' })).toHaveTextContent('3');
     unmount();
 
     accessRequestMocks.pendingCount = null;
-    renderSidebar();
+    await renderSidebar();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('opens the help dialog through the shared modal state', async () => {
-    renderSidebar();
+    await renderSidebar();
 
     await userEvent.click(screen.getByRole('button', { name: 'Get help' }));
 
     expect(shortcutMocks.openModal).toHaveBeenCalledWith('help');
   });
 
-  it('routes no secondary item to a link', () => {
-    renderSidebar();
+  it('routes no secondary item to a link', async () => {
+    await renderSidebar();
 
     for (const title of ['Settings', 'Get help', 'Search']) {
       expect(screen.queryByRole('link', { name: title })).not.toBeInTheDocument();
@@ -187,24 +186,22 @@ describe('AppSidebar active item', () => {
     ['/data-library/source-profiles/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Source profiles'],
     ['/upload', 'Upload'],
     ['/admin/access-requests', 'Access requests'],
-  ])('marks exactly one item active on %s', (pathname, expected) => {
-    navigation.pathname = pathname;
-    renderSidebar();
+  ])('marks exactly one item active on %s', async (pathname, expected) => {
+    await renderSidebar(pathname);
 
     expect(activeLinkNames()).toEqual([expected]);
   });
 
-  it('marks nothing active on a route no nav item owns', () => {
-    navigation.pathname = '/settings/profile';
-    renderSidebar();
+  it('marks nothing active on a route no nav item owns', async () => {
+    await renderSidebar('/settings/profile');
 
     expect(activeLinkNames()).toEqual([]);
   });
 });
 
-it('shows Reports only after successful enabled discovery', () => {
+it('shows Reports only after successful enabled discovery', async () => {
   capabilityMocks.reports = true;
-  const view = renderSidebar();
+  const view = await renderSidebar();
   expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports');
   capabilityMocks.loading = true;
   view.rerender(

@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
-import { navigation } from '@/__tests__/navigation-mock';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { toast } from '@/__tests__/toast-mock';
 import { type RunListResponse, runsAPI } from '@/lib/api/endpoints/runs';
@@ -52,13 +51,11 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
 );
 
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
-
 preloadRunsTable();
 
-beforeEach(() => {
-  navigation.pathname = '/runs';
-});
+function renderRuns(search = '') {
+  return renderWithProviders(<RunsView />, { url: search ? `/runs?${search}` : '/runs' });
+}
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -95,7 +92,7 @@ describe('RunsViewContent', () => {
   it('shows a filters failure and retries the request', async () => {
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
     vi.mocked(runsAPI.facets).mockRejectedValue(new Error('filters unavailable'));
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Could not load filters: filters unavailable');
     const before = vi.mocked(runsAPI.facets).mock.calls.length;
@@ -105,9 +102,9 @@ describe('RunsViewContent', () => {
     );
   });
 
-  it('shows loading skeleton initially', () => {
+  it('shows loading skeleton initially', async () => {
     vi.mocked(runsAPI.list).mockReturnValue(new Promise(() => {}));
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     expect(screen.getByTestId('runs-skeleton')).toBeInTheDocument();
   });
 
@@ -124,7 +121,7 @@ describe('RunsViewContent', () => {
         }),
       ],
     });
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     expect(await screen.findByRole('link', { name: 'Loaded run' })).toHaveAttribute(
       'href',
       '/runs/loaded-run'
@@ -133,7 +130,7 @@ describe('RunsViewContent', () => {
 
   it('shows error message when API call fails', async () => {
     vi.mocked(runsAPI.list).mockRejectedValue(new Error('Network error'));
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     await waitFor(() => {
       expect(screen.getByText(/Could not load runs/)).toBeInTheDocument();
     });
@@ -156,7 +153,7 @@ describe('RunsViewContent', () => {
     });
     vi.mocked(runsAPI.summary).mockRejectedValue(new Error('summary unavailable'));
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     expect(
       await screen.findByText('Could not read the run summaries: summary unavailable')
@@ -169,7 +166,7 @@ describe('RunsViewContent', () => {
       .mockRejectedValueOnce(new Error('First failure'))
       .mockResolvedValue(EMPTY_LIST_RESPONSE);
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
@@ -207,7 +204,7 @@ describe('RunsViewContent', () => {
       offset: params?.offset ?? 0,
     }));
 
-    renderWithProviders(<RunsView />);
+    const { router } = await renderRuns();
     await user.click(await screen.findByRole('checkbox', { name: 'Select Page One Run' }));
     await user.click(screen.getByRole('button', { name: /next/i }));
     await user.click(await screen.findByRole('checkbox', { name: 'Select Page Two Run' }));
@@ -226,11 +223,14 @@ describe('RunsViewContent', () => {
     );
 
     await user.click(screen.getByTestId('compare-runs-button'));
-    expect(navigation.push).toHaveBeenCalledWith('/analytics/compare?runs=page-one%2Cpage-two');
+    await waitFor(() =>
+      expect(router.state.location.href).toBe('/analytics/compare?runs=page-one%2Cpage-two')
+    );
   });
 });
 
 describe('RunsViewContent filtered export', () => {
+  const FILTER = 'status=completed';
   const EXPORT_LIMIT = 200;
   // The screen request answers with three rows out of the matching total, so the case pays for
   // the export walk rather than for rendering a full page of the table.
@@ -269,16 +269,11 @@ describe('RunsViewContent filtered export', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    navigation.search = 'status=completed';
     authMocks.role = 'admin';
     authMocks.workspaces = [];
     authMocks.exampleWorkspaceId = null;
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-  });
-
-  afterEach(() => {
-    navigation.search = '';
   });
 
   it('writes every row of a three-page filter to one CSV', async () => {
@@ -296,7 +291,7 @@ describe('RunsViewContent filtered export', () => {
     });
     const captured = captureExportedBlob();
 
-    renderWithProviders(<RunsView />);
+    await renderRuns(FILTER);
     const exportButton = await screen.findByRole('button', { name: 'Export CSV' });
     expect(exportButton).toHaveAttribute(
       'title',
@@ -332,7 +327,7 @@ describe('RunsViewContent filtered export', () => {
       return pageOf(matching, EXPORT_LIMIT, params.offset ?? 0);
     });
 
-    renderWithProviders(<RunsView />);
+    await renderRuns(FILTER);
     await user.click(await screen.findByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() =>
@@ -348,7 +343,7 @@ describe('RunsViewContent filtered export', () => {
     vi.mocked(runsAPI.list).mockImplementation(async () => pageOf(matching, SCREEN_ROWS, 0));
     const captured = captureExportedBlob();
 
-    renderWithProviders(<RunsView />);
+    await renderRuns(FILTER);
     await user.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
@@ -367,7 +362,7 @@ describe('RunsViewContent filtered export', () => {
       throw new Error('download blocked');
     });
 
-    renderWithProviders(<RunsView />);
+    await renderRuns(FILTER);
     await user.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
@@ -397,7 +392,7 @@ describe('RunsViewContent bulk archive', () => {
   async function selectAllAndOpenDialog(names: string[]) {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(names));
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     await screen.findByRole('checkbox', { name: `Select ${names.at(-1)}` });
     await user.click(screen.getByRole('checkbox', { name: 'Select all runs on this page' }));
     await user.click(screen.getByTestId('archive-runs-button'));
@@ -509,7 +504,7 @@ describe('RunsViewContent bulk archive', () => {
     authMocks.role = 'viewer';
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
 
     expect(screen.getByTestId('runs-selection-toolbar')).toBeInTheDocument();
@@ -556,7 +551,7 @@ describe('RunsViewContent bulk archive', () => {
       });
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
     const placement = () =>
       screen.getByTestId('runs-selection-toolbar').getAttribute('data-placement');
@@ -578,7 +573,7 @@ describe('RunsViewContent bulk archive', () => {
   it('keeps the confirm disabled until a reason is given', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
     await user.click(screen.getByTestId('archive-runs-button'));
 
@@ -621,7 +616,6 @@ describe('RunsView empty and failed states', () => {
       removeItem: (key: string) => store.delete(key),
       clear: () => store.clear(),
     });
-    navigation.search = '';
     authMocks.role = 'admin';
     authMocks.workspaces = [];
     authMocks.exampleWorkspaceId = null;
@@ -632,7 +626,7 @@ describe('RunsView empty and failed states', () => {
   it('replaces the whole list with onboarding when the workspace has no runs', async () => {
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     expect(await screen.findByText('No runs yet')).toBeInTheDocument();
     expect(screen.queryByText('No runs yet in this workspace')).not.toBeInTheDocument();
@@ -650,7 +644,7 @@ describe('RunsView empty and failed states', () => {
     authMocks.exampleWorkspaceId = 'demo-workspace';
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     await user.click(await screen.findByRole('button', { name: 'See a demo run' }));
 
@@ -663,7 +657,7 @@ describe('RunsView empty and failed states', () => {
     ];
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     expect(await screen.findByText('No runs yet')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
@@ -677,17 +671,16 @@ describe('RunsView empty and failed states', () => {
     authMocks.exampleWorkspaceId = 'active-workspace';
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
 
     expect(await screen.findByText('No runs yet')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
   });
 
   it('keeps the filters and the table header when the filters match nothing', async () => {
-    navigation.search = 'status=archived';
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
-    renderWithProviders(<RunsView />);
+    await renderRuns('status=archived');
 
     expect(await screen.findByTestId('runs-no-matches')).toBeInTheDocument();
     expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Archived');
@@ -711,7 +704,7 @@ describe('RunsView empty and failed states', () => {
       offset: 0,
     });
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     await screen.findByRole('link', { name: 'Kept Run' });
 
     vi.mocked(runsAPI.list).mockRejectedValue(new Error('gateway timeout'));
@@ -740,7 +733,7 @@ describe('RunsView empty and failed states', () => {
       offset: 0,
     });
 
-    const { unmount } = renderWithProviders(<RunsView />);
+    const { unmount } = await renderRuns();
     await screen.findByRole('link', { name: 'Dense Run' });
     expect(await screen.findByText('FP-MAB-411 · Basel pilot')).toBeInTheDocument();
 
@@ -749,7 +742,7 @@ describe('RunsView empty and failed states', () => {
     expect(localStorage.getItem('runs_density')).toBe('compact');
 
     unmount();
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     await screen.findByRole('link', { name: 'Dense Run' });
     expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
   });
@@ -775,7 +768,7 @@ describe('RunsView empty and failed states', () => {
       offset: 0,
     });
 
-    renderWithProviders(<RunsView />);
+    await renderRuns();
     const link = await screen.findByRole('link', { name: 'Focused Run' });
     act(() => link.focus());
 

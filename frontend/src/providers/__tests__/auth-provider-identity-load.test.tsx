@@ -2,7 +2,6 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { apiClient } from '@/lib/api/client';
@@ -43,8 +42,6 @@ vi.mock('@/lib/dev-auth', async (importOriginal) => ({
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
-
 describe('AuthProvider identity load', () => {
   beforeEach(() => {
     resetAuthHarness();
@@ -59,7 +56,7 @@ describe('AuthProvider identity load', () => {
         .mockResolvedValueOnce(admin({ active_workspace: sandbox }))
         .mockResolvedValueOnce(admin({ active_workspace: null, context_required: true }));
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('workspace')).toBe('none'));
       expect(authAPI.me).toHaveBeenCalledTimes(2);
@@ -73,7 +70,7 @@ describe('AuthProvider identity load', () => {
         .mockResolvedValueOnce(admin({ workspaces: [sandbox], active_workspace: company }))
         .mockResolvedValueOnce(admin({ workspaces: [sandbox], active_workspace: sandbox }));
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
       expect(authAPI.me).toHaveBeenCalledTimes(2);
@@ -85,7 +82,7 @@ describe('AuthProvider identity load', () => {
         .mockRejectedValueOnce(new APIError(422, 'Unprocessable'))
         .mockResolvedValueOnce(admin());
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
       expect(authAPI.me).toHaveBeenNthCalledWith(2, null, expect.any(Object));
@@ -99,7 +96,7 @@ describe('AuthProvider identity load', () => {
         .mockRejectedValueOnce(new APIError(503, 'Service unavailable'))
         .mockResolvedValue(admin());
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('error')).toBe('API Error: 503 Service unavailable'));
       expect(authAPI.me).toHaveBeenCalledTimes(1);
@@ -113,7 +110,7 @@ describe('AuthProvider identity load', () => {
         admin({ workspaces: [sandbox], active_workspace: null, context_required: true })
       );
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('name')).toBe('Administrator'));
       expect(text('workspace')).toBe('none');
@@ -131,7 +128,7 @@ describe('AuthProvider identity load', () => {
         })
       );
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('name')).toBe('Administrator'));
       expect(text('workspace')).toBe('none');
@@ -149,11 +146,13 @@ describe('AuthProvider identity load', () => {
         })
       );
 
-      renderProvider(
-        <SidebarProvider>
-          <NavUser />
-        </SidebarProvider>
-      );
+      await renderProvider({
+        children: (
+          <SidebarProvider>
+            <NavUser />
+          </SidebarProvider>
+        ),
+      });
 
       expect(await screen.findByText('Choose a workspace')).toBeInTheDocument();
       expect(apiClient.getActiveWorkspace()).toBeNull();
@@ -162,21 +161,21 @@ describe('AuthProvider identity load', () => {
 
   describe('identity load', () => {
     it('shows a non-401 API failure instead of redirecting to sign-in', async () => {
-      navigation.pathname = '/runs';
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       vi.mocked(authAPI.me).mockRejectedValue(new APIError(503, 'Service unavailable'));
 
-      renderProvider();
+      const { router } = await renderProvider({ url: '/runs' });
 
       await waitFor(() => expect(text('error')).toBe('API Error: 503 Service unavailable'));
-      expect(navigation.replace).not.toHaveBeenCalled();
+      expect(router.state.location.href).toBe('/runs');
+      expect(router.history.length).toBe(1);
     });
 
     it('logs each failed load with its attempt number', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       vi.mocked(authAPI.me).mockRejectedValue(new Error('Identity unavailable'));
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('error')).toBe('Identity unavailable'));
       expect(consoleError).toHaveBeenLastCalledWith(
         expect.any(String),
@@ -201,7 +200,7 @@ describe('AuthProvider identity load', () => {
         return pendingUntilAborted()(workspaceId, config);
       });
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       expect(text('workspace')).toBe('loading');
 
       await user.click(screen.getByRole('button', { name: 'Retry' }));
@@ -221,7 +220,7 @@ describe('AuthProvider identity load', () => {
         })
       );
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
 
       await user.click(screen.getByRole('button', { name: 'Sign in' }));
       await waitFor(() => expect(text('name')).toBe('Administrator'));
@@ -235,7 +234,7 @@ describe('AuthProvider identity load', () => {
     it('keeps the session when the navigation timer has nothing pending', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       vi.mocked(authAPI.me).mockResolvedValue(admin());
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
 
       await act(async () => {

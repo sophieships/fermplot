@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { SettingsModal } from '../settings-modal';
 
 const access = vi.hoisted(() => ({ role: 'scientist', agentAccess: true }));
@@ -31,8 +32,8 @@ describe('SettingsModal', () => {
     access.agentAccess = true;
   });
 
-  it('links to agent credentials only for a scientist or admin with the capability on', () => {
-    const { unmount } = render(<SettingsModal />);
+  it('links to agent credentials only for a scientist or admin with the capability on', async () => {
+    const { unmount } = await renderAt('/', <SettingsModal />);
     expect(screen.getByRole('link', { name: 'Agent credentials' })).toHaveAttribute(
       'href',
       '/settings/agent-credentials'
@@ -40,35 +41,35 @@ describe('SettingsModal', () => {
     unmount();
 
     access.role = 'technician';
-    const technician = render(<SettingsModal />);
+    const technician = await renderAt('/', <SettingsModal />);
     expect(screen.queryByRole('link', { name: 'Agent credentials' })).not.toBeInTheDocument();
     technician.unmount();
 
     access.role = 'admin';
     access.agentAccess = false;
-    render(<SettingsModal />);
+    await renderAt('/', <SettingsModal />);
     expect(screen.queryByRole('link', { name: 'Agent credentials' })).not.toBeInTheDocument();
   });
 
-  it('opens from the shared modal registry rather than a trigger of its own', () => {
+  it('opens from the shared modal registry rather than a trigger of its own', async () => {
     shortcutMocks.isModalOpen.mockReturnValue(false);
-    const { unmount } = render(<SettingsModal />);
+    const { unmount } = await renderAt('/', <SettingsModal />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     unmount();
 
     shortcutMocks.isModalOpen.mockImplementation((modalId: string) => modalId === 'settings');
-    render(<SettingsModal />);
+    await renderAt('/', <SettingsModal />);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
   });
 
-  it('describes itself, so Radix has an aria-describedby to point at', () => {
-    render(<SettingsModal />);
+  it('describes itself, so Radix has an aria-describedby to point at', async () => {
+    await renderAt('/', <SettingsModal />);
 
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Preferences for this browser.');
   });
 
-  it('offers the theme control and nothing that is only a promise', () => {
-    render(<SettingsModal />);
+  it('offers the theme control and nothing that is only a promise', async () => {
+    await renderAt('/', <SettingsModal />);
 
     expect(screen.getByRole('radio', { name: 'System theme' })).toBeInTheDocument();
     expect(screen.queryByText(/Other Settings/i)).not.toBeInTheDocument();

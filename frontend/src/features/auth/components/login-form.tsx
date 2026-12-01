@@ -1,5 +1,6 @@
 'use client';
 
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,8 +10,9 @@ import { safeNextPath } from '@/lib/api/auth-session';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
-import { Link, useRouter, useSearchParams } from '@/lib/navigation';
 import { useCurrentUser } from '@/providers/auth-provider';
+
+const loginRoute = getRouteApi('/_auth/login');
 
 // One string for every credential failure: the backend answers 401 identically so sign-in
 // cannot enumerate accounts, and distinguishing here would undo that.
@@ -29,14 +31,13 @@ function messageForError(error: unknown): string {
 }
 
 export function LoginForm(): React.ReactElement {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
   const { signIn, isAuthenticated } = useCurrentUser();
-  const next = safeNextPath(searchParams.get('next'));
+  const next = safeNextPath(loginRoute.useSearch().next);
 
   useEffect(() => {
-    if (isAuthenticated) router.replace(next);
-  }, [isAuthenticated, next, router]);
+    if (isAuthenticated) void navigate({ href: next, replace: true });
+  }, [isAuthenticated, next, navigate]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -67,7 +68,7 @@ export function LoginForm(): React.ReactElement {
     (async () => {
       const principal = await authAPI.login({ email, password });
       signIn(principal);
-      router.replace(next);
+      void navigate({ href: next, replace: true });
     })().catch((loginError: unknown) => {
       setError(messageForError(loginError));
       setSubmitting(false);
@@ -98,7 +99,7 @@ export function LoginForm(): React.ReactElement {
             <div className="flex items-center justify-between">
               <Label htmlFor="login-password">Password</Label>
               <Link
-                href="/forgot-password"
+                to="/forgot-password"
                 className="text-muted-foreground text-xs underline underline-offset-4"
               >
                 Forgot password?
@@ -127,13 +128,13 @@ export function LoginForm(): React.ReactElement {
           </Button>
           <p className="text-muted-foreground text-center text-sm">
             No account yet?{' '}
-            <Link href="/request-access" className="underline underline-offset-4">
+            <Link to="/request-access" className="underline underline-offset-4">
               Request access
             </Link>
           </p>
           {demoAvailable && (
             <Button asChild variant="outline" className="w-full">
-              <Link href="/demo">Try the demo</Link>
+              <Link to="/demo">Try the demo</Link>
             </Button>
           )}
         </CardFooter>

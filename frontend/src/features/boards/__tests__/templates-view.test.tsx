@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
-import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
@@ -83,7 +82,6 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -135,32 +133,33 @@ beforeEach(() => {
 });
 
 async function bind() {
-  renderWithProviders(<TemplatesView />);
+  const { router } = await renderWithProviders(<TemplatesView />, { url: '/templates' });
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
+  return router;
 }
 
 describe('starter template library', () => {
-  it('holds a skeleton while the catalogue is in flight', () => {
+  it('holds a skeleton while the catalogue is in flight', async () => {
     list.mockReturnValue(new Promise(() => undefined));
-    const { container } = renderWithProviders(<TemplatesView />);
+    const { container } = await renderWithProviders(<TemplatesView />);
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
   });
 
   it('offers a retry when the catalogue cannot be loaded', async () => {
     list.mockRejectedValue(new APIError(500, 'Server error'));
-    renderWithProviders(<TemplatesView />);
+    await renderWithProviders(<TemplatesView />);
     expect(await screen.findByText(/Could not load the starter templates/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('says so when this build ships no template', async () => {
     list.mockResolvedValue({ schema_version: 1, templates: [] });
-    renderWithProviders(<TemplatesView />);
+    await renderWithProviders(<TemplatesView />);
     expect(await screen.findByText('This build ships no starter template.')).toBeInTheDocument();
   });
 
   it('names every typed slot, its bounds and the items the template generates', async () => {
-    renderWithProviders(<TemplatesView />);
+    await renderWithProviders(<TemplatesView />);
     const slots = await screen.findByRole('region', {
       name: 'Slots of Run comparison with interpretation',
     });
@@ -176,7 +175,7 @@ describe('starter template library', () => {
 
   it('names the items a narrative cites by their titles', async () => {
     list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
-    renderWithProviders(<TemplatesView />);
+    await renderWithProviders(<TemplatesView />);
     const items = await screen.findByRole('region', {
       name: 'Items of Study response table with indicators',
     });
@@ -188,7 +187,7 @@ describe('starter template library', () => {
 
 describe('binding, preview and instantiation', () => {
   it('opens and closes the binder from one button that reports its state', async () => {
-    renderWithProviders(<TemplatesView />);
+    await renderWithProviders(<TemplatesView />);
     const toggle = await screen.findByRole('button', { name: 'Bind this template' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
@@ -417,13 +416,14 @@ describe('binding, preview and instantiation', () => {
     vi.mocked(templatesAPI.instantiate).mockResolvedValue(
       boardReceipt({ operation: 'templates.instantiate', status_code: 201 })
     );
-    await bind();
+    const router = await bind();
     await completeBinding();
     await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
 
     await waitFor(() => expect(templatesAPI.instantiate).toHaveBeenCalled());
     expect(vi.mocked(templatesAPI.instantiate).mock.calls[0][2]).toMatch(/^ui-/);
-    expect(navigation.push).toHaveBeenCalledWith(`/boards/${boardIds.board}`);
+    await waitFor(() => expect(router.state.location.href).toBe(`/boards/${boardIds.board}`));
+    expect(router.history.length).toBe(2);
   });
 
   it('repairs a refused binding, previews it, then instantiates the board it drew', async () => {
@@ -431,7 +431,7 @@ describe('binding, preview and instantiation', () => {
     vi.mocked(templatesAPI.instantiate).mockResolvedValue(
       boardReceipt({ operation: 'templates.instantiate', status_code: 201 })
     );
-    await bind();
+    const router = await bind();
 
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Fed-batch 12' }));
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
@@ -454,7 +454,7 @@ describe('binding, preview and instantiation', () => {
     expect(screen.queryByText(/at least 2 are needed/)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
-    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/boards/${boardIds.board}`));
+    await waitFor(() => expect(router.state.location.href).toBe(`/boards/${boardIds.board}`));
     expect(templatesAPI.instantiate).toHaveBeenCalledTimes(1);
   });
 
@@ -464,13 +464,13 @@ describe('binding, preview and instantiation', () => {
         detail: { code: 'template_slot_unknown', slots: ['response_id'] },
       })
     );
-    await bind();
+    const router = await bind();
     await completeBinding();
     await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
 
     expect(
       await screen.findByText('This template does not declare response_id. Nothing was prepared.')
     ).toBeInTheDocument();
-    expect(navigation.push).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/templates');
   });
 });

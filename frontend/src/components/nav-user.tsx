@@ -1,6 +1,7 @@
 'use client';
 
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -22,7 +23,6 @@ import {
 import { sessionAuthEnabled } from '@/lib/api/auth-session';
 import { devPersonas } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
-import { Link } from '@/lib/navigation';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function initials(displayName: string): string {
@@ -93,7 +93,7 @@ export function NavUser(): React.ReactElement {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild tooltip="Sign in">
-              <Link href="/login" aria-label="Sign in">
+              <Link to="/login" aria-label="Sign in">
                 <Avatar className="size-8 rounded-lg">
                   <AvatarFallback className="rounded-lg">—</AvatarFallback>
                 </Avatar>

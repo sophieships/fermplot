@@ -1,6 +1,7 @@
 'use client';
 
 import { IconCircleCheck, IconRoute2, IconUpload } from '@tabler/icons-react';
+import { Link, type LinkOptions } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,12 +11,11 @@ import {
 } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
-import { Link } from '@/lib/navigation';
 
 interface StatCardProps {
   title: string;
   value: number | undefined;
-  href: string;
+  link: LinkOptions;
   icon: React.ComponentType<{ className?: string }>;
   isLoading: boolean;
 }
@@ -23,12 +23,12 @@ interface StatCardProps {
 function StatCard({
   title,
   value,
-  href,
+  link,
   icon: Icon,
   isLoading,
 }: StatCardProps): React.ReactElement {
   return (
-    <Link href={href} className="block">
+    <Link {...link} className="block">
       <Card className="h-full transition-colors hover:border-primary">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
           <CardTitle className="text-sm font-medium">{title}</CardTitle>
@@ -77,19 +77,19 @@ export function StatsCards(): React.ReactElement {
     {
       title: 'Runs in workspace',
       value: runsTotal,
-      href: '/runs',
+      link: { to: '/runs' },
       icon: IconRoute2,
     },
     {
       title: 'Completed runs',
       value: completedRunsTotal,
-      href: '/runs?status=completed',
+      link: { to: '/runs', search: { status: 'completed' } },
       icon: IconCircleCheck,
     },
     {
       title: `Ingestions, last ${STATS_WINDOW_DAYS} days`,
       value: recentIngestionsTotal,
-      href: '/upload',
+      link: { to: '/upload' },
       icon: IconUpload,
     },
   ];

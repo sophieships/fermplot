@@ -1,5 +1,6 @@
 'use client';
 
+import { getRouteApi } from '@tanstack/react-router';
 import { useCallback, useMemo } from 'react';
 import { useDebounce } from 'use-debounce';
 import { FIRST_PAGE, pageFromQuery, useUrlQueryState } from '@/hooks/use-url-query-state';
@@ -11,8 +12,8 @@ import {
   type RunSortOrder,
   RunSortOrderSchema,
 } from '@/lib/validation/runs.schema';
+import type { RunsSearch } from '@/lib/validation/search.schema';
 import {
-  METRIC_COLUMNS_PARAM,
   type MetricColumn,
   parseMetricColumns,
   readStoredMetricColumns,
@@ -23,6 +24,8 @@ import { hasActiveFilters as computeHasActiveFilters } from '../lib/run-filters'
 import type { RunsFilterState } from '../types';
 import { EMPTY_RUN_FILTERS } from '../types';
 
+const runsRoute = getRouteApi('/_dashboard/runs');
+
 export type RunSortState = { field: RunSortField; order: RunSortOrder } | null;
 
 interface RunsQueryState {
@@ -32,50 +35,42 @@ interface RunsQueryState {
   metricColumns: MetricColumn[];
 }
 
-function toQueryString({ filters, page, sort, metricColumns }: RunsQueryState): string {
-  const params = new URLSearchParams();
-
-  for (const status of filters.status) params.append('status', status);
-  for (const status of filters.undeclaredStatus) params.append('status', status);
-  if (filters.searchQuery) params.set('search', filters.searchQuery);
-  if (filters.startedAfter) params.set('started_after', filters.startedAfter);
-  if (filters.startedBefore) params.set('started_before', filters.startedBefore);
-  if (filters.program) params.set('program', filters.program);
-  if (filters.site) params.set('site', filters.site);
-  if (filters.scaleL) params.set('scale_l', filters.scaleL);
-  if (filters.modelKey) params.set('model', filters.modelKey);
-  if (filters.anomalyProfile) params.set('anomaly', filters.anomalyProfile);
-  if (filters.tag) params.set('tag', filters.tag);
-  if (filters.organism) params.set('organism', filters.organism);
-  if (filters.product) params.set('product', filters.product);
-  if (filters.campaign) params.set('campaign', filters.campaign);
-  if (filters.experimentId) params.set('experiment_id', filters.experimentId);
-  if (filters.flagged) params.set('flagged', 'true');
-  if (page > FIRST_PAGE) params.set('page', String(page));
-  if (sort) {
-    params.set('sort', sort.field);
-    params.set('order', sort.order);
-  }
-  for (const column of serialiseMetricColumns(metricColumns)) {
-    params.append(METRIC_COLUMNS_PARAM, column);
-  }
-
-  return params.toString();
+function toQuery({ filters, page, sort, metricColumns }: RunsQueryState): RunsSearch {
+  return {
+    status: [...filters.status, ...filters.undeclaredStatus],
+    search: filters.searchQuery || undefined,
+    started_after: filters.startedAfter || undefined,
+    started_before: filters.startedBefore || undefined,
+    program: filters.program || undefined,
+    site: filters.site || undefined,
+    scale_l: filters.scaleL || undefined,
+    model: filters.modelKey || undefined,
+    anomaly: filters.anomalyProfile || undefined,
+    tag: filters.tag || undefined,
+    organism: filters.organism || undefined,
+    product: filters.product || undefined,
+    campaign: filters.campaign || undefined,
+    experiment_id: filters.experimentId || undefined,
+    flagged: filters.flagged ? 'true' : undefined,
+    page: page > FIRST_PAGE ? String(page) : undefined,
+    sort: sort?.field,
+    order: sort?.order,
+    column: serialiseMetricColumns(metricColumns),
+  };
 }
 
 // A `sort` outside the server allowlist 422s, and a 422 replaces the whole list with an
 // error card; an unknown value degrades to the default order instead.
-function initialSort(searchParams: URLSearchParams): RunSortState {
-  const field = RunSortFieldSchema.safeParse(searchParams.get('sort'));
+function initialSort(search: RunsSearch): RunSortState {
+  const field = RunSortFieldSchema.safeParse(search.sort);
   if (!field.success) return null;
-  const order = RunSortOrderSchema.safeParse(searchParams.get('order'));
+  const order = RunSortOrderSchema.safeParse(search.order);
   return { field: field.data, order: order.success ? order.data : 'asc' };
 }
 
 // Sent as `scale_l_min`/`scale_l_max`; the backend 422s on a non-finite bound and a 422
 // replaces the whole list with an error card, so a non-numeric value is dropped.
-function scaleLParam(searchParams: URLSearchParams): string {
-  const value = searchParams.get('scale_l');
+function scaleLParam(value: string | undefined): string {
   if (!value) return '';
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? value : '';
@@ -83,50 +78,48 @@ function scaleLParam(searchParams: URLSearchParams): string {
 
 // `experiment_id` is a UUID server-side; a malformed value 422s and the runs view replaces
 // the whole list with an error card before the chip that would clear the filter renders.
-function experimentIdParam(searchParams: URLSearchParams): string {
-  const value = searchParams.get('experiment_id');
+function experimentIdParam(value: string | undefined): string {
   if (!value) return '';
   return UuidSchema.safeParse(value).success ? value : '';
 }
 
 // The backend parses these as datetimes and 422s on anything else; a 422 replaces the
 // whole list with an error card.
-function dateParam(searchParams: URLSearchParams, name: string): string {
-  const value = searchParams.get(name);
+function dateParam(value: string | undefined): string {
   if (!value) return '';
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : '';
 }
 
-function initialFilters(searchParams: URLSearchParams): RunsFilterState {
+function initialFilters(search: RunsSearch): RunsFilterState {
   const declared = Object.values(RunStatus) as string[];
-  const requested = new Set(searchParams.getAll('status').filter(Boolean));
+  const requested = new Set(search.status?.filter(Boolean));
   const status = (Object.values(RunStatus) as RunStatus[]).filter((value) => requested.has(value));
   return {
     status,
     undeclaredStatus: [...requested].filter((value) => !declared.includes(value)),
-    startedAfter: dateParam(searchParams, 'started_after'),
-    startedBefore: dateParam(searchParams, 'started_before'),
-    searchQuery: searchParams.get('search') || '',
-    program: searchParams.get('program') || '',
-    site: searchParams.get('site') || '',
-    scaleL: scaleLParam(searchParams),
-    modelKey: searchParams.get('model') || '',
-    anomalyProfile: searchParams.get('anomaly') || '',
-    tag: searchParams.get('tag') || '',
-    organism: searchParams.get('organism') || '',
-    product: searchParams.get('product') || '',
-    campaign: searchParams.get('campaign') || '',
-    experimentId: experimentIdParam(searchParams),
-    flagged: searchParams.get('flagged') === 'true',
+    startedAfter: dateParam(search.started_after),
+    startedBefore: dateParam(search.started_before),
+    searchQuery: search.search || '',
+    program: search.program || '',
+    site: search.site || '',
+    scaleL: scaleLParam(search.scale_l),
+    modelKey: search.model || '',
+    anomalyProfile: search.anomaly || '',
+    tag: search.tag || '',
+    organism: search.organism || '',
+    product: search.product || '',
+    campaign: search.campaign || '',
+    experimentId: experimentIdParam(search.experiment_id),
+    flagged: search.flagged === 'true',
   };
 }
 
-function fromQuery(searchParams: URLSearchParams): RunsQueryState {
-  const urlColumns = parseMetricColumns(searchParams.getAll(METRIC_COLUMNS_PARAM));
+function fromQuery(search: RunsSearch): RunsQueryState {
+  const urlColumns = parseMetricColumns(search.column ?? []);
   return {
-    filters: initialFilters(searchParams),
-    page: pageFromQuery(searchParams),
-    sort: initialSort(searchParams),
+    filters: initialFilters(search),
+    page: pageFromQuery(search.page),
+    sort: initialSort(search),
     // A URL that names no columns must not drop the stored set.
     metricColumns: urlColumns.length > 0 ? urlColumns : readStoredMetricColumns(),
   };
@@ -135,8 +128,9 @@ function fromQuery(searchParams: URLSearchParams): RunsQueryState {
 export function useRunsFilters() {
   // Filter edits replace after a pause: a push per keystroke would fill history.
   const { state, commit, commitDebounced, setPage, correctPage } = useUrlQueryState(
+    runsRoute.useSearch(),
     fromQuery,
-    toQueryString,
+    toQuery,
     300
   );
   const { filters, page, sort, metricColumns } = state;
