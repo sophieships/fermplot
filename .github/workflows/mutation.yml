@@ -19,11 +19,12 @@ concurrency:
 
 jobs:
   mutation:
+    # ubuntu-24.04 as in ci.yml: pygraphviz 1.14 does not compile with the newer image's compiler.
     runs-on: >-
       ${{ (vars.CI_HOSTED == 'true' ||
            (github.event_name == 'pull_request' &&
             github.event.pull_request.head.repo.full_name != github.repository))
-          && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+          && 'ubuntu-24.04' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
