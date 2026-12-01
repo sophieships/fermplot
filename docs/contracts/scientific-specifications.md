@@ -241,8 +241,8 @@ stored results fresh and queued jobs runnable. A version is bumped by hand when
 evaluation or input-resolution semantics change; a changed scientific-regression
 baseline is the signal, and `make ci-scientific-versions` fails a pull request that
 changes a response an existing baseline records without moving either version.
-`RESOLVER_VERSION` is 8. Version 7 began reading observations
-from channel rows (`retained-scientific-inputs.md`, "Retained observations (2026-11-16)"). An evaluator bump also widens the accepted `evaluator_version`
+Resolver version 9 requires [current gas-flow binding evidence](scientific-unit-evidence.md#gas-flow-2026-11-27).
+An evaluator bump also widens the accepted `evaluator_version`
 in `schemas/retained_inputs.py` and `frontend/src/lib/validation/prepared-study.schema.ts`.
 Withholding a censored assay result as `result_censored` carries no bump: every row
 stored before `assay_results.censoring` existed is uncensored, so no stored input

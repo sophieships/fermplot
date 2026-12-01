@@ -493,6 +493,7 @@ class RunEligibilityExclusion(BaseModel):
         "canonical_unit_missing",
         "source_unit_assumed",
         "unit_evidence_unreviewed",
+        "gas_flow_unchecked",
         "result_censored",
     ]
     count: int = Field(gt=0)

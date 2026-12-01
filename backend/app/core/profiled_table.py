@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from functools import cached_property
 from typing import Self
 
 from sqlalchemy.orm import Session
@@ -19,7 +20,11 @@ from app.core.record_producers import (
     unsupported_interpretation_result,
 )
 from app.core.source_file import SourceFileError, read_source_bytes
-from app.core.source_interpretation import SourceInterpretation
+from app.core.source_interpretation import (
+    InterpretationSource,
+    SourceInterpretation,
+    stored_interpretation,
+)
 
 PARSER_VERSION = "fermplot_table_v1"
 TIMESTAMP_POLICY = "declared_format_v1"
@@ -162,7 +167,7 @@ class ProfiledTableProducer:
         if not implements(self, self.interpretation):
             return unsupported_interpretation_result(self.interpretation)
         try:
-            profile = parse_profile(self.interpretation.options or "")
+            profile = self._profile
         except LayoutRefusal:
             return unsupported_interpretation_result(self.interpretation)
         try:
@@ -191,3 +196,23 @@ class ProfiledTableProducer:
     def column_label(self, column_name: str) -> str:
         """Return the header text or tag, which is already the channel's own name."""
         return column_name
+
+    @cached_property
+    def _profile(self) -> LayoutProfile:
+        return parse_profile(self.interpretation.options or "")
+
+    def channel_header(self, column_name: str) -> str:
+        """Return the value column's header for a wide channel or long-table tag."""
+        profile = self._profile
+        if profile.shape == "wide":
+            return column_name
+        return profile.read_header()[profile.positions("value")[0]]
+
+
+def profiled_channel_header(
+    db: Session, source: InterpretationSource, column_name: str
+) -> str | None:
+    """Read a profiled channel's value header from its stored layout."""
+    if source.parser_version != PARSER_VERSION:
+        return None
+    return ProfiledTableProducer(db, stored_interpretation(source)).channel_header(column_name)

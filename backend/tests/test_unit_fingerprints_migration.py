@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, insert, inspect, select, text
 from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.models.domain import (
@@ -101,7 +102,7 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                 ),
                 {"workspace_id": workspace_id},
             ).scalar_one()
-            run = db.get(
+            run = db.get_one(
                 Run,
                 run_id,
                 options=[defer(Run.duration_hours), defer(Run.organism_code), defer(Run.strain)],
@@ -124,6 +125,7 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                     defer(MeasurementType.reported_as),
                 )
             ).one()
+            set_committed_value(metric, "quantity_kind", None)
             for ordinal in range(4):
                 db.execute(
                     insert(Measurement).values(
@@ -139,8 +141,10 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                     )
                 )
             db.flush()
-            establish_scientific_read_fixture(db, run_ids=[run.id])
             global_digest = _whole_catalogue_digest(db)
+            establish_scientific_read_fixture(
+                db, run_ids=[run.id], catalogue={str(metric.id): global_digest}
+            )
             observations = db.scalars(
                 select(Measurement)
                 .where(Measurement.run_id == run.id)

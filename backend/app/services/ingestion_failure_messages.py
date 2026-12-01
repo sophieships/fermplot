@@ -11,11 +11,12 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Mapping
 
-from app.core.layout_profile.refusal import listed_rows
+from app.core.layout_profile.refusal import CHANNEL_RULE_SETPOINT_MISMATCH, listed_rows
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
 from app.services.assay_failure_messages import assay_message
 from app.services.bio_ht_failure_messages import bio_ht_message
 from app.services.block_failure_messages import BLOCK_FAILURE_MESSAGES, block_message
+from app.services.gas_flow_check import GasProblem
 from app.services.report_failure_messages import REPORT_FAILURE_MESSAGES, report_message
 from app.services.workbook_failure_messages import workbook_message
 
@@ -37,6 +38,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         ),
         **REPORT_FAILURE_MESSAGES,
         **BLOCK_FAILURE_MESSAGES,
+        CHANNEL_RULE_SETPOINT_MISMATCH: "A setpoint column requires a setpoint metric.",
         "channel_token_collision": (
             "Two source channels share one channel token with different descriptions."
         ),
@@ -175,11 +177,17 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"Column {_quoted(detail['column'])} comes before the first 'Time (h)' or "
             "'Timestamp' column, so its readings have no time."
         )
-    if code == "layout_unit_conflict" and detail.get("row") is None and "rule" in detail:
-        return (
-            f"Column {_quoted(detail.get('column'))}: unit {_quoted(detail.get('value'))} "
-            f"{detail['rule']}."
-        )
+    if code == CHANNEL_RULE_SETPOINT_MISMATCH and detail.get("column") is not None:
+        return f"Column {_quoted(detail['column'])} is a setpoint and requires a setpoint metric."
+    if code == "layout_unit_conflict" and detail.get("row") is None:
+        column = _quoted(detail.get("column"))
+        if detail.get("reason") == GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW:
+            return (
+                f"Column {column}: the rule unit {_quoted(detail.get('declared_unit'))} "
+                f"for {detail.get('metric')} is outside the molar-flow catalog."
+            )
+        if "rule" in detail:
+            return f"Column {column}: unit {_quoted(detail.get('value'))} {detail['rule']}."
     if code == "non_finite_value" and detail.get("canonical_unit") is not None:
         return _unconvertible_message(detail)
     whole = (

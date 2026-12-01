@@ -11,6 +11,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.clock import database_now
+from app.core.profiled_table import profiled_channel_header
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.models.domain import (
     AuditAction,
     CurationAction,
@@ -20,7 +22,6 @@ from app.models.domain import (
     MetricMapping,
     TargetType,
     Unit,
-    UnitResolutionState,
 )
 from app.services.audit import log_event, savepoint
 from app.services.audit_context import AuditContext
@@ -50,9 +51,10 @@ from app.services.curation_errors import (
     RemapMetricError,
 )
 from app.services.curation_target_identity import column_target_identity
+from app.services.gas_flow_check import CheckedBinding, GasProblem, check_mapping_binding
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import IngestionPipeline
-from app.services.unit_resolution import load_unit_resolver
+from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +99,7 @@ class RemapHandler:
         job: IngestionJob | None = None,
     ) -> CurationAction:
         """Apply a metric remap and reprocess the affected data source."""
-        target_metric, target_unit = self.resolve_target(mapping, target)
+        target_metric, target_unit, binding = self.resolve_target(mapping, target)
         before_mapping = mapping_state(self._db, mapping)
         before_counts = mapping_counts(self._db, mapping)
         requested: RequestedMapping = {
@@ -113,8 +115,7 @@ class RemapHandler:
                 self._apply_mapping_target(
                     mapping,
                     target_metric=target_metric,
-                    target_unit=target_unit,
-                    clear_unit=target.clear_unit,
+                    binding=binding,
                     confirm_mapping=target.confirm_mapping,
                 )
                 self._db.flush()
@@ -210,15 +211,49 @@ class RemapHandler:
         self,
         mapping: MetricMapping,
         target: RemapTarget,
-    ) -> tuple[MeasurementType, Unit | None]:
-        """Return the active metric and unit a remap names, refusing one that cannot apply."""
-        self._assert_mapping_workspace(mapping)
+    ) -> tuple[MeasurementType, Unit | None, CheckedBinding | None]:
+        """Return the target metric, requested unit, and any replacement unit binding."""
+        source = self._mapping_source(mapping)
         self._validate_unit_selector(target)
         target_metric = self._load_metric_by_code(target.measurement_type_code)
-        target_unit = self._resolve_unit(target.unit_id, target.unit_symbol)
+        units = load_unit_resolver(self._db)
+        target_unit = self._resolve_unit(units, target.unit_id, target.unit_symbol)
+        replace_unit = (
+            target_unit is not None
+            or target.clear_unit
+            or target_metric.quantity_kind in GAS_FLOW_KINDS
+        )
+        binding = None
+        if replace_unit or units.is_gas_unit(mapping.unit_id):
+            binding = check_mapping_binding(
+                mapping,
+                target_metric,
+                units,
+                source_header=profiled_channel_header(self._db, source, mapping.column_name),
+                chosen_unit=target_unit,
+                clear_unit=target.clear_unit,
+            )
+        if binding is not None and binding.problem is not None:
+            message = (
+                f"Column {mapping.column_name!r} cannot bind to metric {target_metric.code!r}."
+            )
+            raise CurationValidationError(message, binding.problem.value, message=message)
+        if (
+            binding is not None
+            and binding.conflicting_symbol is not None
+            and mapping.unit_id is not None
+            and target_unit is None
+            and not target.clear_unit
+        ):
+            message = (
+                f"The unit of column {mapping.column_name!r} contradicts the source unit "
+                f"{binding.conflicting_symbol!r}. Choose a unit or clear it."
+            )
+            code = GasProblem.CHOSEN_UNIT_CONTRADICTS_HEADER.value
+            raise CurationValidationError(message, code, message=message)
         if not target.confirm_mapping and not mapping.is_confirmed:
             raise CurationValidationError("remap_metric requires a confirmed mapping for reprocess")
-        return target_metric, target_unit
+        return target_metric, target_unit, binding if replace_unit else None
 
     def reversal_target(self, action: CurationAction) -> tuple[MappingSnapshot, MetricMapping]:
         """Return the mapping state an applied remap replaced and the mapping to restore it on."""
@@ -348,10 +383,11 @@ class RemapHandler:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
         return mapping
 
-    def _assert_mapping_workspace(self, mapping: MetricMapping) -> None:
+    def _mapping_source(self, mapping: MetricMapping) -> DataSource:
         source = self._db.get(DataSource, mapping.data_source_id)
         if source is None or source.workspace_id != self._workspace_id:
             raise CurationNotFoundError("MetricMapping", str(mapping.id))
+        return source
 
     def _reprocess(
         self,
@@ -385,18 +421,19 @@ class RemapHandler:
             raise CurationNotFoundError("Active metric", repr(code))
         return metric
 
+    @staticmethod
     def _resolve_unit(
-        self,
+        units: UnitResolver,
         unit_id: str | UUID | None,
         unit_symbol: str | None,
     ) -> Unit | None:
         if unit_id is not None:
-            unit = self._db.get(Unit, coerce_uuid(unit_id))
+            unit = units.binding_by_id(coerce_uuid(unit_id))
             if unit is None:
                 raise CurationNotFoundError("Unit", str(unit_id))
             return unit
         if unit_symbol is not None:
-            unit = load_unit_resolver(self._db).resolve(unit_symbol).unit
+            unit = units.resolve(unit_symbol).unit
             if unit is None:
                 raise CurationNotFoundError("Unit", repr(unit_symbol))
             return unit
@@ -416,29 +453,20 @@ class RemapHandler:
         mapping: MetricMapping,
         *,
         target_metric: MeasurementType,
-        target_unit: Unit | None,
-        clear_unit: bool,
+        binding: CheckedBinding | None,
         confirm_mapping: bool,
     ) -> None:
         mapping.measurement_type_id = target_metric.id
-        # The state describes the mapping's current unit, so it moves with it; leaving it
-        # behind would let a row claim a unit the mapping no longer carries.
-        if clear_unit:
-            mapping.unit_id = None
-            mapping.unit_resolution = UnitResolutionState.ABSENT.value
-            mapping.unit_origin = None
-        elif target_unit is not None:
-            mapping.unit_id = target_unit.id
-            mapping.unit_resolution = UnitResolutionState.RESOLVED.value
-            mapping.unit_origin = "mapping"
+        if binding is not None:
+            mapping.unit_id = binding.unit_id
+            mapping.unit_resolution = binding.unit_state.value
+            mapping.unit_origin = binding.unit_origin
         mapping.resolution_method = "manual"
         mapping.ignore_reason = None
         mapping.confidence = 100.0
         mapping.candidates_json = []
         if confirm_mapping:
             mapping.is_confirmed = True
-        if not mapping.is_confirmed:
-            raise CurationValidationError("remap_metric requires a confirmed mapping for reprocess")
 
     def _record_failed_reprocess_job(
         self,

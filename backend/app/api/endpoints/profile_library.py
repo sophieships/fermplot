@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import BodyLimit, no_store_route
 from app.api.endpoints import upload as upload_endpoint
+from app.api.endpoints.source_file_preview import RULE_REFUSED
 from app.api.endpoints.source_profiles import (
     TOO_LARGE_CODE,
     profile_receipt,
@@ -33,6 +34,7 @@ from app.schemas.source_profiles import SourceProfileReceiptRead
 from app.services import profile_library as library
 from app.services import source_profiles as service
 from app.services.command_receipts import CommandRequest
+from app.services.gas_flow_check import GasProblem
 from app.services.staged_source_files import visible_staged_file
 
 IMPORT_OPERATION = "source_profiles.import_library_entry"
@@ -54,13 +56,21 @@ _UNRESOLVED = coded_refusal(
                 "channel": TEXT,
                 "field": {"type": "string", "enum": ["metric", "unit"]},
                 "value": TEXT,
-                "reason": {"type": "string", "enum": ["unknown", "incompatible"]},
+                "reason": {
+                    "type": "string",
+                    "enum": [
+                        "unknown",
+                        "incompatible",
+                        GasProblem.SETPOINT_NEEDS_SETPOINT_METRIC,
+                        GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW,
+                    ],
+                },
             },
         },
     },
 )
 _IMPORT = {
-    **proposal_responses(_UNRESOLVED),
+    **proposal_responses(RULE_REFUSED, _UNRESOLVED),
     **refusal_responses(
         404,
         "No such library entry, or no such staged file in the active workspace",

@@ -37,6 +37,7 @@ ResolverReason = Literal[
     "canonical_unit_missing",
     "source_unit_assumed",
     "unit_evidence_unreviewed",
+    "gas_flow_unchecked",
     "source_unit_not_approved",
     "log_unit_incompatible",
     "canonical_unit_mismatch",

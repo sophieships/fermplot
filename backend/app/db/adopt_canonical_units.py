@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import ASCII_SPACED, Sha256Stream, canonical_bytes, sha256_hex
+from app.core.gas_references import MOLAR_FLOW_ROOT
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.models.domain import (
     AssayResult,
     AuditAction,
@@ -28,10 +30,15 @@ from app.models.domain import (
 )
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
+from app.services.gas_flow_check import canonical_unit_problem
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.unit_conversion import units_share_dimension
-from app.services.unit_resolution import assay_canonical_value, load_unit_resolver
+from app.services.unit_resolution import (
+    AssayUnitIncompatibleError,
+    assay_canonical_value,
+    load_unit_resolver,
+)
 
 
 class CanonicalUnitPlan(BaseModel):
@@ -50,27 +57,35 @@ class CanonicalUnitPlan(BaseModel):
 def unfilled_part(db: Session, plan: CanonicalUnitPlan) -> CanonicalUnitPlan | None:
     """Narrow the plan to the units a metric lacks or may replace; None when nothing is left.
 
-    A null entry, a metric that already has the plan's unit and a metric holding a unit the
-    plan does not name in ``replaces`` drop out. An unknown metric, an empty plan and a
-    replacement with no target unit stay, so the adoption refuses them as usual.
+    A null entry and an existing default without a reviewed replacement drop out.
+    Gas-flow assignments stay until they have a valid molar-flow default. Invalid
+    entries stay for adoption to refuse.
     """
     if not plan.units or any(plan.units.get(code) is None for code in plan.replaces):
         return plan
-    current = dict(
-        db.execute(
-            select(MeasurementType.code, Unit.symbol)
+    current = {
+        code: (kind, unit)
+        for code, kind, unit in db.execute(
+            select(MeasurementType.code, MeasurementType.quantity_kind, Unit)
             .outerjoin(Unit, Unit.id == MeasurementType.default_unit_id)
             .where(MeasurementType.code.in_(plan.units))
         )
-        .tuples()
-        .all()
-    )
-    units = {
-        code: symbol
-        for code, symbol in plan.units.items()
-        if code not in current
-        or (symbol is not None and current[code] in (None, plan.replaces.get(code)))
     }
+    units = {}
+    for code, symbol in plan.units.items():
+        if code not in current:
+            units[code] = symbol
+        elif symbol is not None:
+            kind, unit = current[code]
+            if (
+                unit is None
+                or unit.symbol == plan.replaces.get(code)
+                or (
+                    kind in GAS_FLOW_KINDS
+                    and (symbol != MOLAR_FLOW_ROOT or canonical_unit_problem(kind, unit))
+                )
+            ):
+                units[code] = symbol
     if not units:
         return None
     replaces = {code: symbol for code, symbol in plan.replaces.items() if code in units}
@@ -83,12 +98,14 @@ def adopt_canonical_units(
     *,
     actor: str,
     apply: bool = False,
+    fill: bool = False,
 ) -> dict:
     """Stage one catalog/backfill transaction, refusing loss of numeric assay visibility.
 
     The caller commits on success. Reported values, sample and source identities, and
     time-series measurements are never rewritten. Every changed run receives one
-    revision and one audit record with canonical before/after digests.
+    revision and one audit record with canonical before/after digests. Fill mode
+    validates and narrows the plan against the current catalog.
     """
     if not actor.strip():
         raise ValueError("An operator actor is required")
@@ -103,6 +120,12 @@ def adopt_canonical_units(
             text("LOCK TABLE units, unit_aliases, measurement_types IN SHARE ROW EXCLUSIVE MODE")
         )
         db.execute(text("LOCK TABLE assay_results IN SHARE ROW EXCLUSIVE MODE"))
+    if fill:
+        narrowed = unfilled_part(db, plan)
+        if narrowed is None:
+            return {"apply": apply, "skipped": True}
+        plan = narrowed
+    if apply:
         if db.scalar(select(IngestionJob.id).where(IngestionJob.status == "running").limit(1)):
             raise ValueError("Drain running ingestion attempts before canonical-unit adoption")
     resolver = load_unit_resolver(db)
@@ -123,13 +146,15 @@ def adopt_canonical_units(
         target = resolver.resolve(symbol).unit if symbol is not None else None
         if symbol is not None and (target is None or target.symbol != symbol):
             raise ValueError(f"Unknown canonical unit {symbol!r} for {code}")
+        if target is not None and canonical_unit_problem(metric.quantity_kind, target):
+            raise ValueError(f"{code} requires {MOLAR_FLOW_ROOT} as its canonical unit")
         target_id = target.id if target is not None else None
         change = {"code": code, "unit": symbol}
         if metric.default_unit_id not in (None, target_id):
             current = resolver.by_id(metric.default_unit_id)
             if current is None or plan.replaces.get(code) != current.symbol:
                 raise ValueError(
-                    f"{code} already has another canonical unit; review a separate change"
+                    f"{code} already has another canonical unit. Name its symbol in replaces."
                 )
             change["replaced"] = current.symbol
         targets[metric.id] = (metric, target)
@@ -171,7 +196,18 @@ def adopt_canonical_units(
                 counts["retained_without_canonical_unit"] += 1
                 continue
             numeric = result.value_numeric is not None and math.isfinite(result.value_numeric)
-            unit = resolver.by_id(result.unit_id)
+            unit = resolver.binding_by_id(result.unit_id)
+            if (
+                numeric
+                and unit is None
+                and (rejected := resolver.by_id(result.unit_id)) is not None
+            ):
+                raise AssayUnitIncompatibleError(
+                    analyte=metric.code,
+                    unit_symbol=rejected.symbol,
+                    canonical_symbol=target.symbol,
+                    rejected_symbol=rejected.symbol,
+                )
             recovered = False
             metadata = result.result_metadata or {}
             header = metadata.get("column_name")
@@ -299,14 +335,19 @@ def main() -> None:
     plan = CanonicalUnitPlan.model_validate_json(args.plan.read_text())
     engine = create_engine(database_url, isolation_level="REPEATABLE READ")
     try:
-        # Its own transaction: the adoption locks the catalogue before its snapshot is taken.
-        with Session(engine) as db:
-            narrowed = unfilled_part(db, plan) if args.fill else plan
-        if narrowed is None:
-            report = {"apply": args.apply, "skipped": True}
-        else:
+        report = None
+        if args.apply and args.fill:
+            # The write transaction needs a snapshot taken after it acquires the locks.
+            with Session(engine) as db:
+                db.execute(text("SET TRANSACTION READ ONLY"))
+                narrowed = unfilled_part(db, plan)
+            if narrowed is None and args.actor.strip():
+                report = {"apply": True, "skipped": True}
+        if report is None:
             with Session(engine) as db, db.begin():
-                report = adopt_canonical_units(db, narrowed, actor=args.actor, apply=args.apply)
+                report = adopt_canonical_units(
+                    db, plan, actor=args.actor, apply=args.apply, fill=args.fill
+                )
         print(json.dumps(report, indent=2, sort_keys=True))
     finally:
         engine.dispose()

@@ -33,20 +33,33 @@ goes to the metric resolver. A rule is one of:
 - `{"action": "ignore", "reason"}`, with `reason` one of `setpoint`, `controller_output`
   and `not_wanted`: the channel keeps its raw rows and normalises to nothing.
 
-A metric rule can bind a channel whose file states no unit or a unit that resolves to the
-rule's unit. When the read uses a metric rule, it refuses a conflicting unit with
-`layout_unit_conflict`, naming the `column`, the file's unit (`value`) and the rule's
-(`declared_unit`). The preview carries the refusal with every channel listed
-(`retained-scientific-inputs.md`). An ingestion job that refuses the file stores no new
-readings. The check runs on channels with readings. The
-[normalization binding order](metric-identity.md#channel-rules) gives kept mappings
+A metric rule can bind a channel that states no unit or resolves to the rule's unit.
+A rule choosing a registered gas reference can also bind a header with a compatible
+liter scale, time base, and any stated temperature or absolute pressure. Gas-flow
+metrics require a unit admitted to the `mol/h` tree. A rule also checks for a gas-flow
+unit in a trailing bracketed or parenthesized header suffix when the layout reads the
+unit elsewhere or leaves it unspecified. A unit conflict refuses the read with
+`layout_unit_conflict`, naming the `column`, the file's unit (`value`) when present, and
+the rule's (`declared_unit`). A rule assigning measured gas flow to a setpoint refuses
+the read with `channel_rule_setpoint_mismatch` and leaves the channel unbound.
+When extending a profile, review opens that channel's rule so the operator can choose a
+setpoint metric or ignore the channel.
+The preview carries the refusal with every channel listed. Ingestion under an approved
+rule that now refuses names the column and fails without retry, before storing mappings
+or readings.
+The check runs on the channels the read takes readings from; a column with no readings
+binds nothing and stores nothing.
+The [normalization binding order](metric-identity.md#channel-rules) gives kept mappings
 precedence on reprocess.
 
 A preview or proposal may send a metric rule without its fingerprints; the server pins
 each missing one to the catalogue as it stands, and keeps one the client sent, so a rule
 copied from a revision keeps the pin it was reviewed against. A rule naming a metric that
 is not active, or a unit the catalogue does not hold, is `422 channel_rule_invalid` with
-the `channel` and the `field`. A revision read returns the pinned rules.
+the `channel` and the `field`. A proposal that binds a setpoint to a measured gas-flow
+metric or chooses an inadmissible unit also returns `422 channel_rule_invalid` with
+`field` (`metric_id` or `unit_id`) and `reason` (`setpoint_needs_setpoint_metric` or
+`gas_unit_not_molar_flow`). A revision read returns the pinned rules.
 
 A rule is **stale** when the metric row or the unit tree it pins is no longer the
 catalogue's, and a revision with a stale rule is stale. A stale rule never falls back to
@@ -262,7 +275,9 @@ code to an active metric and its symbol to a catalogue unit or alias, pinned as 
 A code or symbol the catalogue lacks, or a unit that does not share the dimension of the
 metric's canonical unit, refuses the whole import with `422 library_rules_unresolved` and
 `rules`, one entry per problem sorted by channel, naming its `channel`, `field` (`metric`
-or `unit`), the `value` the entry names and the `reason` (`unknown` or `incompatible`).
+or `unit`), the `value` the entry names and the `reason`. Catalog lookup and dimension
+checks use `unknown` or `incompatible`. Invalid gas-flow rules report
+`setpoint_needs_setpoint_metric` or `gas_unit_not_molar_flow`.
 An import is all or nothing. An unknown entry is a generic `404`.
 
 A library profile is never applied unreviewed: the imported revision is `proposed`, and

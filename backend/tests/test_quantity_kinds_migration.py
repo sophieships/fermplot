@@ -14,6 +14,7 @@ from tests.migration_fixtures import _alembic, alembic_config, prepared_target
 
 pytestmark = pytest.mark.integration
 
+REVISION = "quantity_kinds_20261127_01"
 PREVIOUS_REVISION = "mapping_unit_origin_20261129_01"
 
 
@@ -37,7 +38,7 @@ def test_upgrade_and_downgrade_snapshot_the_child_codes_and_priorities(guarded_d
                 )
             )
 
-        upgrade = _alembic(target, "upgrade", "head")
+        upgrade = _alembic(target, "upgrade", REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
         with engine.connect() as connection:
             assert connection.execute(
@@ -108,7 +109,7 @@ def test_upgrade_refuses_an_existing_owner_of_the_folded_argon_alias(guarded_dat
                 )
             )
 
-        refused = _alembic(target, "upgrade", "head")
+        refused = _alembic(target, "upgrade", REVISION)
 
         assert refused.returncode != 0
         assert "Species 'custom_argon' already owns the name 'Ar'" in refused.stderr
@@ -126,7 +127,7 @@ def test_upgrade_waits_for_the_species_writer_before_inserting_argon(guarded_dat
     try:
         with Session(engine) as writer, writer.begin():
             lock_catalog(writer, CATALOG_LOCK)
-            blocked = _alembic(target, "upgrade", "head")
+            blocked = _alembic(target, "upgrade", REVISION)
             assert blocked.returncode != 0
             assert "canceling statement due to lock timeout" in blocked.stderr
             assert (
@@ -136,7 +137,7 @@ def test_upgrade_waits_for_the_species_writer_before_inserting_argon(guarded_dat
                 == []
             )
 
-        upgraded = _alembic(target, "upgrade", "head")
+        upgraded = _alembic(target, "upgrade", REVISION)
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
             assert connection.execute(

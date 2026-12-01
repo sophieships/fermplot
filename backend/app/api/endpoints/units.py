@@ -13,7 +13,12 @@ from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
-from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
+from app.api.refusals import (
+    TEXT,
+    coded_refusal,
+    refusal_responses,
+    validation_responses,
+)
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -25,6 +30,7 @@ from app.schemas.units import UnitChainItem, UnitDetailResponse, UnitResponse, U
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import CatalogueTooLarge, _InvalidChain
+from app.services.gas_flow_check import validate_gas_catalog
 from app.services.scientific_rate_units import (
     load_rate_units,
     lock_rate_catalogue_write,
@@ -36,6 +42,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _FACTOR_NOT_POSITIVE = "conversion_factor_not_positive"
+_GAS_CATALOG_INVALID = "gas_catalog_invalid"
 _UNIT_MISSING = refusal_responses(404, "No such unit", coded_refusal("unit_not_found"))
 
 
@@ -198,7 +205,6 @@ def _stage_unit_update(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={"code": "base_unit_not_found"},
             )
-        _validate_new_base_unit(unit, base_unit)
         unit.base_unit = base_unit
         unit.base_unit_id = base_unit_id
 
@@ -207,24 +213,27 @@ def _stage_unit_update(
     if "conversion_offset" in payload:
         unit.set_conversion_offset(update.offset_ratio)
 
-    if unit.base_unit_id is not None and unit.conversion_factor_ratio is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "conversion_factor_required"},
-        )
     after = _conversion_snapshot(unit)
-    if after == before:
-        return _serialize_unit_detail(unit)
-
-    try:
-        with db.no_autoflush:
-            validate_rate_units(
-                load_rate_units(db),
-                {item.id: item for item in db.scalars(select(Unit))},
-                deadline=deadline,
+    with db.no_autoflush:
+        catalog = None
+        if after != before:
+            catalog = {item.id: item for item in db.scalars(select(Unit))}
+            # A move into the molar-flow tree must name the symbol even across unit types.
+            if problems := validate_gas_catalog(catalog):
+                raise Refusal(RefusalKind.INVALID, _GAS_CATALOG_INVALID, units=problems)
+        if "base_unit_id" in payload:
+            _validate_new_base_unit(unit, unit.base_unit)
+        if unit.base_unit_id is not None and unit.conversion_factor_ratio is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail={"code": "conversion_factor_required"},
             )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=_rate_refusal(exc)) from exc
+        if catalog is None:
+            return _serialize_unit_detail(unit)
+        try:
+            validate_rate_units(load_rate_units(db), catalog, deadline=deadline)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=_rate_refusal(exc)) from exc
     db.flush()
     log_event(
         db,
@@ -244,8 +253,11 @@ def _stage_unit_update(
     "/units/{unit_id}",
     response_model=UnitDetailResponse,
     responses={
-        **coded_validation_responses(
-            _FACTOR_NOT_POSITIVE, field={"type": "string", "const": "conversion_factor"}
+        **validation_responses(
+            coded_refusal(
+                _FACTOR_NOT_POSITIVE, field={"type": "string", "const": "conversion_factor"}
+            ),
+            coded_refusal(_GAS_CATALOG_INVALID, units={"type": "array", "items": TEXT}),
         ),
         **refusal_responses(
             404,

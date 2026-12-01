@@ -161,6 +161,9 @@ class _Rows:
     def __init__(self, rows):
         self._rows = rows
 
+    def __iter__(self):
+        return iter(self._rows)
+
     def mappings(self):
         return self
 
@@ -346,6 +349,7 @@ def test_unit_evidence_fingerprints_are_unchanged():
                 "base_unit_id": root,
             },
         ],
+        [],
         [],
     )
     assert unit_evidence_fingerprints(snapshot) == {

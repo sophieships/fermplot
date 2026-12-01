@@ -14,6 +14,7 @@ from app.services import profile_library
 from tests.channel_rules_fixtures import source_state
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
+from tests.profile_library_fixtures import CHIBIO, LIBRARY, import_library_profile
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     OTHER_KEY,
@@ -33,22 +34,12 @@ from tests.upload_fixtures import (
 
 pytestmark = pytest.mark.integration
 
-CHIBIO = "chibio-40-columns"
-LIBRARY = "/api/source-profiles/library"
 NOT_FOUND = (404, {"code": "not_found"})
 
 
 def _skeleton(entry_id: str = CHIBIO) -> bytes:
     entry = profile_library.entry(entry_id)
     return (entry.directory / entry.entry.skeleton).read_bytes()
-
-
-def _import(client, headers, staged_id, entry_id=CHIBIO, **fields):
-    return client.post(
-        f"{LIBRARY}/{entry_id}/import",
-        json={"source_file_id": staged_id, "timezone": "UTC", **fields},
-        headers=keyed(headers),
-    )
 
 
 def _upload(client, headers, revision_id):
@@ -70,7 +61,7 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
     headers = profiling.session()
     staged_id = _staged(client, headers, "chibio.csv", _skeleton())
 
-    imported = _import(client, headers, staged_id)
+    imported = import_library_profile(client, headers, staged_id)
     assert imported.status_code == 201, imported.text
     profile_id = imported.json()["result"]["id"]
     profile = _profile(client, headers, profile_id)
@@ -125,7 +116,7 @@ def test_every_entry_imports_onto_its_own_skeleton(profiling, client, entry_id):
     found = profile_library.entry(entry_id)
     staged_id = _staged(client, headers, found.entry.skeleton, _skeleton(entry_id))
 
-    imported = _import(client, headers, staged_id, entry_id)
+    imported = import_library_profile(client, headers, staged_id, entry_id)
 
     assert imported.status_code == 201, imported.text
 
@@ -148,7 +139,7 @@ def test_an_entry_this_catalogue_cannot_resolve_is_refused_whole(
     headers = profiling.session()
     staged_id = _staged(client, headers, "chibio.csv", _skeleton("unresolved"))
 
-    refused = _import(client, headers, staged_id, "unresolved")
+    refused = import_library_profile(client, headers, staged_id, "unresolved")
 
     assert _refusal(refused) == (
         422,
@@ -183,10 +174,10 @@ def test_an_entry_this_catalogue_cannot_resolve_is_refused_whole(
 def test_a_second_import_of_an_entry_needs_a_name_of_its_own(profiling, client):
     headers = profiling.session()
     staged_id = _staged(client, headers, "chibio.csv", _skeleton())
-    assert _import(client, headers, staged_id).status_code == 201
+    assert import_library_profile(client, headers, staged_id).status_code == 201
 
-    again = _import(client, headers, staged_id)
-    renamed = _import(client, headers, staged_id, name="Chi.Bio reactor 2")
+    again = import_library_profile(client, headers, staged_id)
+    renamed = import_library_profile(client, headers, staged_id, name="Chi.Bio reactor 2")
 
     assert _refusal(again)[1]["code"] == "source_profile_name_taken"
     assert renamed.status_code == 201, renamed.text
@@ -225,8 +216,10 @@ def test_another_workspaces_staged_file_and_an_unknown_entry_are_not_found(
     stranger = {"X-Api-Key": OTHER_KEY}
     own_file = _staged(client, stranger, "own.csv", PLAIN_CSV)
 
-    assert _refusal(_import(client, stranger, owners_file)) == NOT_FOUND
-    assert _refusal(_import(client, stranger, own_file, "no-such-entry")) == NOT_FOUND
+    assert _refusal(import_library_profile(client, stranger, owners_file)) == NOT_FOUND
+    assert (
+        _refusal(import_library_profile(client, stranger, own_file, "no-such-entry")) == NOT_FOUND
+    )
     assert client.get("/api/source-profiles", headers=stranger).json()["items"] == []
 
 
@@ -236,7 +229,7 @@ def test_a_viewer_lists_the_library_and_cannot_import_from_it(profiling, client)
 
     listed = client.get(LIBRARY, headers=viewer)
     window = client.get(LIBRARY, params={"limit": 1, "offset": 1}, headers=viewer)
-    refused = _import(client, viewer, "00000000-0000-4000-8000-000000000001")
+    refused = import_library_profile(client, viewer, "00000000-0000-4000-8000-000000000001")
 
     assert listed.status_code == 200, listed.text
     chibio = next(item for item in listed.json()["entries"] if item["id"] == CHIBIO)

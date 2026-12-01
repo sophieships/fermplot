@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi import Depends
 from sqlalchemy import func, select
 
@@ -15,6 +16,7 @@ from app.core.authorization import require_workspace_role
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
+    CommandReceipt,
     DataSource,
     IngestionJob,
     Measurement,
@@ -42,6 +44,12 @@ MICRO_SIGN = "\u00b5"
 GREEK_MU = "\u03bc"
 INGEST_WORKSPACE_ID = UUID("00000000-0000-4000-8000-0000000000aa")
 INGEST_WORKSPACE_SLUG = "ingest-tests"
+GAS_UNITS = {
+    "airflow_lpm": "mol/h",
+    "airflow_setpoint": "mol/h",
+    "analyser_sample_flow": "mol/h",
+    "ph": "pH",
+}
 
 
 def prepare_catalog() -> None:
@@ -222,14 +230,50 @@ def ingest(client, api_key, filename, csv_content, run_id, *, file_kind=None) ->
     response = upload(client, api_key, filename, csv_content, run_id, file_kind=file_kind)
     assert response.status_code == 202, response.text
     payload = response.json()
-    with SessionLocal() as db:
-        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+    assert run_ingestion_worker() is not None
     detail = client.get(
         f"/api/ingestions/{payload['job_id']}",
         headers={"X-Api-Key": api_key},
     )
     assert detail.status_code == 200, detail.text
     return detail.json()
+
+
+def remap_command_counts(source_id) -> tuple[int, int]:
+    """Return the source job count and the command receipt count."""
+    with SessionLocal() as db:
+        return (
+            db.query(IngestionJob).filter(IngestionJob.data_source_id == source_id).count(),
+            db.query(CommandReceipt).count(),
+        )
+
+
+def run_ingestion_worker() -> IngestionJob | None:
+    """Run the next ingestion job with the test database session."""
+    with SessionLocal() as db:
+        return IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+
+def choose_mapping_and_reprocess(client, api_key, run_id, column, data_source_id, body) -> None:
+    """Confirm a mapping edit and reprocess the source through the worker."""
+    headers = keyed({"X-Api-Key": api_key})
+    response = client.patch(
+        f"/api/metric-mappings/{mapping_for(run_id, column).id}",
+        json={**body, "confirm": True},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    reprocess_ingestion(client, api_key, data_source_id)
+
+
+def reprocess_ingestion(client, api_key, data_source_id) -> None:
+    """Queue a public reprocess and require the worker to complete it."""
+    response = client.post(
+        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"X-Api-Key": api_key})
+    )
+    assert response.status_code in {200, 202}, response.text
+    job = run_ingestion_worker()
+    assert job is not None and job.status == "completed", job
 
 
 def seen_channel(data_source_id: str | UUID, column_name: str) -> dict[str, str | None]:
@@ -286,6 +330,19 @@ def curated_codes(run_id: str) -> set[str]:
         return {code for (code,) in rows}
 
 
+def stored_unit_values(run_id: str, code: str) -> tuple[set[str], list[float]]:
+    """Return the stored units and values for a curated metric, in time order."""
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(Unit.symbol, Measurement.value_numeric)
+            .join(MeasurementType, MeasurementType.id == Measurement.measurement_type_id)
+            .join(Unit, Unit.id == Measurement.unit_id)
+            .where(Measurement.run_id == UUID(run_id), MeasurementType.code == code)
+            .order_by(Measurement.time_hours)
+        ).all()
+    return {symbol for symbol, _ in rows}, [number for _, number in rows]
+
+
 def prepare_ingest_env(monkeypatch, tmp_path) -> str:
     """Set an API key, isolate the upload directory, seed the catalog, and return the key."""
     api_key = "test-unit-resolution-key"
@@ -294,6 +351,13 @@ def prepare_ingest_env(monkeypatch, tmp_path) -> str:
     tmp_path.mkdir(exist_ok=True)
     prepare_catalog()
     register_ingest_principal(api_key)
+    return api_key
+
+
+@pytest.fixture
+def gas_flow_ingest_env(requires_postgres, monkeypatch, tmp_path):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    adopt_default_units(GAS_UNITS)
     return api_key
 
 

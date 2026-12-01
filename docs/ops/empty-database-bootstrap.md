@@ -97,7 +97,12 @@ for plan in canonical-unit-plan-20260905.json canonical-unit-plan-20261027.json 
 done
 ```
 
-59 of the 60 metrics then have a canonical unit (`foam_proxy` has none).
+68 of the 69 metrics then have a canonical unit (`foam_proxy` has none).
+
+If an upgraded catalog still has a canonical unit other than `mol/h` on `airflow_lpm`,
+make a reviewed copy of `canonical-unit-plan-20261127.json`. Keep `units.airflow_lpm`
+set to `mol/h` and set `replaces.airflow_lpm` to the current unit's exact symbol.
+Preview and apply the reviewed plan with `--fill`.
 
 **Retained storage.** Uploads, corpus loads and response work refuse with
 `retained_capacity_unconfigured` until the capacity row exists. The plan for

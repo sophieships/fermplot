@@ -104,6 +104,7 @@ These kinds require a species:
 - `cumulative_net_gas_exchange`: net amount taken up or released since the start of the record.
 - `inlet_gas_fraction` and `outlet_gas_fraction`: fraction of the inlet or outlet gas.
 - `volumetric_consumption_rate` and `volumetric_evolution_rate`: rate per volume of broth.
+- `vessel_consumption_rate` and `vessel_evolution_rate`: molar rate for the whole vessel.
 - `optical_density`: optical density of the culture as a proxy for the named species.
 
 These kinds carry no species:
@@ -114,6 +115,8 @@ These kinds carry no species:
 - `density`: density of the broth.
 - `cumulative_mass_delivered` and `cumulative_volume_delivered`: mass or volume of a
   solution fed since the start of the record.
+- `inlet_gas_flow`, `inlet_gas_flow_setpoint`, `outlet_gas_flow` and `analyser_sample_flow`:
+  inlet flow, inlet setpoint, outlet flow and the flow the analyzer draws.
 
 `species` names a row of the [species catalog](#species-catalog), such as `glucose`,
 `ethanol` or `biomass`. Its lower-case code matches `^[a-z][a-z0-9_]*$` and has at most
@@ -138,6 +141,20 @@ A reader that needs a classification skips unclassified metrics. The seed classi
 `od_600` as `optical_density` for `biomass` and classifies both `base_weight` and
 `feed_delivered` as `cumulative_mass_delivered`. A supply bottle that gets lighter
 belongs to a `bottle_mass` metric.
+The delivered-counter reader refuses a falling series with `decreasing_counter`.
+
+Measured flows and their setpoints have distinct kinds. Intake and reprocessing check
+for `SP` or `setpoint` in the channel label and withhold a measured flow binding for
+that channel. Mapping PATCH refuses the binding with
+`422 mapping_setpoint_requires_setpoint_metric`. Curation remap refuses it with
+`422 setpoint_needs_setpoint_metric`. A source profile can assign a setpoint metric
+or ignore the channel. A bare `Flow` waits for a metric choice.
+
+A gas-flow metric uses `mol/h` as its canonical unit. The metrics API checks the
+resulting kind and unit together and returns `422 metric_gas_flow_unit_not_molar` with
+`field: "default_unit_id"` for an invalid choice. Canonical-unit adoption requires the
+same unit and asks the operator to name any previous default in `replaces`.
+Scientific reads require a [current gas-flow check](scientific-unit-evidence.md#gas-flow-2026-11-27).
 
 Two metrics can share a species and a kind, such as glucose by HPLC and by enzymatic
 assay. The catalog does not rank them. Dry cell weight and viable cell density can both
@@ -345,11 +362,13 @@ Unit resolution turns that text into a unit of the catalog, or says why it canno
 `services/unit_resolution.py` resolves unit text for time-series and assay ingestion.
 It returns the state, the unit and the reported text. Mapping edits, curation remaps
 and manual assay writes use it when they name a symbol. A request that names a unit
-UUID selects that catalog row directly.
+UUID looks up the catalog row by ID. Binding by ID also checks the unit's eligibility.
 
 The service matches symbols and aliases already in the catalog (`units.symbol` and
 `unit_aliases`). Each alias identifies one unit. A catalog symbol wins over an alias.
 The platform unit API edits conversion metadata.
+The [gas reference rules](scientific-unit-evidence.md#gas-flow-2026-11-27) restrict the
+`mol/h` tree to exact catalog symbols for binding.
 
 - The service trims the surrounding whitespace of the text.
 - It turns the micro sign U+00B5 into the Greek small letter mu U+03BC, so `µg/L` and

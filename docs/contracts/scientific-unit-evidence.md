@@ -200,10 +200,9 @@ Existing evidence keeps the origin captured when its generation was written.
 
 The catalogue holds `pH` and `AU` (absorbance, alias `OD`) as root units. Neither
 converts to `1`, to `%` or to the other, so a pH value never becomes a fraction. `-` is
-no alias, so a dash on a column stays unresolved. `L/min` is a root unit as well. The
-migration that adds them reuses an existing root unit of the same symbol and refuses to
-run while the catalogue gives one of these spellings another meaning. It sets the
-canonical unit of `ph` (pH), `od_600` (AU), `airflow_lpm` (L/min), `sampled_volume`
+no alias, so a dash on a column stays unresolved. The migration that added these units
+also registered `L/min`, which the [gas-flow revision](#gas-flow-2026-11-27) retires.
+The earlier upgrade sets the canonical unit of `ph` (pH), `od_600` (AU), `sampled_volume`
 (L), `amino_acids` (g/L) and `amino_acids_delivered` (kg) where the metric has none,
 with a metric revision and version bump; a metric that already holds another unit keeps
 it. A freshly seeded catalogue receives the same units from
@@ -322,3 +321,128 @@ section says "row" of a measurement, readiness means a channel row or one of its
 
 `measurement_ineligibility_reason` and `record_normalization_unit_evidence` stay until
 ingestion stops writing the row tables. No product read uses the first one.
+
+## Gas flow (2026-11-27)
+
+A gas flow is stored as a molar flow. The root unit is `mol/h` (`molar_flow`). A volume of
+gas is a number of moles only at a stated temperature and absolute pressure, so each
+reference state is its own unit, per minute and per hour, that converts to `mol/h` by the
+exact factor P/(R·T), with R = 8.314462618 J/(mol·K) and T = 273.15 K + t:
+
+| Unit | Reference state | mol/h per unit |
+| --- | --- | --- |
+| `NL/min 0°C 1 atm` | normal liter: 0 °C, 101.325 kPa | 2.676902 |
+| `SL/min 20°C 1 atm` | standard liter: 20 °C, 101.325 kPa | 2.494272 |
+| `SL/min 21.1°C 1 atm` | standard liter: 21.1 °C, 101.325 kPa | 2.484947 |
+| `SL/min 25°C 1 atm` | standard liter: 25 °C, 101.325 kPa | 2.452443 |
+| `SL/min 20°C 100 kPa` | standard liter: 20 °C, 100 kPa | 2.461655 |
+
+Each `/h` unit is the `/min` unit divided by 60. A normal liter is 22.414 L/mol and a
+standard liter at 20 °C and 101.325 kPa is 24.055 L/mol, so one liter per minute in the two
+differs by 24.055/22.414. No unit names a temperature without an absolute pressure.
+
+The catalog resolver accepts `mol/h` and the ten registered reference units by exact
+catalog symbol. `mol/h` is an identity root, and each reference unit must convert
+directly to it by its registered factor with zero offset. Aliases for the `mol/h` tree
+and invalid units in that tree resolve as `explicit_unresolved`. An admissible catalog
+row keeps its lookup key when a rejected row has the same normalized key. A UUID
+lookup for a new binding applies the same checks, including for manual assays. A
+configured canonical unit that fails those checks refuses manual and CSV assay
+writes. Stored identities remain available to readers. The gas-volume parser
+preserves the volume scale, time base, and any stated temperature and absolute
+pressure for comparison with a chosen reference unit. If a conversion edit would
+leave a malformed registered unit or an unregistered descendant of `mol/h` in the
+catalog, it returns `422 gas_catalog_invalid` with the offending symbols in `units`
+before storing the conversion or an audit record.
+
+For a gas-flow channel without a profile rule, the header resolves only when it states
+`mol/h` or the exact symbol of a registered reference unit. Volume-rate spellings such as `L/min`,
+`Nl/min`, `sL/hr@20°C` and `SL/min @ 20°C, 1 atm` require review even when they name a
+volumetric unit or alias in the catalog. The same spelling can mean different references
+in different instruments' manuals. The column is `explicit_unresolved` and its rows are
+withheld. The person mapping the channel chooses the reference unit
+once on the column mapping (unit origin `mapping`) or in the source
+profile's channel rule (unit origin `profile`). The mapping persists that decision and
+each new generation copies it into the unit evidence. A source-profile rule can supply a
+reference when the header states a compatible liter scale, time base, and any temperature
+or absolute pressure, or leaves the unit blank. A conflicting spelling or a rule choosing a
+standalone volumetric unit for a gas flow refuses preview approval and ingestion under that
+rule. Mapping review offers `mol/h` and catalog reference units consistent with the reported
+volume scale, time base, and any stated conditions. The mapping API supplies these choices in
+`admissible_unit_ids`. The field is null for mappings without a gas-flow metric.
+Mapping PATCH returns `422 gas_unit_contradicts_header` for a conflicting reference
+and `422 gas_unit_not_molar_flow` for a unit outside the admitted molar-flow set.
+Both refusals list compatible catalog symbols in `accepted_units`. Curation remap
+checks the same unit rules before queueing the job. A catalog unit that fails
+binding lookup is refused by either command when selected by UUID.
+Preview, ingestion, mapping review, PATCH, and remap check a reference unit against
+both the recorded channel unit and a profiled value header's gas unit, including for
+metrics without a quantity kind. A metric-only remap checks a retained gas reference
+before queueing. It returns `422 gas_unit_contradicts_header` when the retained unit
+contradicts the value header, whether an operator chose that unit or the header stated
+it; the remap may choose another unit or clear it instead.
+An hourly value header constrains the choice even when a long-table unit cell is
+blank. A volume rate with unreadable reference conditions rules out volume
+references. A conflicting header-derived reference returns to unit review during
+reprocessing.
+
+Historical pilot review requires the current channel-binding check to resolve the
+stored source unit. For a converted channel, the proof compares each stored value
+with conversion at the exact registered factor, using `1e-9` relative tolerance and
+zero absolute tolerance. At least one finite, nonzero reported value must witness
+the conversion. For `SL/h 20°C 1 atm`, multiplying by the display-rounded factor
+`0.041571197` exceeds the tolerance against `144750000000/3481978166381`.
+
+A column that states no unit and binds a metric of a gas-flow kind (`inlet_gas_flow`,
+`inlet_gas_flow_setpoint`, `outlet_gas_flow`, `analyser_sample_flow`) never adopts the
+metric's default unit: it is `explicit_unresolved` with no unit symbol and goes the same way.
+Reprocessing rechecks kept mappings of gas-flow metrics and mappings with a unit
+in the `mol/h` tree. It re-resolves reported units using the current catalog. A deleted
+alias can therefore return the column to unit review. For metrics outside the gas-flow
+kinds, a saved `absent_default` mapping keeps its unit and origin. Normalization applies
+the metric's current default and records the result in the new generation's evidence.
+Units with origin `mapping` or `profile` are kept
+when they still pass the channel check. Clearing the unit on a unitless gas-flow
+mapping stores `explicit_unresolved` before reprocessing. If this leaves no curatable
+rows, the reprocess rolls back under
+the [empty-generation rule](ingestion-worker.md#empty-generation).
+Choose the unit on the mapping before retrying.
+
+When a binding passes the gas-flow check, normalization records `gas_flow_check` in the
+generation's unit evidence with the check version, the gas-flow role, and the unit origin.
+Scientific reads and previews withhold a gas-flow channel as `gas_flow_unchecked` if its
+stamp is missing, its version is stale, or its role differs from the metric's current kind.
+The exclusion still applies when a failed reprocess preserves an older generation. A unit
+review cannot admit the channel. A successful reprocess can record a current check.
+
+Revision `gas_flow_kinds_20261130_01` adds `mol/h` and the ten reference units. A reused
+`mol/h` must be a root with an identity transform. A reused reference must have the same
+symbol and a direct, zero-offset conversion to `mol/h` at the exact factor. The revision
+names all malformed registered units and unregistered descendants in one refusal. It
+removes every alias of `mol/h` or a reference unit before claiming missing symbols and
+refuses conflicts with aliases owned outside the tree. Volumetric units outside that tree,
+such as a root `Nl/min`, keep their rows and aliases, except for `L/min`. The revision
+moves `airflow_lpm` from `L/min` to `mol/h` with a metric revision and a version bump,
+then deletes `L/min` and its aliases. It refuses to run while any other row refers
+to `L/min`, naming each referencing column. It also refuses any other unit whose symbol
+normalizes to `L/min` so downgrade can restore that spelling. Downgrade uses the
+upgrade's metric revisions to restore prior classifications and any airflow default
+or description that the upgrade replaced and that still has the value it set. A species
+or reporting basis edited after upgrade stays when the previous schema accepts it.
+The restored `L/min` symbol takes precedence over
+any surviving alias of that spelling. Airflow evidence
+recorded against `L/min` is stale and requires reprocessing with a reviewed reference. If the
+revision adds units to a reused `mol/h` tree, the fingerprint changes for every metric
+whose canonical unit shares that root, including metrics outside the seed. Their
+previously admitted evidence reads as `unit_evidence_unreviewed` until the source
+is reprocessed or the evidence is [reviewed and restamped](../ops/scientific-readiness.md#superseded-evidence-restamp).
+The new units change the catalogue digest, so an active pilot plan reads as stale and
+is registered again. A freshly seeded catalogue receives `mol/h` for the gas flows
+and vessel gas rates, `%` for
+the gas fractions, `kg` for the cumulative gas totals and bottle masses, and `g/L` for
+`broth_density` from `docs/ops/canonical-unit-plan-20261127.json`.
+
+The synthetic corpus states its airflow as `Airflow (vvm)`: liters of gas at 0 °C and
+101.325 kPa per liter of broth per minute (the generator takes 22.4 L/mol). `vvm` is not in
+the catalogue, so the column stays `explicit_unresolved`. A vvm becomes a molar flow only
+with the working volume at each time, which no unit factor carries.

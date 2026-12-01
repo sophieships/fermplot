@@ -204,6 +204,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "ambr_zip_too_large": MALFORMED_INPUT,
         "ambr_zip_too_many_members": MALFORMED_INPUT,
         "channel_token_collision": MALFORMED_INPUT,
+        "channel_rule_setpoint_mismatch": MALFORMED_INPUT,
         "assay_duplicate_result": MALFORMED_INPUT,
         "assay_sample_metadata_conflict": NEEDS_OPERATOR_ACTION,
         "assay_csv_invalid": MALFORMED_INPUT,

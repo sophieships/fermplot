@@ -17,6 +17,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import active_plan, register_pilot_plan
 from app.services.scientific_catalog import unit_evidence_fingerprints
+from tests.factories.catalogue_metrics import catalog_state
 
 PLAN = Path(__file__).resolve().parents[2] / "docs/ops/canonical-unit-plan-20261027.json"
 PREVIOUS_PLAN = PLAN.with_name("canonical-unit-plan-20260905.json")
@@ -56,7 +57,6 @@ def test_the_plans_apply_in_bootstrap_order_and_the_second_repeats_as_a_no_op(re
     report = _adopt(_file(PLAN))
 
     assert report["catalog_changes"] == [
-        {"code": "airflow_lpm", "unit": "L/min"},
         {"code": "amino_acids", "unit": "g/L"},
         {"code": "amino_acids_delivered", "unit": "kg"},
         {"code": "od_600", "unit": "AU"},
@@ -75,7 +75,7 @@ def _catalogue() -> dict[str, tuple[UUID | None, int]]:
         }
 
 
-def _start(monkeypatch, *plans: Path) -> None:
+def _start(monkeypatch, *plans: Path, apply: bool = True) -> None:
     for plan in plans:
         monkeypatch.setattr(
             sys,
@@ -86,7 +86,7 @@ def _start(monkeypatch, *plans: Path) -> None:
                 str(plan),
                 "--actor",
                 "Dev",
-                "--apply",
+                *(["--apply"] if apply else []),
                 "--fill",
             ],
         )
@@ -111,7 +111,7 @@ def test_filling_the_plans_on_every_start_changes_the_catalogue_once(
 
 
 @pytest.mark.integration
-def test_bootstrap_applies_quantity_defaults_using_existing_units(requires_postgres, monkeypatch):
+def test_bootstrap_applies_quantity_and_gas_defaults(requires_postgres, monkeypatch):
     with SessionLocal() as db:
         seed_metrics(db)
 
@@ -127,8 +127,10 @@ def test_bootstrap_applies_quantity_defaults_using_existing_units(requires_postg
         "acid_bottle_mass",
         "base_bottle_mass",
         "feed_bottle_mass",
+        "vessel_our",
+        "vessel_cer",
     ) == {
-        "airflow_lpm": "L/min",
+        "airflow_lpm": "mol/h",
         "inlet_ar_percent": "%",
         "ar_percent": "%",
         "broth_density": "g/L",
@@ -137,6 +139,8 @@ def test_bootstrap_applies_quantity_defaults_using_existing_units(requires_postg
         "acid_bottle_mass": "kg",
         "base_bottle_mass": "kg",
         "feed_bottle_mass": "kg",
+        "vessel_our": "mol/h",
+        "vessel_cer": "mol/h",
     }
 
 
@@ -148,18 +152,97 @@ def test_filling_keeps_a_unit_set_before_the_plans_and_makes_the_replacements_th
         seed_metrics(db)
     _adopt(
         CanonicalUnitPlan(
-            workspace_scope="all", units={"airflow_lpm": "L/min", "od_600": "1", "ph": "1"}
+            workspace_scope="all",
+            units={"glucose": "mg/L", "od_600": "1", "ph": "1"},
         )
     )
 
-    _start(monkeypatch, PREVIOUS_PLAN, PLAN)
+    _start(monkeypatch, PREVIOUS_PLAN, PLAN, QUANTITY_PLAN)
 
     assert _defaults("airflow_lpm", "glucose", "od_600", "ph") == {
-        "airflow_lpm": "L/min",
-        "glucose": "g/L",
+        "airflow_lpm": "mol/h",
+        "glucose": "mg/L",
         "od_600": "AU",
         "ph": "pH",
     }
+
+
+@pytest.fixture
+def legacy_airflow_default(requires_postgres):
+    with SessionLocal() as db:
+        airflow = db.scalars(select(MeasurementType).filter_by(code="airflow_lpm")).one()
+        airflow.default_unit_id = db.scalar(select(Unit.id).filter_by(symbol="SL/min 20°C 1 atm"))
+        db.commit()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("target", "replaces", "refusal"),
+    [
+        ("%", {}, "airflow_lpm requires mol/h"),
+        ("mol/h", {}, "airflow_lpm already has another canonical unit"),
+        (
+            "mol/h",
+            {"airflow_lpm": "NL/min 0°C 1 atm"},
+            "airflow_lpm already has another canonical unit",
+        ),
+    ],
+    ids=["non-molar-target", "missing-replacement", "wrong-replacement"],
+)
+def test_filling_refuses_an_unreviewed_gas_default_before_other_assignments(
+    legacy_airflow_default, monkeypatch, tmp_path, target, replaces, refusal
+):
+    plan = CanonicalUnitPlan(
+        workspace_scope="all", units={"airflow_lpm": target, "glucose": "g/L"}, replaces=replaces
+    )
+    path = tmp_path / "plan.json"
+    path.write_text(plan.model_dump_json())
+    before = catalog_state()
+
+    with pytest.raises(ValueError, match=refusal):
+        _start(monkeypatch, path)
+
+    assert _defaults("airflow_lpm", "glucose") == {"airflow_lpm": "SL/min 20°C 1 atm"}
+    assert catalog_state() == before
+
+
+@pytest.mark.integration
+def test_filling_defers_airflow_until_a_plan_names_its_legacy_unit(
+    legacy_airflow_default, monkeypatch, tmp_path, capsys
+):
+    _start(monkeypatch, PREVIOUS_PLAN)
+    assert _defaults("airflow_lpm") == {"airflow_lpm": "SL/min 20°C 1 atm"}
+    capsys.readouterr()
+
+    plan = CanonicalUnitPlan(
+        workspace_scope="all",
+        units={"airflow_lpm": "mol/h"},
+        replaces={"airflow_lpm": "SL/min 20°C 1 atm"},
+    )
+    path = tmp_path / "plan.json"
+    path.write_text(plan.model_dump_json())
+
+    _start(monkeypatch, path, apply=False)
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["catalog_changes"] == [
+        {"code": "airflow_lpm", "unit": "mol/h", "replaced": "SL/min 20°C 1 atm"}
+    ]
+    assert _defaults("airflow_lpm") == {"airflow_lpm": "SL/min 20°C 1 atm"}
+
+    _start(monkeypatch, path)
+    assert _defaults("airflow_lpm") == {"airflow_lpm": "mol/h"}
+
+
+@pytest.mark.integration
+def test_adoption_refuses_a_non_molar_default_for_gas_flow(requires_postgres):
+    before = catalog_state()
+    plan = CanonicalUnitPlan(workspace_scope="all", units={"airflow_lpm": "%"})
+
+    with pytest.raises(ValueError, match="airflow_lpm.*mol/h"):
+        _adopt(plan)
+
+    assert _defaults("airflow_lpm") == {}
+    assert catalog_state() == before
 
 
 @pytest.mark.integration

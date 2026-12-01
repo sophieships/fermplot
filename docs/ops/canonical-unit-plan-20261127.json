@@ -2,9 +2,14 @@
   "workspace_scope": "all",
   "units": {
     "acid_bottle_mass": "kg",
+    "airflow_lpm": "mol/h",
+    "airflow_setpoint": "mol/h",
+    "analyser_sample_flow": "mol/h",
     "ar_percent": "%",
     "base_bottle_mass": "kg",
     "broth_density": "g/L",
+    "co2_flow": "mol/h",
+    "co2_flow_setpoint": "mol/h",
     "co2_release_total": "kg",
     "feed_bottle_mass": "kg",
     "h2o_percent": "%",
@@ -14,6 +19,11 @@
     "inlet_n2_percent": "%",
     "inlet_o2_percent": "%",
     "n2_percent": "%",
-    "o2_uptake_total": "kg"
+    "o2_flow": "mol/h",
+    "o2_flow_setpoint": "mol/h",
+    "o2_uptake_total": "kg",
+    "off_gas_flow": "mol/h",
+    "vessel_cer": "mol/h",
+    "vessel_our": "mol/h"
   }
 }

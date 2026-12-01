@@ -45,7 +45,7 @@ from app.services.sample_commands import (
 from app.services.sample_commands import (
     visible_sample,
 )
-from app.services.unit_resolution import AssayUnitIncompatibleError
+from app.services.unit_resolution import AssayUnitIncompatibleError, RejectedCanonicalUnitError
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 _NUMBER: dict[str, object] = {"type": "number"}
@@ -336,6 +336,14 @@ def create_assay_result(
                 db, context, scoped_id, payload
             ),
         )
+    except RejectedCanonicalUnitError as exc:
+        raise Refusal(
+            RefusalKind.INVALID,
+            "unknown_unit",
+            message=str(exc),
+            unit=exc.symbol,
+            accepted_units=[],
+        ) from exc
     except AssayUnitIncompatibleError as exc:
         raise HTTPException(
             status_code=422,

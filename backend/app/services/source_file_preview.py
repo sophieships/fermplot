@@ -54,6 +54,7 @@ from app.services.empty_ingestion import (
     unnormalized_failure,
     unparsed_failure,
 )
+from app.services.gas_flow_check import GasProblem
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.scientific_catalog import (
@@ -275,7 +276,7 @@ def _bind(
     units: UnitResolver,
     gathered: Mapping[str, _Channel],
 ) -> tuple[dict[str, ColumnResolution | None], dict[str, LayoutRefusal]]:
-    """Return every channel's binding, sorted by name, and the unit conflict of each channel.
+    """Return each channel's binding and any refusal, sorted by name.
 
     A channel stating a unit its rule contradicts is bound as its rule declares, as a
     channel stating no unit is, so the review shows the rule the refusal names.
@@ -286,11 +287,23 @@ def _bind(
     for name in sorted(gathered):
         try:
             bindings[name] = bind_channel(
-                db, rules, producer, metrics, units, name, gathered[name].unit_raw
+                db,
+                rules,
+                producer,
+                metrics,
+                units,
+                name,
+                gathered[name].unit_raw,
+                source_header=producer.channel_header(name),
             )
         except LayoutRefusal as exc:
             conflicts[name] = exc
-            bindings[name] = bind_channel(db, rules, producer, metrics, units, name, None)
+            bindings[name] = (
+                bind_channel(db, rules, producer, metrics, units, name, None)
+                if exc.code == LAYOUT_UNIT_CONFLICT
+                and exc.context.get("reason") != GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW
+                else None
+            )
     return bindings, conflicts
 
 
@@ -328,7 +341,7 @@ def _read_preview(
     bindings, conflicts = _bind(db, rules, producer, units, gathered)
     fingerprints = unit_evidence_fingerprints(db)
     withheld = {
-        name: LAYOUT_UNIT_CONFLICT if name in conflicts else _withheld(bound, units, fingerprints)
+        name: conflicts[name].code if name in conflicts else _withheld(bound, units, fingerprints)
         for name, bound in bindings.items()
     }
     catalogue = {unit.id: unit for unit in db.scalars(select(Unit))}
@@ -338,7 +351,9 @@ def _read_preview(
         _empty_refusal(db, producer, metadata, gathered, bindings)
         if conflict is None
         else refusal_read(
-            conflict.code, safe_failure_message(conflict.code, conflict.context), conflict.context
+            conflict.code,
+            safe_failure_message(conflict.code, conflict.context),
+            conflict.context,
         )
     )
     return SourceFilePreview(
@@ -430,8 +445,9 @@ def read_staged_file(
     A channel with a rule binds by it; the others go to the resolver. Rules with a stale
     pin, or a read that fails, bind nothing: the preview carries the refusal ingestion
     would record and no series. A refusal of a read that succeeds still lists every
-    channel. A channel stating a unit other than its rule's is bound as its rule declares
-    and withheld as ``layout_unit_conflict``.
+    channel. A unit contradiction shows the rule's binding and withholds the readings.
+    A rule choosing a measured flow metric for a setpoint or a unit outside the molar-flow
+    catalog for a gas flow leaves the channel unbound.
 
     The producer that ingestion runs reads every row, so a refusal anywhere in the file
     comes back with the code, message and cell the ingestion job would record. Readings

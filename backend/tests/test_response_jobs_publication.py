@@ -18,6 +18,8 @@ from app.models.domain import (
     AuditLog,
     ExperimentResponseResult,
 )
+from app.services import retained_execution, stored_channel_eligibility
+from app.services.scientific_methods import version_digest
 from app.workers import job_queue, response_control
 from app.workers.job_queue import transact
 from tests.response_fixtures import (
@@ -113,6 +115,36 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     assert detail.json()["results"][0]["warnings"] == []
     assert _run(study, claim).code == "lease_lost"
     assert _published(study) == published
+
+
+@pytest.fixture
+def legacy_airflow_resolver(monkeypatch):
+    with monkeypatch.context() as before_gas_checks:
+        for module in (retained_execution, response_control):
+            before_gas_checks.setattr(
+                module, "RESOLVER_IMPLEMENTATION_DIGEST", version_digest("resolver", 8)
+            )
+        before_gas_checks.setattr(
+            stored_channel_eligibility, "gas_flow_stamp_matches", lambda *_: True
+        )
+        yield before_gas_checks
+
+
+@pytest.mark.parametrize("retained_study", [("airflow_lpm", "mol/h")], indirect=True)
+def test_a_published_mean_of_unchecked_airflow_becomes_stale(
+    legacy_airflow_resolver, retained_study
+):
+    study = retained_study
+    assert _run(study, claim_response(study.engine)) is None
+    assert _published(study).cell["freshness"] == "current"
+
+    legacy_airflow_resolver.undo()
+    published = _published(study)
+    assert published.cell["freshness"] == "stale"
+    assert published.cell["freshness_reasons"] == ["resolver_changed"]
+    [entry] = published.history["entries"]
+    assert entry["publication"] == {"freshness_reasons": ["resolver_changed"]}
+    assert entry["science"]["scalar"]["value"] == 2.0
 
 
 def test_every_audit_row_of_a_job_names_the_principal_and_receipt_that_queued_it(

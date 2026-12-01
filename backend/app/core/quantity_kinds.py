@@ -12,7 +12,15 @@ SpeciesQuantityKind = Literal[
     "outlet_gas_fraction",
     "volumetric_consumption_rate",
     "volumetric_evolution_rate",
+    "vessel_consumption_rate",
+    "vessel_evolution_rate",
     "optical_density",
+]
+GasFlowQuantityKind = Literal[
+    "inlet_gas_flow",
+    "inlet_gas_flow_setpoint",
+    "outlet_gas_flow",
+    "analyser_sample_flow",
 ]
 PlainQuantityKind = Literal[
     "volume",
@@ -22,8 +30,10 @@ PlainQuantityKind = Literal[
     "density",
     "cumulative_mass_delivered",
     "cumulative_volume_delivered",
+    GasFlowQuantityKind,
 ]
 QuantityKind = Literal[SpeciesQuantityKind, PlainQuantityKind]
 
 SPECIES_KINDS: tuple[str, ...] = get_args(SpeciesQuantityKind)
 PLAIN_KINDS: tuple[str, ...] = get_args(PlainQuantityKind)
+GAS_FLOW_KINDS: frozenset[str] = frozenset(get_args(GasFlowQuantityKind))

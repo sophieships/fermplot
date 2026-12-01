@@ -159,6 +159,39 @@ def test_update_unit_rate_unit_refusal(admin):
     assert unit_state(output) == before
 
 
+def test_update_unit_refuses_a_changed_gas_reference_factor(admin):
+    with SessionLocal() as db:
+        unit_id = db.scalars(select(Unit.id).where(Unit.symbol == "SL/min 20°C 1 atm")).one()
+
+    response = admin.put(f"/api/units/{unit_id}", json={"conversion_factor": "2.5"})
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {
+        "code": "gas_catalog_invalid",
+        "units": ["SL/min 20°C 1 atm"],
+    }
+    stored = unit_state(unit_id)
+    assert stored.columns[1:3] == (8685000000000, 3481978166381)
+    assert stored.audit_rows == 0
+
+
+def test_update_unit_refuses_moving_milliliters_per_hour_under_molar_flow(admin):
+    with SessionLocal() as db:
+        molar_flow_id = db.scalar(select(Unit.id).where(Unit.symbol == "mol/h"))
+    liters_per_hour = create_unit("L/h", unit_type="volumetric_flow")
+    unit_id = create_unit(
+        "mL/h", unit_type="volumetric_flow", base=liters_per_hour, factor=Fraction(1, 1000)
+    )
+
+    response = admin.put(f"/api/units/{unit_id}", json={"base_unit_id": str(molar_flow_id)})
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "gas_catalog_invalid", "units": ["mL/h"]}
+    stored = unit_state(unit_id)
+    assert stored.columns == (liters_per_hour, 1, 1000, None, None)
+    assert stored.audit_rows == 0
+
+
 def test_update_unknown_unit_is_404(admin):
     unit = create_unit("e-bystander")
     before = unit_state(unit)

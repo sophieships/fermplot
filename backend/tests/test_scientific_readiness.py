@@ -2,6 +2,7 @@
 
 import json
 from time import monotonic
+from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select, text
@@ -13,15 +14,29 @@ from app.models.domain import (
     AuditLog,
     DataSource,
     IngestionJob,
+    MeasurementType,
     MetricMapping,
     Run,
     Unit,
     UploadedFile,
 )
+from app.schemas.catalogue_readiness import PilotMetricApproval
+from app.services.channel_fetch import fetch_stored_channels
+from app.services.retained_unit_proof import reported_values_explain_channel
 from app.services.scientific_readiness import ReadinessInventory, readiness_digest
+from app.services.unit_resolution import load_unit_resolver
+from tests.response_fixtures import _plan
 from tests.scientific_readiness_fixtures import API_KEY, _apply, _batch, _channel, _override
 from tests.scientific_readiness_fixtures import historical as historical
-from tests.unit_resolution_support import glucose_plan, ingest, run_data_admission
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    create_run,
+    glucose_plan,
+    ingest,
+    mapping_for,
+    run_data_admission,
+)
+from tests.unit_resolution_support import gas_flow_ingest_env as gas_flow_ingest_env
 
 pytestmark = pytest.mark.integration
 
@@ -226,6 +241,50 @@ def test_an_unconfirmed_mapping_is_repaired_by_reprocess_not_admitted_by_review(
         )
 
 
+def test_unchecked_airflow_can_be_queued_for_reprocess_but_cannot_be_admitted(
+    gas_flow_ingest_env, client, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    run_id = UUID(create_run("historical airflow readiness"))
+    detail = ingest(
+        client,
+        gas_flow_ingest_env,
+        "flow.csv",
+        "Time (h),Air Flow [NL/min 0°C 1 atm]\n0,1.0\n",
+        str(run_id),
+    )
+    assert detail["status"] == "completed", detail
+    with SessionLocal() as db:
+        channel = _channel(db, run_id)
+        metric = db.get_one(MeasurementType, channel.measurement_type_id)
+        metric.is_reviewed = True
+        mapping = db.get_one(MetricMapping, channel.metric_mapping_id)
+        mapping.is_confirmed = True
+        channel.unit_evidence = None
+        db.commit()
+        plan = _plan(
+            db,
+            {"metric_id": metric.id, "unit_id": metric.default_unit_id},
+            source_unit_ids=[channel.source_unit_id],
+        )
+        batch = _batch(db, (run_id, INGEST_WORKSPACE_ID, plan))
+        [row] = batch.observations
+        assert (row.status, row.action, row.reason) == (
+            "repairable",
+            "reprocess",
+            "verified_source_reprocess_required",
+        )
+
+        result = _apply(db, batch, plan, repair=True)
+        db.commit()
+        assert len(result["queued_job_ids"]) == 1
+        assert _decisions(db, run_id) == {"withheld": [[0, 0]]}
+    assert run_data_admission(client, gas_flow_ingest_env, str(run_id)) == (
+        {},
+        [("airflow_lpm", "gas_flow_unchecked", 1)],
+    )
+
+
 def test_an_unconfirmed_mapping_whose_values_are_unexplained_is_contained_not_repaired(historical):
     run_id = historical[0]
     with SessionLocal() as db:
@@ -264,11 +323,56 @@ def test_a_converted_channel_without_reported_values_is_not_admitted(historical)
         _reprocess_only(db, historical)
 
 
-def test_a_mapping_unit_that_no_longer_names_the_source_unit_blocks_admission(historical):
+@pytest.mark.parametrize("origin", ["header", "mapping"])
+def test_a_mapping_unit_that_no_longer_names_the_source_unit_blocks_admission(historical, origin):
     with SessionLocal() as db:
-        db.query(MetricMapping).one().unit_symbol_raw = "g/L"
+        mapping = db.query(MetricMapping).one()
+        mapping.unit_symbol_raw = "g/L"
+        mapping.unit_origin = origin
         db.commit()
         _reprocess_only(db, historical)
+
+
+def test_pilot_proof_refuses_a_unit_selected_after_the_catalog_was_loaded(
+    gas_flow_ingest_env, client
+):
+    run_id = create_run("pilot flow with a stale catalog")
+    header = "Air Flow [SL/h 20°C 1 atm]"
+    ingest(client, gas_flow_ingest_env, "flow.csv", f"Time (h),{header}\n0,1.0\n1,3.0\n", run_id)
+    with SessionLocal() as db:
+        units = {unit.id: unit for unit in db.scalars(select(Unit))}
+        resolver = load_unit_resolver(db)
+        # Mapping PATCH refuses a unit outside the gas references, so record the late choice
+        # directly: the proof must still decline a unit its loaded catalog cannot bind.
+        with SessionLocal() as writer:
+            unit = Unit(symbol="new-flow-unit", name="New flow unit", unit_type="flow")
+            writer.add(unit)
+            writer.flush()
+            stored = writer.get_one(MetricMapping, mapping_for(run_id, header).id)
+            stored.unit_id = unit.id
+            stored.unit_origin = "mapping"
+            stored.is_confirmed = True
+            writer.commit()
+
+        mapping = mapping_for(run_id, header)
+        metric = db.get_one(MeasurementType, mapping.measurement_type_id)
+        chunks = fetch_stored_channels(
+            db, INGEST_WORKSPACE_ID, run_ids=[run_id], metric_codes=["airflow_lpm"]
+        )
+        assert len(chunks) == 1
+        canonical_unit_id, source_unit_id = metric.default_unit_id, chunks[0].channel.source_unit_id
+        assert canonical_unit_id is not None and source_unit_id is not None
+        approval = PilotMetricApproval(
+            metric_id=metric.id,
+            canonical_unit_id=canonical_unit_id,
+            absent_unit="withhold",
+            source_unit_ids=[source_unit_id],
+            rationale="Synthetic proof for a stale catalog",
+        )
+
+        assert not reported_values_explain_channel(
+            chunks, mapping, approval, units=units, resolver=resolver, metric=metric
+        )
 
 
 def test_a_point_override_after_the_inventory_refuses_the_apply(historical):

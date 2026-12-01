@@ -1,11 +1,12 @@
 """A metric states the kind of quantity it reports and the species it is a quantity of (#2083)."""
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
+from app.models.domain import Unit
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.registry import SIMULATORS
 from tests.factories.catalogue_metrics import catalog_state, create_metric
@@ -143,8 +144,6 @@ def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_ren
     "quantity_kind, species",
     [
         ("rate", None),
-        ("vessel_consumption_rate", "oxygen"),
-        ("vessel_evolution_rate", "carbon_dioxide"),
         ("volume", "glucose"),
         ("concentration", None),
         (None, "glucose"),
@@ -153,8 +152,6 @@ def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_ren
     ],
     ids=[
         "unknown_kind",
-        "unsupported_vessel_consumption_rate",
-        "unsupported_vessel_evolution_rate",
         "species_on_volume",
         "amount_without_species",
         "species_without_kind",
@@ -209,6 +206,16 @@ def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified
         "feed_bottle_mass": (None, "bottle_mass"),
         "base_bottle_mass": (None, "bottle_mass"),
         "acid_bottle_mass": (None, "bottle_mass"),
+        "airflow_lpm": (None, "inlet_gas_flow"),
+        "o2_flow": (None, "inlet_gas_flow"),
+        "co2_flow": (None, "inlet_gas_flow"),
+        "airflow_setpoint": (None, "inlet_gas_flow_setpoint"),
+        "o2_flow_setpoint": (None, "inlet_gas_flow_setpoint"),
+        "co2_flow_setpoint": (None, "inlet_gas_flow_setpoint"),
+        "off_gas_flow": (None, "outlet_gas_flow"),
+        "analyser_sample_flow": (None, "analyser_sample_flow"),
+        "vessel_our": ("oxygen", "vessel_consumption_rate"),
+        "vessel_cer": ("carbon_dioxide", "vessel_evolution_rate"),
     }
 
     product = client.get("/api/metrics/product").json()
@@ -242,12 +249,6 @@ SPECIES_WITHOUT_KIND = {
     "classification, field, refusal",
     [
         ({"quantity_kind": "rate"}, "quantity_kind", None),
-        ({"quantity_kind": "vessel_consumption_rate", "species": "oxygen"}, "quantity_kind", None),
-        (
-            {"quantity_kind": "vessel_evolution_rate", "species": "carbon_dioxide"},
-            "quantity_kind",
-            None,
-        ),
         ({"quantity_kind": "concentration", "species": "Glucose"}, "species", None),
         ({"quantity_kind": "concentration", "species": "g" * 51}, "species", None),
         ({"quantity_kind": "volume", "species": "glucose"}, "species", SPECIES_ON_VOLUME),
@@ -256,8 +257,6 @@ SPECIES_WITHOUT_KIND = {
     ],
     ids=[
         "unknown_kind",
-        "unsupported_vessel_consumption_rate",
-        "unsupported_vessel_evolution_rate",
         "malformed_species",
         "long_species",
         "species_on_volume",
@@ -323,6 +322,57 @@ def test_an_edit_is_checked_against_the_stored_half_of_the_pair(client):
     assert (to_volume.status_code, to_volume.json()["detail"]) == (422, SPECIES_ON_VOLUME)
     assert (no_species.status_code, no_species.json()["detail"]) == (422, SPECIES_REQUIRED)
     assert catalog_state() == before
+
+
+def test_create_gas_flow_metric_requires_moles_per_hour(client):
+    with SessionLocal() as db:
+        percent_id = db.scalar(select(Unit.id).where(Unit.symbol == "%"))
+        molar_flow_id = db.scalar(select(Unit.id).where(Unit.symbol == "mol/h"))
+    metric = {"display_name": "Qk Inlet Flow", "quantity_kind": "inlet_gas_flow"}
+    before = catalog_state()
+
+    refused = client.post("/api/metrics", json={**metric, "default_unit_id": str(percent_id)})
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == {
+        "code": "metric_gas_flow_unit_not_molar",
+        "field": "default_unit_id",
+    }
+    assert catalog_state() == before
+
+    created = client.post("/api/metrics", json={**metric, "default_unit_id": str(molar_flow_id)})
+
+    assert created.status_code == 201, created.text
+    assert created.json()["code"] == "qk_inlet_flow"
+    unit = client.get(f"/api/units/{created.json()['default_unit_id']}")
+    assert unit.json()["symbol"] == "mol/h"
+
+
+def test_edit_gas_flow_metric_checks_the_resulting_kind_and_unit(client):
+    with SessionLocal() as db:
+        percent_id = db.scalar(select(Unit.id).where(Unit.symbol == "%"))
+        molar_flow_id = db.scalar(select(Unit.id).where(Unit.symbol == "mol/h"))
+        reference_id = db.scalar(select(Unit.id).where(Unit.symbol == "SL/min 20°C 1 atm"))
+    create_metric("qk_reclassified", default_unit_id=percent_id)
+    path = "/api/metrics/qk_reclassified"
+
+    refused = client.put(path, json={"quantity_kind": "outlet_gas_flow"})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["code"] == "metric_gas_flow_unit_not_molar"
+    assert client.get(path).json()["quantity_kind"] is None
+
+    edited = client.put(
+        path, json={"quantity_kind": "outlet_gas_flow", "default_unit_id": str(molar_flow_id)}
+    )
+    assert edited.status_code == 200, edited.text
+
+    for default_unit_id in (str(reference_id), None):
+        refused = client.put(path, json={"default_unit_id": default_unit_id})
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"]["code"] == "metric_gas_flow_unit_not_molar"
+    stored = client.get(path).json()
+    unit = client.get(f"/api/units/{stored['default_unit_id']}")
+    assert unit.json()["symbol"] == "mol/h"
 
 
 def test_create_stores_the_classification_and_an_edit_records_the_old_values(client):

@@ -389,11 +389,14 @@ def _staged(client, headers, filename, content) -> str:
     return response.json()["result"]["id"]
 
 
-def _preview(client, headers, staged_id, profile: LayoutProfile | dict, timezone):
+def _preview(client, headers, staged_id, profile: LayoutProfile | dict, timezone, *, channels=None):
     document = profile if isinstance(profile, dict) else json.loads(canonical_json(profile))
+    body = {"layout_profile": document, "timezone": timezone}
+    if channels is not None:
+        body["channels"] = channels
     return client.post(
         f"/api/source-files/{staged_id}/preview",
-        json={"layout_profile": document, "timezone": timezone},
+        json=body,
         headers=headers,
     )
 

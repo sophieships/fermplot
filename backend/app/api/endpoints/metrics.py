@@ -23,7 +23,7 @@ from app.api.refusals import TEXT, coded_refusal, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
-from app.core.quantity_kinds import SPECIES_KINDS
+from app.core.quantity_kinds import GAS_FLOW_KINDS, SPECIES_KINDS
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
@@ -46,6 +46,7 @@ from app.schemas.metrics import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
+from app.services.gas_flow_check import canonical_unit_problem
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
 
 logger = logging.getLogger(__name__)
@@ -123,6 +124,9 @@ _UNIT_UNKNOWN = "metric_default_unit_unknown"
 _CATALOGUE_REFUSALS = (
     *_SPECIES_REFUSALS,
     coded_refusal(_UNIT_UNKNOWN, field={"type": "string", "const": "default_unit_id"}),
+    coded_refusal(
+        "metric_gas_flow_unit_not_molar", field={"type": "string", "const": "default_unit_id"}
+    ),
 )
 
 
@@ -158,6 +162,17 @@ def _require_catalogue_unit(db: Session, unit_id: UUID | None) -> None:
     with db.no_autoflush:
         if unit_id is not None and db.get(Unit, unit_id) is None:
             raise Refusal(RefusalKind.INVALID, _UNIT_UNKNOWN, field="default_unit_id")
+
+
+def _require_gas_canonical_unit(
+    db: Session, quantity_kind: str | None, default_unit_id: UUID | None
+) -> None:
+    if quantity_kind not in GAS_FLOW_KINDS:
+        return
+    with db.no_autoflush:
+        unit = db.get(Unit, default_unit_id) if default_unit_id is not None else None
+        if problem := canonical_unit_problem(quantity_kind, unit):
+            raise Refusal(RefusalKind.INVALID, problem, field="default_unit_id")
 
 
 @contextmanager
@@ -361,6 +376,7 @@ def create_metric(
             raise Refusal(RefusalKind.CONFLICT, _CODE_TAKEN, message=duplicate)
         _require_catalogue_species(db, metric_data.species, metric_data.reported_as)
         _require_catalogue_unit(db, metric_data.default_unit_id)
+        _require_gas_canonical_unit(db, metric_data.quantity_kind, metric_data.default_unit_id)
         metric = MeasurementType(
             code=code,
             name=metric_data.display_name,
@@ -440,6 +456,7 @@ def _stage_metric_update(
     _require_species_pairing(metric.quantity_kind, metric.species)
     _require_catalogue_species(db, metric.species, metric.reported_as)
     _require_catalogue_unit(db, metric.default_unit_id)
+    _require_gas_canonical_unit(db, metric.quantity_kind, metric.default_unit_id)
     has_changes = db.is_modified(metric)
     if metric_data.sub_metrics is not None:
         has_changes = _apply_sub_metrics(db, metric, metric_data.sub_metrics) or has_changes

@@ -37,6 +37,7 @@ from tests.upload_fixtures import (
     _approved_revision,
     _decide,
     _ingest,
+    _preview,
     _profile,
     _propose,
     _row_counts,
@@ -54,14 +55,6 @@ pytestmark = pytest.mark.integration
 
 TEMP = "Temp"
 TEMP_LAYOUT = document(["Time (h)", TEMP], [HOURS, value()], units="row_below_header")
-
-
-def _preview(client, headers, staged_id, channels, layout=LAYOUT):
-    return client.post(
-        f"/api/source-files/{staged_id}/preview",
-        json={"layout_profile": layout, "timezone": "UTC", "channels": channels},
-        headers=headers,
-    )
 
 
 def _temperatures(unit: str, reading: float) -> bytes:
@@ -90,7 +83,7 @@ def test_a_file_under_approved_rules_binds_every_channel_by_its_rule_and_ignores
 ):
     headers = profiling.session()
     staged_id = _staged(client, headers, "reader.csv", CSV)
-    preview = _preview(client, headers, staged_id, glucose_rules())
+    preview = _preview(client, headers, staged_id, LAYOUT, "UTC", channels=glucose_rules())
     assert preview.status_code == 200, preview.text
     series = {item["channel"]: item for item in preview.json()["series"]}
     profile_id, revision_id = _approved_revision(
@@ -146,9 +139,11 @@ def test_a_preview_without_rules_resolves_as_before_and_the_digest_covers_the_ru
     headers = profiling.session()
     staged_id = _staged(client, headers, "reader.csv", CSV)
 
-    plain = _preview(client, headers, staged_id, {}).json()
-    ruled = _preview(client, headers, staged_id, glucose_rules()).json()
-    ignored = _preview(client, headers, staged_id, {SETPOINT: IGNORE}).json()
+    plain = _preview(client, headers, staged_id, LAYOUT, "UTC").json()
+    ruled = _preview(client, headers, staged_id, LAYOUT, "UTC", channels=glucose_rules()).json()
+    ignored = _preview(
+        client, headers, staged_id, LAYOUT, "UTC", channels={SETPOINT: IGNORE}
+    ).json()
 
     methods = {item["channel"]: (item["binding"] or {}).get("method") for item in plain["series"]}
     assert methods[GLUCOSE] == "fuzzy"
@@ -235,7 +230,7 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     before = _row_counts(engine)
 
     refused = rules_upload(client, headers, revision_id)
-    shown = _preview(client, headers, staged_id, pinned).json()
+    shown = _preview(client, headers, staged_id, LAYOUT, "UTC", channels=pinned).json()
     approval = _decide(
         client,
         headers,
@@ -268,7 +263,7 @@ def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_with
     staged_id = _staged(client, headers, "kelvin.csv", kelvin)
     _, revision_id = _approved_revision(client, headers, staged_id, TEMP_LAYOUT)
 
-    (series,) = _preview(client, headers, staged_id, {}, TEMP_LAYOUT).json()["series"]
+    (series,) = _preview(client, headers, staged_id, TEMP_LAYOUT, "UTC").json()["series"]
     job_id = uploaded(client, headers, revision_id, kelvin)
     _ingest()
 
@@ -328,7 +323,9 @@ def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothin
     kelvin = _temperatures(unit, 310.15)
     staged_id = _staged(client, headers, "kelvin.csv", kelvin)
 
-    preview = _preview(client, headers, staged_id, _celsius_rules(), TEMP_LAYOUT).json()
+    preview = _preview(
+        client, headers, staged_id, TEMP_LAYOUT, "UTC", channels=_celsius_rules()
+    ).json()
     job_id = uploaded(client, headers, revision_id, kelvin)
     _ingest(refusal="the unit its channel rule declares for temperature")
 

@@ -258,7 +258,7 @@ def _queued_jobs(client, engine, catalogue, *, runs):
 
 
 @pytest.fixture
-def retained_study(responses, guarded_database, tmp_path):
+def retained_study(responses, guarded_database, tmp_path, request):
     """Admit one response job over a run with a retained source, so it can really publish."""
     client, engine, actor, catalogue = responses
     created = client.post(
@@ -268,7 +268,15 @@ def retained_study(responses, guarded_database, tmp_path):
     )
     experiment_id = UUID(created.json()["result"]["id"])
     with Session(engine) as db:
-        metric = db.get(MeasurementType, catalogue["metric_id"])
+        metric_identity = getattr(request, "param", None)
+        if metric_identity is None:
+            metric = db.get(MeasurementType, catalogue["metric_id"])
+        else:
+            metric_code, unit_symbol = metric_identity
+            metric = db.scalars(select(MeasurementType).filter_by(code=metric_code)).one()
+            metric.is_reviewed = True
+            metric.default_unit_id = db.scalars(select(Unit.id).filter_by(symbol=unit_symbol)).one()
+            catalogue = {"metric_id": metric.id, "unit_id": metric.default_unit_id}
         run = retained_run(
             db,
             metric,

@@ -22,25 +22,30 @@ function rootUnitId(unit: UnitSummary, byId: ReadonlyMap<string, UnitSummary>): 
 }
 
 /**
- * The units that convert to the metric's canonical unit, the canonical unit included, or
- * every unit for a metric with no canonical unit.
+ * The units allowed for a mapping, or the metric's compatible units when no list is supplied.
  */
-export function useCompatibleUnits(metricCode: string | null): readonly UnitSummary[] {
+export function useCompatibleUnits(
+  metricCode: string | null,
+  admissibleUnitIds: readonly string[] | null = null
+): readonly UnitSummary[] {
   const { scopeKey } = useCurrentUser();
   const units = useUnitList();
   const metric = useQuery({
     ...metricQuery(scopeKey, metricCode ?? ''),
-    enabled: metricCode !== null,
+    enabled: metricCode !== null && admissibleUnitIds === null,
   });
   const canonicalId = metric.data && (metric.data.default_unit_id ?? null);
 
   return useMemo(() => {
-    if (units === undefined || canonicalId === undefined) return NO_UNITS;
+    if (units === undefined) return NO_UNITS;
+    if (admissibleUnitIds !== null)
+      return units.filter((unit) => admissibleUnitIds.includes(unit.id));
+    if (canonicalId === undefined) return NO_UNITS;
     if (canonicalId === null) return units;
     const byId = new Map(units.map((unit) => [unit.id, unit]));
     const canonical = byId.get(canonicalId);
     if (canonical === undefined) return NO_UNITS;
     const root = rootUnitId(canonical, byId);
     return units.filter((unit) => rootUnitId(unit, byId) === root);
-  }, [units, canonicalId]);
+  }, [units, canonicalId, admissibleUnitIds]);
 }

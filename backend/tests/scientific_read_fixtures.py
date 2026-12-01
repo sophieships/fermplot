@@ -159,7 +159,13 @@ def _new_column(db, source, coordinate_frame, acquisition=None):
 
 
 def establish_scientific_read_fixture(
-    db, *, run_ids, new_acquisition=False, coordinate_frame="absolute_utc", one_acquisition=False
+    db,
+    *,
+    run_ids,
+    new_acquisition=False,
+    coordinate_frame="absolute_utc",
+    one_acquisition=False,
+    catalogue=None,
 ):
     """Declare synthetic fixture streams and their units.
 
@@ -200,7 +206,8 @@ def establish_scientific_read_fixture(
         if row.unit_id is None:
             row.unit_id = ratio
         grouped[(row.run_id, row.measurement_type_id)].append(row)
-    catalogue = unit_evidence_fingerprints(db)
+    if catalogue is None:
+        catalogue = unit_evidence_fingerprints(db)
     for (run_id, _metric_id), observations in grouped.items():
         previous = (
             []

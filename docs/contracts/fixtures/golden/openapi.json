@@ -12316,6 +12316,8 @@
                   "outlet_gas_fraction",
                   "volumetric_consumption_rate",
                   "volumetric_evolution_rate",
+                  "vessel_consumption_rate",
+                  "vessel_evolution_rate",
                   "optical_density",
                   "volume",
                   "cumulative_volume_withdrawn",
@@ -12323,7 +12325,11 @@
                   "bottle_mass",
                   "density",
                   "cumulative_mass_delivered",
-                  "cumulative_volume_delivered"
+                  "cumulative_volume_delivered",
+                  "inlet_gas_flow",
+                  "inlet_gas_flow_setpoint",
+                  "outlet_gas_flow",
+                  "analyser_sample_flow"
                 ],
                 "type": "string"
               },
@@ -12522,6 +12528,8 @@
                   "outlet_gas_fraction",
                   "volumetric_consumption_rate",
                   "volumetric_evolution_rate",
+                  "vessel_consumption_rate",
+                  "vessel_evolution_rate",
                   "optical_density",
                   "volume",
                   "cumulative_volume_withdrawn",
@@ -12529,7 +12537,11 @@
                   "bottle_mass",
                   "density",
                   "cumulative_mass_delivered",
-                  "cumulative_volume_delivered"
+                  "cumulative_volume_delivered",
+                  "inlet_gas_flow",
+                  "inlet_gas_flow_setpoint",
+                  "outlet_gas_flow",
+                  "analyser_sample_flow"
                 ],
                 "type": "string"
               },
@@ -12878,6 +12890,21 @@
       "MetricMappingRead": {
         "description": "Reviewable column-to-metric mapping row.\n\n``ignore_reason`` is set on a ``profile`` mapping whose channel rule ignores the column.\n``source_profile`` names the revision whose channel rule gives a ``profile`` mapping its\nbinding: the source's rules pin, when its rule binds the column as the mapping does.\nIt is null for any other method, and when the pin's rule binds the column otherwise.",
         "properties": {
+          "admissible_unit_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admissible Unit Ids"
+          },
           "candidates": {
             "items": {
               "$ref": "#/components/schemas/MetricMappingCandidate"
@@ -13014,6 +13041,7 @@
           "unit",
           "unit_resolution",
           "unit_symbol_raw",
+          "admissible_unit_ids",
           "resolution_method",
           "confidence",
           "candidates",
@@ -13545,6 +13573,8 @@
                   "outlet_gas_fraction",
                   "volumetric_consumption_rate",
                   "volumetric_evolution_rate",
+                  "vessel_consumption_rate",
+                  "vessel_evolution_rate",
                   "optical_density",
                   "volume",
                   "cumulative_volume_withdrawn",
@@ -13552,7 +13582,11 @@
                   "bottle_mass",
                   "density",
                   "cumulative_mass_delivered",
-                  "cumulative_volume_delivered"
+                  "cumulative_volume_delivered",
+                  "inlet_gas_flow",
+                  "inlet_gas_flow_setpoint",
+                  "outlet_gas_flow",
+                  "analyser_sample_flow"
                 ],
                 "type": "string"
               },
@@ -13927,6 +13961,8 @@
                   "outlet_gas_fraction",
                   "volumetric_consumption_rate",
                   "volumetric_evolution_rate",
+                  "vessel_consumption_rate",
+                  "vessel_evolution_rate",
                   "optical_density",
                   "volume",
                   "cumulative_volume_withdrawn",
@@ -13934,7 +13970,11 @@
                   "bottle_mass",
                   "density",
                   "cumulative_mass_delivered",
-                  "cumulative_volume_delivered"
+                  "cumulative_volume_delivered",
+                  "inlet_gas_flow",
+                  "inlet_gas_flow_setpoint",
+                  "outlet_gas_flow",
+                  "analyser_sample_flow"
                 ],
                 "type": "string"
               },
@@ -15425,6 +15465,7 @@
                 "canonical_unit_missing",
                 "source_unit_assumed",
                 "unit_evidence_unreviewed",
+                "gas_flow_unchecked",
                 "source_unit_not_approved",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
@@ -19858,6 +19899,7 @@
                 "canonical_unit_missing",
                 "source_unit_assumed",
                 "unit_evidence_unreviewed",
+                "gas_flow_unchecked",
                 "source_unit_not_approved",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
@@ -23900,6 +23942,7 @@
               "canonical_unit_missing",
               "source_unit_assumed",
               "unit_evidence_unreviewed",
+              "gas_flow_unchecked",
               "result_censored"
             ],
             "title": "Ineligibility Reason",
@@ -25915,6 +25958,7 @@
                 "canonical_unit_missing",
                 "source_unit_assumed",
                 "unit_evidence_unreviewed",
+                "gas_flow_unchecked",
                 "source_unit_not_approved",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
@@ -51197,6 +51241,7 @@
                                       "metric_code_empty",
                                       "metric_code_too_long",
                                       "metric_default_unit_unknown",
+                                      "metric_gas_flow_unit_not_molar",
                                       "metric_reported_as_not_allowed",
                                       "metric_species_not_allowed",
                                       "metric_species_required",
@@ -51382,6 +51427,31 @@
                           "properties": {
                             "code": {
                               "const": "metric_default_unit_unknown",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "default_unit_id",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_gas_flow_unit_not_molar",
                               "type": "string"
                             },
                             "field": {
@@ -51884,6 +51954,7 @@
                                   "not": {
                                     "enum": [
                                       "metric_default_unit_unknown",
+                                      "metric_gas_flow_unit_not_molar",
                                       "metric_reported_as_not_allowed",
                                       "metric_species_not_allowed",
                                       "metric_species_required",
@@ -52024,6 +52095,31 @@
                           "properties": {
                             "code": {
                               "const": "metric_default_unit_unknown",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "default_unit_id",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_gas_flow_unit_not_molar",
                               "type": "string"
                             },
                             "field": {
@@ -66838,6 +66934,13 @@
                                 "unit_id"
                               ],
                               "type": "string"
+                            },
+                            "reason": {
+                              "enum": [
+                                "setpoint_needs_setpoint_metric",
+                                "gas_unit_not_molar_flow"
+                              ],
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -67539,7 +67642,9 @@
                                   "reason": {
                                     "enum": [
                                       "unknown",
-                                      "incompatible"
+                                      "incompatible",
+                                      "setpoint_needs_setpoint_metric",
+                                      "gas_unit_not_molar_flow"
                                     ],
                                     "type": "string"
                                   },
@@ -68592,6 +68697,13 @@
                               "enum": [
                                 "metric_id",
                                 "unit_id"
+                              ],
+                              "type": "string"
+                            },
+                            "reason": {
+                              "enum": [
+                                "setpoint_needs_setpoint_metric",
+                                "gas_unit_not_molar_flow"
                               ],
                               "type": "string"
                             }
@@ -71619,7 +71731,8 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "conversion_factor_not_positive"
+                                      "conversion_factor_not_positive",
+                                      "gas_catalog_invalid"
                                     ]
                                   }
                                 }
@@ -71645,6 +71758,33 @@
                           "required": [
                             "code",
                             "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "gas_catalog_invalid",
+                              "type": "string"
+                            },
+                            "units": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "units"
                           ],
                           "type": "object"
                         }
