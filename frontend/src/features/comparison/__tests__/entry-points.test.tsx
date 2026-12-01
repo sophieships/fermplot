@@ -1,13 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type RenderOptions, render, screen, waitFor } from '@testing-library/react';
+import { type RenderOptions, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyRunFacets, runListItemFixture as runSummary } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
-import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
+import { ThemeProvider } from '@/components/theme-provider';
 import RunsView from '@/features/runs/runs-view';
 import { RunStatus } from '@/lib/run-status';
 
@@ -17,11 +16,7 @@ preloadRunsTable();
 
 beforeEach(() => {
   navigation.pathname = '/runs';
-  navigation.params = { id: 'run-42' };
 });
-
-// Hoisted so the `vi.mock` factory below, which runs before this module's body, can see it.
-const mockRunsGet = vi.hoisted(() => vi.fn<typeof runsAPI.get>());
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -33,75 +28,8 @@ vi.mock(
         summary: vi
           .fn<typeof runsAPI.summary>()
           .mockResolvedValue({ sparkline_metric: null, columns: [], runs: [] }),
-        get: mockRunsGet,
-        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
-          notModified: false,
-          data: await mockRunsGet(id, config),
-          etag: null,
-        })),
-        getData: vi.fn(),
-        getEvents: vi.fn<typeof runsAPI.getEvents>(async (runId) => ({
-          run_id: runId,
-          events: [],
-          total: 0,
-        })),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/curation',
-  () =>
-    ({
-      curationAPI: {
-        listRunActions: vi
-          .fn()
-          .mockResolvedValue({ run_id: 'run-42', total: 0, limit: 50, offset: 0, actions: [] }),
-        markInvalid: vi.fn(),
-        markSuspect: vi.fn(),
-        restoreQuality: vi.fn(),
-        addDeviationNote: vi.fn(),
-        editValue: vi.fn(),
-        reverseAction: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/metric-mappings',
-  () =>
-    ({
-      metricMappingsAPI: {
-        listForRun: vi.fn().mockResolvedValue({
-          mappings: [],
-          total: 0,
-          limit: 200,
-          offset: 0,
-          has_more: false,
-        }),
-        confirm: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>
-);
-
-vi.mock('@/components/charts/run-time-series-chart', () => ({
-  RunTimeSeriesChart: () => <div>chart</div>,
-}));
-
-vi.mock(
-  '@/lib/api/endpoints/analysis',
-  () =>
-    ({
-      analysisAPI: {
-        list: vi.fn().mockResolvedValue({
-          analysis_runs: [],
-          total: 0,
-          limit: 20,
-          offset: 0,
-          has_more: false,
-        }),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
 );
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -118,9 +46,7 @@ function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wr
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>
-        <ThemeProvider attribute="class" defaultTheme="light">
-          {children}
-        </ThemeProvider>
+        <ThemeProvider defaultTheme="light">{children}</ThemeProvider>
       </QueryClientProvider>
     );
   }
@@ -189,102 +115,5 @@ describe('RunsView — Compare navigation', () => {
     );
     expect(destination.pathname).toBe('/analytics/compare');
     expect(destination.searchParams.get('runs')).toBe('run-1,run-2');
-  });
-});
-
-describe('Run detail Compare button', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(runsAPI.get).mockResolvedValue({
-      server_release: null,
-      duration_hours: null,
-      organism: null,
-      strain: null,
-      id: 'run-42',
-      name: 'Test Run',
-      status: RunStatus.COMPLETED,
-      has_curated_generation: true,
-      catalog_fingerprint: 'a'.repeat(64),
-      data_revision: '0',
-      timezone: 'UTC',
-      origin_ts_utc: null,
-      origin_kind: null,
-      run_start_ts_utc: null,
-      run_end_ts_utc: null,
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
-      experiment_id: null,
-      description: null,
-      metadata: {},
-    });
-  });
-
-  it('contains the run detail tabs in a mobile-safe scroll region', async () => {
-    const longRunName =
-      'uploadedfermentationrunwithaverylongunbrokenfilenamethatmustwraponnarrowscreens';
-    const longExperimentId = 'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage';
-    const longMetadataKey = 'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
-    vi.mocked(runsAPI.get).mockResolvedValue({
-      server_release: null,
-      duration_hours: null,
-      organism: null,
-      strain: null,
-      id: 'run-42',
-      name: longRunName,
-      status: RunStatus.COMPLETED,
-      has_curated_generation: true,
-      catalog_fingerprint: 'a'.repeat(64),
-      data_revision: '0',
-      timezone: 'UTC',
-      origin_ts_utc: null,
-      origin_kind: null,
-      run_start_ts_utc: null,
-      run_end_ts_utc: null,
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
-      experiment_id: longExperimentId,
-      description: null,
-      metadata: {
-        [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
-      },
-    });
-    navigation.search = 'tab=overview';
-    renderWithProviders(<RunDetailPage />);
-
-    const page = await screen.findByTestId('run-detail-page');
-    expect(page).not.toHaveClass('overflow-x-hidden');
-    expect(screen.getByTestId('run-detail-title')).toHaveClass(
-      'min-w-0',
-      'max-w-full',
-      '[overflow-wrap:anywhere]'
-    );
-    expect(screen.queryByTestId('run-detail-breadcrumb-page')).not.toBeInTheDocument();
-    expect(document.querySelectorAll('[data-slot="breadcrumb"]')).toHaveLength(0);
-    expect(screen.getByTestId('run-detail-experiment-summary')).toHaveClass(
-      'min-w-0',
-      'max-w-full',
-      '[overflow-wrap:anywhere]'
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Provenance' }));
-    expect(screen.getByText(new RegExp(`^${longMetadataKey}$`, 'i'))).toHaveClass(
-      'min-w-0',
-      'max-w-full',
-      '[overflow-wrap:anywhere]'
-    );
-    const tabsScroll = await screen.findByTestId('run-detail-tabs-scroll');
-    expect(tabsScroll).toHaveClass('overflow-x-auto');
-    expect(tabsScroll.querySelector('[data-slot="tabs-list"]')).toHaveClass('w-max');
-    for (const trigger of tabsScroll.querySelectorAll('[data-slot="tabs-trigger"]')) {
-      expect(trigger).toHaveClass('flex-none');
-    }
-  });
-
-  it('navigates to comparison page with run ID when Compare is clicked', async () => {
-    renderWithProviders(<RunDetailPage />);
-
-    await waitFor(() => screen.getByTestId('compare-run-button'));
-    await userEvent.click(screen.getByTestId('compare-run-button'));
-
-    expect(navigation.push).toHaveBeenCalledWith('/analytics/compare?runs=run-42');
   });
 });

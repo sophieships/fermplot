@@ -8,8 +8,6 @@ const mocks = vi.hoisted(() => ({
   renderProps: [] as Array<{ notMerge?: boolean; lazyUpdate?: boolean }>,
 }));
 
-vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-
 // Mocked: happy-dom cannot paint a canvas, and the mock exposes the option handed to ECharts.
 vi.mock('echarts-for-react/lib/core', () => ({
   default: ({

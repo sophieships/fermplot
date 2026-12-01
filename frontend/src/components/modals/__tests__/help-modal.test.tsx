@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
 import { ONBOARDING_STEPS } from '@/lib/onboarding';
 import { HelpModal } from '../help-modal';
@@ -14,10 +14,6 @@ describe('HelpModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     shortcutMocks.isModalOpen.mockImplementation((modalId: string) => modalId === 'help');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
   });
 
   it('stays closed while the help modal is not open', () => {
@@ -34,23 +30,6 @@ describe('HelpModal', () => {
     for (const step of ONBOARDING_STEPS) {
       expect(screen.getByText(step)).toBeInTheDocument();
     }
-  });
-
-  it('offers no documentation link until a deployment names one', () => {
-    render(<HelpModal />);
-
-    expect(screen.queryByRole('link', { name: /Documentation/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Report an issue/ })).not.toBeInTheDocument();
-  });
-
-  it('shows the documentation link a deployment configures', () => {
-    vi.stubEnv('NEXT_PUBLIC_DOCS_URL', 'https://docs.example.com');
-    render(<HelpModal />);
-
-    expect(screen.getByRole('link', { name: /Documentation/ })).toHaveAttribute(
-      'href',
-      'https://docs.example.com'
-    );
   });
 
   it('closes itself when the dialog is dismissed', async () => {

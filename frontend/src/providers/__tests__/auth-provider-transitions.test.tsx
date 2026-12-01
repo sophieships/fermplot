@@ -6,6 +6,7 @@ import { navigation } from '@/__tests__/navigation-mock';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
+import { setAuthMode } from '@/lib/auth-mode';
 import {
   admin,
   cleanUpAuthHarness,
@@ -35,9 +36,7 @@ let personaSelection = true;
 
 vi.mock('@/lib/dev-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
-  get devPersonaSelectionEnabled() {
-    return personaSelection;
-  },
+  devPersonaSelectionEnabled: () => personaSelection,
 }));
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
@@ -183,7 +182,7 @@ describe('AuthProvider transitions', () => {
     });
 
     it('clears the session without navigating outside jwt mode', async () => {
-      vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+      setAuthMode('disabled');
       vi.mocked(authAPI.me)
         .mockResolvedValueOnce(admin())
         .mockRejectedValueOnce(new APIError(401, 'Unauthorized'));

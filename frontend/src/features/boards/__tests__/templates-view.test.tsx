@@ -257,7 +257,7 @@ describe('binding, preview and instantiation', () => {
       },
       expect.anything()
     );
-    expect(screen.getByTestId('chart')).toBeInTheDocument();
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
     expect(screen.getByText(/Nothing is saved yet/)).toBeInTheDocument();
   });
 

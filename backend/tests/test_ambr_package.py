@@ -35,14 +35,14 @@ def test_the_fixture_station_opens_with_one_station_and_every_history(ambr_stati
             "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv": (
                 "DO (% air sat.)"
             ),
-            "01/OUR (simple) (mmol per L per h) REDACTED.all.csv": (
-                "OUR (simple) (mmol/L/h)"
-            ),
             "01/Temperature ( deg C) 723D3D8724C9547CED46278DE940191323BD8CAE.all.csv": (
                 "Temperature (°C)"
             ),
             "01/Temperature_SP ( deg C) E20959AB85352891AED04410678C3502D18D49D0.all.csv": (
                 "Temperature_SP (°C)"
+            ),
+            "01/Total O2 flow (mL per min) 80C5564376117D552313A2202A5898A383B6034A.all.csv": (
+                "Total O₂ flow (mL/min)"
             ),
             "01/pH (pH) 2622D5774C5568A15FF2F5CFC4E07FD0D67ED78D.all.csv": "pH (pH)",
         }
@@ -96,7 +96,7 @@ def test_declared_expansion_past_the_bound_is_refused(ambr_station_zip, monkeypa
     refusal = _refusal(ambr_station_zip())
 
     assert refusal.code == "ambr_zip_too_large"
-    assert refusal.context == {"expanded_bytes": 99_007, "limit": 50_000}
+    assert refusal.context == {"expanded_bytes": 102_125, "limit": 50_000}
 
 
 def test_a_member_longer_than_its_declared_size_is_refused(ambr_station_zip):

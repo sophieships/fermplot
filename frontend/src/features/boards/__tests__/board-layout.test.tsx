@@ -152,7 +152,7 @@ describe('board editor layout', () => {
   });
 });
 
-describe.each(['light', 'dark'])('board editor in the %s theme', (initialTheme) => {
+describe.each(['light', 'dark'] as const)('board editor in the %s theme', (initialTheme) => {
   it('states freshness, binding and citation state in words, never in colour alone', async () => {
     vi.mocked(boardsAPI.get).mockResolvedValue(
       versionedBoard(

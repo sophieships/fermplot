@@ -102,11 +102,7 @@ services:
     logging: *logging
 
   frontend:
-    # NEXT_PUBLIC_* values were compiled in by `make publish-images`; nothing under
-    # `environment:` changes them.
     image: ghcr.io/sophieships/fermplot-frontend:${IMAGE_TAG:-latest}
-    environment:
-      - NODE_ENV=production
     restart: unless-stopped
     cpu_shares: ${CPU_SHARES:-1024}
     oom_score_adj: ${OOM_SCORE_ADJ:-0}

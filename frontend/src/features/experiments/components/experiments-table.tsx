@@ -88,9 +88,6 @@ export function ExperimentsTable({
                   <td className={cn(CELL_CLASS, 'group-hover/row:bg-accent/55')}>
                     <Link
                       href={`/experiments/${experiment.id}`}
-                      // prefetch={false}: there is no loading.tsx above /experiments/[id], so Next
-                      // would fetch the whole RSC payload for every visible row.
-                      prefetch={false}
                       className="block truncate leading-tight font-medium outline-none hover:underline focus-visible:underline"
                     >
                       {experimentDisplayName(experiment)}

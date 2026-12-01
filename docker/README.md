@@ -23,10 +23,11 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --buil
 The development backend migrates the database, reconciles identities and the
 metric catalog, fills in the canonical units that alpha's plans
 (`DEV_CANONICAL_UNIT_PLANS`) give and a metric lacks, and defaults to
-`DEV_DATA_PROFILE=minimal`: the eight-run Development Sandbox only. Set
-`DEV_DATA_PROFILE=demo` to add the 12-run Fictional Company History preview, `scale`
-to generate/load the 1,000-run history, or `none` to load no corpus. Existing
-matching loads are preserved and skipped.
+`DEV_DATA_PROFILE=demo`, also when the variable is empty: the eight-run Development
+Sandbox and the 12-run Fictional Company History preview. Set `DEV_DATA_PROFILE=minimal`
+for the sandbox only, `scale` to generate/load the 1,000-run history, or `none` to load
+no corpus. Existing matching loads are preserved and skipped. The stack needs no `.env`
+file; the `Clean clone` workflow starts it from the tracked files alone.
 
 ### Database access (pgAdmin)
 
@@ -90,10 +91,6 @@ This mode needs three things:
   value overrides `--env-file` and would replace a pinned rollback tag
   (`docs/ops/deploy-production.md`).
 
-A locally built frontend passes no `NEXT_PUBLIC_*` build args, so it compiles the
-in-app defaults. Published images get those values from `.env.publish` through
-`make publish-images` (`make help`, release targets).
-
 ### Preview the merged configuration
 
 ```bash
@@ -122,6 +119,9 @@ where the gzip filter would weaken the backend's ETags and break `If-Match`), a
 timeout for the streaming export. `docker/nginx/entrypoint.sh` copies it into place and runs `nginx -t`
 before starting, so a broken config fails with the parse error in the log rather
 than restarting repeatedly.
+
+The frontend image is a second nginx (`docker/frontend/nginx.conf`) that serves the
+built app on port 3000 and sets the security headers; it does not proxy `/api/`.
 
 `docker/nginx/app-vhost.example.conf` is not part of any compose stack: it is the
 host nginx server block for the deploy host, installed per `docs/ops/deploy-production.md`.

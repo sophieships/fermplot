@@ -76,7 +76,7 @@ INERT_NAMES = {
     ".gitleaksignore",
     ".repo-gates.toml",
 }
-CHECKED_ENV_EXAMPLES = {".env.prod.example", ".env.publish.example"}
+CHECKED_ENV_EXAMPLES = {".env.prod.example"}
 
 
 def is_inert(path: str) -> bool:
@@ -195,17 +195,14 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("backend")
         elif is_inert(path) or path.startswith("sample-data/"):
             continue
-        elif path.startswith(("frontend/", "docker/frontend/")) or path in {
-            ".env.publish.example",
-            "scripts/check-next-public-args.sh",
-        }:
+        elif path.startswith(("frontend/", "docker/frontend/")):
             lanes.enable("frontend")
             # test_test_changed.py and test_golden_fixture_selection.py build the real
             # frontend import graph, and test_changed_test_file_selection.py names an ESLint test.
             if (
                 path in {
                     "frontend/eslint-rules/no-swallowed-errors.test.mjs",
-                    "frontend/src/app/globals.css",
+                    "frontend/src/globals.css",
                 }
                 or (
                     path.startswith("frontend/src/")

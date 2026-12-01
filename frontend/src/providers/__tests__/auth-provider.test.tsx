@@ -22,7 +22,7 @@ vi.mock(
 
 vi.mock('@/lib/dev-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
-  devPersonaSelectionEnabled: true,
+  devPersonaSelectionEnabled: () => true,
 }));
 
 vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
