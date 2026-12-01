@@ -8,11 +8,14 @@ import { plannedUnitLabel } from '@/features/experiments/lib/design-utils';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
+import { isExperimentEditable, isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 import { type UploadDestinationContext, unitEligibility } from '../lib/upload-destination';
 
 /** Why the read context cannot be uploaded into, or null when it can. */
 export function destinationContextBlock(context: UploadDestinationContext): string | null {
-  if (!context.experiment.editable)
+  if (!isKnownExperimentStatus(context.experiment.status))
+    return 'Unknown experiment status. Uploads are unavailable.';
+  if (!isExperimentEditable(context.experiment))
     return `${humanizeCode(context.experiment.status)} experiments do not take uploads.`;
   const eligibility = unitEligibility(context.unit);
   if (eligibility === 'retired') return 'This planned unit has been retired. Choose another unit.';

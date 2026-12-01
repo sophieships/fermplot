@@ -2,11 +2,6 @@ import { z } from 'zod';
 
 export const UuidSchema = z.guid();
 export const CountSchema = z.number().int().nonnegative();
-export const PageSchema = z.object({
-  total: CountSchema,
-  limit: z.number().int().positive(),
-  offset: CountSchema,
-});
 const POSTGRES_BIGINT_MAX_DECIMAL = '9223372036854775807';
 export const DataRevisionSchema = z
   .string()

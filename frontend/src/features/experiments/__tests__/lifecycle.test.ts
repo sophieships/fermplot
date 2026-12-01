@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { z } from 'zod';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { snapshotVocabulary } from '@/lib/validation/__tests__/openapi-snapshot';
-import { ExperimentDetailSchema } from '@/lib/validation/experiments.schema';
+import { ExperimentStatusFilterSchema } from '@/lib/validation/experiments.schema';
 import { transitionAvailable, transitionLabels } from '../lib/lifecycle';
 
 const declared = z
@@ -21,7 +21,7 @@ const declared = z
     )
   );
 const statuses = z
-  .array(ExperimentDetailSchema.shape.status)
+  .array(ExperimentStatusFilterSchema)
   .parse(snapshotVocabulary({ schema: 'ExperimentDetail', property: 'status' }));
 
 it('offers the same lifecycle actions as the backend declaration', () => {

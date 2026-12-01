@@ -4,8 +4,8 @@ import {
   levelKey,
   levelOrder,
 } from '@/features/experiments/lib/summary-plot-option';
+import type { Condition } from '@/lib/api/endpoints/experiment-design';
 import type { SummaryPlotCondition } from '@/lib/api/endpoints/study-results';
-import type { Condition } from '@/lib/validation/experiment-design.schema';
 import type { RunCondition } from './run-color-slots';
 
 export interface RunUnitAssignments {
@@ -22,6 +22,7 @@ export function runConditions(
   for (const { runId, assignments } of bound) {
     const byFactor = new Map<string, Condition>();
     for (const assignment of assignments) {
+      if (assignment.kind !== 'planned' && assignment.kind !== 'recorded') continue;
       const held = byFactor.get(assignment.factor_id);
       if (!held || (held.kind === 'recorded' && assignment.kind === 'planned'))
         byFactor.set(assignment.factor_id, assignment);

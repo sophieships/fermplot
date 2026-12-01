@@ -164,10 +164,7 @@ const EXPERIMENT_STATUS_META: Record<string, StatusMeta> = {
 };
 
 export function experimentStatusMeta(status: string): StatusMeta {
-  const known = EXPERIMENT_STATUS_META[status.toLowerCase()];
-  if (known) return known;
-  return {
-    ...UNKNOWN_STATUS_META,
-    label: humanizeCode(status) || UNKNOWN_STATUS_META.label,
-  };
+  return Object.hasOwn(EXPERIMENT_STATUS_META, status)
+    ? EXPERIMENT_STATUS_META[status]
+    : UNKNOWN_STATUS_META;
 }

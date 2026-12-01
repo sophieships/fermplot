@@ -1,8 +1,4 @@
-import type {
-  Condition,
-  DesignCatalogUnit,
-  Factor,
-} from '@/lib/validation/experiment-design.schema';
+import type { Condition, DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { factorUnitLabel } from '../lib/design-utils';
 
 export function ConditionEvidence({

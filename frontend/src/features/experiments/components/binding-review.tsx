@@ -3,6 +3,7 @@
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
+import { isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 import type { MembershipReview } from '../hooks/use-binding-reads';
 import { runBindingLabel } from '../lib/binding-drafts';
 import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
@@ -13,7 +14,10 @@ export function BindingReview({ review }: { review: MembershipReview }) {
   return (
     <div className="space-y-3">
       <p className="text-sm">
-        Experiment status: <span className="capitalize">{review.experiment.status}</span>
+        Experiment status:{' '}
+        <span className="capitalize">
+          {isKnownExperimentStatus(review.experiment.status) ? review.experiment.status : 'Unknown'}
+        </span>
       </p>
       <ul className="divide-y rounded-md border">
         {review.runs.slice(offset, offset + DESIGN_PAGE_SIZE).map(({ run, unit }) => (

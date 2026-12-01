@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import type { VersionedDesign } from '@/lib/api/endpoints/experiment-design';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
@@ -11,6 +12,7 @@ import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { CountSchema } from '@/lib/validation/common.schema';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
+import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designFieldLabels } from '../lib/design-utils';
 import { DIMENSIONLESS_UNSUPPORTED } from '../lib/response-drafts';
@@ -94,7 +96,11 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [conflict, setConflict] = useState(false);
-  const [latest, setLatest] = useState<VersionedDesign<T> | null>(null);
+  const [latest, setLatest] = useState<{
+    page: VersionedDesign<T>;
+    experiment: ExperimentDetail;
+  } | null>(null);
+  const canAcceptLatest = isExperimentEditable(latest?.experiment);
   const [reviewedEtag, setReviewedEtag] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -129,7 +135,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     etag: string,
     labels: string[]
   ): Promise<VersionedDesign<T> | null> {
-    if (controller.current) return null;
+    if (controller.current || conflict) return null;
     if (
       !pendingRef.current &&
       new TextEncoder().encode(JSON.stringify(body)).byteLength > 4 * 1024 * 1024
@@ -263,7 +269,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         throw new Error('Experiment changed while loading.');
       if (mounted.current && !request.signal.aborted) {
         client.setQueryData(['experiment', scopeKey, experimentId], current);
-        setLatest(fresh);
+        setLatest({ page: fresh, experiment: current });
         void client.invalidateQueries({
           queryKey: ['experiment', scopeKey, experimentId, 'design'],
         });
@@ -285,7 +291,8 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     error,
     diagnostics,
     conflict,
-    latest,
+    latest: latest?.page ?? null,
+    canAcceptLatest,
     saved,
     submit,
     loadLatest,
@@ -297,8 +304,8 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     },
     reset: clear,
     acceptLatest: () => {
-      if (latest) {
-        setReviewedEtag(latest.etag);
+      if (latest && canAcceptLatest) {
+        setReviewedEtag(latest.page.etag);
         setConflict(false);
         setError(null);
       }

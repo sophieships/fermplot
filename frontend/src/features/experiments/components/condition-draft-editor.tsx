@@ -2,11 +2,12 @@
 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { humanizeCode } from '@/lib/status';
 import { textareaClass } from '@/lib/textarea-class';
-import type { ConditionKind, DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
+import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { ConditionDraft } from '../lib/design-drafts';
-import { designSelectClass, factorUnitLabel } from '../lib/design-utils';
+import { designSelectClass, factorUnitLabel, hasKnownFactorKind } from '../lib/design-utils';
 import { ConditionEvidence } from './condition-evidence';
 
 export function ConditionDraftEditor({
@@ -24,6 +25,9 @@ export function ConditionDraftEditor({
     value: string | boolean
   ) => void;
 }) {
+  if (!hasKnownFactorKind(draft.factor)) {
+    return <p className="text-muted-foreground text-sm">Unknown factor type</p>;
+  }
   return (
     <fieldset className="space-y-3 rounded-md border bg-card p-4">
       <legend className="px-1 text-sm font-medium">{draft.factor.name}</legend>

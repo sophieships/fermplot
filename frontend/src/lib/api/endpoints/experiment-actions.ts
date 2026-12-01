@@ -2,21 +2,36 @@ import type { z } from 'zod';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import {
   COMPLETION_PIN_PAGE_SIZE,
-  CompletionSnapshotDetailSchema,
-  CompletionSnapshotPageSchema,
+  CompletionDocumentsSchema,
   type ExecutionMoveBatch,
   type ExperimentDuplicate,
   ExperimentExportSchema,
   type ExperimentTransition,
-  MoveReceiptSchema,
   type ReferenceRunAdd,
-  ReferenceRunPageSchema,
 } from '@/lib/validation/experiment-actions.schema';
-import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
+import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
-import type { VersionedDesign } from './experiment-design';
+import { requireVersionedPage } from './experiment-design';
+
+type Schemas = components['schemas'];
+type CompletionDocuments = Pick<
+  z.output<typeof CompletionDocumentsSchema>,
+  'context' | 'response_manifest'
+>;
+export type ReferenceRun = Schemas['ReferenceRunRead'];
+export type CompletionSnapshotDetail = Omit<
+  Schemas['CompletionSnapshotDetail'],
+  keyof CompletionDocuments
+> &
+  CompletionDocuments;
+export type CompletionScalarPin = Schemas['CompletionScalarPinRead'];
+export type CompletionScalarPinPage = Schemas['CompletionScalarPinPage'];
+export type ExperimentActionReceipt =
+  | Schemas['CommandReceiptRead']
+  | Schemas['MoveCommandReceiptRead'];
 
 export type ExperimentExportParams = {
   limit?: number;
@@ -25,49 +40,25 @@ export type ExperimentExportParams = {
   include_retired?: boolean;
   completion_snapshot_id?: string;
 };
-function path(id: string, resource: string) {
-  return `/experiments/${encodeURIComponent(id)}/${resource}`;
-}
-async function versioned<T>(
-  id: string,
-  resource: string,
-  schema: z.ZodSchema<T>,
-  config: RequestConfig
-): Promise<VersionedDesign<T>> {
-  const response = await apiClient.getConditional<T>(path(id, resource), {
-    ...config,
-    cache: 'no-store',
-    schema,
-  });
-  if (
-    response.notModified ||
-    !response.etag ||
-    !new RegExp(`^"experiment:${id}:(0|[1-9][0-9]*)"$`).test(response.etag)
-  )
-    throw new ValidationError(
-      'The experiment response did not include its current revision.',
-      null
-    );
-  return { data: response.data, etag: response.etag };
-}
-function command(
-  id: string,
-  resource: string,
-  body: object,
-  key: string,
-  revision: string,
-  config: RequestConfig
-) {
-  return apiClient.post<z.infer<typeof ExperimentReceiptSchema>>(path(id, resource), body, {
-    ...config,
-    cache: 'no-store',
-    schema: ExperimentReceiptSchema,
-    headers: {
+
+function commandParams(id: string, key: string, revision: string) {
+  return {
+    path: { experiment_id: id },
+    header: {
       'Idempotency-Key': key,
       'If-Match': experimentEtag({ id, record_revision: revision }),
     },
-  });
+  };
 }
+
+async function readDocument<T>(response: Promise<unknown>, schema: z.ZodType): Promise<T> {
+  const document = await response;
+  if (document === null) {
+    throw new ValidationError('Response validation failed', schema.safeParse(document).error);
+  }
+  return document as T;
+}
+
 export const experimentActionsAPI = {
   transition: (
     id: string,
@@ -75,66 +66,127 @@ export const experimentActionsAPI = {
     key: string,
     revision: string,
     config: RequestConfig = {}
-  ) => command(id, 'transitions', body, key, revision, config),
+  ) =>
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/transitions',
+      { body, params: commandParams(id, key, revision), cache: 'no-store' },
+      { ...config, headers: undefined }
+    ),
   duplicate: (
     id: string,
     body: ExperimentDuplicate,
     key: string,
     revision: string,
     config: RequestConfig = {}
-  ) => command(id, 'duplicate', body, key, revision, config),
-  references: (id: string, offset: number, includeRemoved = false, config: RequestConfig = {}) =>
-    versioned(id, 'reference-runs', ReferenceRunPageSchema, {
-      ...config,
-      params: { offset, limit: 20, include_removed: includeRemoved },
-    }),
+  ) =>
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/duplicate',
+      { body, params: commandParams(id, key, revision), cache: 'no-store' },
+      { ...config, headers: undefined }
+    ),
+  references: async (
+    id: string,
+    offset: number,
+    includeRemoved = false,
+    config: RequestConfig = {}
+  ) =>
+    requireVersionedPage(
+      id,
+      await openapiConditional(
+        '/api/experiments/{experiment_id}/reference-runs',
+        {
+          cache: 'no-store',
+          params: {
+            path: { experiment_id: id },
+            query: { offset, limit: 20, include_removed: includeRemoved },
+          },
+        },
+        { ...config, params: undefined }
+      ),
+      'The experiment response did not include its current revision.'
+    ),
   addReference: (
     id: string,
     body: ReferenceRunAdd,
     key: string,
     revision: string,
     config: RequestConfig = {}
-  ) => command(id, 'reference-runs', body, key, revision, config),
+  ) =>
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/reference-runs',
+      { body, params: commandParams(id, key, revision), cache: 'no-store' },
+      { ...config, headers: undefined }
+    ),
   removeReference: (
     id: string,
     runId: string,
     key: string,
     revision: string,
     config: RequestConfig = {}
-  ) => command(id, `reference-runs/${encodeURIComponent(runId)}/remove`, {}, key, revision, config),
-  snapshots: (id: string, offset: number, config: RequestConfig = {}) =>
-    apiClient.get<z.infer<typeof CompletionSnapshotPageSchema>>(path(id, 'completion-snapshots'), {
-      ...config,
-      cache: 'no-store',
-      params: { offset, limit: 20 },
-      schema: CompletionSnapshotPageSchema,
-    }),
-  snapshot: (id: string, snapshotId: string, pinOffset: number, config: RequestConfig = {}) =>
-    apiClient.get<z.infer<typeof CompletionSnapshotDetailSchema>>(
-      path(id, `completion-snapshots/${encodeURIComponent(snapshotId)}`),
+  ) =>
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/reference-runs/{run_id}/remove',
       {
-        ...config,
+        body: {},
+        params: {
+          ...commandParams(id, key, revision),
+          path: { experiment_id: id, run_id: runId },
+        },
         cache: 'no-store',
-        params: { pin_limit: COMPLETION_PIN_PAGE_SIZE, pin_offset: pinOffset },
-        schema: CompletionSnapshotDetailSchema,
-      }
+      },
+      { ...config, headers: undefined }
     ),
+  snapshots: (id: string, offset: number, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/completion-snapshots',
+      { cache: 'no-store', params: { path: { experiment_id: id }, query: { offset, limit: 20 } } },
+      { ...config, params: undefined }
+    ),
+  snapshot: (id: string, snapshotId: string, pinOffset: number, config: RequestConfig = {}) => {
+    const response: Promise<unknown> = openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}',
+      {
+        cache: 'no-store',
+        params: {
+          path: { experiment_id: id, snapshot_id: snapshotId },
+          query: { pin_limit: COMPLETION_PIN_PAGE_SIZE, pin_offset: pinOffset },
+        },
+      },
+      { ...config, params: undefined, schema: CompletionDocumentsSchema }
+    );
+    // The stored manifest uses the numeric discriminator enforced by the transport schema.
+    return readDocument<CompletionSnapshotDetail>(response, CompletionDocumentsSchema);
+  },
   move: (body: ExecutionMoveBatch, key: string, config: RequestConfig = {}) =>
-    apiClient.post<z.infer<typeof MoveReceiptSchema>>('/experiments/move-runs', body, {
-      ...config,
-      cache: 'no-store',
-      schema: MoveReceiptSchema,
-      headers: { 'Idempotency-Key': key },
-    }),
-  export: (id: string, params: ExperimentExportParams, config: RequestConfig = {}) =>
-    apiClient.get<z.infer<typeof ExperimentExportSchema>>(path(id, 'export'), {
-      ...config,
-      cache: 'no-store',
-      params: { ...params, format: 'json' },
-      schema: ExperimentExportSchema,
-    }),
+    openapiRequest(
+      'post',
+      '/api/experiments/move-runs',
+      { body, params: { header: { 'Idempotency-Key': key } }, cache: 'no-store' },
+      { ...config, headers: undefined }
+    ),
+  export: (id: string, params: ExperimentExportParams, config: RequestConfig = {}) => {
+    const response: Promise<unknown> = openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/export',
+      {
+        cache: 'no-store',
+        params: {
+          path: { experiment_id: id },
+          query: { ...params, format: 'json', unit_ids: params.unit_ids?.slice() },
+        },
+      },
+      { ...config, params: undefined, schema: ExperimentExportSchema }
+    );
+    return readDocument<z.output<typeof ExperimentExportSchema>>(response, ExperimentExportSchema);
+  },
   exportCsv: (id: string, params: ExperimentExportParams, config: RequestConfig = {}) =>
-    apiClient.getBlob(path(id, 'export'), {
+    apiClient.getBlob(`/experiments/${encodeURIComponent(id)}/export`, {
       ...config,
       cache: 'no-store',
       params: { ...params, format: 'csv' },

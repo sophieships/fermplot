@@ -1,21 +1,21 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import type { Condition, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import {
-  type Condition,
-  ConditionDecimalSchema,
-  type Factor,
-} from '@/lib/validation/experiment-design.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { ConditionDecimalSchema } from '@/lib/validation/experiment-design.schema';
+import { ConditionDraftEditor } from '../components/condition-draft-editor';
 import { DesignConditionsPanel } from '../components/design-conditions-panel';
 import { DesignFactorsPanel } from '../components/design-factors-panel';
 import { DesignUnitPaste } from '../components/design-unit-paste';
+import { ExperimentDesign } from '../components/experiment-design';
+import { UnitDraftEditor } from '../components/unit-draft-editor';
 import * as designDrafts from '../lib/design-drafts';
 import {
   conditionDraft,
@@ -46,7 +46,15 @@ vi.mock(
       typeof import('@/lib/api/endpoints/experiments')
     >
 );
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { role: 'scientist' } },
+  }),
+}));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
+}));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const factor: Factor = {
   id,
@@ -63,6 +71,20 @@ const factor: Factor = {
     dimensionless: true,
     levels: null,
   },
+};
+const plannedUnit: PlannedUnit = {
+  id: 'aaaaaaaa-1111-4222-8333-444444444444',
+  label: 'Selected unit',
+  position: 1,
+  current_run_id: null,
+  sample_role: 'treatment',
+  design_role: 'unspecified',
+  replicate_kind: 'unspecified',
+  block_label: null,
+  replicate_group: null,
+  placement: null,
+  note: null,
+  retired_at: null,
 };
 const snapshot = {
   data: { factors: [factor], total: 1, limit: 20, offset: 0 },
@@ -87,6 +109,184 @@ beforeEach(() => {
     result: { kind: 'experiment', id, record_revision: '1', context_revision: '1' },
   });
 });
+const unknownKinds = ['__proto__', 'ordinal'] as const;
+
+describe.each(unknownKinds)('factor kind %s', (unknown) => {
+  const kind = unknown as Factor['kind'];
+
+  it.each(['outer', 'version'] as const)(
+    'excludes an unknown %s kind from row and page edits',
+    async (field) => {
+      const unsupported =
+        field === 'outer'
+          ? { ...factor, kind }
+          : { ...factor, active_version: { ...factor.active_version, kind } };
+      const pressure = {
+        ...factor,
+        id: plannedUnit.id,
+        name: 'Pressure',
+        active_version: { ...factor.active_version, name: 'Pressure' },
+      };
+      vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
+        ...snapshot,
+        data: { ...snapshot.data, factors: [unsupported, pressure], total: 2 },
+      });
+      await renderWithProviders(
+        <DesignFactorsPanel experimentId={id} active readOnlyReason={null} />
+      );
+      const user = userEvent.setup();
+
+      const row = await screen.findByRole('row', { name: /Temperature/ });
+      expect(within(row).getByText('Unknown factor type')).toBeVisible();
+      expect(within(row).getByRole('button', { name: 'Edit factor Temperature' })).toBeDisabled();
+      const pageEdit = screen.getByRole('button', { name: 'Edit page' });
+      await waitFor(() => expect(pageEdit).toBeEnabled());
+      await user.click(pageEdit);
+      expect(screen.getAllByRole('textbox', { name: 'Name' })).toHaveLength(1);
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Pressure');
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      expect(experimentDesignAPI.save).not.toHaveBeenCalled();
+      expect(prepareFactors([factorDraft(unsupported)])).toEqual({
+        ok: false,
+        errors: ['Temperature: Unknown factor type'],
+      });
+    }
+  );
+
+  it.each(['outer', 'version'] as const)(
+    'blocks condition edits for an unknown %s kind',
+    async (field) => {
+      const unsupported =
+        field === 'outer'
+          ? { ...factor, kind }
+          : { ...factor, active_version: { ...factor.active_version, kind } };
+      vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
+        ...snapshot,
+        data: { ...snapshot.data, factors: [unsupported] },
+      });
+      vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+        etag: snapshot.etag,
+        data: { units: [plannedUnit], total: 1, limit: 20, offset: 0 },
+      });
+      vi.mocked(experimentDesignAPI.conditions).mockResolvedValue({
+        etag: snapshot.etag,
+        data: { assignments: [], total: 0, limit: 2, offset: 0 },
+      });
+      await renderWithProviders(
+        <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+      );
+      const user = userEvent.setup();
+      const select = await screen.findByLabelText('Planned unit');
+      await within(select).findByRole('option', { name: 'Selected unit' });
+      await user.selectOptions(select, plannedUnit.id);
+
+      expect(await screen.findByText('Unknown factor type')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Edit planned conditions' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Edit recorded conditions' })).toBeDisabled();
+      const draft = { ...conditionDraft(unsupported, 'planned', []), value: '2' };
+      expect(prepareConditions(id, 'planned', [draft])).toEqual({
+        ok: false,
+        errors: ['Temperature — planned: Unknown factor type'],
+      });
+      const editor = await renderWithProviders(
+        <ConditionDraftEditor draft={draft} kind="planned" units={[]} update={vi.fn()} />
+      );
+      expect(within(editor.container).getByText('Unknown factor type')).toBeVisible();
+      expect(within(editor.container).queryByLabelText(/Planned value/)).not.toBeInTheDocument();
+    }
+  );
+});
+
+it.each(['', '__proto__', 'paired_batch'])(
+  'keeps unfamiliar stored unit values visible as Unknown (%s)',
+  async (value) => {
+    const draft = unitDraft({
+      ...plannedUnit,
+      sample_role: value,
+      design_role: value,
+      replicate_kind: value,
+    });
+    await renderWithProviders(
+      <UnitDraftEditor draft={draft} index={0} update={vi.fn()} onRemove={vi.fn()} />
+    );
+
+    expect(screen.getByLabelText('Sample role')).toHaveDisplayValue('Unknown');
+    expect(screen.getByLabelText('Design role')).toHaveDisplayValue('Unknown');
+    expect(screen.getByLabelText('Replicate kind')).toHaveDisplayValue('Unknown');
+    expect(screen.getByLabelText('Replicate kind')).toHaveValue(value);
+    expect(screen.getByLabelText('Replicate kind')).toBeEnabled();
+    // An unrelated edit must still submit: the unchanged stored value is not sent.
+    expect(screen.getByLabelText('Sample role')).toBeValid();
+    expect(screen.getByLabelText('Design role')).toBeValid();
+    expect(screen.getByLabelText('Replicate kind')).toBeValid();
+  }
+);
+
+it.each(['__proto__', 'paused'])(
+  'disables a design save when the current study state becomes %s',
+  async (status) => {
+    const onAssignRuns = vi.fn();
+    const view = await renderWithProviders(
+      <ExperimentDesign experiment={experiment} active onAssignRuns={onAssignRuns} />
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' revised');
+    view.rerender(
+      <ExperimentDesign
+        experiment={{ ...experiment, status: status as ExperimentDetail['status'] }}
+        active
+        onAssignRuns={onAssignRuns}
+      />
+    );
+
+    const panel = within(screen.getByRole('tabpanel', { name: 'Factors' }));
+    expect(
+      panel.getByText('Unknown experiment status. This experiment is read-only.')
+    ).toBeVisible();
+    const save = panel.getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(experimentDesignAPI.save).not.toHaveBeenCalled();
+  }
+);
+
+it.each(['__proto__', 'paused'])(
+  'rejects a reviewed design revision in study state %s',
+  async (status) => {
+    vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(
+      new APIError(412, 'Precondition failed')
+    );
+    vi.mocked(experimentsAPI.get).mockResolvedValueOnce({
+      ...experiment,
+      status: status as ExperimentDetail['status'],
+      record_revision: '2',
+    });
+    await renderWithProviders(
+      <DesignFactorsPanel experimentId={id} active readOnlyReason={null} />
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' revised');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText(/This experiment changed/);
+    vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
+      ...snapshot,
+      etag: `"experiment:${id}:2"`,
+    });
+    await user.click(screen.getByRole('button', { name: 'Load latest design' }));
+
+    expect(
+      await screen.findByText('These changes cannot be applied to the latest experiment.')
+    ).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Use reviewed revision for my changes' })
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(experimentDesignAPI.save).toHaveBeenCalledTimes(1);
+  }
+);
+
 it('requires explicit canonical choice and sample roles without inventing defaults', () => {
   const numeric = { ...factorDraft(), name: 'Feed', kind: 'numeric' };
   expect(prepareFactors([numeric]).ok).toBe(false);
@@ -219,29 +419,14 @@ it('advances the suggested order for repeated paste and preserves an explicitly 
 });
 
 it('validates pasted conditions using the selected planned unit identity', async () => {
-  const unitId = 'aaaaaaaa-1111-4222-8333-444444444444';
+  const unitId = plannedUnit.id;
   vi.mocked(experimentDesignAPI.units).mockResolvedValue({
     etag: snapshot.etag,
     data: {
       total: 1,
       limit: 20,
       offset: 0,
-      units: [
-        {
-          id: unitId,
-          label: 'Selected unit',
-          position: 1,
-          current_run_id: null,
-          sample_role: 'treatment',
-          design_role: 'unspecified',
-          replicate_kind: 'unspecified',
-          block_label: null,
-          replicate_group: null,
-          placement: null,
-          note: null,
-          retired_at: null,
-        },
-      ],
+      units: [plannedUnit],
     },
   });
   vi.mocked(experimentDesignAPI.conditions).mockResolvedValue({

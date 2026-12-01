@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useDesignUnits } from '../hooks/use-design-pages';
-import { plannedUnitLabel } from '../lib/design-utils';
+import { hasKnownSampleRole, plannedUnitLabel } from '../lib/design-utils';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 
 export function StudyUnitSelection({
@@ -72,7 +72,8 @@ export function StudyUnitSelection({
                         {plannedUnitLabel(unit)}
                       </span>
                       <span className="text-muted-foreground text-xs">
-                        Order {unit.position} · {humanizeCode(unit.sample_role)}
+                        Order {unit.position} ·{' '}
+                        {hasKnownSampleRole(unit) ? humanizeCode(unit.sample_role) : 'Unknown role'}
                         {unit.current_run_id ? ' · Has execution' : ''}
                         {unit.retired_at ? ' · Retired' : ''}
                       </span>

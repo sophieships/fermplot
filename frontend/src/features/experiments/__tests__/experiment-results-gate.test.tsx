@@ -4,9 +4,9 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import ExperimentDetailView from '../experiment-detail-view';
 
 const access = vi.hoisted(() => ({ responses: false, temporaryError: false }));

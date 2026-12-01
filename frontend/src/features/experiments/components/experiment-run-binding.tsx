@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { countLabel } from '@/lib/count-label';
 import type { ExecutionBindingBatch } from '@/lib/validation/experiment-membership.schema';
-import type { Experiment } from '@/lib/validation/experiments.schema';
+import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { type MembershipReview, readMembershipReview } from '../hooks/use-binding-reads';
 import { useStudyCommand } from '../hooks/use-study-command';
 import {
@@ -121,7 +122,7 @@ export function ExperimentRunBinding({
   const latest = command.latest?.data;
   const canAccept =
     !readOnlyReason &&
-    Boolean(latest?.experiment.editable) &&
+    isExperimentEditable(latest?.experiment) &&
     drafts.every((row) => {
       const current = latest?.runs.find((item) => item.run.id === row.run.id);
       return (

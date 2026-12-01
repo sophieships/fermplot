@@ -3,16 +3,12 @@
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import type { Condition, DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { humanizeCode } from '@/lib/status';
-import type {
-  Condition,
-  ConditionKind,
-  DesignCatalogUnit,
-  Factor,
-} from '@/lib/validation/experiment-design.schema';
+import { type ConditionBatch, type ConditionKind } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import {
   type ConditionMatrix,
@@ -24,7 +20,12 @@ import {
 } from '../hooks/use-design-pages';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { type ConditionDraft, conditionDraft, prepareConditions } from '../lib/design-drafts';
-import { DESIGN_PAGE_SIZE, designSelectClass, plannedUnitLabel } from '../lib/design-utils';
+import {
+  DESIGN_PAGE_SIZE,
+  designSelectClass,
+  hasKnownFactorKind,
+  plannedUnitLabel,
+} from '../lib/design-utils';
 import { ConditionDraftEditor } from './condition-draft-editor';
 import { ConditionEvidence } from './condition-evidence';
 import { ConditionPaste } from './condition-paste';
@@ -72,17 +73,23 @@ function ConditionTable({
                   <p className="text-muted-foreground text-xs">Retired factor</p>
                 )}
               </th>
-              {(['planned', 'recorded'] as const).map((kind) => (
-                <td className="max-w-72 p-3 align-top" key={kind}>
-                  <ConditionEvidence
-                    assignment={assignments.find(
-                      (value) => value.factor_id === factor.id && value.kind === kind
-                    )}
-                    factor={factor}
-                    units={units}
-                  />
+              {hasKnownFactorKind(factor) ? (
+                (['planned', 'recorded'] as const).map((kind) => (
+                  <td className="max-w-72 p-3 align-top" key={kind}>
+                    <ConditionEvidence
+                      assignment={assignments.find(
+                        (value) => value.factor_id === factor.id && value.kind === kind
+                      )}
+                      factor={factor}
+                      units={units}
+                    />
+                  </td>
+                ))
+              ) : (
+                <td colSpan={2} className="p-3">
+                  Unknown factor type
                 </td>
-              ))}
+              )}
             </tr>
           ))}
         </tbody>
@@ -115,7 +122,7 @@ export function DesignConditionsPanel({
     setEditing(false);
     setUnitId(null);
   }, []);
-  const command = useStudyCommand<ConditionMatrix>({
+  const command = useStudyCommand<ConditionMatrix, ConditionBatch>({
     experimentId,
     write: (body, key, etag, signal) =>
       experimentDesignAPI.save(experimentId, 'conditions', body, key, etag, { signal }),
@@ -140,14 +147,20 @@ export function DesignConditionsPanel({
         : null);
   const coherent =
     units.data?.etag === matrix.data?.etag && factors.data?.etag === matrix.data?.etag;
+  const activeFactors = factors.data?.data.factors.filter((factor) => !factor.retired_at) ?? [];
+  const editableFactors = activeFactors.filter(hasKnownFactorKind);
+  const unsupportedReviewedFactor = command.latest?.data.factors.some(
+    (factor) =>
+      !hasKnownFactorKind(factor) && drafts?.some((draft) => draft.factor.id === factor.id)
+  );
   function begin(nextKind: ConditionKind) {
-    if (!matrix.data || !factors.data || !coherent) return;
+    if (!matrix.data || !editableFactors.length || !coherent) return;
     editor.begin(matrix.data.etag);
     setKind(nextKind);
     setDrafts(
-      factors.data.data.factors
-        .filter((factor) => !factor.retired_at)
-        .map((factor) => conditionDraft(factor, nextKind, matrix.data!.data.assignments))
+      editableFactors.map((factor) =>
+        conditionDraft(factor, nextKind, matrix.data!.data.assignments)
+      )
     );
   }
   function update(
@@ -162,7 +175,7 @@ export function DesignConditionsPanel({
     );
   }
   async function save() {
-    if (readOnly) return;
+    if (readOnly || unsupportedReviewedFactor) return;
     if (!drafts || !unitId) return;
     const outcome = await editor.save(prepareConditions(unitId, kind, drafts));
     if (outcome) setDrafts(null);
@@ -275,14 +288,16 @@ export function DesignConditionsPanel({
                       </Button>
                     ) : (
                       !readOnly &&
-                      factors.data.data.factors.some((factor) => !factor.retired_at) && (
+                      activeFactors.length > 0 && (
                         <>
                           {(['planned', 'recorded'] as const).map((value) => (
                             <Button
                               key={value}
                               variant="outline"
                               size="sm"
-                              disabled={!coherent || Boolean(matrix.error)}
+                              disabled={
+                                !editableFactors.length || !coherent || Boolean(matrix.error)
+                              }
                               onClick={() => begin(value)}
                             >
                               Edit {value} conditions
@@ -327,11 +342,14 @@ export function DesignConditionsPanel({
                       onApply={setDrafts}
                     />
                   </fieldset>
-                  <DesignCommandFeedback command={command} canAccept={!readOnly}>
+                  <DesignCommandFeedback
+                    command={command}
+                    canAccept={!readOnly && !unsupportedReviewedFactor}
+                  >
                     {command.latest && (
                       <ConditionTable
                         assignments={command.latest.data.assignments}
-                        factors={factors.data.data.factors}
+                        factors={command.latest.data.factors}
                         units={catalog.data ?? []}
                       />
                     )}
@@ -339,7 +357,9 @@ export function DesignConditionsPanel({
                   <DesignSaveActions
                     busy={command.busy}
                     pending={Boolean(command.pending)}
-                    conflict={command.conflict || Boolean(readOnly)}
+                    conflict={
+                      command.conflict || Boolean(readOnly) || Boolean(unsupportedReviewedFactor)
+                    }
                     onCancel={() => {
                       editor.close();
                       if (!command.pending) setDrafts(null);

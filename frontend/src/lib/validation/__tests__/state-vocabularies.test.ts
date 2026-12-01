@@ -5,16 +5,11 @@ import {
   OpenArtifactRequestStateSchema,
   TerminalArtifactRequestStateSchema,
 } from '../artifacts.schema';
-import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import {
   OpenResponseJobStateSchema,
   TerminalResponseJobStateSchema,
 } from '../experiment-responses.schema';
-import {
-  ExperimentDetailSchema,
-  ExperimentStatusFilterSchema,
-  LegacyTargetStatusSchema,
-} from '../experiments.schema';
+import { ExperimentStatusFilterSchema, LegacyTargetStatusSchema } from '../experiments.schema';
 import { FileUploadOutcomeSchema } from '../file-upload.schema';
 import {
   IngestionAcceptedResponseSchema,
@@ -49,26 +44,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'run facets status filter',
     RunStatusSchema,
     { path: '/api/runs/facets', method: 'get', parameter: 'status' },
-  ],
-  [
-    'reference run status',
-    fieldSchema(ReferenceRunPageSchema, 'references', 'run_status'),
-    field('ReferenceRunRead', 'run_status'),
-  ],
-  [
-    'study status',
-    fieldSchema(ExperimentDetailSchema, 'status'),
-    field('ExperimentDetail', 'status'),
-  ],
-  [
-    'study predecessor status',
-    fieldSchema(ExperimentDetailSchema, 'predecessor', 'status'),
-    field('ExperimentPredecessor', 'status'),
-  ],
-  [
-    'study archived-from status',
-    fieldSchema(ExperimentDetailSchema, 'archived_from_status'),
-    field('ExperimentDetail', 'archived_from_status'),
   ],
   [
     'study status filter',

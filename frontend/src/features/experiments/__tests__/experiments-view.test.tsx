@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { type ExperimentsListParams, experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError } from '@/lib/api/errors';
-import type { Experiment } from '@/lib/validation/experiments.schema';
 import ExperimentsView from '../experiments-view';
 
 vi.mock(
