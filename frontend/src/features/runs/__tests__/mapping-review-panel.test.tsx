@@ -390,6 +390,8 @@ describe('MappingReviewPanel', () => {
       data_source_id: glucose.data_source_id,
       run_id: runId,
       status: 'pending' as const,
+      current_step: null,
+      completed_at: null,
       created_at: '2026-10-28T00:00:00Z',
     };
 

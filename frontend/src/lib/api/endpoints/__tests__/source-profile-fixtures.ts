@@ -1,5 +1,11 @@
 import type { Mock } from 'vitest';
-import type { SourceProfile, SourceProfileReceipt } from '@/lib/validation/source-profiles.schema';
+import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
+import type {
+  SourceProfile,
+  SourceProfileReceipt,
+  SourceProfileRevision,
+} from '@/lib/api/endpoints/source-profiles';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
 
 export const PROFILE_ID = '44444444-4444-4444-8444-444444444444';
 export const REVISION_ID = '55555555-5555-4555-8555-555555555555';
@@ -43,6 +49,10 @@ export function sourceProfile(name = 'Bioreactor export'): SourceProfile {
         decided_by: null,
         decided_at: null,
         source_count: 0,
+        body_digest: 'a'.repeat(64),
+        example_sha256: 'b'.repeat(64),
+        preview_digest: PREVIEW_DIGEST,
+        approved_preview_digest: null,
       },
     ],
   };
@@ -50,7 +60,7 @@ export function sourceProfile(name = 'Bioreactor export'): SourceProfile {
 
 /** A match on the fixture profile; a partial one extends it by the `added` headers. */
 export function profileMatch(
-  kind: 'exact' | 'partial',
+  kind: SourceProfileMatch['kind'],
   {
     profileId = PROFILE_ID,
     name = 'Bioreactor export',
@@ -63,10 +73,10 @@ export function profileMatch(
     name?: string;
     revisionId?: string;
     added?: string[];
-    layout?: object;
-    channels?: object;
+    layout?: LayoutFields;
+    channels?: NonNullable<SourceProfileMatch['next_revision']>['channels'];
   } = {}
-) {
+): SourceProfileMatch {
   return {
     kind,
     profile: { id: profileId, name, revision: { id: revisionId, revision_number: 1 } },
@@ -88,7 +98,7 @@ export function profileMatch(
 type ProfilesDouble = Record<'create' | 'get' | 'propose' | 'approve' | 'revision', Mock>;
 
 /** Answers each source-profile command as committed on the fixture profile. */
-export function answerProfileCommands(api: ProfilesDouble, layout: object = {}) {
+export function answerProfileCommands(api: ProfilesDouble, layout: LayoutFields = {}) {
   api.create.mockResolvedValue(
     profileReceipt('source_profiles.create', 'source_profile', PROFILE_ID)
   );
@@ -104,5 +114,5 @@ export function answerProfileCommands(api: ProfilesDouble, layout: object = {}) 
     profile_id: PROFILE_ID,
     layout,
     channels: {},
-  });
+  } satisfies SourceProfileRevision);
 }

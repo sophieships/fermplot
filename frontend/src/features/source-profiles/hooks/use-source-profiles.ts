@@ -4,8 +4,8 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { uploadRefusal } from '@/features/upload/hooks/use-plain-upload';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
+import type { SourceProfileReceipt } from '@/lib/api/endpoints/source-profiles';
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
-import type { SourceProfileReceipt } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const PROFILE_PAGE = 25;

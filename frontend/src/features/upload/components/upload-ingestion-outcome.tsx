@@ -3,13 +3,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { humanizeCode } from '@/lib/status';
-import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
-import type { SourceProfileReference } from '@/lib/validation/source-profiles.schema';
+import { IngestionJobStatusSchema } from '@/lib/validation/ingestion-status.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { QueuedUpload } from '../hooks/use-upload-ingestion';
 
@@ -54,18 +55,23 @@ export function UploadQueuedAlert({
   acceptedUpload: QueuedUpload;
   jobDetail: IngestionJobDetail | null;
 }) {
+  const status = jobDetail?.status ?? acceptedUpload.status;
+  const knownStatus = IngestionJobStatusSchema.safeParse(status).success;
+  const title = !knownStatus
+    ? 'Upload status unavailable'
+    : jobDetail?.status === 'running'
+      ? 'Processing upload'
+      : 'Upload queued';
   return (
     <Alert variant="info" className="mt-4 p-4">
-      <AlertTitle className="mb-2">
-        {jobDetail?.status === 'running' ? 'Processing upload' : 'Upload queued'}
-      </AlertTitle>
+      <AlertTitle className="mb-2">{title}</AlertTitle>
       <AlertDescription className="block">
         <p>
           {acceptedUpload.filename} is safely stored. You can leave this page; its durable progress
           remains in Recent uploads and the data library.
         </p>
         <SourceProfileLine profile={acceptedUpload.run?.source_profile} />
-        {acceptedUpload.destination && (
+        {knownStatus && acceptedUpload.destination && (
           <>
             <p className="mt-2" data-testid="destination-queued">
               It is waiting to be ingested into{' '}
@@ -83,17 +89,21 @@ export function UploadQueuedAlert({
             </p>
           </>
         )}
-        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-info/15">
-          <div className="h-full w-1/3 animate-pulse rounded-full bg-info" />
-        </div>
+        {knownStatus && (
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-info/15">
+            <div className="h-full w-1/3 animate-pulse rounded-full bg-info" />
+          </div>
+        )}
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
           <dt className="text-current/75">State</dt>
-          <dd className="font-medium capitalize">{jobDetail?.status ?? acceptedUpload.status}</dd>
+          <dd className="font-medium capitalize">{knownStatus ? status : 'Unknown'}</dd>
           <dt className="text-current/75">Current step</dt>
           <dd>
-            {jobDetail?.current_step
-              ? humanizeCode(jobDetail.current_step)
-              : 'Waiting for a worker'}
+            {!knownStatus
+              ? 'Step unavailable'
+              : jobDetail?.current_step
+                ? humanizeCode(jobDetail.current_step)
+                : 'Waiting for a worker'}
           </dd>
           <dt className="text-current/75">Job</dt>
           <dd className="truncate font-mono">{acceptedUpload.job_id}</dd>

@@ -1,10 +1,10 @@
 'use client';
 
+import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { IngestionAcceptedResponse } from '@/lib/validation/ingestion.schema';
 import { commandSignature } from './use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from './use-receipt-command';
 

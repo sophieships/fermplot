@@ -1,4 +1,14 @@
-const sheets = [
+import type {
+  LayoutProposal,
+  SourceFileInspection,
+  SourceFilePreview,
+  SourceFileSeries,
+  SourceFileSplit,
+  SourceFileSplitReceipt,
+  StagedSourceFileReceipt,
+} from '@/lib/api/endpoints/source-files';
+
+const sheets: SourceFileInspection['sheets'] = [
   {
     name: 'Readme',
     kind: 'worksheet',
@@ -72,7 +82,10 @@ const sheets = [
 
 const groups = [['Vessel 1', 'Vessel 2']];
 
-export const workbookInspection = {
+export const workbookInspection: SourceFileInspection & {
+  container: Extract<SourceFileInspection['container'], { kind: 'workbook' }>;
+  proposal: LayoutProposal;
+} = {
   schema_version: 1,
   id: '11111111-1111-4111-8111-111111111111',
   sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
@@ -179,7 +192,7 @@ export const workbookInspection = {
   matches_limited: false,
 };
 
-export const offlineTableInspection = {
+export const offlineTableInspection: SourceFileInspection = {
   schema_version: 1,
   id: '11111111-1111-4111-8111-111111111111',
   sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
@@ -233,7 +246,7 @@ export const offlineTableInspection = {
   matches_limited: false,
 };
 
-export const readmeInspection = {
+export const readmeInspection: SourceFileInspection = {
   ...workbookInspection,
   container: null,
   header_row: null,
@@ -256,7 +269,7 @@ export const headerRowOutOfRange = {
   },
 };
 
-const STAGED_ID = '11111111-1111-4111-8111-111111111111';
+export const STAGED_ID = '11111111-1111-4111-8111-111111111111';
 const SPLIT_ID = '22222222-2222-4222-8222-222222222222';
 
 function uuid(kind: number, position: number): string {
@@ -268,7 +281,7 @@ export const PLATE = Array.from(
   (_, index) => `${'ABCDEFGH'[Math.floor(index / 12)]}${String((index % 12) + 1).padStart(2, '0')}`
 );
 
-export function seriesListing(labels: readonly string[]) {
+export function seriesListing(labels: readonly string[]): SourceFileSeries {
   return {
     id: STAGED_ID,
     sha256: 'a'.repeat(64),
@@ -278,7 +291,7 @@ export function seriesListing(labels: readonly string[]) {
   };
 }
 
-export const splitReceipt = {
+export const splitReceipt: SourceFileSplitReceipt = {
   receipt_id: '33333333-3333-4333-8333-333333333333',
   operation: 'source_files.split',
   idempotency_key: 'split-key',
@@ -288,7 +301,10 @@ export const splitReceipt = {
 };
 
 /** Each label's series of a split, completed unless `failed` names its failure code. */
-export function splitOutcome(labels: readonly string[], failed: Readonly<Record<string, string>>) {
+export function splitOutcome(
+  labels: readonly string[],
+  failed: Readonly<Record<string, string>>
+): SourceFileSplit {
   const codes = [...new Set(Object.values(failed))];
   return {
     id: SPLIT_ID,
@@ -311,5 +327,75 @@ export function splitOutcome(labels: readonly string[], failed: Readonly<Record<
       const series = labels.filter((label) => failed[label] === code);
       return { code, count: series.length, series };
     }),
+  };
+}
+
+export function inspectionOf(patch: Partial<SourceFileInspection> = {}): SourceFileInspection {
+  return {
+    schema_version: 1,
+    id: STAGED_ID,
+    sha256: 'a'.repeat(64),
+    container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'comma' },
+    header_row: 1,
+    sheets: [],
+    groups: [],
+    sample: [],
+    proposal: null,
+    channels: [],
+    refusal: null,
+    layout_fingerprint: null,
+    matches: [],
+    matches_limited: false,
+    ...patch,
+  };
+}
+
+export function stagedReceipt(id = STAGED_ID): StagedSourceFileReceipt {
+  return {
+    receipt_id: '33333333-3333-4333-8333-333333333333',
+    operation: 'source_files.stage',
+    idempotency_key: 'stage-key',
+    status_code: 201,
+    committed_at: '2026-11-15T10:00:00Z',
+    result: { kind: 'staged_source_file', id },
+  };
+}
+
+export function previewOf(patch: Partial<SourceFilePreview> = {}): SourceFilePreview {
+  return {
+    schema_version: 1,
+    id: STAGED_ID,
+    sha256: 'a'.repeat(64),
+    profile_digest: 'b'.repeat(64),
+    preview_digest: 'd'.repeat(64),
+    series: [],
+    accounting: null,
+    refusal: null,
+    ...patch,
+  };
+}
+
+export function previewAccounting(
+  patch: Partial<NonNullable<SourceFilePreview['accounting']>> = {}
+): NonNullable<SourceFilePreview['accounting']> {
+  return {
+    total_rows: 3,
+    preamble_rows: 0,
+    header_row: 1,
+    header_rows: null,
+    units_row: null,
+    rows_read: 2,
+    rows_excluded: 0,
+    rows_unread: 0,
+    blank_rows: 0,
+    unread_row_numbers: [],
+    unread_sample: [],
+    sheet: null,
+    date_epoch: null,
+    hidden_columns: null,
+    hidden_rows: null,
+    sheet_hidden: null,
+    rows_outside_block: null,
+    ...patch,
   };
 }

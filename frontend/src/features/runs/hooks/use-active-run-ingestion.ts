@@ -2,17 +2,16 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { ingestionsAPI, type RunIngestionHistoryResponse } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
-import { boundedStatusRetry, TERMINAL_JOB_STATUSES } from '@/lib/ingestion-polling';
-import type { RunIngestionHistoryResponse } from '@/lib/validation/ingestion.schema';
+import { boundedStatusRetry, OPEN_JOB_STATUSES } from '@/lib/ingestion-polling';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 
 const POLL_MS = 2000;
 
 function activeJob(history: RunIngestionHistoryResponse | undefined) {
-  return history?.jobs.find((job) => !TERMINAL_JOB_STATUSES.has(job.status)) ?? null;
+  return history?.jobs.find((job) => OPEN_JOB_STATUSES.has(job.status)) ?? null;
 }
 
 /** The run's newest unfinished ingestion job; `onSettled` fires once it finishes. */

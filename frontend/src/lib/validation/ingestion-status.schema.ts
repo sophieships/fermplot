@@ -21,6 +21,4 @@ export const TerminalIngestionJobStatusSchema = IngestionJobStatusSchema.extract
   'dead_letter',
 ]);
 
-export const UploadedFileStatusSchema = z.enum(['processing', 'completed', 'failed']);
-
 export type IngestionJobStatus = z.infer<typeof IngestionJobStatusSchema>;

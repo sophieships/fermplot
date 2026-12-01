@@ -5,14 +5,14 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
-import type { runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
 import {
   PLATE,
   seriesListing,
   splitReceipt,
-} from '@/lib/validation/__tests__/source-file-fixtures';
+} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
+import type { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { unit as unitFixture } from '../../__tests__/destination-fixtures';
 import { LayoutReviewSplit } from '../layout-review-split';

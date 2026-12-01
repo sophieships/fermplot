@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { UnitPicker } from '@/features/runs/components/unit-picker';
-import type { ChannelCandidates, PreviewSeries } from '@/lib/validation/source-files.schema';
+import type { ChannelCandidates, PreviewSeries } from '@/lib/api/endpoints/source-files';
 import { type IgnoreReason, IgnoreReasonSchema } from '@/lib/validation/source-profiles.schema';
 import type { RulePreview } from '../hooks/use-rule-preview';
 import { type ChannelChoice, candidatesOf } from '../lib/channel-choices';

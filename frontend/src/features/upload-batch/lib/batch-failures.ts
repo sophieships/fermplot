@@ -1,5 +1,5 @@
 import { sanitizeCsvCell } from '@/features/runs/lib/export';
-import type { BatchFile } from '@/lib/validation/source-file-batches.schema';
+import type { BatchFile } from '@/lib/api/endpoints/source-files';
 
 const HEADER = ['file', 'status', 'code', 'message', 'row', 'column', 'cell'];
 

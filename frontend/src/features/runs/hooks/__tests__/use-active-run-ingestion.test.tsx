@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { testQueryWrapper } from '@/__tests__/query-client';
+import { ingestionSummary } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import { APIError } from '@/lib/api/errors';
 import { useActiveRunIngestion } from '../use-active-run-ingestion';
 
@@ -28,7 +29,7 @@ describe('useActiveRunIngestion', () => {
   it('drops the open job once a poll is refused', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mocks.listForRun
-      .mockResolvedValueOnce({ run_id: RUN_ID, jobs: [{ id: 'job-1', status: 'running' }] })
+      .mockResolvedValueOnce({ run_id: RUN_ID, jobs: [ingestionSummary({ status: 'running' })] })
       .mockRejectedValue(new APIError(404, 'Not Found'));
     const { result } = renderHook(() => useActiveRunIngestion(RUN_ID, vi.fn()), {
       wrapper: testQueryWrapper(),
@@ -45,7 +46,7 @@ describe('useActiveRunIngestion', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const onSettled = vi.fn();
     mocks.listForRun
-      .mockResolvedValueOnce({ run_id: RUN_ID, jobs: [{ id: 'job-1', status: 'running' }] })
+      .mockResolvedValueOnce({ run_id: RUN_ID, jobs: [ingestionSummary({ status: 'running' })] })
       .mockRejectedValue(new APIError(503, 'Service Unavailable'));
     const { result } = renderHook(() => useActiveRunIngestion(RUN_ID, onSettled), {
       wrapper: testQueryWrapper(),
@@ -61,7 +62,7 @@ describe('useActiveRunIngestion', () => {
 
     mocks.listForRun.mockResolvedValue({
       run_id: RUN_ID,
-      jobs: [{ id: 'job-1', status: 'completed' }],
+      jobs: [ingestionSummary({ status: 'completed' })],
     });
     act(() => result.current.recheck());
     await waitFor(() => expect(result.current.job).toBeNull());

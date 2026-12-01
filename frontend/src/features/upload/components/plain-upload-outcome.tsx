@@ -3,8 +3,8 @@
 import { Link } from '@tanstack/react-router';
 import type React from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import type { FileUploadResponse } from '@/lib/validation/file-upload.schema';
-import type { SourceProfileReference } from '@/lib/validation/source-profiles.schema';
+import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
+import type { FileUploadResponse } from '@/lib/api/endpoints/upload';
 import {
   type QueuedUpload,
   type UploadCompletion,

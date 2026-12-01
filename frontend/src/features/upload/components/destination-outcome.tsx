@@ -3,9 +3,9 @@
 import { Link } from '@tanstack/react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
+import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
 import { SHARED_REFUSALS } from '@/lib/api/problem';
-import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
-import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
 import type { DestinationUploadFailure } from '../lib/upload-destination';
 
 export function DestinationUploadFailureAlert({

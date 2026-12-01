@@ -1,6 +1,13 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
-import type { SourceFileBatch } from '@/lib/validation/source-file-batches.schema';
+import type {
+  BatchFile,
+  SourceFileBatch,
+  SourceFileBatchReceipt,
+  StagedSourceFile,
+  StagedSourceFilePage,
+} from '@/lib/api/endpoints/source-files';
+import type { SourceProfile, SourceProfileRevision } from '@/lib/api/endpoints/source-profiles';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 
 export const PROFILE = '22222222-2222-4222-8222-222222222222';
@@ -8,7 +15,7 @@ export const REVISION = '33333333-3333-4333-8333-333333333333';
 export const BATCH = '99999999-9999-4999-8999-999999999999';
 const AT = '2026-11-14T09:00:00Z';
 export const RUN = '44444444-4444-4444-8444-444444444444';
-export const RECEIPT = {
+export const RECEIPT: SourceFileBatchReceipt = {
   receipt_id: BATCH,
   operation: 'source_files.batch',
   idempotency_key: 'k',
@@ -22,19 +29,56 @@ export const ELAPSED: LayoutFields = {
 
 export const fileId = (index: number) =>
   `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`;
-export const staged = (names: string[], duplicate: string[] = []) => ({
-  items: names.map((original_name, index) => ({
-    id: fileId(index),
+export function stagedFile(
+  id: string,
+  original_name: string,
+  duplicate: StagedSourceFile['duplicate']
+): StagedSourceFile {
+  return {
+    id,
     original_name,
-    duplicate: duplicate.includes(original_name) ? 'ingested' : null,
-  })),
+    size_bytes: 128,
+    sha256: 'a'.repeat(64),
+    media_type: 'text/csv',
+    staged_by: 'Ada',
+    created_at: AT,
+    expires_at: '2026-11-15T09:00:00Z',
+    layout_fingerprint: null,
+    duplicate,
+  };
+}
+
+export const staged = (names: string[], duplicate: string[] = []): StagedSourceFilePage => ({
+  schema_version: 1,
+  items: names.map((name, index) =>
+    stagedFile(fileId(index), name, duplicate.includes(name) ? 'ingested' : null)
+  ),
   next_cursor: null,
 });
+
+export function batchFile(position: number, patch: Partial<BatchFile> = {}): BatchFile {
+  return {
+    position,
+    source_file_id: fileId(position),
+    filename: `f${position}.csv`,
+    status: 'failed',
+    run: null,
+    run_id: null,
+    destination: null,
+    new_run_name: null,
+    timezone: null,
+    job_id: null,
+    reason: null,
+    ...patch,
+  };
+}
+
 export const run = (id: string, name: string) => runListItemFixture({ id, name });
 
 export function batchRead(over: Partial<SourceFileBatch> = {}): SourceFileBatch {
   return {
     id: BATCH,
+    source_profile_revision_id: REVISION,
     pending: 0,
     ingesting: 0,
     ingested: 0,
@@ -46,12 +90,16 @@ export function batchRead(over: Partial<SourceFileBatch> = {}): SourceFileBatch 
   };
 }
 
-export function approvedRevision(layout: LayoutFields) {
+export function approvedRevision(layout: LayoutFields): SourceProfileRevision {
   return {
     id: REVISION,
     profile_id: PROFILE,
     revision_number: 2,
     state: 'approved',
+    body_digest: 'a'.repeat(64),
+    example_sha256: 'b'.repeat(64),
+    preview_digest: 'c'.repeat(64),
+    approved_preview_digest: 'c'.repeat(64),
     example_timezone: 'Europe/Berlin',
     proposed_by: 'Ada',
     proposed_at: AT,
@@ -62,7 +110,7 @@ export function approvedRevision(layout: LayoutFields) {
   };
 }
 
-export function profileRead() {
+export function profileRead(): SourceProfile {
   return {
     id: PROFILE,
     name: 'Bioreactor export',

@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { useIngestionJobs } from '@/features/upload/hooks/use-ingestion-jobs';
+import { ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import type { IngestionJobListResponse } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
 import { pollingFailureDelay } from '@/lib/ingestion-polling';
 
@@ -19,9 +21,11 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: mocks.scopeKey }),
 }));
 
-function listing(statuses: string[]) {
+function listing(
+  statuses: IngestionJobListResponse['jobs'][number]['status'][]
+): IngestionJobListResponse {
   return {
-    jobs: statuses.map((status, i) => ({ id: `job-${i}`, status })),
+    jobs: statuses.map((status, i) => ingestionListItem({ id: `job-${i}`, status })),
     total: statuses.length,
     limit: 25,
     offset: 0,
@@ -85,6 +89,19 @@ describe('durable ingestion list polling', () => {
       expect(mocks.list.mock.calls[0]).toEqual([{ limit, offset: 0 }, expect.any(Object)]);
     }
   );
+
+  it('shows the unfamiliar job state without scheduling another list read', async () => {
+    const page = listing(['running']);
+    Reflect.set(page.jobs[0], 'status', 'archived_by_worker');
+    mocks.list.mockResolvedValue(page);
+    const view = setup();
+
+    await advance();
+    await advance(60000);
+
+    expect(view.result.current.data?.jobs[0].status).toBe('archived_by_worker');
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+  });
 
   it('backs off unavailable reads while retaining data and resets after recovery', async () => {
     mocks.list

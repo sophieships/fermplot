@@ -3,9 +3,9 @@
 import { useCallback, useRef, useState } from 'react';
 import { useCommandReplay } from '@/hooks/use-command-replay';
 import { useInFlightRequest } from '@/hooks/use-in-flight-request';
+import type { UploadDestinationAccepted } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
-import type { UploadDestinationAccepted } from '@/lib/validation/upload-destination.schema';
 import {
   classifyDestinationUploadFailure,
   type DestinationUploadFailure,

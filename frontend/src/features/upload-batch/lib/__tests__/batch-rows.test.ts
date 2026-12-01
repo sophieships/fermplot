@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
-import type { StagedSourceFile } from '@/lib/validation/source-file-batches.schema';
+import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import { stagedFile } from '../../__tests__/batch-fixtures';
 import {
   asksTimezone,
   type BatchRow,
@@ -29,7 +30,7 @@ function row(
 ) {
   const id = `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`;
   return {
-    file: { id, original_name: `f${index}.csv`, duplicate },
+    file: stagedFile(id, `f${index}.csv`, duplicate),
     place,
     zone,
   } satisfies BatchRow;
@@ -74,7 +75,7 @@ describe('batch rows', () => {
     );
   });
 
-  it('sends every file in order with its zone and the tag of each study a unit is in', () => {
+  it('sends each ingestible file in order with its zone and the tag of each study a unit is in', () => {
     const rows = [
       row(1, { kind: 'new', name: ' F7 ' }, null, 'Asia/Tokyo'),
       row(2, { kind: 'run', run: RUN }),
@@ -92,7 +93,6 @@ describe('batch rows', () => {
           timezone: 'Europe/Berlin',
           destination: { experiment_id: UNIT.experimentId, unit_id: UNIT.unitId },
         },
-        { source_file_id: rows[3].file.id, timezone: null },
       ],
       experiment_etags: { [UNIT.experimentId]: UNIT.etag },
     });

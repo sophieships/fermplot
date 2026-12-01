@@ -39,12 +39,15 @@ export default function BatchView({
   usePublishBreadcrumbTitle(profile.data?.name);
   const shown = batchId ?? planned;
   const failure = profile.error ?? revision.error;
+  const state = revision.data?.state;
   const blocked =
     profile.data?.retired_at != null
       ? 'This profile is retired.'
-      : revision.data && revision.data.state !== 'approved'
-        ? 'Only an approved revision ingests a batch.'
-        : null;
+      : state === undefined || state === 'approved'
+        ? null
+        : state === 'proposed' || state === 'rejected'
+          ? 'Only an approved revision ingests a batch.'
+          : 'Unknown revision state';
   const onPlanned = (id: string) => {
     setPlanned(id);
     void navigate({ ...batchLink(profileId, revisionId, id), replace: true });

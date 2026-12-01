@@ -6,8 +6,8 @@ import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import {
   MAX_FAILED_STATUS_READS,
+  OPEN_JOB_STATUSES,
   pollingFailureDelay,
-  TERMINAL_JOB_STATUSES,
 } from '@/lib/ingestion-polling';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -66,7 +66,7 @@ export function useIngestionJobs({
       if (cadence.paused) return false;
       if (
         current.state.error ||
-        current.state.data?.jobs.some((job) => !TERMINAL_JOB_STATUSES.has(job.status))
+        current.state.data?.jobs.some((job) => OPEN_JOB_STATUSES.has(job.status))
       ) {
         return cadence.delay;
       }

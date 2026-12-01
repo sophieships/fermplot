@@ -6,8 +6,9 @@ import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-comm
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
+import type { FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import type { FileKind, FileUploadOutcome } from '@/lib/validation/file-upload.schema';
+import type { FileKind } from '@/lib/validation/file-upload.schema';
 import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';
 
 const PROFILE_REFUSALS: Readonly<Record<string, string>> = {

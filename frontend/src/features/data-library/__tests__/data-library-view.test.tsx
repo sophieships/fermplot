@@ -1,12 +1,13 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
-import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import DataLibraryView from '../data-library-view';
 
 vi.mock(
@@ -24,20 +25,16 @@ const { ingestionsAPI } = await import('@/lib/api/endpoints/ingestions');
 const listIngestions = vi.mocked(ingestionsAPI.list);
 
 function job(overrides: Partial<IngestionJobListItem> = {}): IngestionJobListItem {
-  return {
-    id: 'job-1',
-    data_source_id: 'source-1',
+  return ingestionListItem({
     status: 'completed',
-    current_step: null,
     created_at: '2026-08-20T09:00:00Z',
     completed_at: '2026-08-20T09:01:00Z',
-    run_id: 'run-1',
     run_name: 'Fed-batch 12',
     filename: 'fedbatch.csv',
     file_size_bytes: 4096,
     row_count: 1204,
     ...overrides,
-  };
+  });
 }
 
 function listing(
@@ -276,4 +273,15 @@ describe('DataLibraryView', () => {
       ).not.toBeInTheDocument();
     });
   });
+});
+
+it('shows an unknown status alongside the uploaded file', async () => {
+  const item = job();
+  Reflect.set(item, 'status', '__proto__');
+  listIngestions.mockResolvedValue(listing([item]));
+
+  await renderView();
+
+  const row = await screen.findByRole('row', { name: /fedbatch\.csv/i });
+  expect(within(row).getByText('Unknown')).toBeVisible();
 });

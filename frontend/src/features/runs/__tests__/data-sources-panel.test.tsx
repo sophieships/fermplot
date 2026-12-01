@@ -26,14 +26,23 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/data-sources')>
 );
 
-import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
+import {
+  type DataSourceReceipt,
+  dataSourcesAPI,
+  type RunDataSource,
+  type RunDataSourceListResponse,
+} from '@/lib/api/endpoints/data-sources';
 
 const runId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const elapsedId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const stampedId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const CLAIM = /elapsed time 0 h is the run's zero/i;
 
-function source(id: string, filename: string, overrides: Record<string, unknown> = {}) {
+function source(
+  id: string,
+  filename: string,
+  overrides: Partial<RunDataSource> = {}
+): RunDataSource {
   return {
     id,
     source_type: 'csv_upload',
@@ -48,17 +57,17 @@ function source(id: string, filename: string, overrides: Record<string, unknown>
   };
 }
 
-const ALIGNED = {
+const ALIGNED: NonNullable<RunDataSource['clock_alignment']> = {
   kind: 'run_zero',
   actor_name: 'Dana Tech',
   declared_at: '2026-11-02T09:30:00Z',
 };
 
-function listing(...sources: ReturnType<typeof source>[]) {
+function listing(...sources: RunDataSource[]): RunDataSourceListResponse {
   return { run_id: runId, data_sources: sources, total: sources.length, limit: 100, offset: 0 };
 }
 
-function receipt(operation: string) {
+function receipt(operation: string): DataSourceReceipt {
   return {
     receipt_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
     operation,
@@ -86,7 +95,7 @@ describe('DataSourcesPanel', () => {
       listing(
         source(elapsedId, 'elapsed.csv'),
         source(stampedId, 'stamped.csv', { origin_provenance: null })
-      ) as never
+      )
     );
 
     await renderPanel();
@@ -101,7 +110,7 @@ describe('DataSourcesPanel', () => {
 
   it('shows who declared an aligned source and when', async () => {
     vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
-      listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
+      listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED }))
     );
 
     await renderPanel();
@@ -123,7 +132,7 @@ describe('DataSourcesPanel', () => {
           },
         }),
         source(elapsedId, 'elapsed.csv')
-      ) as never
+      )
     );
 
     await renderPanel();
@@ -137,12 +146,10 @@ describe('DataSourcesPanel', () => {
 
   it('declares the alignment with an idempotency key and reports the new revision', async () => {
     vi.mocked(dataSourcesAPI.listForRun)
-      .mockResolvedValueOnce(listing(source(elapsedId, 'elapsed.csv')) as never)
-      .mockResolvedValue(
-        listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
-      );
+      .mockResolvedValueOnce(listing(source(elapsedId, 'elapsed.csv')))
+      .mockResolvedValue(listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })));
     vi.mocked(dataSourcesAPI.declareClockAlignment).mockResolvedValue(
-      receipt('data_source.clock_alignment.declare') as never
+      receipt('data_source.clock_alignment.declare')
     );
     const onRunDataChanged = await renderPanel();
 
@@ -160,11 +167,11 @@ describe('DataSourcesPanel', () => {
   it('withdraws a declared alignment', async () => {
     vi.mocked(dataSourcesAPI.listForRun)
       .mockResolvedValueOnce(
-        listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
+        listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED }))
       )
-      .mockResolvedValue(listing(source(elapsedId, 'elapsed.csv')) as never);
+      .mockResolvedValue(listing(source(elapsedId, 'elapsed.csv')));
     vi.mocked(dataSourcesAPI.withdrawClockAlignment).mockResolvedValue(
-      receipt('data_source.clock_alignment.withdraw') as never
+      receipt('data_source.clock_alignment.withdraw')
     );
     const onRunDataChanged = await renderPanel();
 
@@ -182,7 +189,7 @@ describe('DataSourcesPanel', () => {
   it('shows a viewer the state with the control disabled and why', async () => {
     auth.role = 'viewer';
     vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
-      listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
+      listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED }))
     );
 
     await renderPanel();
@@ -194,4 +201,17 @@ describe('DataSourcesPanel', () => {
     await userEvent.click(control);
     expect(dataSourcesAPI.withdrawClockAlignment).not.toHaveBeenCalled();
   });
+});
+
+it('shows an unrecognized clock alignment without a change control', async () => {
+  const alignment = { ...ALIGNED };
+  Reflect.set(alignment, 'kind', 'offset');
+  vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
+    listing(source(elapsedId, 'elapsed.csv', { clock_alignment: alignment }))
+  );
+
+  await renderPanel();
+
+  expect(await screen.findByText('Unknown clock alignment')).toBeVisible();
+  expect(screen.queryByRole('checkbox', { name: CLAIM })).toBeNull();
 });

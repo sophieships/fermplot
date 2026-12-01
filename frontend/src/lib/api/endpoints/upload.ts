@@ -1,26 +1,32 @@
 import {
   type FileKindInference,
   FileKindInferenceSchema,
-  type FileUploadOutcome,
-  FileUploadOutcomeSchema,
 } from '@/lib/validation/file-upload.schema';
-import {
-  type UploadDestinationAccepted,
-  UploadDestinationAcceptedSchema,
-} from '@/lib/validation/upload-destination.schema';
-import { type UploadLimits, UploadLimitsSchema } from '@/lib/validation/upload-limits.schema';
 import { apiClient } from '../client';
+import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+import { classifyPlainUpload, type FileUploadOutcome } from '../upload-outcome';
+import { resolutionWithDefaults } from './ingestions';
+
+type Schemas = components['schemas'];
+
+export type FileUploadAcceptedResponse = Schemas['FileUploadAcceptedResponse'];
+export type FileUploadResponse = Schemas['FileUploadResponse'];
+export type UploadDestinationAccepted = Schemas['UploadDestinationAccepted'];
+export type BoundUploadDestination = Schemas['BoundUploadDestination'];
 
 const FILE_KIND_SAMPLE_BYTES = 64 * 1024;
 
-function commandHeaders(config: RequestConfig, headers: Record<string, string>) {
-  return { ...(config.headers as Record<string, string> | undefined), ...headers };
+function isDestinationUpload(
+  outcome: FileUploadOutcome | UploadDestinationAccepted
+): outcome is UploadDestinationAccepted {
+  return 'result_kind' in outcome && outcome.result_kind === 'ingestion_job';
 }
 
 export const uploadAPI = {
-  limits: (config: RequestConfig = {}) =>
-    apiClient.get<UploadLimits>('/upload/limits', { ...config, schema: UploadLimitsSchema }),
+  limits: (config: RequestConfig = {}) => openapiRequest('get', '/api/upload/limits', {}, config),
 
   // The server reads only the header; sending the whole file would cost a second full upload.
   inferFileKind: (file: Blob, config: RequestConfig = {}) => {
@@ -32,19 +38,41 @@ export const uploadAPI = {
     });
   },
 
-  // The same multipart with the same key is an exact replay and answers the original
-  // receipt; the caller owns the key and must mint a new one for any changed part.
-  plain: (formData: FormData, key: string, config: RequestConfig = {}) =>
-    apiClient.upload<FileUploadOutcome>('/upload', formData, {
-      ...config,
-      headers: commandHeaders(config, { 'Idempotency-Key': key }),
-      schema: FileUploadOutcomeSchema,
-    }),
+  // The caller owns the replay key and mints a new one when any multipart field changes.
+  plain: async (formData: FormData, key: string, config: RequestConfig = {}) => {
+    const outcome = await openapiRequest(
+      'post',
+      '/api/upload',
+      { body: formData, params: { header: { 'Idempotency-Key': key } } },
+      config
+    );
+    if (!outcome) return outcome;
+    if (isDestinationUpload(outcome)) throw new ValidationError('Response validation failed', null);
+    const { is_duplicate = false } = outcome;
+    const result = classifyPlainUpload(outcome);
+    if (result.kind === 'file' && result.response.resolution_status) {
+      return {
+        ...result.response,
+        is_duplicate,
+        resolution_status: resolutionWithDefaults(result.response.resolution_status),
+      };
+    }
+    return { ...outcome, is_duplicate };
+  },
 
-  toDestination: (formData: FormData, key: string, etag: string, config: RequestConfig = {}) =>
-    apiClient.upload<UploadDestinationAccepted>('/upload', formData, {
-      ...config,
-      headers: commandHeaders(config, { 'Idempotency-Key': key, 'If-Match': etag }),
-      schema: UploadDestinationAcceptedSchema,
-    }),
+  toDestination: async (
+    formData: FormData,
+    key: string,
+    etag: string,
+    config: RequestConfig = {}
+  ) => {
+    const outcome = await openapiRequest(
+      'post',
+      '/api/upload',
+      { body: formData, params: { header: { 'Idempotency-Key': key, 'If-Match': etag } } },
+      config
+    );
+    if (!outcome || isDestinationUpload(outcome)) return outcome;
+    throw new ValidationError('Response validation failed', null);
+  },
 };

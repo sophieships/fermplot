@@ -3,14 +3,21 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { APIError } from '@/lib/api/errors';
-import { seriesListing } from '@/lib/validation/__tests__/source-file-fixtures';
+import {
+  previewAccounting,
+  previewOf,
+  seriesListing,
+  stagedReceipt,
+} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import {
   answerProfileCommands,
   PREVIEW_DIGEST,
   PROFILE_ID,
   REVISION_ID,
-} from '@/lib/validation/__tests__/source-profile-fixtures';
+} from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
+import type { LayoutProposal, SourceFileInspection } from '@/lib/api/endpoints/source-files';
+import { APIError } from '@/lib/api/errors';
+import { draftLayout } from '../../lib/layout-answers';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({
@@ -45,15 +52,19 @@ const STAGED = '11111111-1111-4111-8111-111111111111';
 const DAY_FIRST = { role: 'time', time: { kind: 'timestamp', format: 'dd.mm.yyyy hh:mm:ss' } };
 
 const delimited = {
+  id: STAGED,
+  sha256: 'a'.repeat(64),
+  layout_fingerprint: null,
+  matches_limited: false,
   schema_version: 1,
   container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'semicolon' },
   sheets: [],
   groups: [],
   channels: [],
   matches: [],
-};
+} satisfies Partial<SourceFileInspection>;
 
-const semicolon = {
+const semicolon: SourceFileInspection & { proposal: LayoutProposal } = {
   ...delimited,
   header_row: 3,
   sample: [
@@ -62,6 +73,7 @@ const semicolon = {
     { row: 5, cells: ['02.11.2026 13:10:00', '7,05'] },
   ],
   proposal: {
+    evidence: {},
     fields: {
       grammar_version: 1,
       'container.kind': 'delimited',
@@ -81,8 +93,14 @@ const semicolon = {
           { row: 5, column: 0, text: '02.11.2026 13:10:00' },
         ],
         options: [
-          { id: 'day_first', label: 'Day first', sets: { 'columns.0': DAY_FIRST }, explains: null },
-          { id: 'month_first', label: 'Month first', sets: {}, explains: null },
+          {
+            id: 'day_first',
+            label: 'Day first',
+            sets: { 'columns.0': DAY_FIRST },
+            explains: null,
+            table: null,
+          },
+          { id: 'month_first', label: 'Month first', sets: {}, explains: null, table: null },
         ],
       },
     ],
@@ -90,32 +108,35 @@ const semicolon = {
   refusal: null,
 };
 
-const readings = {
-  schema_version: 1,
+const readings = previewOf({
   series: [
     {
       channel: 'pH',
       column_position: 1,
       unit_symbol: null,
       record_count: 2,
-      first: { row: 4, time_hours: 0, ts_utc: '2026-11-01T13:00:00Z', value_raw: '7,01' },
-      last: { row: 5, time_hours: 24.17, ts_utc: '2026-11-02T13:10:00Z', value_raw: '7,05' },
+      first: {
+        row: 4,
+        time_hours: 0,
+        ts_utc: '2026-11-01T13:00:00Z',
+        value_raw: '7,01',
+        value: 7.01,
+      },
+      last: {
+        row: 5,
+        time_hours: 24.17,
+        ts_utc: '2026-11-02T13:10:00Z',
+        value_raw: '7,05',
+        value: 7.05,
+      },
       binding: null,
       ignore_reason: null,
       withheld: null,
     },
   ],
-  accounting: {
-    rows_read: 2,
-    rows_excluded: 0,
-    rows_unread: 0,
-    blank_rows: 0,
-    unread_row_numbers: [] as number[],
-    unread_sample: [] as { row: number; cells: string[] }[],
-  },
-  refusal: null,
+  accounting: previewAccounting(),
   preview_digest: PREVIEW_DIGEST,
-};
+});
 
 function refused(context: Record<string, unknown>) {
   return {
@@ -151,7 +172,7 @@ function chooseDayFirst() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
+  api.stage.mockResolvedValue(stagedReceipt(STAGED));
   api.preview.mockResolvedValue(readings);
   answerProfileCommands(profiles);
 });
@@ -441,7 +462,7 @@ it('leaves out the rows with no time when asked, and has no layout that reads th
 it('marks in place the rows the preview leaves unread', async () => {
   api.preview.mockResolvedValue({
     ...readings,
-    accounting: { ...readings.accounting, rows_unread: 1, unread_row_numbers: [4] },
+    accounting: { ...previewAccounting(), rows_unread: 1, unread_row_numbers: [4] },
   });
   openReview(fed);
   const question = await screen.findByRole('group', { name: 'Rows with no time' });
@@ -461,7 +482,7 @@ it('shows each unread row past the sample after it, under its row number', async
   api.preview.mockResolvedValue({
     ...readings,
     accounting: {
-      ...readings.accounting,
+      ...previewAccounting(),
       rows_unread: 2,
       unread_row_numbers: [4, 26],
       unread_sample: [
@@ -488,7 +509,7 @@ it('shows each unread row past the sample after it, under its row number', async
 it('marks no row unread while another header is being inspected', async () => {
   api.preview.mockResolvedValue({
     ...readings,
-    accounting: { ...readings.accounting, rows_unread: 1, unread_row_numbers: [4] },
+    accounting: { ...previewAccounting(), rows_unread: 1, unread_row_numbers: [4] },
   });
   openReview(fed);
   fireEvent.click(await screen.findByRole('radio', { name: /^Leave out rows/ }));
@@ -509,3 +530,30 @@ it('marks no row unread while another header is being inspected', async () => {
   expect(screen.queryByRole('rowheader', { name: 'Unread' })).not.toBeInTheDocument();
   await act(async () => inspected(fed));
 });
+
+it.each(['__proto__', 'future_question'])(
+  'keeps answers and approval disabled when the question kind is %s',
+  async (kind) => {
+    const inspection = structuredClone(semicolon);
+    Reflect.set(inspection.proposal.questions[0], 'kind', kind);
+
+    openReview(inspection);
+
+    const group = await screen.findByRole('group', { name: 'Layout question: Timestamp' });
+    const dayFirst = within(group).getByRole('radio', { name: 'Day first' });
+    expect(dayFirst).toBeVisible();
+    for (const option of within(group).getAllByRole('radio')) expect(option).toBeDisabled();
+    fireEvent.click(dayFirst);
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAccessibleDescription('Unknown layout question');
+    fireEvent.click(approve);
+    expect(api.preview).not.toHaveBeenCalled();
+    expect(profiles.create).not.toHaveBeenCalled();
+    expect(onUpload).not.toHaveBeenCalled();
+
+    const stale = draftLayout(inspection.proposal, { 'q1:0': 'day_first' });
+    expect(stale.fields['columns.0']).toBeUndefined();
+    expect(stale.profile).toBeNull();
+  }
+);

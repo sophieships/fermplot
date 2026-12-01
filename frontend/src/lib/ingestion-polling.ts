@@ -1,5 +1,10 @@
 import { isAPIError } from '@/lib/api/errors';
-import { TerminalIngestionJobStatusSchema } from '@/lib/validation/ingestion-status.schema';
+import {
+  OpenIngestionJobStatusSchema,
+  TerminalIngestionJobStatusSchema,
+} from '@/lib/validation/ingestion-status.schema';
+
+export const OPEN_JOB_STATUSES: ReadonlySet<string> = new Set(OpenIngestionJobStatusSchema.options);
 
 export const TERMINAL_JOB_STATUSES: ReadonlySet<string> = new Set(
   TerminalIngestionJobStatusSchema.options

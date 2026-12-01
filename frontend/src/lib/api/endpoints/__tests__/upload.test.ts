@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
+import type { components } from '../../generated/openapi';
 import { uploadAPI } from '../upload';
 
 global.fetch = vi.fn();
@@ -13,7 +14,7 @@ Object.defineProperty(window, 'location', {
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 const unitId = 'dddddddd-1111-4222-8333-444444444444';
 const etag = `"experiment:${experimentId}:2"`;
-const accepted = {
+const accepted: components['schemas']['UploadDestinationAccepted'] = {
   receipt_id: 'bbbbbbbb-1111-4222-8333-444444444444',
   result_kind: 'ingestion_job',
   job_id: 'cccccccc-1111-4222-8333-444444444444',
@@ -48,6 +49,116 @@ describe('uploadAPI.toDestination', () => {
     expect(headers.has('Content-Type')).toBe(false);
     expect(headers.get('Idempotency-Key')).toBe('ui-key');
     expect(headers.get('If-Match')).toBe(etag);
-    expect(result).toEqual(accepted);
+    expect(result).toEqual({
+      receipt_id: 'bbbbbbbb-1111-4222-8333-444444444444',
+      result_kind: 'ingestion_job',
+      job_id: 'cccccccc-1111-4222-8333-444444444444',
+      destination: {
+        experiment_id: 'ffffffff-1111-4222-8333-444444444444',
+        unit_id: 'dddddddd-1111-4222-8333-444444444444',
+      },
+      expected_record_revision: '2',
+      expected_context_revision: '2',
+    });
+  });
+});
+
+describe('uploadAPI.plain', () => {
+  const mockFetch = vi.mocked(global.fetch);
+  const completed: components['schemas']['FileUploadResponse'] = {
+    file_id: null,
+    job_id: null,
+    data_source_id: 'source-1',
+    run_id: 'run-1',
+    data_revision: '4',
+    filename: 'test.csv',
+    status: 'completed',
+    rows_processed: 100,
+    columns_detected: ['Time (h)', 'OD 600'],
+    time_ranges: { 'OD 600': [0], temperature: [0, 24] },
+    resolution_status: null,
+    skipped_measurements: [],
+    warnings: [],
+    is_duplicate: true,
+    source_profile: null,
+    interpretation: {
+      kind: 'timeseries',
+      timezone: 'UTC',
+      timestamp_policy: 'ambr_naive_iso8601_100ns_v1',
+      parser_version: 'ambr250_pegasus003_v1',
+      options: '{"adapter_version":"ambr250_pegasus003_v1","channels":["pH (pH)"]}',
+      fingerprint: 'a'.repeat(64),
+    },
+  };
+
+  beforeEach(() => mockFetch.mockReset());
+
+  it('reads a completed duplicate with null identifiers and the station options', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(completed));
+    const data = new FormData();
+    data.set('staged_file_id', 'staged-1');
+
+    const result = await uploadAPI.plain(data, 'replay');
+
+    expect(result).toMatchObject({
+      file_id: null,
+      job_id: null,
+      data_revision: '4',
+      is_duplicate: true,
+      time_ranges: { 'OD 600': [0], temperature: [0, 24] },
+      resolution_status: null,
+      interpretation: {
+        options: '{"adapter_version":"ambr250_pegasus003_v1","channels":["pH (pH)"]}',
+      },
+    });
+  });
+
+  it('sets the duplicate and unresolved defaults when the server omits them', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        ...completed,
+        is_duplicate: undefined,
+        resolution_status: {
+          resolved: ['OD 600'],
+          auto_created: [],
+          ambiguous: {},
+          fallback: [],
+        },
+      })
+    );
+
+    const result = await uploadAPI.plain(new FormData(), 'defaults');
+
+    expect(result).toMatchObject({
+      rows_processed: 100,
+      is_duplicate: false,
+      resolution_status: { unresolved: [] },
+    });
+  });
+
+  it('resends the same multipart payload and key when the transport retries a failure', async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ detail: 'Unavailable' }, { status: 503 }))
+      .mockResolvedValueOnce(jsonResponse(completed));
+    const formData = new FormData();
+    formData.set('file', new File(['t,v\n0,1\n'], 'run.csv', { type: 'text/csv' }));
+
+    await uploadAPI.plain(formData, 'plain-replay', {
+      retry: { times: 2, delay: 0 },
+      workspaceId: 'workspace-a',
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    for (const [url, request] of mockFetch.mock.calls) {
+      expect(url).toBe('http://localhost:3100/api/upload');
+      const headers = new Headers(request?.headers);
+      expect(headers.get('X-Workspace-ID')).toBe('workspace-a');
+      expect(headers.get('Idempotency-Key')).toBe('plain-replay');
+      expect(headers.has('Content-Type')).toBe(false);
+      const body = request?.body;
+      expect(body).toBeInstanceOf(FormData);
+      const part = body instanceof FormData && body.get('file');
+      expect(part instanceof File && part.name).toBe('run.csv');
+    }
   });
 });

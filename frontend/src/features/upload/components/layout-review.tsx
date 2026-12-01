@@ -6,12 +6,18 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
-import type { SourceProfileMatch } from '@/lib/validation/source-profiles.schema';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
-import { type LayoutDraft, previewSpan, sampleSpan, timeColumns } from '../lib/layout-answers';
+import {
+  type LayoutDraft,
+  previewSpan,
+  questionHeading,
+  sampleSpan,
+  timeColumns,
+} from '../lib/layout-answers';
 import { splitLayout } from '../lib/layout-split';
 import { extension } from '../lib/profile-matches';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
@@ -31,6 +37,7 @@ type Review = ReturnType<typeof useLayoutReview>;
 
 function approveReason(review: Review, draft: LayoutDraft, name: string): string | null {
   if (review.choosing !== null) return 'Reading the chosen table…';
+  if (draft.unknownQuestion) return 'Unknown layout question';
   if (!review.tableConfirmed) return 'Choose the table to read.';
   if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
@@ -145,6 +152,13 @@ export function LayoutReview({
     return (
       <div className="mt-6 space-y-5">
         {table}
+        {review.unknownContainer && (
+          <div className="text-center">
+            <Button type="button" size="lg" disabled>
+              Approve
+            </Button>
+          </div>
+        )}
         {refusal && (
           <LayoutRefusalAlert
             title={
@@ -191,19 +205,22 @@ export function LayoutReview({
         unreadSample={stale ? [] : (current?.preview.accounting?.unread_sample ?? [])}
         timeColumns={timeColumns(draft, proposal)}
       />
-      {review.tableConfirmed &&
-        proposal.questions
-          .filter((question) => question.kind !== 'table')
-          .map((question) => (
-            <LayoutReviewQuestion
-              key={question.id}
-              question={question}
-              header={header?.cells ?? []}
-              answers={review.answers}
-              onAnswer={review.answer}
-              spanOf={spanOf}
-            />
-          ))}
+      {proposal.questions
+        .filter(
+          (question) =>
+            question.kind !== 'table' &&
+            (review.tableConfirmed || questionHeading(question.kind) === undefined)
+        )
+        .map((question) => (
+          <LayoutReviewQuestion
+            key={question.id}
+            question={question}
+            header={header?.cells ?? []}
+            answers={review.answers}
+            onAnswer={review.answer}
+            spanOf={spanOf}
+          />
+        ))}
       {draft.profile && preview.data && (
         <LayoutReviewPreview
           preview={preview.data.preview}

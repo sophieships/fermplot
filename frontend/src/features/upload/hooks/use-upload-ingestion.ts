@@ -2,22 +2,20 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
-import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { type IngestionJobDetail, ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import type {
+  BoundUploadDestination,
+  FileUploadAcceptedResponse,
+  FileUploadResponse,
+  UploadDestinationAccepted,
+} from '@/lib/api/endpoints/upload';
 import { isAccessRefusal } from '@/lib/api/errors';
 import {
   MAX_FAILED_STATUS_READS,
+  OPEN_JOB_STATUSES,
   pollingFailureDelay,
   TERMINAL_JOB_STATUSES,
 } from '@/lib/ingestion-polling';
-import type {
-  FileUploadAcceptedResponse,
-  FileUploadResponse,
-} from '@/lib/validation/file-upload.schema';
-import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
-import type {
-  BoundUploadDestination,
-  UploadDestinationAccepted,
-} from '@/lib/validation/upload-destination.schema';
 
 export interface DestinationPlace {
   studyName: string;
@@ -152,6 +150,7 @@ export function useUploadIngestion({
           }
           return;
         }
+        if (!OPEN_JOB_STATUSES.has(job.status)) return;
         successDelay = Math.min(successDelay * 2, MAX_POLL_DELAY_MS);
         delay = successDelay;
       } catch (error: unknown) {

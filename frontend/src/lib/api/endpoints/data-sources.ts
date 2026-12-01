@@ -1,19 +1,18 @@
-import {
-  type DataSourceReceipt,
-  DataSourceReceiptSchema,
-  type RunDataSourceListResponse,
-  RunDataSourceListResponseSchema,
-} from '@/lib/validation/data-sources.schema';
-import { apiClient } from '../client';
+import { z } from 'zod';
+import { DatetimeSchema } from '@/lib/validation/common.schema';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
-function alignmentPath(dataSourceId: string): string {
-  return `/data-sources/${encodeURIComponent(dataSourceId)}/clock-alignment`;
-}
+export type DataSourceReceipt = components['schemas']['RunCommandReceiptRead'];
+export type RunDataSource = components['schemas']['RunDataSourceRead'];
+export type RunDataSourceListResponse = components['schemas']['RunDataSourceListResponse'];
 
-function command(key: string): RequestConfig {
-  return { headers: { 'Idempotency-Key': key }, schema: DataSourceReceiptSchema };
-}
+const ClockAlignmentOffsets = z.looseObject({
+  data_sources: z.array(
+    z.looseObject({ clock_alignment: z.looseObject({ declared_at: DatetimeSchema }).nullable() })
+  ),
+});
 
 export const dataSourcesAPI = {
   listForRun: (
@@ -21,19 +20,21 @@ export const dataSourcesAPI = {
     params: { limit: number; offset: number },
     config: RequestConfig = {}
   ) =>
-    apiClient.get<RunDataSourceListResponse>(`/runs/${encodeURIComponent(runId)}/data-sources`, {
-      ...config,
-      params,
-      schema: RunDataSourceListResponseSchema,
-    }),
-
-  declareClockAlignment: (dataSourceId: string, key: string) =>
-    apiClient.put<DataSourceReceipt>(
-      alignmentPath(dataSourceId),
-      { kind: 'run_zero' },
-      command(key)
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/data-sources',
+      { params: { path: { run_id: runId }, query: params } },
+      { ...config, params: undefined, schema: ClockAlignmentOffsets }
     ),
 
+  declareClockAlignment: (dataSourceId: string, key: string) =>
+    openapiRequest('put', '/api/data-sources/{data_source_id}/clock-alignment', {
+      params: { path: { data_source_id: dataSourceId }, header: { 'Idempotency-Key': key } },
+      body: { kind: 'run_zero' },
+    }),
+
   withdrawClockAlignment: (dataSourceId: string, key: string) =>
-    apiClient.delete<DataSourceReceipt>(alignmentPath(dataSourceId), command(key)),
+    openapiRequest('delete', '/api/data-sources/{data_source_id}/clock-alignment', {
+      params: { path: { data_source_id: dataSourceId }, header: { 'Idempotency-Key': key } },
+    }),
 };

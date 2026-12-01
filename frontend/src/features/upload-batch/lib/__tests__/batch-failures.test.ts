@@ -1,16 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { BatchFile } from '@/lib/validation/source-file-batches.schema';
+import { batchFile as file } from '../../__tests__/batch-fixtures';
 import { failuresCsv } from '../batch-failures';
-
-const file = (position: number, patch: Partial<BatchFile>): BatchFile => ({
-  position,
-  source_file_id: `11111111-1111-4111-8111-${String(position).padStart(12, '0')}`,
-  filename: `f${position}.csv`,
-  status: 'failed',
-  run: null,
-  reason: null,
-  ...patch,
-});
 
 describe('failuresCsv', () => {
   it('lists each file with a reason, quoting commas and neutralising formulas', () => {

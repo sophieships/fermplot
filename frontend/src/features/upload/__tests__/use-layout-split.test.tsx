@@ -4,12 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionStore } from '@/__tests__/session-storage';
-import { NetworkError } from '@/lib/api/errors';
 import {
   seriesListing,
   splitOutcome,
   splitReceipt,
-} from '@/lib/validation/__tests__/source-file-fixtures';
+} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import { NetworkError } from '@/lib/api/errors';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useLayoutSplit } from '../hooks/use-layout-split';
 
@@ -63,7 +63,14 @@ it('sends a lost split once more under its key on the next mount and follows its
 
   api.split.mockResolvedValueOnce(splitReceipt);
   const second = renderSplit();
-  await waitFor(() => expect(second.result.current.outcome.data).toEqual(ended));
+  await waitFor(() =>
+    expect(
+      second.result.current.outcome.data?.series.map(({ series, status }) => [series, status])
+    ).toEqual([
+      ['R1', 'completed'],
+      ['R2', 'completed'],
+    ])
+  );
   expect(api.split).toHaveBeenCalledTimes(2);
   expect(api.split.mock.calls[1]).toEqual(api.split.mock.calls[0]);
 });

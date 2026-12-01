@@ -1,5 +1,5 @@
 {
- "commit": "e3e0757bc931a06085ce77e86bade54a4bd11998",
+ "commit": "cbf373ccc4c733a0e5e77fcad6c7b2ed55886d7c",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 2,
@@ -7,7 +7,7 @@
   "frontend.import_cycles": 0,
   "backend.vulture_findings": 66,
   "frontend.knip_findings": 68,
-  "frontend.response_schema_suppressions": 26,
+  "frontend.response_schema_suppressions": 2,
   "frontend.set_state_in_effect_suppressions": 26,
   "repo.over_cap_files": 118,
   "backend.type_errors": 87.0,

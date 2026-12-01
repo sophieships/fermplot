@@ -3,18 +3,22 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import type { TableChoice } from '@/lib/api/endpoints/source-files';
-import { APIError } from '@/lib/api/errors';
 import {
   headerRowOutOfRange,
   offlineTableInspection,
+  previewOf,
   readmeInspection,
+  stagedReceipt,
   workbookInspection,
-} from '@/lib/validation/__tests__/source-file-fixtures';
-import {
-  answerProfileCommands,
-  PREVIEW_DIGEST,
-} from '@/lib/validation/__tests__/source-profile-fixtures';
+} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import { answerProfileCommands } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
+import type {
+  LayoutQuestion,
+  SourceFileInspection,
+  TableChoice,
+  WorkbookSheet,
+} from '@/lib/api/endpoints/source-files';
+import { APIError } from '@/lib/api/errors';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
@@ -41,13 +45,7 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const STAGED = workbookInspection.id;
-const readings = {
-  schema_version: 1,
-  series: [],
-  accounting: null,
-  refusal: null,
-  preview_digest: PREVIEW_DIGEST,
-};
+const readings = previewOf();
 const onUpload = vi.fn();
 
 async function approvedLayout() {
@@ -73,7 +71,7 @@ function deferred<T>() {
 
 const approveButton = () => screen.getByRole('button', { name: 'Approve' });
 
-function openReview(inspection?: object) {
+function openReview(inspection?: SourceFileInspection) {
   if (inspection) api.inspect.mockResolvedValueOnce(inspection);
   render(
     <QueryClientProvider client={createTestQueryClient()}>
@@ -98,7 +96,7 @@ function setHeaderRow(row: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
+  api.stage.mockResolvedValue(stagedReceipt(STAGED));
   api.inspect.mockImplementation((_id: string, choice: TableChoice) => inspected(choice));
   api.preview.mockResolvedValue(readings);
   answerProfileCommands(profiles);
@@ -142,7 +140,7 @@ it('drafts from a header row set by hand and approves what it reads', async () =
 
 it('marks hidden, unlikely and chart sheets and keeps unreadable ones unchosen', async () => {
   const [, ...rest] = workbookInspection.sheets;
-  const broken = {
+  const broken: WorkbookSheet = {
     ...rest[0],
     name: 'Raw',
     rows: 0,
@@ -166,7 +164,7 @@ it('marks hidden, unlikely and chart sheets and keeps unreadable ones unchosen',
 });
 
 it('asks for the table before any other question and reads the drafted one', async () => {
-  const decimal = {
+  const decimal: LayoutQuestion = {
     id: 'q2',
     kind: 'decimal',
     columns: [1],
@@ -297,3 +295,45 @@ it('counts a two-row header from its first row, not as preamble', async () => {
   expect(await screen.findByRole('rowheader', { name: '1–6' })).toBeVisible();
   expect(screen.getByRole('spinbutton', { name: 'Header row' })).toHaveValue(7);
 });
+
+it('shows an unrecognized sheet type as unavailable and describes an unrecognized sheet status', async () => {
+  const sheets = structuredClone(workbookInspection.sheets);
+  Reflect.set(sheets[0], 'kind', 'macro');
+  Reflect.set(sheets[1], 'unlikely', '__proto__');
+
+  openReview({ ...workbookInspection, sheets });
+
+  expect(await screen.findByText('This sheet type cannot be selected.')).toBeVisible();
+  expect(screen.getByRole('radio', { name: /^Readme/ })).toBeDisabled();
+  expect(screen.getByText('Unknown sheet status')).toBeVisible();
+});
+
+it.each(['__proto__', 'external_workbook'])(
+  'clears table choices and blocks approval when the container kind is %s',
+  async (kind) => {
+    const unfamiliar = structuredClone(offlineTableInspection);
+    if (unfamiliar.container === null) throw new Error('Workbook container missing');
+    Reflect.set(unfamiliar.container, 'kind', kind);
+    api.inspect.mockImplementation((_id: string, choice: TableChoice) =>
+      choice.sheet === 'Vessel 2' ? Promise.resolve(unfamiliar) : inspected(choice)
+    );
+    openReview();
+
+    const sheets = within(await screen.findByRole('group', { name: 'Sheet' }));
+    expect(sheets.getByRole('radio', { name: /^Vessel 1/ })).toBeChecked();
+    expect(screen.getByRole('group', { name: 'Table' })).toBeVisible();
+    fireEvent.click(sheets.getByRole('radio', { name: /^Vessel 2/ }));
+
+    expect(await screen.findByText('Unknown file container type')).toBeVisible();
+    const currentSheets = within(screen.getByRole('group', { name: 'Sheet' }));
+    for (const radio of currentSheets.getAllByRole('radio')) expect(radio).not.toBeChecked();
+    expect(screen.queryByRole('group', { name: 'Table' })).toBeNull();
+    expect(screen.queryByRole('spinbutton', { name: 'Header row' })).toBeNull();
+    const approve = approveButton();
+    expect(approve).toBeDisabled();
+    fireEvent.click(approve);
+    expect(api.preview).not.toHaveBeenCalled();
+    expect(profiles.create).not.toHaveBeenCalled();
+    expect(onUpload).not.toHaveBeenCalled();
+  }
+);

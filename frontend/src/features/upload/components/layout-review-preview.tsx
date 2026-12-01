@@ -8,15 +8,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatElapsedHours } from '@/lib/format-measurement';
-import { formatCount } from '@/lib/format-number';
-import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
-import { humanizeCode } from '@/lib/status';
 import type {
   PreviewSeries,
   SourceFilePreview,
   SourceFileRefusal,
-} from '@/lib/validation/source-files.schema';
+} from '@/lib/api/endpoints/source-files';
+import { formatElapsedHours } from '@/lib/format-measurement';
+import { formatCount } from '@/lib/format-number';
+import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
+import { humanizeCode } from '@/lib/status';
 
 type Context = SourceFileRefusal['context'];
 type Fact = [string, Context[string] | undefined];

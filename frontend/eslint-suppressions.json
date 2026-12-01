@@ -104,29 +104,14 @@
       "count": 1
     }
   },
-  "src/lib/api/endpoints/data-sources.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 2
-    }
-  },
-  "src/lib/api/endpoints/ingestions.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 5
-    }
-  },
   "src/lib/api/endpoints/source-files.ts": {
     "fermplot/no-handwritten-response-schema": {
-      "count": 11
-    }
-  },
-  "src/lib/api/endpoints/source-profiles.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 4
+      "count": 1
     }
   },
   "src/lib/api/endpoints/upload.ts": {
     "fermplot/no-handwritten-response-schema": {
-      "count": 4
+      "count": 1
     }
   },
   "src/providers/auth-provider.tsx": {

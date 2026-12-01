@@ -278,6 +278,25 @@ describe('FileUpload durable ingestion progress', () => {
     expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
   });
 
+  it.each(['pending', 'completed'] as const)(
+    'keeps a %s job receipt queued when it has an extra data revision',
+    async (status) => {
+      plainUpload.mockResolvedValue({ ...accepted, status, data_revision: '4' });
+      const onUploadComplete = vi.fn();
+      await renderUpload(
+        <FileUpload scopeKey="user:workspace" onUploadComplete={onUploadComplete} />
+      );
+      selectFile();
+      await act(async () => {});
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+      });
+
+      expect(screen.getByText('Upload queued')).toBeVisible();
+      expect(onUploadComplete).not.toHaveBeenCalled();
+    }
+  );
+
   it('polls to completion and waits for the user to open the run', async () => {
     ingestionMocks.get.mockResolvedValue(job('completed'));
     await submitUpload();

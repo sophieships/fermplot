@@ -1,13 +1,16 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import type { FileUploadResponse } from '@/lib/api/endpoints/upload';
+import { plainUploadAccepted } from '../../__tests__/upload-fixtures';
 import FileUpload from '../file-upload';
 
 const getTimezone = vi.hoisted(() => vi.fn());
+const getIngestion = vi.hoisted(() => vi.fn());
 const inferFileKind = vi.hoisted(() => vi.fn());
 const plainUpload = vi.hoisted(() => vi.fn());
 
@@ -16,6 +19,13 @@ vi.mock(
   () =>
     ({ apiClient: { get: getTimezone, post: vi.fn(), upload: vi.fn() } }) satisfies ApiModuleMock<
       typeof import('@/lib/api')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({ ingestionsAPI: { get: getIngestion } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/ingestions')
     >
 );
 vi.mock(
@@ -262,8 +272,11 @@ describe('FileUpload without upload permission', () => {
 });
 
 describe('FileUpload plain upload', () => {
-  const completed = {
+  afterEach(() => vi.useRealTimers());
+
+  const completed: FileUploadResponse = {
     file_id: null,
+    job_id: null,
     data_source_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
     run_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
     data_revision: '1',
@@ -274,12 +287,16 @@ describe('FileUpload plain upload', () => {
     time_ranges: {},
     resolution_status: null,
     is_duplicate: false,
+    skipped_measurements: [],
+    source_profile: null,
+    warnings: [],
     interpretation: {
       kind: 'timeseries',
       timezone: 'UTC',
       timestamp_policy: 'strict_iso8601_v1',
       parser_version: 'fermplot_csv_v3',
       fingerprint: 'a'.repeat(64),
+      options: null,
     },
   };
 
@@ -330,6 +347,38 @@ describe('FileUpload plain upload', () => {
     );
 
     expect(screen.queryByText('Ingestion complete')).toBeNull();
+  });
+
+  it.each([
+    ['__proto__', null],
+    ['__proto__', plainUploadAccepted.job_id],
+    ['future_file_status', null],
+    ['future_file_status', plainUploadAccepted.job_id],
+    ['pending', null],
+  ] as const)('shows an unavailable status for %s with job ID %s', async (status, jobId) => {
+    vi.useFakeTimers();
+    const receipt = { ...completed, job_id: jobId };
+    Reflect.set(receipt, 'status', status);
+    plainUpload.mockResolvedValue(receipt);
+    const onUploadComplete = vi.fn();
+    const onUploadQueued = vi.fn();
+    await renderUpload(
+      <FileUpload onUploadComplete={onUploadComplete} onUploadQueued={onUploadQueued} />
+    );
+    choose('data.csv');
+    await settle();
+    const upload = screen.getByRole('button', { name: 'Upload' });
+    expect(upload).toBeEnabled();
+    await act(async () => fireEvent.click(upload));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+
+    expect(screen.getByText('Upload status unavailable')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry status' })).toBeNull();
+    expect(plainUpload).toHaveBeenCalledTimes(1);
+    expect(getIngestion).not.toHaveBeenCalled();
+    expect(onUploadComplete).not.toHaveBeenCalled();
+    expect(onUploadQueued).not.toHaveBeenCalled();
   });
 
   it('shows a failed upload as an error', async () => {

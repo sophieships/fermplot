@@ -5,10 +5,10 @@ import {
   type SplitPlace,
 } from '@/features/upload/lib/layout-split';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
 import type {
   BatchRowBody,
   SourceFileBatchBody,
-  StagedSourceFile,
 } from '@/lib/validation/source-file-batches.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 
@@ -93,29 +93,32 @@ export function holdReason(rows: readonly BatchRow[], problems: ReadonlyMap<stri
   const shared = count((_, problem) => problem === SPLIT_ROW_MESSAGES.run_name_repeated);
   if (rows.length === 0) return 'No staged file matches this revision.';
   if (rows.every((row) => row.file.duplicate !== null)) {
-    return 'Every file is already ingested or staged.';
+    return rows.every(({ file }) => file.duplicate === 'ingested' || file.duplicate === 'staged')
+      ? 'Every file is already ingested or staged.'
+      : 'No files can be ingested.';
   }
   if (open > 0) return `${open} ${open === 1 ? 'file needs' : 'files need'} a destination.`;
   if (shared > 0) return `${shared} files share a new run name.`;
   return problems.size > 0 ? 'Fix the marked rows.' : null;
 }
 
-/** The plan command's body: every file in table order, and the tag of each unit's study. */
+/** The plan command's body: files to ingest in table order, and the tag of each unit's study. */
 export function batchRequest(
   revisionId: string,
   rows: readonly BatchRow[],
   zone: string | null
 ): SourceFileBatchBody {
   const etags: Record<string, string> = {};
-  const sent = rows.map(({ file, place, zone: own }): BatchRowBody => {
-    const row = { source_file_id: file.id, timezone: zone && (own ?? zone) };
-    if (file.duplicate !== null) return { ...row, timezone: null };
-    if (place.kind === 'new') return { ...row, new_run_name: place.name.trim() };
-    if (place.kind === 'run' && place.run) return { ...row, run_id: place.run.id };
-    if (place.kind !== 'unit' || !place.unit) return row;
-    const { experimentId, unitId, etag } = place.unit;
-    etags[experimentId] = etag;
-    return { ...row, destination: { experiment_id: experimentId, unit_id: unitId } };
-  });
+  const sent = rows
+    .filter(({ file }) => file.duplicate === null)
+    .map(({ file, place, zone: own }): BatchRowBody => {
+      const row = { source_file_id: file.id, timezone: zone && (own ?? zone) };
+      if (place.kind === 'new') return { ...row, new_run_name: place.name.trim() };
+      if (place.kind === 'run' && place.run) return { ...row, run_id: place.run.id };
+      if (place.kind !== 'unit' || !place.unit) return row;
+      const { experimentId, unitId, etag } = place.unit;
+      etags[experimentId] = etag;
+      return { ...row, destination: { experiment_id: experimentId, unit_id: unitId } };
+    });
   return { source_profile_revision_id: revisionId, rows: sent, experiment_etags: etags };
 }
