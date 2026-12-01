@@ -1,16 +1,17 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
 import { useExperiment } from '@/hooks/use-experiment';
 import { countLabel } from '@/lib/count-label';
-import { Link } from '@/lib/navigation';
 
 export function ExperimentLink({ experimentId }: { experimentId: string }) {
   const { data: experiment } = useExperiment(experimentId);
   const link = (
     <Link
-      href={`/experiments/${encodeURIComponent(experimentId)}`}
+      to="/experiments/$id"
+      params={{ id: experimentId }}
       className="text-primary underline underline-offset-4 hover:text-primary/80"
       data-testid="run-detail-experiment-link"
     >

@@ -74,9 +74,6 @@ def box(tmp_path: Path) -> Path:
     (state / "builds").write_text("0\n")
     (tmp_path / "docker-config").mkdir()
     (tmp_path / "docker-config" / "config.json").write_text('{"auths": {"ghcr.io": {}}}\n')
-    (tmp_path / ".env.publish").write_text(
-        "NEXT_PUBLIC_API_URL=\nNEXT_PUBLIC_AUTH_MODE=jwt\nNEXT_PUBLIC_DOCS_URL=\n"
-    )
     return tmp_path
 
 
@@ -88,7 +85,6 @@ def _publish(box: Path, *args: str) -> subprocess.CompletedProcess[str]:
             "-C",
             str(REPO),
             "publish-images",
-            f"PUBLISH_ENV_FILE={os.path.relpath(box / '.env.publish', REPO)}",
             *args,
         ],
         env={

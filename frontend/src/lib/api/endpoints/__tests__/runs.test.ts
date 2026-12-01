@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   comparisonRequestFixture,
@@ -7,6 +8,7 @@ import {
 } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
+import { setAuthMode } from '@/lib/auth-mode';
 import {
   FIXTURE_ACQUISITION_ID,
   FIXTURE_SERIES_ID,
@@ -341,7 +343,6 @@ describe('runsAPI.update', () => {
   });
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     apiClient.setActiveWorkspace(null);
   });
 
@@ -366,7 +367,7 @@ describe('runsAPI.update', () => {
   });
 
   it('replays a PATCH with the same body, workspace, and receipt key after refresh', async () => {
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+    setAuthMode('jwt');
     apiClient.setActiveWorkspace('workspace-a');
     mockFetch
       .mockResolvedValueOnce(jsonResponse({ detail: 'Session expired' }, { status: 401 }))

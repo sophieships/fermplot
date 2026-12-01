@@ -3,10 +3,10 @@ import { devPersonaKeyForPrincipal, isDevPersonaSelectionEnabled } from '@/lib/d
 
 describe('development persona selection', () => {
   it('requires both development gates', () => {
-    const enabled = { nodeEnv: 'development', authMode: 'disabled' };
+    const enabled = { buildMode: 'development', authMode: 'disabled' } as const;
 
     expect(isDevPersonaSelectionEnabled(enabled)).toBe(true);
-    expect(isDevPersonaSelectionEnabled({ ...enabled, nodeEnv: 'production' })).toBe(false);
+    expect(isDevPersonaSelectionEnabled({ ...enabled, buildMode: 'production' })).toBe(false);
     expect(isDevPersonaSelectionEnabled({ ...enabled, authMode: 'api_key' })).toBe(false);
   });
 

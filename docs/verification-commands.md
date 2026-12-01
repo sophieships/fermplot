@@ -34,9 +34,9 @@ root prints the same target list with one-line descriptions.
 | Test-suite audit | `backend`, `frontend` | [test-suite audit](test-audit.md) | Per-test coverage, functions no test runs, pseudo-tested functions and Stryker on chosen frontend files; produces leads, never deletions |
 | Security | root | `make ci-security` | `pip-audit` on backend dependencies (needs the network) |
 | Frontend | root | `make ci-frontend` | Static lane, Vitest, production build |
-| Frontend static | root | `make ci-frontend-static` | Build-arg guard, ESLint, `tsc --noEmit` (the build lane skips Next's repeat of it) |
+| Frontend static | root | `make ci-frontend-static` | ESLint, `tsc --noEmit` |
 | Frontend tests | `frontend` | `bun run test:run` | Vitest once |
-| Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | The production build as CI and the image build run it |
+| Frontend build | `frontend` | `bun run build` | The production build into `frontend/dist/`, as CI and the image build run it |
 | Browser journey | root | `make ci-browser-journey` | Headless Chromium against the JWT production build, live API and checkout-owned disposable Compose database. Playwright starts and stops both servers. Failed CI retries retain traces |
 | Biome | `frontend` | `bun run check` | Formatting and import order; `make format-frontend` fixes both. Biome's linter is off; ESLint lints |
 | Docs | root | `make ci-docs` | ER diagram and Sphinx HTML; part of `make ci`, never of `make ci-changed` or `make ci-pr`; hosted CI builds it on main only |
@@ -85,7 +85,11 @@ PostgreSQL 16 adds a random `\restrict` token to plain schema dumps; strip the `
 and `\unrestrict` lines before comparing schema fingerprints.
 
 `DEV_DATA_PROFILE=none|minimal|demo|scale` selects the Docker development corpus;
-`minimal` is the default and `scale` is never part of CI.
+`demo` is the default, also when the variable is empty, and `scale` is never part of CI.
+`.github/workflows/clean-clone.yml` starts the development stack from the tracked files
+alone, with no `.env`, and checks in Chromium that a demo run's page draws. It runs on
+pull requests that change the README, the compose files, `.env.example`, the Dockerfiles
+or the demo data loader, and by hand.
 
 ## Hosted CI
 
@@ -169,19 +173,20 @@ input until the train's `targeted-input` setting names it.
 
 ### CI runner selection
 
-All `pull_request` jobs for Dependabot and fork PRs run on GitHub's `ubuntu-24.04`
-runners, the Ubuntu release of the self-hosted runners (`ubuntu-latest` is 26.04, where
-`pygraphviz` 1.14 does not build). Maintainer approval still applies to a new contributor's first workflow run.
-Same-repository agent PRs, pushes, merge-train batches of agent changes, and scheduled
-jobs default to the self-hosted runners on the runner host. Only Sophie sets or deletes
+All `pull_request` jobs for fork PRs run on GitHub's `ubuntu-24.04` runners, the
+Ubuntu release of the self-hosted runners (`ubuntu-latest` is 26.04, where `pygraphviz`
+1.14 does not build). Maintainer approval still applies to a new contributor's first workflow run.
+Same-repository PRs, Dependabot's included, pushes, merge-train batches and scheduled
+jobs default to the self-hosted runners on the runner host. Those runners run as a user with
+no sudo, no `docker` group and no credentials; jobs use that user's rootless Docker.
+Dependabot's 7-day cooldown in `.github/dependabot.yml` holds each version update until
+the release is a week old. Only Sophie sets or deletes
 `CI_HOSTED`, which selects GitHub-hosted runners for all jobs when set to `true`
 (`ubuntu-24.04` in `ci.yml`, `ubuntu-latest` elsewhere).
 
-The merge train accepts only branches in this repository. Its `repo-gates` action
-sets CI's `use_hosted` input for batches that include a Dependabot PR, including
-redispatches of the same batch. If the train dispatches recovery CI on the default
-branch after a partial landing, it uses the authors of the members that landed.
-Every CI job uses `ubuntu-24.04` when the input is true.
+The merge train accepts only branches in this repository and runs every batch on the
+self-hosted runners. A manual `workflow_dispatch` of CI with `use_hosted` set runs every
+job on `ubuntu-24.04`.
 
 On self-hosted runners, the Backend and Browser journey lanes use `fermplot-full`.
 They wait for one of the host's two heavy-command slots (`ci-slot`) before backend

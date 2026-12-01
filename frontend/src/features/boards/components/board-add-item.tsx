@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
@@ -23,7 +24,6 @@ import {
 } from '@/features/artifacts/lib/artifact-display';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { formatDate } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { ArtifactPayloadSchema, type ArtifactRead } from '@/lib/validation/artifacts.schema';
 import type { BoardCitationWrite } from '@/lib/validation/boards.schema';
 import { refusalMessage } from '../lib/board-display';
@@ -170,7 +170,8 @@ export function BoardAddItem({
             return (
               <li key={artifact.id} className="rounded-md border p-3">
                 <Link
-                  href={`/artifacts/${artifact.id}`}
+                  to="/artifacts/$id"
+                  params={{ id: artifact.id }}
                   target="_blank"
                   rel="noreferrer"
                   title={artifact.title}

@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
 import { plainUploadAccepted } from '../../__tests__/upload-fixtures';
@@ -57,7 +58,7 @@ vi.mock('@/providers/auth-provider', () => ({
 
 function renderUpload(ui: ReactElement) {
   const client = createTestQueryClient();
-  return render(ui, {
+  return renderAt('/', ui, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
@@ -121,7 +122,7 @@ function selectFile(name = 'data.csv'): void {
 }
 
 async function submitUpload(scopeKey = 'user:workspace') {
-  const view = renderUpload(<FileUpload scopeKey={scopeKey} />);
+  const view = await renderUpload(<FileUpload scopeKey={scopeKey} />);
   selectFile();
   await act(async () => {});
   await act(async () => {
@@ -160,7 +161,7 @@ describe('FileUpload durable ingestion progress', () => {
         detail: { code: 'retained_capacity_exhausted' },
       })
     );
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile();
     await act(async () => {});
     await act(async () => {
@@ -183,7 +184,7 @@ describe('FileUpload durable ingestion progress', () => {
 
   it('preselects the kind the header identifies and uploads with it', async () => {
     inferFileKind.mockResolvedValue({ file_kind: 'assay' });
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile();
     await act(async () => {});
 
@@ -199,7 +200,7 @@ describe('FileUpload durable ingestion progress', () => {
 
   it('routes a header neither parser identifies to the layout review', async () => {
     inferFileKind.mockResolvedValue({ file_kind: null });
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile();
     await act(async () => {});
 
@@ -217,7 +218,7 @@ describe('FileUpload durable ingestion progress', () => {
   });
 
   it('reads a workbook only under a reviewed layout', async () => {
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile('export.xlsx');
     await act(async () => {});
 
@@ -235,7 +236,7 @@ describe('FileUpload durable ingestion progress', () => {
         detail: { extension, code: 'layout_workbook_format_unsupported', message },
       })
     );
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile(`export${extension}`);
     await act(async () => {});
     await act(async () => {
@@ -253,7 +254,7 @@ describe('FileUpload durable ingestion progress', () => {
         answer = resolve;
       })
     );
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile();
     await act(async () => {});
 
@@ -267,7 +268,7 @@ describe('FileUpload durable ingestion progress', () => {
 
   it('leaves the kind unchosen when the header cannot be checked', async () => {
     inferFileKind.mockRejectedValue(new APIError(500, 'Internal Server Error', {}));
-    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile();
     await act(async () => {});
 

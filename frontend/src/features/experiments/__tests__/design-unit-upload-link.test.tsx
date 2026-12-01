@@ -5,7 +5,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import { DesignUnitsPanel } from '../components/design-units-panel';
-import { uploadDestinationHref } from '../lib/experiment-utils';
+import { uploadDestinationLink } from '../lib/experiment-utils';
 
 vi.mock(
   '@/lib/api/endpoints/experiment-design',
@@ -55,12 +55,12 @@ beforeEach(() => {
 });
 
 it('offers an upload entry only for an empty active unit when the caller permits it', async () => {
-  renderWithProviders(
+  await renderWithProviders(
     <DesignUnitsPanel
       experimentId={experimentId}
       active
       readOnlyReason="Only workspace scientists and administrators can edit the experiment design."
-      uploadHref={(row) => uploadDestinationHref(experimentId, row.id)}
+      uploadLink={(row) => uploadDestinationLink(experimentId, row.id)}
     />
   );
 
@@ -71,7 +71,7 @@ it('offers an upload entry only for an empty active unit when the caller permits
 });
 
 it('shows no upload entry when the caller withholds it', async () => {
-  renderWithProviders(
+  await renderWithProviders(
     <DesignUnitsPanel experimentId={experimentId} active readOnlyReason={null} />
   );
 
@@ -89,7 +89,7 @@ it('offers a page edit only while the page has an active unit', async () => {
     },
     etag: `"experiment:${experimentId}:1"`,
   });
-  renderWithProviders(
+  await renderWithProviders(
     <DesignUnitsPanel experimentId={experimentId} active readOnlyReason={null} />
   );
 

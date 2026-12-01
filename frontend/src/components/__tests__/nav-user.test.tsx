@@ -1,11 +1,13 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { principalFixture } from '@/__tests__/fixtures/principal';
+import { renderAt } from '@/__tests__/memory-router';
 import { toast } from '@/__tests__/toast-mock';
 import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import type { Principal } from '@/lib/api/endpoints/auth';
+import { setAuthMode } from '@/lib/auth-mode';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -69,8 +71,9 @@ function currentUser(overrides: Partial<ReturnType<typeof useCurrentUser>> = {})
   } satisfies ReturnType<typeof useCurrentUser>;
 }
 
-function renderNav(): void {
-  render(
+async function renderNav(): Promise<void> {
+  await renderAt(
+    '/',
     <SidebarProvider>
       <NavUser />
     </SidebarProvider>
@@ -79,18 +82,17 @@ function renderNav(): void {
 
 describe('NavUser', () => {
   beforeEach(() => {
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+    setAuthMode('jwt');
   });
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     cleanup();
   });
 
   it('renders the server principal and removes unsupported account actions', async () => {
     vi.mocked(useCurrentUser).mockReturnValue(currentUser());
     const user = userEvent.setup();
-    renderNav();
+    await renderNav();
 
     expect(screen.getByText('Developer')).toBeInTheDocument();
     expect(screen.getByText('developer@fermplot.local')).toBeInTheDocument();
@@ -107,9 +109,9 @@ describe('NavUser', () => {
     expect(screen.queryByText('Log out')).not.toBeInTheDocument();
   });
 
-  it('omits the email row when the principal has no email', () => {
+  it('omits the email row when the principal has no email', async () => {
     vi.mocked(useCurrentUser).mockReturnValue(currentUser({ principal: principal(null) }));
-    renderNav();
+    await renderNav();
 
     expect(screen.getByText('Developer')).toBeInTheDocument();
     expect(screen.queryByText('developer@fermplot.local')).not.toBeInTheDocument();
@@ -128,7 +130,7 @@ describe('NavUser', () => {
       })
     );
     const user = userEvent.setup();
-    renderNav();
+    await renderNav();
 
     await user.click(screen.getByRole('button', { name: 'Retry identity' }));
     expect(retry).toHaveBeenCalledOnce();
@@ -143,7 +145,7 @@ describe('NavUser', () => {
       })
     );
     const user = userEvent.setup();
-    renderNav();
+    await renderNav();
 
     await user.click(
       screen.getByRole('button', {
@@ -168,7 +170,7 @@ describe('NavUser', () => {
       })
     );
     const user = userEvent.setup();
-    renderNav();
+    await renderNav();
 
     await user.click(
       screen.getByRole('button', {
@@ -193,7 +195,7 @@ describe('NavUser', () => {
       })
     );
     const user = userEvent.setup();
-    renderNav();
+    await renderNav();
     const profileButton = screen.getByRole('button', {
       name: 'WA Workspace Administrator workspace-administrator@fermplot.local Development Sandbox',
     });
@@ -216,7 +218,7 @@ describe('NavUser', () => {
       })
     );
     const user = userEvent.setup();
-    renderNav();
+    await renderNav();
 
     await user.click(
       screen.getByRole('button', {
@@ -232,7 +234,7 @@ describe('NavUser', () => {
     const signOut = vi.fn().mockResolvedValue(undefined);
     vi.mocked(useCurrentUser).mockReturnValue(currentUser({ signOut }));
     const user = userEvent.setup();
-    renderNav();
+    await renderNav();
 
     await user.click(
       screen.getByRole('button', {
@@ -247,12 +249,12 @@ describe('NavUser', () => {
   });
 
   it('hides Sign out and keeps the persona group intact in disabled mode', async () => {
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+    setAuthMode('disabled');
     vi.mocked(useCurrentUser).mockReturnValue(
       currentUser({ activeDevPersona: 'developer', devPersonaSelectionEnabled: true })
     );
     const user = userEvent.setup();
-    renderNav();
+    await renderNav();
 
     await user.click(
       screen.getByRole('button', {
@@ -264,16 +266,16 @@ describe('NavUser', () => {
     expect(screen.queryByRole('menuitem', { name: 'Sign out' })).not.toBeInTheDocument();
   });
 
-  it('links the signed-out row to /login under jwt mode, and stays inert otherwise', () => {
+  it('links the signed-out row to /login under jwt mode, and stays inert otherwise', async () => {
     vi.mocked(useCurrentUser).mockReturnValue(
       currentUser({ principal: null, isAuthenticated: false, isWorkspaceReady: false })
     );
-    renderNav();
+    await renderNav();
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     cleanup();
 
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
-    renderNav();
+    setAuthMode('disabled');
+    await renderNav();
     expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Not signed in' })).toBeDisabled();
   });

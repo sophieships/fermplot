@@ -29,7 +29,7 @@ describe('Selection Functionality', () => {
 
     it('preserves an off-page selection through component callbacks', async () => {
       const user = userEvent.setup();
-      const { rerender } = renderWithProviders(
+      const { rerender } = await renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 2)}
           selectedRunIds={new Set(['hidden-run'])}
@@ -55,8 +55,8 @@ describe('Selection Functionality', () => {
       expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['hidden-run']));
     });
 
-    it('gives every run row a checkbox labelled with the run name', () => {
-      renderWithProviders(
+    it('gives every run row a checkbox labelled with the run name', async () => {
+      await renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 5)}
           onSelectionChange={mockOnSelectionChange}
@@ -70,8 +70,8 @@ describe('Selection Functionality', () => {
       }
     });
 
-    it('links each name to the run, without prefetching it', () => {
-      renderWithProviders(
+    it('links each name to the run', async () => {
+      await renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 3)}
           onSelectionChange={mockOnSelectionChange}
@@ -81,7 +81,6 @@ describe('Selection Functionality', () => {
 
       const link = screen.getByRole('link', { name: 'BPR-2024-002' });
       expect(link).toHaveAttribute('href', '/runs/test-run-2');
-      expect(link).not.toHaveAttribute('data-prefetch');
       expect(link.closest('button')).toBeNull();
       expect(
         within(link.closest('tr')!)
@@ -90,8 +89,8 @@ describe('Selection Functionality', () => {
       ).toEqual(['Compare']);
     });
 
-    it('is a data table, not a grid', () => {
-      renderWithProviders(
+    it('is a data table, not a grid', async () => {
+      await renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 3)}
           onSelectionChange={mockOnSelectionChange}
@@ -111,8 +110,8 @@ describe('Selection Functionality', () => {
   });
 
   describe('Select All Functionality', () => {
-    it('offers a header checkbox that reports the page as partly selected', () => {
-      renderWithProviders(
+    it('offers a header checkbox that reports the page as partly selected', async () => {
+      await renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 3)}
           selectedRunIds={new Set(['test-run-1'])}
@@ -125,8 +124,8 @@ describe('Selection Functionality', () => {
       expect(header).toHaveAttribute('aria-checked', 'mixed');
     });
 
-    it('reads as checked once every row on the page is selected', () => {
-      renderWithProviders(
+    it('reads as checked once every row on the page is selected', async () => {
+      await renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 3)}
           selectedRunIds={new Set(['test-run-1', 'test-run-2', 'test-run-3'])}
@@ -143,7 +142,7 @@ describe('Selection Functionality', () => {
     it('selects nothing but the page it can see', async () => {
       const user = userEvent.setup();
 
-      renderWithProviders(
+      await renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 2)}
           selectedRunIds={new Set(['off-page-run'])}
@@ -164,7 +163,7 @@ describe('Selection Functionality', () => {
     it('reaches every checkbox with Tab and toggles it with Space', async () => {
       const user = userEvent.setup();
 
-      renderWithProviders(
+      await renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 2)}
           onSelectionChange={mockOnSelectionChange}
@@ -193,7 +192,7 @@ describe('Selection Functionality', () => {
     it('puts every sortable header on the tab ring', async () => {
       const user = userEvent.setup();
 
-      renderWithProviders(
+      await renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 1)}
           onSelectionChange={mockOnSelectionChange}
@@ -226,17 +225,20 @@ describe('Selection Functionality', () => {
       );
     }
 
-    it.each([1, 3, 4])('says how much of the compare cohort %i selected runs spend', (count) => {
-      renderToolbar({ selectedCount: count });
+    it.each([1, 3, 4])(
+      'says how much of the compare cohort %i selected runs spend',
+      async (count) => {
+        await renderToolbar({ selectedCount: count });
 
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent(
-        `${count} of 12 selected`
-      );
-      expect(screen.getByTitle('Compare takes at most 12 runs.')).toBeInTheDocument();
-    });
+        expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent(
+          `${count} of 12 selected`
+        );
+        expect(screen.getByTitle('Compare takes at most 12 runs.')).toBeInTheDocument();
+      }
+    );
 
-    it('should not render when no items are selected', () => {
-      renderToolbar({ selectedCount: 0 });
+    it('should not render when no items are selected', async () => {
+      await renderToolbar({ selectedCount: 0 });
 
       expect(screen.queryByTestId('runs-selection-toolbar')).not.toBeInTheDocument();
     });
@@ -245,38 +247,38 @@ describe('Selection Functionality', () => {
       const user = userEvent.setup();
       const mockOnClearSelection = vi.fn();
 
-      renderToolbar({ onClearSelection: mockOnClearSelection });
+      await renderToolbar({ onClearSelection: mockOnClearSelection });
 
       await user.click(screen.getByRole('button', { name: 'Clear' }));
 
       expect(mockOnClearSelection).toHaveBeenCalledOnce();
     });
 
-    it('names the one run in the singular, and more in the plural', () => {
-      const { unmount } = renderToolbar({ selectedCount: 1 });
+    it('names the one run in the singular, and more in the plural', async () => {
+      const { unmount } = await renderToolbar({ selectedCount: 1 });
       expect(screen.getByTestId('compare-runs-button')).toHaveAccessibleName('Compare 1 run');
       unmount();
 
-      renderToolbar({ selectedCount: 3 });
+      await renderToolbar({ selectedCount: 3 });
       expect(screen.getByTestId('compare-runs-button')).toHaveAccessibleName('Compare 3 runs');
     });
 
-    it('floats over the content unless docked under it', () => {
-      const { unmount } = renderToolbar();
+    it('floats over the content unless docked under it', async () => {
+      const { unmount } = await renderToolbar();
       const floating = screen.getByTestId('runs-selection-toolbar');
       expect(floating).toHaveAttribute('data-placement', 'floating');
       expect(floating).toHaveClass('absolute');
       unmount();
 
-      renderToolbar({ docked: true });
+      await renderToolbar({ docked: true });
       const docked = screen.getByTestId('runs-selection-toolbar');
       expect(docked).toHaveAttribute('data-placement', 'docked');
       expect(docked).toHaveClass('relative');
       expect(docked).not.toHaveClass('absolute');
     });
 
-    it('disables Compare past the cohort cap and says by how much', () => {
-      renderToolbar({ selectedCount: 13 });
+    it('disables Compare past the cohort cap and says by how much', async () => {
+      await renderToolbar({ selectedCount: 13 });
 
       const compare = screen.getByTestId('compare-runs-button');
       expect(compare).toBeDisabled();
@@ -285,8 +287,8 @@ describe('Selection Functionality', () => {
       ).toBeInTheDocument();
     });
 
-    it('offers no archive control at all without a handler', () => {
-      renderToolbar();
+    it('offers no archive control at all without a handler', async () => {
+      await renderToolbar();
 
       expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
     });
@@ -294,7 +296,7 @@ describe('Selection Functionality', () => {
     it('calls the archive handler', async () => {
       const user = userEvent.setup();
       const onArchive = vi.fn();
-      renderToolbar({ selectedCount: 2, onArchive });
+      await renderToolbar({ selectedCount: 2, onArchive });
 
       await user.click(screen.getByRole('button', { name: 'Archive' }));
       expect(onArchive).toHaveBeenCalledOnce();
@@ -304,7 +306,7 @@ describe('Selection Functionality', () => {
       const user = userEvent.setup();
       const mockOnExport = vi.fn();
 
-      renderToolbar({ selectedCount: 2, onExport: mockOnExport });
+      await renderToolbar({ selectedCount: 2, onExport: mockOnExport });
 
       await user.click(screen.getByRole('button', { name: 'Export CSV' }));
       expect(mockOnExport).toHaveBeenCalledOnce();

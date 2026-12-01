@@ -281,7 +281,7 @@ function Harness({
 
 async function openWithRun(drafts = [draft('one', 'Peak titer')], units = [unit]) {
   const user = userEvent.setup();
-  renderWithProviders(<Harness drafts={drafts} units={units} />);
+  await renderWithProviders(<Harness drafts={drafts} units={units} />);
   const select = await screen.findByLabelText('Run');
   await waitFor(() =>
     expect(screen.getAllByRole('option', { name: /Fermenter A/ })).toHaveLength(drafts.length)
@@ -371,7 +371,7 @@ describe('Response preview in flight', () => {
           );
         })
     );
-    renderWithProviders(
+    await renderWithProviders(
       <Harness drafts={[draft('one', 'Peak titer'), draft('two', 'Final pH')]} />
     );
     await waitFor(() =>

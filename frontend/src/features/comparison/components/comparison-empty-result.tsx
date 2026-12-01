@@ -1,8 +1,8 @@
 'use client';
 
 import { IconChartLine, IconDatabaseOff, IconFilterOff } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
-import { Link } from '@/lib/navigation';
 import type { ComparisonEmptyState } from '../lib/comparison-empty-state';
 
 const ICONS = {
@@ -50,10 +50,10 @@ export function ComparisonEmptyResult({ state }: { state: ComparisonEmptyState }
       {state.kind === 'no-data' && (
         <div className="flex flex-wrap items-center justify-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link href="/data-library">Open data library</Link>
+            <Link to="/data-library">Open data library</Link>
           </Button>
           <Button asChild variant="outline" size="sm">
-            <Link href="/upload">Upload data</Link>
+            <Link to="/upload">Upload data</Link>
           </Button>
         </div>
       )}
