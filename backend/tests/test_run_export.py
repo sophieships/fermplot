@@ -32,14 +32,16 @@ from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
     BUNDLE_COMPONENTS,
     CHUNK_SIZE,
-    MISSING_SOURCE_FILE,
-    NO_DURABLE_UPLOAD,
-    NO_SOURCE_PATH,
     NOT_REQUESTED,
-    UNSAFE_SOURCE_PATH,
     bundle_filename,
     iter_run_bundle,
     parse_bundle_components,
+)
+from app.services.run_export_sources import (
+    MISSING_SOURCE_FILE,
+    NO_DURABLE_UPLOAD,
+    NO_SOURCE_PATH,
+    UNSAFE_SOURCE_PATH,
 )
 from tests.run_export_fixtures import FakeExportDB, _channel, use_channel_doubles
 from tests.scientific_query_fixtures import _seed_runs
@@ -546,7 +548,13 @@ def test_timeseries_neutralises_formula_cells_without_touching_numbers(principal
 
 
 def _data_source(source_type="csv_upload"):
-    return SimpleNamespace(id=uuid4(), source_type=source_type, created_at=NOW, checksum=None)
+    return SimpleNamespace(
+        id=uuid4(),
+        source_type=source_type,
+        created_at=NOW,
+        checksum=None,
+        source_profile_revision_id=None,
+    )
 
 
 def _upload(filename, file_path):
@@ -582,6 +590,8 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_fact
                 "member": "sources/run.csv",
                 "filename": "run.csv",
                 "data_source_id": str(data_source.id),
+                "sheet": None,
+                "source_profile": None,
                 "checksum_sha256": None,
                 "integrity": "unverified_source",
             }
@@ -612,6 +622,8 @@ def test_sources_report_each_reason_a_file_cannot_travel(upload, reason, princip
         {
             "filename": upload.filename if upload is not None else "",
             "data_source_id": str(data_source.id),
+            "sheet": None,
+            "source_profile": None,
             "source_type": "csv_upload",
             "reason": reason,
         }

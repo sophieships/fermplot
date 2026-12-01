@@ -622,6 +622,8 @@ only its owner can read.
   does not prove the content.
 - Each source file in the manifest names its `data_source_id`. The `observation_origin`
   of a `timeseries.csv` row names the same ID.
+- Each source in the manifest names the source profile revision that read it and the
+  `sheet` it read. Both are `null` when no profile read the source.
 
 ## Marker groups and series colors
 

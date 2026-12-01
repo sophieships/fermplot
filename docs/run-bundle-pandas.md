@@ -86,6 +86,13 @@ A source with `"integrity": "unverified_source"` has no recorded digest. Nothing
 its content. The manifest lists each source that the bundle cannot carry under
 `omitted`, with the reason.
 
+## Find the sheet and source profile
+
+A source that a source profile read has a `source_profile`: the profile's `id` and
+`name`, and the `revision` that read the source. The `revision` has an `id` and a
+`revision_number`. The source's `sheet` is the worksheet that revision read, `null` for
+a delimited file. A source read any other way has `null` for both.
+
 ## Build one frame for each channel
 
 A channel is one column of one source file. The `observation_origin` of each row names
@@ -109,6 +116,8 @@ for (source_id, column), channel in points.groupby(
         "unit": channel["unit"].iloc[0],
         "source_file": source.get("filename"),
         "source_sha256": source.get("checksum_sha256"),
+        "source_sheet": source.get("sheet"),
+        "source_profile": source.get("source_profile"),
         "data_revision": manifest["data_revision"],
     }
     frames[(source.get("member"), column)] = frame
@@ -116,8 +125,8 @@ for (source_id, column), channel in points.groupby(
 
 The key of `frames` is the source file's member in the bundle and the column header, for
 example `("sources/bioreactor.csv", "Glucose (g/L)")`. Two uploads with the same file name
-get different members (`bioreactor.csv`, `bioreactor-2.csv`). `frame.attrs` keeps the unit
-and the source digest. Some pandas operations drop `attrs`, so copy them to each frame you derive.
+get different members (`bioreactor.csv`, `bioreactor-2.csv`). `frame.attrs` keeps the unit,
+the source digest, the sheet and the source profile. Some pandas operations drop `attrs`, so copy them to each frame you derive.
 
 `data_revision` changes each time the run data changes. Compare it with a later bundle
 to see whether the run changed.

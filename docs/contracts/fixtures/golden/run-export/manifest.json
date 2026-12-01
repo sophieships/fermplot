@@ -79,6 +79,8 @@
           "member": "sources/timestamped.csv",
           "filename": "timestamped.csv",
           "data_source_id": "00000000-0000-4000-8000-000000000002",
+          "sheet": null,
+          "source_profile": null,
           "checksum_sha256": "3e66826ffe764dd32eb8cf52eadbce771e59890c5fbbafab7e28739f0944d4ac",
           "integrity": "verified_sha256"
         }
