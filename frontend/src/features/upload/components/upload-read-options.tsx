@@ -1,17 +1,21 @@
 'use client';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import type { AssayReaderName } from '@/lib/api/endpoints/source-files';
 import type { UploadFileKind } from '@/lib/api/endpoints/upload';
 
 /** `layout`: staged and reviewed under a layout profile instead of the plain parser. */
-export type ReadAs = UploadFileKind | 'layout';
+export type ReadAs = UploadFileKind | AssayReaderName | 'layout';
 export type TimezoneStatus = 'loading' | 'ready' | 'error';
 
-const READ_AS: { value: ReadAs; label: string }[] = [
-  { value: 'timeseries', label: 'Time-series measurements' },
-  { value: 'assay', label: 'Sample and assay results' },
+const READ_AS: { value: ReadAs; label: string; always?: true }[] = [
+  { value: 'timeseries', label: 'Time-series measurements', always: true },
+  { value: 'assay', label: 'Sample and assay results', always: true },
   { value: 'ambr250_station', label: 'ambr 250 station' },
-  { value: 'layout', label: 'Another layout, reviewed' },
+  { value: 'cedex_bio_ht', label: 'Cedex Bio HT export' },
+  { value: 'vi_cell_xr', label: 'Vi-CELL XR report' },
+  { value: 'nucleoview', label: 'NucleoView NC-200 report' },
+  { value: 'layout', label: 'Another layout, reviewed', always: true },
 ];
 
 export const COMMON_TIMEZONES = [
@@ -72,9 +76,7 @@ export function UploadReadOptions({
               {inferring ? 'Reading the header…' : 'Choose how to read this file'}
             </option>
           )}
-          {READ_AS.filter(
-            (kind) => kind.value !== 'ambr250_station' || choices.includes(kind.value)
-          ).map((kind) => (
+          {READ_AS.filter((kind) => kind.always || choices.includes(kind.value)).map((kind) => (
             <option key={kind.value} value={kind.value} disabled={!choices.includes(kind.value)}>
               {kind.label}
             </option>

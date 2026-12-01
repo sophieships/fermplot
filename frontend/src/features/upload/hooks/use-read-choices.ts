@@ -1,30 +1,90 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { AssayReaderName } from '@/lib/api/endpoints/source-files';
 import { type UploadLimits, uploadAPI } from '@/lib/api/endpoints/upload';
+import { logError } from '@/lib/error-utils';
 import type { ReadAs } from '../components/upload-read-options';
 
+type ReadLimits = Pick<
+  UploadLimits,
+  'accepted_extensions' | 'station_extensions' | 'assay_readers'
+>;
+
 // Until the limits are read, only the plain parsers' own extension skips layout review.
-const UNREAD_LIMITS: Pick<UploadLimits, 'accepted_extensions' | 'station_extensions'> = {
+const UNREAD_LIMITS: ReadLimits = {
   accepted_extensions: ['.csv'],
   station_extensions: [],
+  assay_readers: [],
 };
 
-function readChoices(file: File, limits: typeof UNREAD_LIMITS): ReadAs[] {
+const ASSAY_READERS: readonly string[] = [
+  'cedex_bio_ht',
+  'vi_cell_xr',
+  'nucleoview',
+] satisfies AssayReaderName[];
+
+/** Whether this choice reads the file with an analyser reader. */
+export function isAssayReader(value: string | null): value is AssayReaderName {
+  return value !== null && ASSAY_READERS.includes(value);
+}
+
+function readChoices(file: File, limits: ReadLimits): ReadAs[] {
   const dot = file.name.lastIndexOf('.');
   const extension = dot < 0 ? '' : file.name.slice(dot).toLowerCase();
   if (limits.station_extensions.includes(extension)) return ['ambr250_station'];
-  if (limits.accepted_extensions.includes(extension)) return ['timeseries', 'assay', 'layout'];
-  return ['layout'];
+  const readers = limits.assay_readers
+    .filter((format) => format.extensions.includes(extension))
+    .map((format) => format.reader)
+    .filter(isAssayReader);
+  if (limits.accepted_extensions.includes(extension)) {
+    return ['timeseries', 'assay', ...readers, 'layout'];
+  }
+  return [...readers, 'layout'];
 }
 
-/** The ways the upload route can read this file, by its extension. */
-export function useReadChoices(file: File | null): ReadAs[] {
+/** The ways the upload route can read this file, by its extension, and the way chosen. */
+export function useReadChoices(file: File | null) {
   const { data } = useQuery({
     queryKey: ['upload', 'limits'],
     queryFn: ({ signal }) => uploadAPI.limits({ signal }),
     staleTime: Number.POSITIVE_INFINITY,
   });
-  return useMemo(() => (file ? readChoices(file, data ?? UNREAD_LIMITS) : []), [file, data]);
+  const choices = useMemo(
+    () => (file ? readChoices(file, data ?? UNREAD_LIMITS) : []),
+    [file, data]
+  );
+  const [picked, setPicked] = useState<{ file: File; readAs: ReadAs } | null>(null);
+  const [inferred, setInferred] = useState<{ file: File; readAs: ReadAs | null } | null>(null);
+  const infers = choices.includes('timeseries');
+
+  useEffect(() => {
+    if (!file || !infers) return;
+    const controller = new AbortController();
+    uploadAPI
+      .inferFileKind(file, { signal: controller.signal })
+      .then((inference) => setInferred({ file, readAs: inference.file_kind ?? 'layout' }))
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        logError(error, { operation: 'inferFileKind' });
+        setInferred({ file, readAs: null });
+      });
+    return () => controller.abort();
+  }, [file, infers]);
+
+  const setReadAs = useCallback(
+    (readAs: ReadAs) => {
+      if (file) setPicked({ file, readAs });
+    },
+    [file]
+  );
+  const only = choices.length === 1 ? choices[0] : null;
+  const readAs =
+    (picked?.file === file ? picked.readAs : null) ??
+    only ??
+    (inferred?.file === file ? inferred.readAs : null);
+  const inferring = file !== null && infers && inferred?.file !== file;
+
+  return { choices, readAs, setReadAs, inferring };
 }
