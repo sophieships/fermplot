@@ -1,5 +1,6 @@
 'use client';
 
+import { Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,7 +15,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { Principal } from '@/lib/api/endpoints/auth';
 import { isAPIError } from '@/lib/api/errors';
-import { Link, useRouter, useSearchParams } from '@/lib/navigation';
 import { MIN_PASSWORD_LENGTH } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -35,6 +35,7 @@ export interface SetPasswordCopy {
 }
 
 export interface SetPasswordFormProps {
+  token: string;
   preview: (token: string) => Promise<TokenPreview>;
   submit: (input: { token: string; password: string }) => Promise<Principal>;
   copy: SetPasswordCopy;
@@ -61,16 +62,15 @@ function policyMessage(error: unknown): string | null {
  * A 400 from either call means the link is dead; a 422 carries the server's policy message.
  */
 export function SetPasswordForm({
+  token,
   preview,
   submit,
   copy,
   invalidActions,
   idPrefix,
 }: SetPasswordFormProps): React.ReactElement {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
   const { signIn } = useCurrentUser();
-  const token = searchParams.get('token') ?? '';
 
   const [state, setState] = useState<TokenState>({ kind: 'checking' });
   const [attempt, setAttempt] = useState(0);
@@ -118,7 +118,7 @@ export function SetPasswordForm({
     (async () => {
       const principal = await submit({ token, password });
       signIn(principal);
-      router.replace('/runs');
+      void navigate({ to: '/runs', replace: true });
     })().catch((submitError: unknown) => {
       if (isAPIError(submitError) && submitError.status === 400) {
         setState({ kind: 'invalid' });
@@ -161,7 +161,7 @@ export function SetPasswordForm({
                 Try again
               </Button>
               <Button asChild variant="outline" className="w-full">
-                <Link href="/login">Back to sign in</Link>
+                <Link to="/login">Back to sign in</Link>
               </Button>
             </>
           )}

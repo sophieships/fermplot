@@ -79,13 +79,13 @@ beforeEach(() => {
   });
   vi.mocked(reportsAPI.publish).mockResolvedValue(publishReceipt());
 });
-function renderDialog() {
-  renderWithProviders(
+async function renderDialog() {
+  await renderWithProviders(
     <PublicationDialog boardId={boardIds.board} title="Strain review" disabled={false} />
   );
 }
 async function openReview() {
-  renderDialog();
+  await renderDialog();
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Publish' }));
   await screen.findByRole('listitem', { name: 'Synthetic titer' });
@@ -203,7 +203,7 @@ describe('publication dialog', () => {
       items: [versionRead()],
       next_cursor: null,
     });
-    renderDialog();
+    await renderDialog();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The reviewed narrative version is unavailable.'
@@ -217,7 +217,7 @@ describe('publication dialog', () => {
       if (id === boardIds.chart) throw new APIError(404, 'Not Found');
       return narrativeMaterialization();
     });
-    renderDialog();
+    await renderDialog();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The saved evidence of Synthetic titer is unavailable.'
@@ -227,7 +227,7 @@ describe('publication dialog', () => {
 
   it('says the board could not be loaded when the board request fails', async () => {
     vi.mocked(boardsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable'));
-    renderDialog();
+    await renderDialog();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The board could not be loaded.');
     expect(publishButton()).toBeDisabled();
@@ -467,7 +467,7 @@ describe('publication dialog', () => {
   });
 
   it('opens from the keyboard, reaches the confirmation and restores focus on Escape', async () => {
-    renderDialog();
+    await renderDialog();
     const user = userEvent.setup();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Publish' })).toHaveFocus();

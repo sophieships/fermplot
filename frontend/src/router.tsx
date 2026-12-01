@@ -1,13 +1,12 @@
 import {
-  type AnyRoute,
   createRootRoute,
   createRoute,
   createRouter,
   type ErrorComponentProps,
   type ErrorRouteComponent,
+  getRouteApi,
   notFound,
   Outlet,
-  type ParsedLocation,
   type RouteComponent,
   type RouterHistory,
   redirect,
@@ -28,13 +27,26 @@ import { Toaster } from '@/components/ui/sonner';
 import { WorkspaceAppShell } from '@/components/workspace-app-shell';
 import { AuthLayout } from '@/features/auth/components/auth-layout';
 import { asError } from '@/lib/error-utils';
-import { useParams, useSearchParams } from '@/lib/navigation';
 import type { CapabilityName } from '@/lib/validation/capabilities.schema';
+import {
+  BatchSearchSchema,
+  CompareSearchSchema,
+  ExperimentsSearchSchema,
+  LoginSearchSchema,
+  PageSearchSchema,
+  RunSearchSchema,
+  RunsSearchSchema,
+  TokenSearchSchema,
+  UploadSearchSchema,
+} from '@/lib/validation/search.schema';
 import { AuthProvider } from '@/providers/auth-provider';
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     title?: string;
+  }
+  interface Register {
+    router: ReturnType<typeof createAppRouter>;
   }
 }
 
@@ -190,39 +202,43 @@ function CompareRoute() {
   );
 }
 
+const artifactRoute = getRouteApi('/_dashboard/artifacts/$id');
+const boardRoute = getRouteApi('/_dashboard/boards/$id');
+const sourceProfileRoute = getRouteApi('/_dashboard/data-library/source-profiles/$id');
+const batchRoute = getRouteApi('/_dashboard/data-library/source-profiles/$id/batch');
+const experimentRoute = getRouteApi('/_dashboard/experiments/$id');
+const reportRoute = getRouteApi('/_dashboard/reports/$publication_id');
+
 function ArtifactDetailRoute() {
-  return <ArtifactDetailView artifactId={useParams<{ id: string }>().id} />;
+  return <ArtifactDetailView artifactId={artifactRoute.useParams().id} />;
 }
 
 function BoardEditorRoute() {
-  return <BoardEditorView boardId={useParams<{ id: string }>().id} />;
+  return <BoardEditorView boardId={boardRoute.useParams().id} />;
 }
 
 function SourceProfileRoute() {
-  return <SourceProfileView profileId={useParams<{ id: string }>().id} />;
+  return <SourceProfileView profileId={sourceProfileRoute.useParams().id} />;
 }
 
 function BatchRoute() {
-  const { id } = useParams<{ id: string }>();
-  const search = useSearchParams();
-  const batch = search.getAll('batch');
+  const { id } = batchRoute.useParams();
+  const { revision = [], batch = [] } = batchRoute.useSearch();
   return (
     <BatchView
       profileId={id}
-      revisionId={search.getAll('revision')[0]}
+      revisionId={revision[0]}
       batchId={batch.length === 1 ? batch[0] : null}
     />
   );
 }
 
 function ExperimentDetailRoute() {
-  return <ExperimentDetailView experimentId={useParams<{ id: string }>().id} />;
+  return <ExperimentDetailView experimentId={experimentRoute.useParams().id} />;
 }
 
 function ReportDetailRoute() {
-  return (
-    <ReportDetailView publicationId={useParams<{ publication_id: string }>().publication_id} />
-  );
+  return <ReportDetailView publicationId={reportRoute.useParams().publication_id} />;
 }
 
 const root = createRootRoute({
@@ -258,23 +274,17 @@ const dashboard = createRoute({
 interface PageOptions {
   title?: string;
   errorComponent?: ErrorRouteComponent;
-  beforeLoad?: (context: { location: ParsedLocation }) => void;
 }
 
-// backend/tests/test_browser_errors.py reads the page paths from these calls.
-function page(
-  parent: AnyRoute,
-  path: string,
+// backend/tests/test_browser_errors.py reads the page paths from these calls. They return
+// options rather than the route, so `createRoute` infers the parent and path types.
+function page<TParent, const TPath extends string>(
+  parent: TParent,
+  path: TPath,
   component: RouteComponent,
   { title, ...options }: PageOptions = {}
 ) {
-  return createRoute({
-    getParentRoute: () => parent,
-    path,
-    component,
-    staticData: { title },
-    ...options,
-  });
+  return { getParentRoute: () => parent, path, component, staticData: { title }, ...options };
 }
 
 // nginx sends `no-referrer` with a direct load of a token page, but after client-side
@@ -292,56 +302,88 @@ function withoutReferrer(View: RouteComponent): RouteComponent {
 
 const analyticsError = { errorComponent: AnalyticsError };
 
-const routeTree = root.addChildren([
-  auth.addChildren([
-    page(auth, '/demo', DemoEntry, { title: 'Demo · fermPlot' }),
-    page(auth, '/forgot-password', ForgotPasswordForm, { title: 'Forgot password · fermPlot' }),
-    page(auth, '/invite/accept', withoutReferrer(AcceptInviteForm), {
+// The routes are built outside `addChildren`: inside its argument, `createRoute` takes the id
+// and path types from the parameter's `AnyRoute`, and every route id widens to `any`.
+const authPages = [
+  createRoute(page(auth, '/demo', DemoEntry, { title: 'Demo · fermPlot' })),
+  createRoute(
+    page(auth, '/forgot-password', ForgotPasswordForm, { title: 'Forgot password · fermPlot' })
+  ),
+  createRoute({
+    ...page(auth, '/invite/accept', withoutReferrer(AcceptInviteForm), {
       title: 'Accept invite · fermPlot',
     }),
-    page(auth, '/login', LoginForm, { title: 'Sign in · fermPlot' }),
-    page(auth, '/request-access', RequestAccessForm, { title: 'Request access · fermPlot' }),
-    page(auth, '/reset-password', withoutReferrer(ResetPasswordForm), {
+    validateSearch: TokenSearchSchema,
+  }),
+  createRoute({
+    ...page(auth, '/login', LoginForm, { title: 'Sign in · fermPlot' }),
+    validateSearch: LoginSearchSchema,
+  }),
+  createRoute(
+    page(auth, '/request-access', RequestAccessForm, { title: 'Request access · fermPlot' })
+  ),
+  createRoute({
+    ...page(auth, '/reset-password', withoutReferrer(ResetPasswordForm), {
       title: 'Reset password · fermPlot',
     }),
-  ]),
-  dashboard.addChildren([
-    page(dashboard, '/', DashboardView),
-    page(dashboard, '/admin/access-requests', AccessRequestsView),
-    page(dashboard, '/analytics', AnalyticsView, analyticsError),
-    page(dashboard, '/analytics/compare', CompareRoute, analyticsError),
-    page(dashboard, '/artifacts', gated('artifacts', ArtifactsView)),
-    page(dashboard, '/artifacts/$id', gated('artifacts', ArtifactDetailRoute)),
-    page(dashboard, '/boards', gated('artifacts', BoardsView)),
-    page(dashboard, '/boards/$id', gated('artifacts', BoardEditorRoute)),
-    page(dashboard, '/data-library', DataLibraryView),
-    page(dashboard, '/data-library/metrics', MetricsPage),
-    page(dashboard, '/data-library/source-profiles', SourceProfilesView),
-    page(dashboard, '/data-library/source-profiles/$id', SourceProfileRoute),
-    page(dashboard, '/data-library/source-profiles/$id/batch', BatchRoute, {
-      beforeLoad: ({ location }) => {
-        if (new URLSearchParams(location.searchStr).getAll('revision').length !== 1) {
-          throw notFound();
-        }
-      },
-    }),
-    page(dashboard, '/experiments', ExperimentsView),
-    page(dashboard, '/experiments/$id', ExperimentDetailRoute),
-    page(dashboard, '/reports', gated('reports', ReportsView)),
-    page(dashboard, '/reports/$publication_id', gated('reports', ReportDetailRoute)),
-    page(dashboard, '/runs', RunsView),
-    page(dashboard, '/runs/$id', RunDetailView),
-    page(dashboard, '/settings/agent-credentials', gated('agent_access', AgentCredentialsView)),
-    page(dashboard, '/templates', gated('artifacts', TemplatesView)),
-    page(dashboard, '/upload', UploadView),
-  ]),
+    validateSearch: TokenSearchSchema,
+  }),
+];
+
+const dashboardPages = [
+  createRoute(page(dashboard, '/', DashboardView)),
+  createRoute(page(dashboard, '/admin/access-requests', AccessRequestsView)),
+  createRoute(page(dashboard, '/analytics', AnalyticsView, analyticsError)),
   createRoute({
-    getParentRoute: () => root,
-    path: '/dashboard',
-    beforeLoad: ({ location }) => {
-      throw redirect({ to: '/', search: location.search, replace: true });
+    ...page(dashboard, '/analytics/compare', CompareRoute, analyticsError),
+    validateSearch: CompareSearchSchema,
+  }),
+  createRoute(page(dashboard, '/artifacts', gated('artifacts', ArtifactsView))),
+  createRoute(page(dashboard, '/artifacts/$id', gated('artifacts', ArtifactDetailRoute))),
+  createRoute(page(dashboard, '/boards', gated('artifacts', BoardsView))),
+  createRoute(page(dashboard, '/boards/$id', gated('artifacts', BoardEditorRoute))),
+  createRoute({
+    ...page(dashboard, '/data-library', DataLibraryView),
+    validateSearch: PageSearchSchema,
+  }),
+  createRoute(page(dashboard, '/data-library/metrics', MetricsPage)),
+  createRoute(page(dashboard, '/data-library/source-profiles', SourceProfilesView)),
+  createRoute(page(dashboard, '/data-library/source-profiles/$id', SourceProfileRoute)),
+  createRoute({
+    ...page(dashboard, '/data-library/source-profiles/$id/batch', BatchRoute),
+    validateSearch: BatchSearchSchema,
+    beforeLoad: ({ search }) => {
+      if (search.revision?.length !== 1) throw notFound();
     },
   }),
+  createRoute({
+    ...page(dashboard, '/experiments', ExperimentsView),
+    validateSearch: ExperimentsSearchSchema,
+  }),
+  createRoute(page(dashboard, '/experiments/$id', ExperimentDetailRoute)),
+  createRoute(page(dashboard, '/reports', gated('reports', ReportsView))),
+  createRoute(page(dashboard, '/reports/$publication_id', gated('reports', ReportDetailRoute))),
+  createRoute({ ...page(dashboard, '/runs', RunsView), validateSearch: RunsSearchSchema }),
+  createRoute({ ...page(dashboard, '/runs/$id', RunDetailView), validateSearch: RunSearchSchema }),
+  createRoute(
+    page(dashboard, '/settings/agent-credentials', gated('agent_access', AgentCredentialsView))
+  ),
+  createRoute(page(dashboard, '/templates', gated('artifacts', TemplatesView))),
+  createRoute({ ...page(dashboard, '/upload', UploadView), validateSearch: UploadSearchSchema }),
+];
+
+const dashboardRedirect = createRoute({
+  getParentRoute: () => root,
+  path: '/dashboard',
+  beforeLoad: ({ location }) => {
+    throw redirect({ to: '/', search: location.search, replace: true });
+  },
+});
+
+const routeTree = root.addChildren([
+  auth.addChildren(authPages),
+  dashboard.addChildren(dashboardPages),
+  dashboardRedirect,
 ]);
 
 export function createAppRouter(history?: RouterHistory) {

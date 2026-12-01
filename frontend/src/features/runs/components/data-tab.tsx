@@ -116,7 +116,7 @@ export function DataTab({
   const ingestion = useActiveRunIngestion(runId, () => onDataRevisionObserved?.());
   const phases = data?.phases;
   const events = data?.events;
-  const plot = useRunPlotParams(runId);
+  const plot = useRunPlotParams();
   const [exportError, setExportError] = useState<string | null>(null);
   const [tableSlot, setTableSlot] = useState<number | null>(null);
 

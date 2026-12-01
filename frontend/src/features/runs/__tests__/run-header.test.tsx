@@ -4,7 +4,6 @@ import { RunHeader } from '@/features/runs/components/run-header';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { renderWithProviders } from './test-utils';
 
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
@@ -33,8 +32,8 @@ const relativeRun: RunDetail = {
 };
 
 describe('RunHeader', () => {
-  it('shows the stored duration of a run without an origin', () => {
-    renderWithProviders(
+  it('shows the stored duration of a run without an origin', async () => {
+    await renderWithProviders(
       <RunHeader run={relativeRun} workspaceRole="viewer" onArchived={() => {}} />
     );
 

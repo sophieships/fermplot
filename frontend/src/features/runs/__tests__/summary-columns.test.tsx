@@ -85,8 +85,8 @@ function metricCell(row: HTMLElement, header = 'Titer'): HTMLElement {
 }
 
 describe('summary columns', () => {
-  it('names the metric, its unit and its aggregation in the header', () => {
-    renderTable([run(1)], [entry(1)]);
+  it('names the metric, its unit and its aggregation in the header', async () => {
+    await renderTable([run(1)], [entry(1)]);
 
     const header = screen.getByRole('columnheader', { name: /Titer/ });
     expect(header).toHaveTextContent('Titer');
@@ -96,8 +96,8 @@ describe('summary columns', () => {
     expect(metricCell(dataRows()[0])).not.toHaveTextContent('g/L');
   });
 
-  it('puts the reader’s metric columns after Duration', () => {
-    renderTable([run(1)], [entry(1)]);
+  it('puts the reader’s metric columns after Duration', async () => {
+    await renderTable([run(1)], [entry(1)]);
 
     const headers = screen
       .getAllByRole('columnheader')
@@ -110,16 +110,16 @@ describe('summary columns', () => {
     expect(headers[7]).toContain('Titer');
     expect(headers[8]).toContain('Row actions');
   });
-  it('names the resolved headline metric in the trend header', () => {
-    renderTable([run(1)], [entry(1)]);
+  it('names the resolved headline metric in the trend header', async () => {
+    await renderTable([run(1)], [entry(1)]);
 
     expect(
       screen.getByRole('columnheader', { name: 'Viable cell density trend' })
     ).toBeInTheDocument();
   });
 
-  it('shows the quality glyph and its count, never colour alone', () => {
-    renderTable([run(1)], [entry(1)]);
+  it('shows the quality glyph and its count, never colour alone', async () => {
+    await renderTable([run(1)], [entry(1)]);
 
     const cell = within(dataRows()[0]).getAllByRole('cell')[3];
     expect(cell).toHaveTextContent('2 suspect');
@@ -127,14 +127,14 @@ describe('summary columns', () => {
     expect(cell).toHaveTextContent('!');
   });
 
-  it('reads Clean when a run has no suspect or bad measurements', () => {
-    renderTable([run(1)], [entry(1, { quality: { good: 100, suspect: 0, bad: 0 } })]);
+  it('reads Clean when a run has no suspect or bad measurements', async () => {
+    await renderTable([run(1)], [entry(1, { quality: { good: 100, suspect: 0, bad: 0 } })]);
 
     expect(within(dataRows()[0]).getAllByRole('cell')[3]).toHaveTextContent('Clean');
   });
 
-  it('says why a run has no measurements instead of counting to zero', () => {
-    renderTable(
+  it('says why a run has no measurements instead of counting to zero', async () => {
+    await renderTable(
       [run(1)],
       [
         entry(1, {
@@ -150,8 +150,8 @@ describe('summary columns', () => {
     expect(cell).not.toHaveTextContent('0 bad');
   });
 
-  it('leaves an em dash with a reason where a run has no value', () => {
-    renderTable(
+  it('leaves an em dash with a reason where a run has no value', async () => {
+    await renderTable(
       [run(1)],
       [
         entry(1, {
@@ -165,8 +165,8 @@ describe('summary columns', () => {
     expect(within(cell).getByTitle('No Titer recorded for this run.')).toBeInTheDocument();
   });
 
-  it('withholds a multi-acquisition summary and explains the full eligible count', () => {
-    renderTable(
+  it('withholds a multi-acquisition summary and explains the full eligible count', async () => {
+    await renderTable(
       [run(1)],
       [
         entry(1, {
@@ -191,8 +191,8 @@ describe('summary columns', () => {
     );
   });
 
-  it('says the final value is tied when readings share the final time', () => {
-    renderTable(
+  it('says the final value is tied when readings share the final time', async () => {
+    await renderTable(
       [run(1)],
       [
         entry(1, {
@@ -205,8 +205,8 @@ describe('summary columns', () => {
     expect(within(cell).getByTitle('2 readings share the final time.')).toBeInTheDocument();
   });
 
-  it('lines up a column of figures at the precision the instruments recorded', () => {
-    renderTable(
+  it('lines up a column of figures at the precision the instruments recorded', async () => {
+    await renderTable(
       [run(1), run(2)],
       [
         entry(1, {
@@ -222,8 +222,8 @@ describe('summary columns', () => {
     expect(metricCell(dataRows()[1])).toHaveTextContent('4.00');
   });
 
-  it('says "Clean so far" while a run is still running', () => {
-    renderTable(
+  it('says "Clean so far" while a run is still running', async () => {
+    await renderTable(
       [run(1, { status: RunStatus.RUNNING })],
       [entry(1, { quality: { good: 100, suspect: 0, bad: 0 } })]
     );
@@ -231,18 +231,18 @@ describe('summary columns', () => {
     expect(within(dataRows()[0]).getAllByRole('cell')[3]).toHaveTextContent('Clean so far');
   });
 
-  it('draws fifty sparklines as inline SVG and no canvases at all', () => {
+  it('draws fifty sparklines as inline SVG and no canvases at all', async () => {
     const runs = Array.from({ length: 50 }, (_, index) => run(index));
     const entries = runs.map((_, index) => entry(index));
-    const { container } = renderTable(runs, entries);
+    const { container } = await renderTable(runs, entries);
 
     expect(dataRows()).toHaveLength(50);
     expect(container.querySelectorAll('tbody svg[role="img"]')).toHaveLength(50);
     expect(container.querySelectorAll('canvas')).toHaveLength(0);
   });
 
-  it('says what the trend is a trend of, for a reader who cannot see it', () => {
-    renderTable([run(1)], [entry(1)]);
+  it('says what the trend is a trend of, for a reader who cannot see it', async () => {
+    await renderTable([run(1)], [entry(1)]);
 
     expect(
       screen.getByRole('img', {
@@ -253,14 +253,14 @@ describe('summary columns', () => {
 });
 
 describe('a metric column the summary has not resolved yet', () => {
-  it('humanises the code rather than printing it', () => {
+  it('humanises the code rather than printing it', async () => {
     const columns = buildSummaryColumns({
       summary: { sparkline_metric: null, columns: [], runs: [] },
       byRun: new Map(),
       loading: false,
       metricColumns: [{ code: 'glucose_delivered', aggregation: 'mean' }],
     });
-    renderWithProviders(
+    await renderWithProviders(
       <RunsTable
         runs={[run(1)]}
         onSelectionChange={vi.fn()}
@@ -276,14 +276,14 @@ describe('a metric column the summary has not resolved yet', () => {
 });
 
 describe('a page whose summary has not been asked for yet', () => {
-  it('reads as loading, not as a failure', () => {
+  it('reads as loading, not as a failure', async () => {
     const columns = buildSummaryColumns({
       summary: undefined,
       byRun: new Map(),
       loading: true,
       metricColumns: [{ code: 'titer', aggregation: 'last' }],
     });
-    const { container } = renderWithProviders(
+    const { container } = await renderWithProviders(
       <RunsTable
         runs={[run(1)]}
         onSelectionChange={vi.fn()}
@@ -299,14 +299,14 @@ describe('a page whose summary has not been asked for yet', () => {
     expect(within(dataRows()[0]).getAllByRole('cell')[3]).not.toHaveTextContent('—');
   });
 
-  it('says so plainly once the summary has answered and the run is not in it', () => {
+  it('says so plainly once the summary has answered and the run is not in it', async () => {
     const columns = buildSummaryColumns({
       summary: { sparkline_metric: null, columns: [], runs: [] },
       byRun: new Map(),
       loading: false,
       metricColumns: [{ code: 'titer', aggregation: 'last' }],
     });
-    renderWithProviders(
+    await renderWithProviders(
       <RunsTable
         runs={[run(1)]}
         onSelectionChange={vi.fn()}
@@ -323,7 +323,7 @@ describe('a page whose summary has not been asked for yet', () => {
 });
 
 describe('a metric value outside the decimal band', () => {
-  it('keeps the exponent form rather than expanding it', () => {
+  it('keeps the exponent form rather than expanding it', async () => {
     const columns = buildSummaryColumns({
       summary: {
         sparkline_metric: null,
@@ -341,7 +341,7 @@ describe('a metric value outside the decimal band', () => {
       loading: false,
       metricColumns: [{ code: 'cells', aggregation: 'max' }],
     });
-    renderWithProviders(
+    await renderWithProviders(
       <RunsTable
         runs={[run(1)]}
         onSelectionChange={vi.fn()}
@@ -356,8 +356,8 @@ describe('a metric value outside the decimal band', () => {
 });
 
 describe('the header cell', () => {
-  it('carries the full label, unit included, as its title', () => {
-    renderTable([run(1)], [entry(1)]);
+  it('carries the full label, unit included, as its title', async () => {
+    await renderTable([run(1)], [entry(1)]);
 
     const header = screen.getByRole('columnheader', { name: /Titer/ });
     expect(header).toHaveAttribute('title', 'Titer g/L · last');
@@ -368,7 +368,7 @@ describe('the header cell', () => {
     );
   });
 
-  it('names the column, unit included, on the control that removes it', () => {
+  it('names the column, unit included, on the control that removes it', async () => {
     const byRun = new Map([[entry(1).run_id, entry(1)]]);
     const columns = buildSummaryColumns({
       summary: { ...RESPONSE, runs: [entry(1)] },
@@ -377,7 +377,7 @@ describe('the header cell', () => {
       metricColumns: [{ code: 'titer', aggregation: 'last' }],
       onRemoveColumn: vi.fn(),
     });
-    renderWithProviders(
+    await renderWithProviders(
       <RunsTable
         runs={[run(1)]}
         onSelectionChange={vi.fn()}
@@ -393,27 +393,27 @@ describe('the header cell', () => {
 });
 
 describe('the table below the mobile breakpoint', () => {
-  function atWidth(width: number, body: () => void) {
+  async function atWidth(width: number, body: () => Promise<void>) {
     const original = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { value: width, writable: true });
     try {
-      body();
+      await body();
     } finally {
       Object.defineProperty(window, 'innerWidth', { value: original, writable: true });
     }
   }
 
-  it('drops the trend column, and the table narrows by its width', () => {
+  it('drops the trend column, and the table narrows by its width', async () => {
     let wide = 0;
-    atWidth(1440, () => {
-      const { unmount } = renderTable([run(1)], [entry(1)]);
+    await atWidth(1440, async () => {
+      const { unmount } = await renderTable([run(1)], [entry(1)]);
       wide = Number(screen.getByRole('table').style.minWidth.replace('px', ''));
       expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
       unmount();
     });
 
-    atWidth(375, () => {
-      renderTable([run(1)], [entry(1)]);
+    await atWidth(375, async () => {
+      await renderTable([run(1)], [entry(1)]);
       expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
       const narrow = Number(screen.getByRole('table').style.minWidth.replace('px', ''));
       expect(wide - narrow).toBe(80);
@@ -451,9 +451,9 @@ describe('the table in a narrow container', () => {
     Object.defineProperty(window, 'innerWidth', { value: originalWidth, writable: true });
   });
 
-  it('drops the trend when the card is narrow, whatever the viewport says', () => {
+  it('drops the trend when the card is narrow, whatever the viewport says', async () => {
     Object.defineProperty(window, 'innerWidth', { value: 800, writable: true });
-    renderTable([run(1)], [entry(1)]);
+    await renderTable([run(1)], [entry(1)]);
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
 
     resize(NARROW_CONTAINER_WIDTH - 1);
@@ -463,18 +463,18 @@ describe('the table in a narrow container', () => {
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
   });
 
-  it('keeps the trend in a wide card even on a narrow viewport', () => {
+  it('keeps the trend in a wide card even on a narrow viewport', async () => {
     Object.defineProperty(window, 'innerWidth', { value: 375, writable: true });
-    renderTable([run(1)], [entry(1)]);
+    await renderTable([run(1)], [entry(1)]);
     expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
 
     resize(733);
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
   });
 
-  it('leaves the viewport answering while the card reports no width', () => {
+  it('leaves the viewport answering while the card reports no width', async () => {
     Object.defineProperty(window, 'innerWidth', { value: 1440, writable: true });
-    renderTable([run(1)], [entry(1)]);
+    await renderTable([run(1)], [entry(1)]);
 
     resize(0);
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();

@@ -1,9 +1,10 @@
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { useMatch } from '@tanstack/react-router';
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { principalFixture } from '@/__tests__/fixtures/principal';
-import { navigation } from '@/__tests__/navigation-mock';
+import { inRouter, routerAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { SessionBoundary } from '@/components/session-boundary';
 import { LoginForm } from '@/features/auth/components/login-form';
@@ -21,7 +22,6 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
 );
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const lost: WorkspaceAccess = {
   id: '00000000-0000-0000-0000-000000000100',
@@ -69,8 +69,9 @@ function RunsPage(): React.ReactElement {
   return <p>{isWorkspaceReady ? runs.data : 'Choose a workspace'}</p>;
 }
 
-function tree() {
-  return navigation.pathname === '/login' ? (
+function Page(): React.ReactElement {
+  const signIn = useMatch({ from: '/_auth/login', shouldThrow: false });
+  return signIn ? (
     <LoginForm />
   ) : (
     <SessionBoundary>
@@ -79,28 +80,24 @@ function tree() {
   );
 }
 
-function renderSession(afterLoss: Principal) {
+async function renderSession(afterLoss: Principal) {
   vi.mocked(authAPI.me)
     .mockResolvedValueOnce(principal([lost], lost))
     .mockResolvedValueOnce(afterLoss);
-  const client = createTestQueryClient();
-  const app = () => (
-    <QueryClientProvider client={client}>
-      <AuthProvider>{tree()}</AuthProvider>
-    </QueryClientProvider>
-  );
-  const view = render(app());
-  navigation.replace.mockImplementation((href: string) => {
-    const url = new URL(href, 'http://localhost');
-    navigation.pathname = url.pathname;
-    navigation.search = url.search.slice(1);
-    if (navigation.replace.mock.calls.length < 10) setTimeout(() => view.rerender(app()), 0);
+  const router = await routerAt('/runs/run-1');
+  const visited: string[] = [];
+  router.history.subscribe(({ location }) => {
+    visited.push(location.href);
   });
-}
-
-function routesAfter(href: string): string[] {
-  const routes = navigation.replace.mock.calls.map(([target]) => String(target));
-  return routes.slice(routes.indexOf(href) + 1);
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <AuthProvider>
+        <Page />
+      </AuthProvider>
+    </QueryClientProvider>,
+    { wrapper: inRouter(router, undefined, '__root__') }
+  );
+  return { router, visited };
 }
 
 beforeEach(() => {
@@ -109,17 +106,16 @@ beforeEach(() => {
   vi.mocked(authAPI.demoAvailability).mockResolvedValue({ available: false });
   vi.mocked(authAPI.logout).mockResolvedValue(null);
   apiClient.setActiveWorkspace(null);
-  navigation.pathname = '/runs/run-1';
 });
 
 it('signs out a user left with no workspace and stays on sign-in', async () => {
-  renderSession(principal([], null));
+  const { router, visited } = await renderSession(principal([], null));
 
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 50));
 
-  expect(navigation.pathname).toBe('/login');
-  expect(routesAfter('/login')).toEqual([]);
+  expect(router.state.location.pathname).toBe('/login');
+  expect(visited.slice(visited.indexOf('/login') + 1)).toEqual([]);
   expect(lostWorkspaceRequests).toHaveBeenCalledTimes(1);
   expect(authAPI.logout).toHaveBeenCalledTimes(1);
   expect(apiClient.getActiveWorkspace()).toBeNull();
@@ -133,13 +129,14 @@ it.each([
   ['the remaining workspace', principal([other], other), 'Run list', other.id],
   ['the workspace picker', principal([other, third], null), 'Choose a workspace', null],
 ])('moves a user who still has workspaces to %s', async (_label, afterLoss, shown, active) => {
-  renderSession(afterLoss);
+  const { router, visited } = await renderSession(afterLoss);
 
-  await waitFor(() => expect(navigation.pathname).toBe('/runs'));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/runs'));
   expect(await screen.findByText(shown)).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 50));
 
-  expect(navigation.replace.mock.calls).toEqual([['/runs']]);
+  expect(visited).toEqual(['/runs']);
+  expect(router.history.length).toBe(1);
   expect(lostWorkspaceRequests).toHaveBeenCalledTimes(1);
   expect(authAPI.me).toHaveBeenLastCalledWith(null, expect.anything());
   expect(authAPI.logout).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 'use client';
 
 import type { Icon } from '@tabler/icons-react';
+import { Link, type LinkProps } from '@tanstack/react-router';
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -10,11 +11,10 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { Link } from '@/lib/navigation';
 
 export interface NavItem {
   title: string;
-  url: string;
+  url: NonNullable<LinkProps['to']>;
   icon: Icon;
   badge?: number | null;
 }
@@ -50,7 +50,7 @@ export function NavGroup({ label, items, activeUrl }: NavGroupProps): React.Reac
                 isActive={item.url === activeUrl}
                 className={ACTIVE_ITEM_CLASS}
               >
-                <Link href={item.url}>
+                <Link to={item.url} activeOptions={{ exact: true }}>
                   <item.icon />
                   <span>{item.title}</span>
                 </Link>
