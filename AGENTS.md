@@ -66,8 +66,8 @@ needs fixing.
   is deleted; if it still shows the parent's branch, run `gh pr edit <n> --base main`.
   Change the base before pushing a merge of main into the child, never after: a base
   change starts no `pull_request` run, so the run from that push measured the child
-  against the parent's branch (for #2738, 1,681 new lines, over the size block), and a
-  re-run reuses that base.
+  against the parent's branch (for one stacked pull request, 1,681 new lines, over the
+  size block), and a re-run reuses that base.
   `queue-priority` in place of `queue` puts a pull request at the front of the train; a
   suspect still rides first. A pull request that repairs the train or CI rides with
   `queue` and `queue-priority`. Merge one outside the train only when the train cannot
@@ -126,7 +126,7 @@ codemod, or a tracker issue that lists the remaining sites and the session that 
 Order a migration's steps by their dependencies, not by dates. A pull request that removes old
 sites lowers the baseline in the same commit.
 
-For #1996, `fermplot/no-handwritten-response-schema` rejects response schemas supplied to
+For #53, `fermplot/no-handwritten-response-schema` rejects response schemas supplied to
 the API client in `frontend/src/lib/api/`. After removing a site, run
 `cd frontend && bun run lint:prune-suppressions` and commit both updated baselines with the
 migration. Use the generated OpenAPI response type and keep checks for request data and
