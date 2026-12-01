@@ -42,7 +42,7 @@ from scripts.analysis_scoring.columns import (
 )
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
 
-Element = Literal["carbon", "nitrogen", "electrons"]
+Element = Literal["carbon", "electrons"]
 
 
 def _molecular(formula: str, charge: int = 0) -> Formula:
@@ -117,7 +117,7 @@ class ClosureSpec:
                 entry["delivered"] = self._metric(kind, code, delivered, GRAMS_PER_KG)
             entries.append(SpeciesEntry(inputs=entry))
         gas = None
-        if element != "nitrogen" and OUR in run.channels and CER in run.channels:
+        if OUR in run.channels and CER in run.channels:
             gas = RatesGas(
                 form="rates",
                 oxygen_uptake=self._rate("volumetric_consumption_rate", "oxygen", run, OUR),

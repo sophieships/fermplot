@@ -360,11 +360,6 @@ def carbon_closure(run: CorpusRun) -> RunScore:
     return _closure(run, "carbon")
 
 
-def nitrogen_closure(run: CorpusRun) -> RunScore:
-    """``closure:v1`` of nitrogen over the run, for a model whose truth holds nitrogen."""
-    return _closure(run, "nitrogen")
-
-
 def electron_closure(run: CorpusRun) -> RunScore:
     """``closure:v1`` of electrons over the run, oxygen on the output side, against truth."""
     return _closure(run, "electrons")
@@ -378,7 +373,6 @@ QUANTITIES: tuple[Quantity, ...] = (
     Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
     Quantity("carbon_closure", carbon_closure),
-    Quantity("nitrogen_closure", nitrogen_closure),
     Quantity("electron_closure", electron_closure),
     Quantity(
         "biomass_yield_ceiling",
