@@ -1,19 +1,24 @@
 # fermPlot
 
+[![Checks on main](https://img.shields.io/github/checks-status/sophieships/fermplot/main?label=checks%20on%20main)](https://github.com/sophieships/fermplot/commits/main)
+[![License](https://img.shields.io/github/license/sophieships/fermplot)](LICENSE)
+[![Python](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsophieships%2Ffermplot%2Fmain%2Fbackend%2Fpyproject.toml&query=%24.project%5B%27requires-python%27%5D&label=python)](backend/pyproject.toml)
+
 fermPlot keeps a shared record of bioprocess runs. A run is one fermentation in one vessel.
 You upload the online data from the bioreactor and the offline assay results from the lab.
 fermPlot reads each file in full or refuses it with the row, column and cell that failed.
 It stores the raw value, the normalized value and your curations separately. You can then
 plot a run, compare runs and export a run with its provenance.
 
-fermPlot is self-hosted. One deployment serves one organisation. Each team works in its own
-workspace.
+fermPlot is self-hosted. One deployment serves one organization. Each team works in its own
+workspace. A read-only demo with simulated data runs at https://alpha.fermplot.com/demo.
+
+![The demo's Compare page: product concentration and methanol concentration for 12 simulated runs at four methanol setpoints, aligned to inoculation](docs/images/compare-runs.png)
 
 ## Try it
 
-A read-only demo with simulated data runs at https://alpha.fermplot.com/demo. It needs no
-sign-in, and a demo session lasts four hours. Besides runs, it shows studies, saved
-results, boards and a published report.
+The demo needs no sign-in, and a demo session lasts four hours. It opens on the Compare
+page above. Besides runs, it shows studies, saved results, boards and a published report.
 
 To run it on your own machine, you need Docker with Compose and Git. No secrets and no
 `.env` file are needed.
@@ -43,7 +48,7 @@ analysis can be scored against them ([`docs/synthetic-corpus-simulators.md`](doc
 A local start has the run features below. Studies, study results, saved results, reports
 and agent access are five capabilities that a local start keeps off, and its demo data holds no studies,
 boards or reports. Turning them on needs workspace enforcement, and study results also
-need a retained-storage plan and an active catalogue plan
+need a retained-storage plan and an active catalog plan
 ([`docs/ops/workbench-capabilities.md`](docs/ops/workbench-capabilities.md)). Use the
 hosted demo to see them.
 
@@ -85,10 +90,10 @@ sample withdrawals.
 - **Plan a study.** Declare the factors, their levels and the replicates, attach runs, and
   calculate one result per run for each response
   ([`docs/contracts/study-planning.md`](docs/contracts/study-planning.md)).
-- **Estimate effects.** A study's Effects tab fits one model to one response and estimates
-  the effect of each factor against its reference level. When the design cannot support
-  an answer, it gives a named refusal and no number: for example no residual degrees of
-  freedom, a rank-deficient design or undeclared replicates
+- **Estimate effects.** The Effects view of a study's Results tab fits one model to one
+  response and estimates the effect of each factor against its reference level. When the
+  design cannot support an answer, it gives a named refusal and no number: for example no
+  residual degrees of freedom, a rank-deficient design or undeclared replicates
   ([`docs/contracts/study-effects.md`](docs/contracts/study-effects.md)).
 - **Save a result.** A saved result is a fixed snapshot of its definition and evidence. A
   refresh saves new evidence beside the old one
@@ -160,6 +165,28 @@ holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain term
   of the synthetic data generator.
 - Clean clone: a pull request that changes the setup starts a fresh clone with the command
   above and draws a demo run in a browser.
+- Coverage: `make coverage` runs the backend unit and integration tests with coverage.py
+  and writes an HTML report. CI does not run it.
+
+### Measured results
+
+Each file in [`docs/evidence/`](docs/evidence/) records one measurement with its commit,
+host and command.
+
+- [Analysis scoring on a holdout campaign](docs/evidence/2026-11-15-analysis-scoring-holdout.md):
+  growth rates and ethanol yield against generator truth on 180 simulated runs that no
+  analysis change was developed on, and
+  [biomass yield on the same runs](docs/evidence/2026-11-15-biomass-yield-holdout.md).
+- [Study effects calibration](docs/evidence/2026-11-16-study-effects-calibration.md): how
+  often the effects model's 95% interval covers a known truth, and how often it reports an
+  effect when the truth is no effect, on 400 regenerated campaigns.
+- [Public intake set](docs/evidence/2026-11-30-intake-public-set.md): which of 21 public
+  instrument files fermPlot reads, which it refuses and with which code, and which have no
+  layout yet.
+- [Mutation scores on the run slice](docs/evidence/2026-10-24-mutation-scores-run-slice.md):
+  the share of deliberate small changes to the run endpoints and the frontend run code
+  that their tests catch.
+- [`docs/performance/`](docs/performance/): earlier database and query measurements.
 
 ### Gates
 
@@ -172,7 +199,8 @@ holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain term
 - `make ci-pr BASE_REF=origin/main`: the pull-request gate. It runs static checks, a set
   of `core` tests every change must keep, and the tests the diff selects.
 - A merge train runs every lane on the combined tree of queued pull requests before it
-  merges them.
+  merges them. Each commit the train merges to `main` carries its `merge train` status,
+  which links the CI run that passed on that tree; the "checks on main" badge reads it.
 - Ratchets only tighten: code metrics, import contracts, a type-error baseline and the list
   of database commits outside the command runners.
 
@@ -194,6 +222,6 @@ says how to run the tests and what a pull request needs. Report a vulnerability 
 [`SECURITY.md`](SECURITY.md) says, not in an issue.
 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) applies in every project space.
 
-## Licence
+## License
 
 Apache-2.0. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
