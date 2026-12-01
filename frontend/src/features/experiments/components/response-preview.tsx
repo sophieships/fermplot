@@ -6,10 +6,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useWhileCurrent } from '@/hooks/use-matching-preview';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
-import { REASON_LABELS, scalarDisplay } from '@/lib/results-display';
+import type { ResponsePreview } from '@/lib/api/endpoints/response-preview';
+import { reasonLabel, scalarDisplay } from '@/lib/results-display';
 import { acquisitionDetailLabel } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
-import type { ResponsePreview } from '@/lib/validation/response-preview.schema';
 import type { ResponsePreviewState } from '../hooks/use-response-preview';
 import { INPUT_PAGE_SIZE, runLabel, useResponseInputRuns } from '../hooks/use-run-instances';
 import { designSelectClass } from '../lib/design-utils';
@@ -77,14 +77,14 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
         <dt className="text-muted-foreground text-xs">Window used</dt>
         <dd>
           {previewWindowSummary(snapshot.window)}
-          {snapshot.window.reason && ` — ${REASON_LABELS[snapshot.window.reason]}`}
+          {snapshot.window.reason && ` — ${reasonLabel(snapshot.window.reason)}`}
         </dd>
         <dt className="text-muted-foreground text-xs">Acquisition used</dt>
         <dd className="break-all">
           {snapshot.acquisition
             ? (acquisitionDetailLabel(snapshot.acquisition) ?? 'Acquisition')
             : 'No acquisition was resolved'}
-          {snapshot.acquisition_reason && ` — ${REASON_LABELS[snapshot.acquisition_reason]}`}
+          {snapshot.acquisition_reason && ` — ${reasonLabel(snapshot.acquisition_reason)}`}
         </dd>
       </dl>
       <section aria-label="Source evidence" className="space-y-1">

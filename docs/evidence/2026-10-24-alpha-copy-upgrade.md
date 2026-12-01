@@ -1,6 +1,6 @@
 # Alembic upgrade of a copy of alpha, 2026-10-24
 
-Host the runner host, PostgreSQL 16 on port 5532, load average 50 to 59 during the run. The
+The self-hosted runner host, PostgreSQL 16 on port 5532, load average 50 to 59 during the run. The
 revisions run are those of the slice branch that merged as PR #1485.
 Source: `pg_dump -Fc -Z1` of alpha, 964 MB, streamed through the laptop at 07:19Z.
 Restore: `pg_restore -j 2 --no-owner --no-acl --exit-on-error` into `alpha_copy_20261024`,

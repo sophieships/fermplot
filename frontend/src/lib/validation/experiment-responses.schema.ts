@@ -1,7 +1,6 @@
 import { z } from 'zod';
-import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
+import { UuidSchema } from './common.schema';
 import { ConditionDecimalSchema } from './experiment-design.schema';
-import { RevisionSchema } from './experiments.schema';
 
 /**
  * Every spec object is strict, including where a response embeds it, because the server
@@ -120,14 +119,14 @@ export const SpecOutputSchema = z
     path: ['unit_id'],
   });
 
-const RateFitSchema = z.enum(['linear', 'log_linear']);
+export const RateFitSchema = z.enum(['linear', 'log_linear']);
 const RateParametersSchema = z
   .object({
     fit: RateFitSchema,
     input_basis: SpecOutputSchema,
   })
   .strict();
-export const RateApprovalSchema = z.object({
+const RateApprovalSchema = z.object({
   fit: RateFitSchema,
   input_basis: SpecOutputSchema,
   output_unit_id: UuidSchema,
@@ -185,39 +184,6 @@ export const ResponseObjectiveSchema = z.enum([
 export const ResponseDecimalSchema = ConditionDecimalSchema;
 export const AnalysisScaleSchema = z.enum(['raw', 'log']);
 
-const SpecVersionReadSchema = z.object({
-  id: UuidSchema,
-  version: z.number().int().positive(),
-  spec: ScientificSpecV1Schema,
-  spec_digest: z.string().regex(/^[0-9a-f]{64}$/),
-  method: MethodNameSchema,
-  metric_id: UuidSchema,
-  output_unit_id: UuidSchema.nullable(),
-  output_dimensionless: z.boolean(),
-  created_at: z.string(),
-});
-
-export const ResponseDefinitionSchema = z.object({
-  id: UuidSchema,
-  label: z.string(),
-  position: z.number().int().positive(),
-  objective: ResponseObjectiveSchema,
-  target_value: ResponseDecimalSchema.nullable(),
-  range_low: ResponseDecimalSchema.nullable(),
-  range_high: ResponseDecimalSchema.nullable(),
-  is_primary: z.boolean(),
-  analysis_scale: AnalysisScaleSchema,
-  retired_at: z.string().nullable(),
-  active_spec: SpecVersionReadSchema,
-});
-
-export const ResponsePageSchema = z.object({
-  responses: z.array(ResponseDefinitionSchema),
-  total: CountSchema,
-  limit: z.number().int().positive(),
-  offset: CountSchema,
-});
-
 const RetirementSchema = z.object({ id: UuidSchema, retire: z.literal(true) }).strict();
 // Omitted keeps the stored value, explicit null clears a target or range; the required
 // fields may be omitted on an edit but never sent as null.
@@ -260,8 +226,6 @@ export type EventSelection = z.infer<typeof EventSelectionSchema>;
 export type ScientificSpecV1 = z.infer<typeof ScientificSpecV1Schema>;
 export type ResponseObjective = z.infer<typeof ResponseObjectiveSchema>;
 export type AnalysisScale = z.infer<typeof AnalysisScaleSchema>;
-export type ResponseDefinition = z.infer<typeof ResponseDefinitionSchema>;
-export type ResponsePage = z.infer<typeof ResponsePageSchema>;
 export type ResponseBatch = z.infer<typeof ResponseBatchSchema>;
 
 export const ResponseJobStateSchema = z.enum([
@@ -301,56 +265,6 @@ export const TerminalResponseJobStateSchema = ResponseJobStateSchema.extract([
 const RECOMPUTE_MAX_RUNS = 512;
 const RECOMPUTE_MAX_VERSIONS = 12;
 const RECOMPUTE_MAX_PAIRS = 6144;
-export const JOB_PAGE_SIZE = 50;
-
-// Cancellation sends it back as If-Match, so a value that is not a job control ETag must never reach that header.
-const JobEtagSchema = z.string().regex(/^"response_job:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
-
-export const ResponseJobSchema = z.object({
-  id: UuidSchema,
-  experiment_id: UuidSchema,
-  batch_id: UuidSchema,
-  run_id: UuidSchema,
-  response_id: UuidSchema,
-  spec_version_id: UuidSchema,
-  state: ResponseJobStateSchema,
-  failure_code: ResponseFailureCodeSchema.nullable(),
-  failure_detail: z.record(z.string(), JsonValueSchema).nullable(),
-  attempt_count: CountSchema,
-  control_revision: RevisionSchema,
-  etag: JobEtagSchema,
-  cancel_requested_at: DatetimeSchema.nullable(),
-  created_at: DatetimeSchema,
-  finished_at: DatetimeSchema.nullable(),
-  result: z.object({ analysis_run_id: UuidSchema, analysis_result_id: UuidSchema }).nullable(),
-});
-
-export const ResponseJobPageSchema = z.object({
-  jobs: z.array(ResponseJobSchema),
-  total: CountSchema,
-  limit: z.number().int().min(1).max(200),
-  offset: CountSchema,
-});
-
-/** Distinct from `ExperimentReceiptSchema`: a job command references a batch or job, not a study. */
-export const JobCommandReceiptSchema = z.object({
-  receipt_id: UuidSchema,
-  operation: z.enum([
-    'experiment.responses.recompute',
-    'experiment.responses.refresh',
-    'response_job.cancel',
-  ]),
-  idempotency_key: z.string(),
-  status_code: z.number().int(),
-  committed_at: DatetimeSchema,
-  result: z.object({
-    kind: z.enum(['response_job_batch', 'response_job']),
-    id: UuidSchema,
-    record_revision: RevisionSchema.nullable(),
-    context_revision: RevisionSchema.nullable(),
-    control_revision: RevisionSchema.nullable(),
-  }),
-});
 
 export const RecomputeRequestSchema = z
   .object({
@@ -374,9 +288,5 @@ export const RecomputeRequestSchema = z
       });
   });
 
-export type ResponseJobState = z.infer<typeof ResponseJobStateSchema>;
 export type ResponseFailureCode = z.infer<typeof ResponseFailureCodeSchema>;
-export type ResponseJob = z.infer<typeof ResponseJobSchema>;
-export type ResponseJobPage = z.infer<typeof ResponseJobPageSchema>;
-export type JobCommandReceipt = z.infer<typeof JobCommandReceiptSchema>;
 export type RecomputeRequest = z.infer<typeof RecomputeRequestSchema>;

@@ -249,3 +249,14 @@ removals_tighten = true
 
 [ci_budget.slot_wait_p95]
 "ci.yml" = 120
+
+# Lines that `repo-gates public-text` patterns may not fail. An entry exempts its whole
+# line from every pattern (never from a private term), so each entry names the
+# placeholder it admits.
+[public_text]
+allow = [
+    # The dev stack, tests and guides reach the app on loopback.
+    { line = '\bhttps?://(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)\b' },
+    # The backend image's own user; "[/]" keeps this line from matching the pattern itself.
+    { path = "docker/backend/Dockerfile", line = '[/]home/appuser/' },
+]

@@ -15,8 +15,6 @@ import { CurationActionSchema, CurationMutationResponseSchema } from '../curatio
 import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import {
   OpenResponseJobStateSchema,
-  ResponseFailureCodeSchema,
-  ResponseJobStateSchema,
   TerminalResponseJobStateSchema,
 } from '../experiment-responses.schema';
 import {
@@ -45,7 +43,6 @@ import {
   TerminalPreparedRefreshStatusSchema,
 } from '../prepared-study.schema';
 import { ReportPublicationDetailSchema } from '../reports.schema';
-import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
 import { RunSortFieldSchema, RunStatusSchema, RunUpdateSchema } from '../runs.schema';
 import { SourceFileBatchSchema, StagedSourceFilePageSchema } from '../source-file-batches.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
@@ -71,11 +68,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'reference run status',
     fieldSchema(ReferenceRunPageSchema, 'references', 'run_status'),
     field('ReferenceRunRead', 'run_status'),
-  ],
-  [
-    'response input run status',
-    fieldSchema(ResponseInputRunPageSchema, 'runs', 'status'),
-    field('ResponseInputRun', 'status'),
   ],
   [
     'study status',
@@ -137,17 +129,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'board citation state',
     fieldSchema(BoardDetailSchema, 'items', 'citations', 'state'),
     field('BoardCitationRead', 'state'),
-  ],
-  ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
-  [
-    'response job state filter',
-    ResponseJobStateSchema,
-    { path: '/api/experiments/{experiment_id}/response-jobs', method: 'get', parameter: 'state' },
-  ],
-  [
-    'response job failure code',
-    ResponseFailureCodeSchema,
-    field('ResponseJobRead', 'failure_code'),
   ],
   [
     'prepared job state',
@@ -306,12 +287,6 @@ const machines: [string, StateSet, StateSet, SnapshotLocation][] = [
     OpenPreparedRefreshStatusSchema,
     TerminalPreparedRefreshStatusSchema,
     field('PreparedRefresh', 'status'),
-  ],
-  [
-    'response job',
-    OpenResponseJobStateSchema,
-    TerminalResponseJobStateSchema,
-    field('ResponseJobRead', 'state'),
   ],
   [
     'prepared job',

@@ -2,8 +2,8 @@ import { screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import type { ResponseHistoryEntry } from '@/lib/api/endpoints/experiment-responses';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
-import type { ResponseHistoryEntry } from '@/lib/validation/response-history.schema';
 import { ResponseHistory } from '../components/response-history';
 import { historyEntry, ids } from './study-results-fixtures';
 
@@ -77,6 +77,38 @@ describe('Response history execution label', () => {
     ).toBe(
       '13.5 frozen g/L · -- · Published · stale: the run data changed, the method implementation changed'
     );
+  });
+  it('gives future scalar and freshness codes neutral history labels', async () => {
+    const entry = historyEntry();
+    const scalar = entry.science.scalar;
+    await renderHistory({
+      ...entry,
+      created_at: 'not-a-date',
+      publication: {
+        freshness_reasons: [
+          'constructor' as NonNullable<
+            ResponseHistoryEntry['publication']
+          >['freshness_reasons'][number],
+        ],
+      },
+      science: {
+        ...entry.science,
+        scalar: {
+          ...scalar,
+          outcome: 'constructor' as typeof scalar.outcome,
+          reason: 'future_reason' as typeof scalar.reason,
+          value: null,
+        },
+      },
+    });
+    expect(
+      await screen.findByText(
+        'Unknown outcome · Unknown reason · -- · Published · stale: unknown reason',
+        {
+          selector: 'li > p',
+        }
+      )
+    ).toBeVisible();
   });
 });
 
