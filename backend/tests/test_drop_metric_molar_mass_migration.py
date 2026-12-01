@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.models.domain import MeasurementChannel
-from app.services.scientific_catalog import _conversion_trees, unit_evidence_fingerprints
+from app.services.scientific_catalog import _conversion_trees
 from tests.migration_fixtures import _alembic, alembic_config, prepared_target
 from tests.upload_fixtures import ingested_channel_source, measurement_channel
 
@@ -51,10 +51,11 @@ def _metric(connection, code: str, molar_mass: float | None, unit_id) -> str:
     )
 
 
-def _fingerprint_with_mass(db: Session, metric_id: str) -> str:
+def _fingerprint(db: Session, metric_id: str, *extra: str) -> str:
+    """Hash a metric as the catalogue did at this revision, from the columns it had then."""
     row = dict(
         db.execute(
-            text(f"SELECT {', '.join(_FIELDS)}, molar_mass FROM measurement_types WHERE id = :id"),
+            text(f"SELECT {', '.join((*_FIELDS, *extra))} FROM measurement_types WHERE id = :id"),
             {"id": metric_id},
         )
         .mappings()
@@ -95,7 +96,7 @@ def test_upgrade_keeps_evidence_current_and_downgrade_restores_it(guarded_databa
                 text("SELECT id FROM workspaces ORDER BY id LIMIT 1")
             ).scalar_one()
             glucose = _metric(db, "probe_glucose", 180.16, unit_id)
-            current = _fingerprint_with_mass(db, glucose)
+            current = _fingerprint(db, glucose, "molar_mass")
             lineage = ingested_channel_source(db, workspace_id)
             channel = measurement_channel(
                 lineage,
@@ -111,7 +112,7 @@ def test_upgrade_keeps_evidence_current_and_downgrade_restores_it(guarded_databa
         assert upgrade.returncode == 0, upgrade.stderr
 
         with Session(engine) as db:
-            fresh = unit_evidence_fingerprints(db)[glucose]
+            fresh = _fingerprint(db, glucose)
             assert fresh != current
             assert _recorded(db, channel_id) == (fresh, [fresh, _STALE, "not a group"])
         assert "molar_mass" not in {
@@ -122,7 +123,7 @@ def test_upgrade_keeps_evidence_current_and_downgrade_restores_it(guarded_databa
         assert downgrade.returncode == 0, downgrade.stderr
 
         with Session(engine) as db:
-            restored = _fingerprint_with_mass(db, glucose)
+            restored = _fingerprint(db, glucose, "molar_mass")
             assert _recorded(db, channel_id) == (restored, [restored, _STALE, "not a group"])
             assert (
                 db.execute(
@@ -168,7 +169,7 @@ def test_assay_fingerprints_move_both_ways_and_other_shapes_pass_through(guarded
         with Session(engine) as db:
             unit_id = db.execute(text("SELECT id FROM units ORDER BY id LIMIT 1")).scalar_one()
             metric = _metric(db, "probe_assay", 180.16, unit_id)
-            current = _fingerprint_with_mass(db, metric)
+            current = _fingerprint(db, metric, "molar_mass")
             for statement in _ASSAY_LINEAGE.split(";"):
                 db.execute(text(statement), ids)
             shapes = {
@@ -199,7 +200,7 @@ def test_assay_fingerprints_move_both_ways_and_other_shapes_pass_through(guarded
         assert upgrade.returncode == 0, upgrade.stderr
 
         with Session(engine) as db:
-            fresh = unit_evidence_fingerprints(db)[metric]
+            fresh = _fingerprint(db, metric)
         assert fresh != current
         stored = _assay_metadata(engine)
         assert stored[rows["current"]] == _fingerprinted(fresh)
@@ -209,7 +210,7 @@ def test_assay_fingerprints_move_both_ways_and_other_shapes_pass_through(guarded
         assert downgrade.returncode == 0, downgrade.stderr
 
         with Session(engine) as db:
-            restored = _fingerprint_with_mass(db, metric)
+            restored = _fingerprint(db, metric, "molar_mass")
         stored = _assay_metadata(engine)
         assert stored[rows["current"]] == _fingerprinted(restored)
         assert {name: stored[rows[name]] for name in untouched} == untouched
