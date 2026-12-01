@@ -1,0 +1,51 @@
+name: Clean clone
+
+on:
+  pull_request:
+    paths:
+      - README.md
+      - .env.example
+      - docker-compose.base.yml
+      - docker-compose.dev.yml
+      - docker/backend/**
+      - docker/db/**
+      - docker/frontend/**
+      - backend/docker-entrypoint.sh
+      - backend/drop-owner-credentials.sh
+      - backend/sample-data/**
+      - backend/scripts/synth_data/demo_*.py
+      - backend/scripts/synth_data/load_corpus.py
+      - .github/clean-clone/**
+      - .github/workflows/clean-clone.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clean-clone:
+    name: Start a clean clone and draw a demo run
+    # Self-hosted runners have only runc, no sysbox, gVisor or KVM, so the nested daemon
+    # runs --privileged. That keeps host files, images, volumes and .env out of the start,
+    # but code in the box could still reach the host, as any self-hosted job can.
+    runs-on: >-
+      ${{ (vars.CI_HOSTED == 'true' ||
+           (github.event_name == 'pull_request' &&
+            (github.event.pull_request.user.login == 'dependabot[bot]' ||
+             github.event.pull_request.head.repo.full_name != github.repository)))
+          && 'ubuntu-24.04' || fromJSON('["self-hosted","fermplot-full"]') }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Start the committed tree in a fresh Docker daemon and draw a page
+        run: $HOST_SLOT .github/clean-clone/run.sh
+        env:
+          HOST_SLOT: ${{ runner.environment == 'self-hosted' && 'ci-slot fermplot --' || '' }}
