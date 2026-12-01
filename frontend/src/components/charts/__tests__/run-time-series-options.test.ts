@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
 import type { RunAssayResult, RunDataResponse } from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import {
   FIXTURE_ACQUISITION_ID,
@@ -9,7 +10,6 @@ import {
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
-import type { SampleRead } from '@/lib/validation/samples.schema';
 import type { YAxisScale } from '../metric-panel-option';
 import {
   buildRunAssayScatterSeries,

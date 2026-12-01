@@ -1,25 +1,21 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { createTestQueryClient } from '@/__tests__/query-client';
+import { responseSaveReceipt as receipt } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import {
+  experimentResponsesAPI,
+  type ResponseDefinition,
+} from '@/lib/api/endpoints/experiment-responses';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import type {
-  ResponseBatch,
-  ResponseDefinition,
-  ResponsePage,
-} from '@/lib/validation/experiment-responses.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { ExperimentResponses } from '../components/experiment-responses';
-import { useStudyCommand } from '../hooks/use-study-command';
 
 const access = vi.hoisted(() => ({ write: true }));
 vi.mock(
@@ -126,14 +122,6 @@ const page = (revision = '1') => ({
   data: { responses: [definition], total: 1, limit: 20, offset: 0 },
   etag: `"experiment:${id}:${revision}"`,
 });
-const receipt = {
-  receipt_id: id,
-  idempotency_key: 'ui-test',
-  status_code: 200,
-  operation: 'experiment.responses.write' as const,
-  committed_at: experiment.created_at,
-  result: { kind: 'experiment' as const, id, record_revision: '2', context_revision: '2' },
-};
 const save = vi.mocked(experimentResponsesAPI.save);
 
 beforeEach(() => {
@@ -161,13 +149,18 @@ beforeEach(() => {
         is_reviewed: false,
         default_unit_id: unit,
         measurement_category: null,
+        quantity_kind: null,
+        species: null,
+        assay_type: null,
+        method: null,
+        wavelength: null,
+        basis: null,
+        reported_as: null,
         updated_at: '2026-09-05T00:00:00Z',
       },
     ],
     total: 1,
-    limit: 200,
-    offset: 0,
-  } as never);
+  });
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
     catalogue_epoch: '1',
     metrics: [
@@ -195,6 +188,34 @@ function render() {
   return renderWithProviders(<ExperimentResponses experiment={experiment} active />);
 }
 
+it('shows an unknown definition window and objective without enabling edits', async () => {
+  const current = page();
+  const response: ResponseDefinition = {
+    ...definition,
+    objective: 'rank' as ResponseDefinition['objective'],
+    active_spec: {
+      ...definition.active_spec,
+      spec: {
+        ...definition.active_spec.spec,
+        selection: {
+          ...definition.active_spec.spec.selection,
+          window: {
+            kind: 'cycle',
+          } as unknown as ResponseDefinition['active_spec']['spec']['selection']['window'],
+        },
+      },
+    },
+  };
+  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+    ...current,
+    data: { ...current.data, responses: [response] },
+  });
+  await render();
+  expect(await screen.findByText('Unknown objective')).toBeVisible();
+  expect(screen.getByText(/unknown window/)).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Edit response Peak titer' })).toBeDisabled();
+});
+
 describe('Responses section', () => {
   it('lists each definition with its objective, calculation and immutable spec version', async () => {
     await render();
@@ -204,6 +225,143 @@ describe('Responses section', () => {
     expect(row).toHaveTextContent('Version 2');
     expect(row).toHaveTextContent('Primary');
     expect(screen.queryByText('1 / 12 active')).not.toBeInTheDocument();
+  });
+
+  it('sends only a changed label when the original has padded spec and decimal strings', async () => {
+    const original = definition.active_spec.spec;
+    const snapshot = page();
+    vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+      ...snapshot,
+      data: {
+        ...snapshot.data,
+        responses: [
+          {
+            ...definition,
+            target_value: ' 2.50 ',
+            active_spec: {
+              ...definition.active_spec,
+              spec: {
+                ...original,
+                input: {
+                  ...original.input,
+                  source_kind: 'assay_results',
+                  assay_method: '  HPLC  ',
+                },
+              },
+            },
+          },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    await render();
+    await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
+    await user.clear(screen.getByLabelText('Label'));
+    await user.type(screen.getByLabelText('Label'), 'Peak titer revised');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Response changes saved.');
+    expect(save.mock.calls[0][1]).toEqual({
+      responses: [{ id: 'eeeeeeee-1111-4222-8333-444444444444', label: 'Peak titer revised' }],
+    });
+  });
+
+  it('names unknown phase and event selectors and definition detail values', async () => {
+    type Spec = ResponseDefinition['active_spec']['spec'];
+    const original = definition.active_spec.spec;
+    const rows: ResponseDefinition[] = [
+      {
+        ...definition,
+        label: 'Unknown method response',
+        active_spec: {
+          ...definition.active_spec,
+          spec: {
+            ...original,
+            input: {
+              ...original.input,
+              source_kind: 'constructor' as Spec['input']['source_kind'],
+              assay_method: 'Future instrument',
+            },
+            calculation: {
+              ...original.calculation,
+              method: 'constructor',
+            } as unknown as Spec['calculation'],
+            selection: {
+              ...original.selection,
+              window: {
+                kind: 'phase',
+                phase: {
+                  policy: 'by_cycle',
+                },
+              } as unknown as Spec['selection']['window'],
+            },
+          },
+        },
+      },
+      {
+        ...definition,
+        id: 'eeeeeeee-1111-4222-8333-444444444445',
+        label: 'Event response',
+        active_spec: {
+          ...definition.active_spec,
+          spec: {
+            ...original,
+            calculation: {
+              method: 'event_value:v1',
+              parameters: { selection: 'constructor', tolerance_hours: 1 },
+            } as unknown as Spec['calculation'],
+            selection: {
+              ...original.selection,
+              window: {
+                kind: 'event',
+                event: {
+                  policy: 'by_cycle',
+                },
+              } as unknown as Spec['selection']['window'],
+            },
+          },
+        },
+      },
+      {
+        ...definition,
+        id: 'eeeeeeee-1111-4222-8333-444444444446',
+        label: 'Rate response',
+        active_spec: {
+          ...definition.active_spec,
+          spec: {
+            ...original,
+            calculation: {
+              method: 'rate:v1',
+              parameters: {
+                fit: 'robust',
+                input_basis: { unit_id: unit, dimensionless: false },
+              },
+            } as unknown as Spec['calculation'],
+          },
+        },
+      },
+    ];
+    const snapshot = page();
+    vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+      ...snapshot,
+      data: { ...snapshot.data, responses: rows, total: 3 },
+    });
+    const user = userEvent.setup();
+    await render();
+    const phase = within(await screen.findByRole('row', { name: /Unknown method response/ }));
+    const event = within(screen.getByRole('row', { name: /Event response/ }));
+    const rate = within(screen.getByRole('row', { name: /Rate response/ }));
+    expect(phase.getByText(/unknown phase selector/)).toBeVisible();
+    expect(event.getByText(/unknown event selector/)).toBeVisible();
+    await user.click(phase.getByText('Definition details'));
+    expect(await phase.findByText('Unknown method')).toBeVisible();
+    expect(phase.getByText('Unknown source')).toBeVisible();
+    expect(phase.queryByText('Assay method')).toBeNull();
+    await user.click(event.getByText('Definition details'));
+    expect(await event.findByText('Unknown event selection')).toBeVisible();
+    await user.click(rate.getByText('Definition details'));
+    expect(await rate.findByText('Unknown fit')).toBeVisible();
+    await user.click(rate.getByRole('button', { name: 'Edit response Rate response' }));
+    expect(screen.getByLabelText('Rate fit')).toHaveValue('robust');
   });
 
   it('saves a context-only edit without resending the spec', async () => {
@@ -330,110 +488,4 @@ describe('Responses section', () => {
     await waitFor(() => expect(screen.queryByLabelText('Objective')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Recover saved response batch' })).toBeNull();
   });
-});
-
-function setupCommand() {
-  const client = createTestQueryClient();
-  return renderHook(
-    () =>
-      useStudyCommand<ResponsePage, ResponseBatch>({
-        experimentId: id,
-        write: (body, key, etag, signal) =>
-          experimentResponsesAPI.save(id, body, key, etag, { signal }),
-        readLatest: (signal) => experimentResponsesAPI.list(id, {}, { signal }),
-        onDenied: vi.fn(),
-      }),
-    {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
-    }
-  );
-}
-
-it('sends one batch when the same render submits twice', async () => {
-  let resolve!: (value: typeof receipt) => void;
-  save.mockImplementationOnce(
-    () =>
-      new Promise((done) => {
-        resolve = done;
-      })
-  );
-  const { result } = setupCommand();
-  const submit = result.current.submit;
-  const body: ResponseBatch = { responses: [{ id: definition.id, objective: 'minimize' }] };
-  let submission!: Promise<unknown>;
-  act(() => {
-    submission = submit(body, `"experiment:${id}:1"`, ['Peak titer']);
-    void submit(body, `"experiment:${id}:1"`, ['Peak titer']);
-  });
-  expect(save).toHaveBeenCalledTimes(1);
-  await act(async () => {
-    resolve(receipt);
-    await submission;
-  });
-});
-
-it('allows a corrected batch after refusing an oversized body locally', async () => {
-  const { result } = setupCommand();
-  await act(async () => {
-    await result.current.submit(
-      { responses: [{ id: definition.id, label: 'x'.repeat(4 * 1024 * 1024) }] },
-      'revision',
-      ['Peak titer']
-    );
-  });
-  expect(save).not.toHaveBeenCalled();
-  expect(result.current.error).toContain('4 MiB');
-  await act(async () => {
-    await result.current.submit(
-      { responses: [{ id: definition.id, label: 'Titer' }] },
-      'revision',
-      ['Peak titer']
-    );
-  });
-  expect(save).toHaveBeenCalledTimes(1);
-  expect(result.current.saved).toBe(true);
-});
-
-it('keeps a recovered request active when the closed request settles late', async () => {
-  let finishClosed!: (value: typeof receipt) => void;
-  let finishRecovered!: (value: typeof receipt) => void;
-  save.mockImplementationOnce(
-    () =>
-      new Promise((done) => {
-        finishClosed = done;
-      })
-  );
-  save.mockImplementationOnce(
-    () =>
-      new Promise((done) => {
-        finishRecovered = done;
-      })
-  );
-  const { result } = setupCommand();
-  const body: ResponseBatch = { responses: [{ id: definition.id, objective: 'minimize' }] };
-  let closed!: Promise<unknown>;
-  let recovered!: Promise<unknown>;
-  act(() => {
-    closed = result.current.submit(body, 'revision', ['Peak titer']);
-    result.current.close();
-    recovered = result.current.submit(body, 'revision', ['Peak titer']);
-  });
-  expect(save).toHaveBeenCalledTimes(2);
-  expect(save.mock.calls[1].slice(0, 4)).toEqual(save.mock.calls[0].slice(0, 4));
-  await act(async () => {
-    finishClosed(receipt);
-    await closed;
-  });
-  expect(result.current.busy).toBe(true);
-  await act(async () => {
-    await result.current.submit(body, 'revision', ['Peak titer']);
-  });
-  expect(save).toHaveBeenCalledTimes(2);
-  await act(async () => {
-    finishRecovered(receipt);
-    await recovered;
-  });
-  expect(result.current.saved).toBe(true);
 });

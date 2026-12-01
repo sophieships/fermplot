@@ -1,29 +1,30 @@
+import { z } from 'zod';
 import {
-  type JobCommandReceipt,
-  JobCommandReceiptSchema,
   type RecomputeRequest,
   RecomputeRequestSchema,
   type ResponseBatch,
-  type ResponseJob,
-  type ResponseJobPage,
-  ResponseJobPageSchema,
-  ResponseJobSchema,
-  type ResponseJobState,
-  type ResponsePage,
-  ResponsePageSchema,
 } from '@/lib/validation/experiment-responses.schema';
-import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
+import { RevisionSchema } from '@/lib/validation/experiments.schema';
 import {
   type RefreshRequest,
   RefreshRequestSchema,
-  type ResponseDiff,
-  ResponseDiffSchema,
-  type ResponseHistory,
-  ResponseHistorySchema,
 } from '@/lib/validation/response-history.schema';
-import { apiClient } from '../client';
+import { experimentEtag } from '../entity-tag';
+import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
+import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
-import { readVersionedPage } from './experiment-design';
+
+type Schemas = components['schemas'];
+export type ResponseDefinition = Schemas['ResponseDefinitionRead'];
+export type ResponsePage = Schemas['ResponseListResponse'];
+export type ResponseJob = Schemas['ResponseJobRead'];
+export type ResponseJobState = ResponseJob['state'];
+export type ResponseJobPage = Schemas['ResponseJobListResponse'];
+export type JobCommandReceipt = Schemas['JobCommandReceiptRead'];
+export type ResponseHistoryEntry = Schemas['ResponseHistoryEntry'];
+export type ResponseFieldChange = Schemas['ResponseFieldChange'];
+export type ResponseDiff = Schemas['ResponseHistoryDiff'];
 
 type ResponsePageParams = { offset?: number; limit?: number; include_retired?: boolean };
 type JobPageParams = {
@@ -33,17 +34,51 @@ type JobPageParams = {
   state?: ResponseJobState;
 };
 
+const JobControlTagSchema = z.string().regex(/^"response_job:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
+const JobControlSchema = z.looseObject({ etag: JobControlTagSchema });
+const JobPageControlSchema = z.transform((page: ResponseJobPage, context) => {
+  page.jobs?.forEach((job, index) => {
+    const parsed = JobControlTagSchema.safeParse(job.etag);
+    if (!parsed.success)
+      for (const issue of parsed.error.issues)
+        context.addIssue({ ...issue, path: ['jobs', index, 'etag'] });
+  });
+  return page;
+});
+
 export const experimentResponsesAPI = {
-  list: (id: string, params: ResponsePageParams = {}, config: RequestConfig = {}) =>
-    readVersionedPage<ResponsePage>(id, 'responses', ResponsePageSchema, { ...config, params }),
+  list: async (id: string, params: ResponsePageParams = {}, config: RequestConfig = {}) => {
+    const response = await openapiConditional(
+      '/api/experiments/{experiment_id}/responses',
+      { params: { path: { experiment_id: id }, query: params } },
+      { ...config, params: undefined }
+    );
+    const revision = RevisionSchema.safeParse(response.etag?.split(':')[2]?.slice(0, -1));
+    if (
+      response.notModified ||
+      !revision.success ||
+      response.etag !== experimentEtag({ id, record_revision: revision.data })
+    ) {
+      throw new ValidationError(
+        'The design response did not include a current experiment revision.',
+        null
+      );
+    }
+    return { data: response.data, etag: response.etag };
+  },
   save: (id: string, body: ResponseBatch, key: string, etag: string, config: RequestConfig = {}) =>
-    apiClient
-      .put(`/experiments/${encodeURIComponent(id)}/responses`, body, {
-        ...config,
-        headers: { 'Idempotency-Key': key, 'If-Match': etag },
-        schema: ExperimentReceiptSchema,
-      })
-      .then((value) => ExperimentReceiptSchema.parse(value)),
+    openapiRequest(
+      'put',
+      '/api/experiments/{experiment_id}/responses',
+      {
+        body,
+        params: {
+          path: { experiment_id: id },
+          header: { 'Idempotency-Key': key, 'If-Match': etag },
+        },
+      },
+      { ...config, headers: undefined }
+    ),
   recompute: (
     id: string,
     body: RecomputeRequest,
@@ -51,14 +86,17 @@ export const experimentResponsesAPI = {
     etag: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.post<JobCommandReceipt>(
-      `/experiments/${encodeURIComponent(id)}/responses/recompute`,
-      RecomputeRequestSchema.parse(body),
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/responses/recompute',
       {
-        ...config,
-        headers: { 'Idempotency-Key': key, 'If-Match': etag },
-        schema: JobCommandReceiptSchema,
-      }
+        body: RecomputeRequestSchema.parse(body),
+        params: {
+          path: { experiment_id: id },
+          header: { 'Idempotency-Key': key, 'If-Match': etag },
+        },
+      },
+      { ...config, headers: undefined }
     ),
   refresh: (
     id: string,
@@ -67,14 +105,17 @@ export const experimentResponsesAPI = {
     etag: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.post<JobCommandReceipt>(
-      `/experiments/${encodeURIComponent(id)}/responses/refresh`,
-      RefreshRequestSchema.parse(body),
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/responses/refresh',
       {
-        ...config,
-        headers: { 'Idempotency-Key': key, 'If-Match': etag },
-        schema: JobCommandReceiptSchema,
-      }
+        body: RefreshRequestSchema.parse(body),
+        params: {
+          path: { experiment_id: id },
+          header: { 'Idempotency-Key': key, 'If-Match': etag },
+        },
+      },
+      { ...config, headers: undefined }
     ),
   history: (
     id: string,
@@ -83,14 +124,17 @@ export const experimentResponsesAPI = {
     offset: number,
     config: RequestConfig = {}
   ) =>
-    apiClient.get<ResponseHistory>(
-      `/experiments/${encodeURIComponent(id)}/responses/${encodeURIComponent(responseId)}/history`,
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/responses/{response_id}/history',
       {
-        ...config,
         cache: 'no-store',
-        params: { run_id: runId, limit: 20, offset },
-        schema: ResponseHistorySchema,
-      }
+        params: {
+          path: { experiment_id: id, response_id: responseId },
+          query: { run_id: runId, limit: 20, offset },
+        },
+      },
+      { ...config, params: undefined }
     ),
   diff: (
     id: string,
@@ -100,36 +144,40 @@ export const experimentResponsesAPI = {
     to: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.get<ResponseDiff>(
-      `/experiments/${encodeURIComponent(id)}/responses/${encodeURIComponent(responseId)}/diff`,
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/responses/{response_id}/diff',
       {
-        ...config,
         cache: 'no-store',
-        params: { run_id: runId, from_execution_id: from, to_execution_id: to },
-        schema: ResponseDiffSchema,
-      }
+        params: {
+          path: { experiment_id: id, response_id: responseId },
+          query: { run_id: runId, from_execution_id: from, to_execution_id: to },
+        },
+      },
+      { ...config, params: undefined }
     ),
   jobs: (id: string, params: JobPageParams, config: RequestConfig = {}) =>
-    apiClient.get<ResponseJobPage>(`/experiments/${encodeURIComponent(id)}/response-jobs`, {
-      ...config,
-      cache: 'no-store',
-      params,
-      schema: ResponseJobPageSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/response-jobs',
+      { cache: 'no-store', params: { path: { experiment_id: id }, query: params } },
+      { ...config, params: undefined, schema: JobPageControlSchema }
+    ),
   job: (jobId: string, config: RequestConfig = {}) =>
-    apiClient.get<ResponseJob>(`/response-jobs/${encodeURIComponent(jobId)}`, {
-      ...config,
-      cache: 'no-store',
-      schema: ResponseJobSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/response-jobs/{job_id}',
+      { cache: 'no-store', params: { path: { job_id: jobId } } },
+      { ...config, schema: JobControlSchema }
+    ),
   cancelJob: (jobId: string, key: string, etag: string, config: RequestConfig = {}) =>
-    apiClient.post<JobCommandReceipt>(
-      `/response-jobs/${encodeURIComponent(jobId)}/cancel`,
-      {},
+    openapiRequest(
+      'post',
+      '/api/response-jobs/{job_id}/cancel',
       {
-        ...config,
-        headers: { 'Idempotency-Key': key, 'If-Match': etag },
-        schema: JobCommandReceiptSchema,
-      }
+        params: { path: { job_id: jobId }, header: { 'Idempotency-Key': key, 'If-Match': etag } },
+      },
+      // The operation has no declared body, but existing requests send an empty JSON object.
+      { ...config, headers: { 'Content-Type': 'application/json' }, body: '{}' }
     ),
 };

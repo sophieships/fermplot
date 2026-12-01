@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -149,8 +150,9 @@ beforeEach(() => {
     next_cursor: null,
   } as never);
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [{ id: METRIC_ID, code: 'titer', display_name: 'Titer' }],
-  } as never);
+    metrics: [selectedMetricFixture({ id: METRIC_ID })],
+    catalogue_epoch: '1',
+  });
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: [{ id: METRIC_ID, display_name: 'Titer' }],
   } as never);
@@ -158,9 +160,14 @@ beforeEach(() => {
     experiments: [{ id: ids.experiment, name: 'Titer study' }],
   } as never);
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
-    data: { responses: [{ id: ids.response, label: 'Final titer' }] },
+    data: {
+      responses: [responseDefinition({ id: ids.response, label: 'Final titer' })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    },
     etag: '"experiment:1:1"',
-  } as never);
+  });
 });
 
 async function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {

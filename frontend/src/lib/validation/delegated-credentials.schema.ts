@@ -18,9 +18,9 @@ export const MAXIMUM_ACTIVE_CREDENTIALS = 20;
 const FIXED_RUN_MIN = 1;
 export const FIXED_RUN_MAX = 12;
 
-export const DelegatedScopeSchema = z.enum(DELEGATED_SCOPES);
-export const DelegatedResourceModeSchema = z.enum(DELEGATED_RESOURCE_MODES);
-export const DelegatedRoleCeilingSchema = z.enum(DELEGATED_ROLE_CEILINGS);
+const DelegatedScopeSchema = z.enum(DELEGATED_SCOPES);
+const DelegatedResourceModeSchema = z.enum(DELEGATED_RESOURCE_MODES);
+const DelegatedRoleCeilingSchema = z.enum(DELEGATED_ROLE_CEILINGS);
 
 // `fp_` and 43 unpadded base64url characters; `docs/contracts/delegated-credentials.md`.
 export const DelegatedSecretSchema = z

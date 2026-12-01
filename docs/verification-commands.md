@@ -177,7 +177,7 @@ All `pull_request` jobs for fork PRs run on GitHub's `ubuntu-24.04` runners, the
 Ubuntu release of the self-hosted runners (`ubuntu-latest` is 26.04, where `pygraphviz`
 1.14 does not build). Maintainer approval still applies to a new contributor's first workflow run.
 Same-repository PRs, Dependabot's included, pushes, merge-train batches and scheduled
-jobs default to self-hosted runners on the runner host. Those runners run as a user with
+jobs default to the self-hosted runners on the runner host. Those runners run as a user with
 no sudo, no `docker` group and no credentials; jobs use that user's rootless Docker.
 Dependabot's 7-day cooldown in `.github/dependabot.yml` holds each version update until
 the release is a week old. Only Sophie sets or deletes

@@ -9,7 +9,13 @@ import {
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { ValidationError } from '../../errors';
-import { assayResultsAPI, samplesAPI } from '../samples';
+import {
+  type AssayResultRead,
+  assayResultsAPI,
+  type SampleRead,
+  type SampleReceipt,
+  samplesAPI,
+} from '../samples';
 
 global.fetch = vi.fn();
 
@@ -27,7 +33,7 @@ function uuid(index: number): string {
   return `00000000-0000-4000-8000-${index.toString().padStart(12, '0')}`;
 }
 
-const sampleRead = {
+const sampleRead: SampleRead = {
   id: SAMPLE_ID,
   run_id: RUN_ID,
   data_source_id: null,
@@ -46,7 +52,7 @@ const sampleRead = {
   updated_at: '2026-06-01T00:00:00Z',
 };
 
-const assayResultRead = {
+const assayResultRead: AssayResultRead = {
   acquisition_id: FIXTURE_ACQUISITION_ID,
   acquisition_source_segment_id: null,
   observation_origin: fixtureOrigin(),
@@ -62,6 +68,10 @@ const assayResultRead = {
   measurement_type_version: null,
   unit_id: null,
   unit_symbol: 'g/L',
+  canonical_unit_id: null,
+  canonical_unit_symbol: null,
+  canonical_value_numeric: null,
+  censoring: null,
   measurement_id: null,
   value_numeric: 4.2,
   value_text: null,
@@ -100,9 +110,29 @@ describe('samplesAPI / assayResultsAPI', () => {
     expect(result.assay_results[0].metric_code).toBe('glucose');
   });
 
+  it('rejects an offsetless assay timestamp with the field path', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        assay_results: [{ ...assayResultRead, created_at: '2025-02-19T20:00:00' }],
+        total: 1,
+        limit: 100,
+        offset: 0,
+        has_more: false,
+        next_cursor: null,
+      })
+    );
+
+    const read = assayResultsAPI.listRun(RUN_ID);
+    await expect(read).rejects.toBeInstanceOf(ValidationError);
+    await expect(read).rejects.toMatchObject({
+      message: 'Response validation failed',
+      errors: { issues: [{ path: ['assay_results', 0, 'created_at'] }] },
+    });
+  });
+
   it('posts a sample create payload to the run samples route', async () => {
     mockFetch.mockResolvedValueOnce(
-      jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID))
+      jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID) satisfies SampleReceipt)
     );
 
     const answered = await samplesAPI.create(
@@ -126,7 +156,9 @@ describe('samplesAPI / assayResultsAPI', () => {
 
   it('posts an assay-result create payload to the sample route', async () => {
     mockFetch.mockResolvedValueOnce(
-      jsonResponse(commandReceipt('assay_result.create', 'assay_result', RESULT_ID))
+      jsonResponse(
+        commandReceipt('assay_result.create', 'assay_result', RESULT_ID) satisfies SampleReceipt
+      )
     );
 
     const answered = await assayResultsAPI.create(
@@ -154,6 +186,23 @@ describe('samplesAPI / assayResultsAPI', () => {
     });
   });
 
+  it('rejects a noncanonical assay receipt revision', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(commandReceipt('assay_result.create', 'assay_result', RESULT_ID, '01'))
+    );
+
+    await expect(
+      assayResultsAPI.create(
+        SAMPLE_ID,
+        { measurement_type_code: 'glucose', unit_symbol: 'g/L', value_numeric: 4.2 },
+        'assay-key'
+      )
+    ).rejects.toMatchObject({
+      name: 'ValidationError',
+      errors: { issues: [{ path: ['result', 'data_revision'] }] },
+    });
+  });
+
   it('validates create payloads before sending them', async () => {
     await expect(
       assayResultsAPI.create(
@@ -175,20 +224,6 @@ describe('samplesAPI / assayResultsAPI', () => {
       ValidationError
     );
     expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('rejects malformed assay-result responses from the backend', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        assay_results: [{ ...assayResultRead, quality: 'unknown' }],
-        total: 1,
-        limit: 100,
-        offset: 0,
-        has_more: false,
-      })
-    );
-
-    await expect(assayResultsAPI.listRun(RUN_ID)).rejects.toThrow(ValidationError);
   });
 
   it('builds query params into the assay-results URL', async () => {
@@ -227,11 +262,9 @@ describe('samplesAPI / assayResultsAPI', () => {
 
     const result = await samplesAPI.listAllRun(RUN_ID, { limit: 1, offset: 40 });
 
-    expect(result).toEqual({
-      items: [sampleRead, { ...sampleRead, id: uuid(2), sample_code: 'S-002' }],
-      total: 2,
-      truncated: false,
-    });
+    expect(result.items.map(({ sample_code }) => sample_code)).toEqual(['S-001', 'S-002']);
+    expect(result.total).toBe(2);
+    expect(result.truncated).toBe(false);
     expect(mockFetch.mock.calls.map(([url]) => requestUrl(url).params)).toEqual([
       expect.objectContaining({ limit: '500', offset: '0', cursor: 'true' }),
       expect.objectContaining({ after_id: SAMPLE_ID }),

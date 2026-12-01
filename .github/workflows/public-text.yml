@@ -1,0 +1,35 @@
+name: Public text
+
+# Its own workflow so that editing the title or body reruns this check alone; ci.yml
+# does not run on `edited`. The base commit's `[public_text]` allow entries apply.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-text-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public-text:
+    name: Public text
+    runs-on: >-
+      ${{ (vars.CI_HOSTED == 'true' ||
+           (github.event.pull_request.user.login == 'dependabot[bot]' ||
+            github.event.pull_request.head.repo.full_name != github.repository))
+          && 'ubuntu-24.04' || fromJSON('["self-hosted"]') }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The check reads every commit from the base to the head.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+      # Dependabot and fork pull requests get no secrets, so they run the patterns only.
+      - uses: sophieships/repo-gates/public-text@7ceb41bbf8cabd3d606589fc3b3681da8bb18857
+        with:
+          private-terms: ${{ secrets.REPO_GATES_PRIVATE_TERMS }}

@@ -1,4 +1,4 @@
-import type { Censoring } from '@/lib/validation/samples.schema';
+import type { Censoring } from '@/lib/api/endpoints/samples';
 
 // Rule 3 of `lib/chart-rules.ts`: at most four significant figures, no trailing zeros.
 const SIGNIFICANT_FIGURES = 4;
@@ -37,17 +37,21 @@ export function formatMeasurementValue(value: number | null | undefined): string
   return String(Number(value.toPrecision(SIGNIFICANT_FIGURES)));
 }
 
-const CENSORING_SIGNS: Record<Censoring, string> = { left: '<', right: '>' };
-
 /** A censored result reads as its bound behind the sign, `< 10.04`. */
 export function formatAssayValue(
   value: number | null | undefined,
   censoring?: Censoring | null
 ): string {
   const formatted = formatMeasurementValue(value);
-  return censoring && formatted !== NO_VALUE
-    ? `${CENSORING_SIGNS[censoring]} ${formatted}`
-    : formatted;
+  if (censoring == null || formatted === NO_VALUE) return formatted;
+  switch (censoring) {
+    case 'left':
+      return `< ${formatted}`;
+    case 'right':
+      return `> ${formatted}`;
+    default:
+      return NO_VALUE;
+  }
 }
 
 /** A table column's value at the column's shared decimals, so the points line up. */

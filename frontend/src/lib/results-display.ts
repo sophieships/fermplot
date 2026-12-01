@@ -34,7 +34,7 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   ambiguous: 'Ambiguous',
 };
 
-export const REASON_LABELS: Record<ReasonCode, string> = {
+const REASON_LABELS: Record<ReasonCode, string> = {
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',
   acquisition_none_eligible: 'no acquisition matched this definition',
   acquisition_ambiguous: 'more than one acquisition matched this definition',
@@ -58,6 +58,10 @@ export const REASON_LABELS: Record<ReasonCode, string> = {
   tied_winning_candidate: 'two observations tie as the selected candidate',
 };
 
+export function reasonLabel(reason: ReasonCode): string {
+  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : 'Unknown reason';
+}
+
 const JOB_FAILURE_TEXT: Readonly<Partial<Record<ResponseFailureCode, string>>> = {
   storage_refused:
     'This workspace has no storage allowance left for results. Ask your administrator to raise it.',
@@ -65,7 +69,7 @@ const JOB_FAILURE_TEXT: Readonly<Partial<Record<ResponseFailureCode, string>>> =
 
 /** Plain text for a response job's `failure_code`; a code with no wording is shown as sent. */
 export function jobFailureText(code: ResponseFailureCode): string {
-  return JOB_FAILURE_TEXT[code] ?? code;
+  return Object.hasOwn(JOB_FAILURE_TEXT, code) ? (JOB_FAILURE_TEXT[code] ?? code) : code;
 }
 
 export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
@@ -102,10 +106,12 @@ export type CellDisplay = {
  * reason text never guesses one it did not record.
  */
 export function scalarDisplay(
-  scalar: RetainedScalarResult,
+  scalar: Pick<RetainedScalarResult, 'reason' | 'outcome' | 'value'>,
   output: { symbol: string | null; dimensionless: boolean }
 ): CellDisplay {
-  const detail = scalar.reason === null ? null : REASON_LABELS[scalar.reason];
+  const detail = scalar.reason === null ? null : reasonLabel(scalar.reason);
+  if (!Object.hasOwn(OUTCOME_LABELS, scalar.outcome))
+    return { outcome: null, text: 'Unknown outcome', detail };
   if (scalar.outcome !== 'value')
     return { outcome: scalar.outcome, text: OUTCOME_LABELS[scalar.outcome], detail };
   return {

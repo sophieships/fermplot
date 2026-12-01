@@ -8,6 +8,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import {
   type BindingKind,
   INPUT_PAGE_SIZE,
+  runAsReference,
   runLabel,
   useResponseInputInstances,
   useResponseInputRuns,
@@ -57,6 +58,12 @@ export function InputPages({
     </nav>
   );
 }
+function acquisitionSourceKind(source: SourceKind) {
+  if (source === 'measurements') return 'timeseries';
+  if (source === 'assay_results') return 'assay';
+  return undefined;
+}
+
 function SavedBinding({
   experimentId,
   kind,
@@ -78,12 +85,15 @@ function SavedBinding({
     include_archived: true,
   });
   const run = !runs.error && !runs.isFetching ? runs.data?.runs[0] : undefined;
-  const instances = useResponseInputInstances(experimentId, run, kind, {
-    ids: [binding.instance_id],
-    ...(kind === 'acquisition'
-      ? { source_kind: sourceKind === 'measurements' ? 'timeseries' : 'assay' }
-      : {}),
-  });
+  const source = kind === 'acquisition' ? acquisitionSourceKind(sourceKind) : undefined;
+  const unknownSource = kind === 'acquisition' && source === undefined;
+  const instances = useResponseInputInstances(
+    experimentId,
+    run,
+    kind,
+    { ids: [binding.instance_id], source_kind: source },
+    !unknownSource
+  );
   const instance =
     !instances.error && !instances.isFetching && run ? instances.data?.choices[0] : undefined;
   const failed = Boolean(runs.error || instances.error);
@@ -93,7 +103,7 @@ function SavedBinding({
         {run ? runLabel(run) : `${failed ? 'Run unavailable' : 'Loading run'} · ${binding.run_id}`}
         <span className="text-muted-foreground block text-xs">
           {instance?.label ??
-            `${failed ? `${kind} unavailable` : `Loading ${kind}`} · ${binding.instance_id}`}
+            `${unknownSource ? 'Unknown acquisition source' : failed || (run && runAsReference(run) === undefined) ? `${kind} unavailable` : `Loading ${kind}`} · ${binding.instance_id}`}
         </span>
         {failed && (
           <span className="text-muted-foreground block text-xs">
@@ -109,7 +119,8 @@ function SavedBinding({
           variant="outline"
           onClick={() => {
             void runs.refetch();
-            if (run) void instances.refetch();
+            if (run && runAsReference(run) !== undefined && !unknownSource)
+              void instances.refetch();
           }}
         >
           Retry binding labels
@@ -159,6 +170,9 @@ function BindingChooser({
   );
   const page = !runs.error && !runs.isFetching && !disabled ? runs.data : undefined;
   const run = page?.runs.find((row) => row.id === runId);
+  const source = kind === 'acquisition' ? acquisitionSourceKind(sourceKind) : undefined;
+  const unknownSource = kind === 'acquisition' && source === undefined;
+  const canLoadChoices = runAsReference(run) !== undefined && !unknownSource;
   const choices = useResponseInputInstances(
     experimentId,
     run,
@@ -168,19 +182,19 @@ function BindingChooser({
       offset: instanceOffset,
       ...(kind === 'acquisition'
         ? {
-            source_kind:
-              sourceKind === 'measurements' ? ('timeseries' as const) : ('assay' as const),
+            source_kind: source,
             search: instanceSearch.trim() || undefined,
           }
         : kind === 'event'
           ? { event_type: instanceSearch.trim() || undefined }
           : { phase_type: instanceSearch.trim() || undefined }),
     },
-    !disabled
+    !disabled && canLoadChoices
   );
   const current =
     page &&
     run &&
+    canLoadChoices &&
     !choices.error &&
     !choices.isFetching &&
     choices.data?.context.study.record_revision === page.study.record_revision &&
@@ -304,7 +318,7 @@ function BindingChooser({
             <Input
               value={instanceSearch}
               maxLength={kind === 'acquisition' ? 120 : 50}
-              disabled={disabled || !run}
+              disabled={disabled || !canLoadChoices}
               onChange={(event) => {
                 setInstanceSearch(event.target.value);
                 setInstanceOffset(0);
@@ -323,13 +337,15 @@ function BindingChooser({
               <option value="">
                 {!run
                   ? 'Choose a run first'
-                  : choices.error
-                    ? `Could not load ${kind}s`
-                    : !current
-                      ? 'Loading current choices…'
-                      : current.choices.length
-                        ? `Choose a ${kind}`
-                        : `No matching ${kind}s`}
+                  : !canLoadChoices
+                    ? 'Choices unavailable for this run'
+                    : choices.error
+                      ? `Could not load ${kind}s`
+                      : !current
+                        ? 'Loading current choices…'
+                        : current.choices.length
+                          ? `Choose a ${kind}`
+                          : `No matching ${kind}s`}
               </option>
               {current?.choices.map((row) => (
                 <option key={row.id} value={row.id}>

@@ -101,7 +101,7 @@ version = "7ceb41bbf8cabd3d606589fc3b3681da8bb18857"
 "docs/performance/bounded-run-data.md" = 34032
 "docs/performance/same-dataset-baseline.md" = 24001
 "docs/synthetic-corpus-sources.md" = 64174
-"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36357
+"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 34903
 "frontend/src/components/charts/__tests__/run-time-series-option.test.tsx" = 39764
 "frontend/src/components/charts/metric-panel-option.ts" = 26818
 "frontend/src/components/ui/sidebar.tsx" = 24662
@@ -203,6 +203,10 @@ target = 0
 tool = "recorded"
 target = 0
 
+[metrics.metric."frontend.route_js_budget_bytes"]
+tool = "recorded"
+target = 0
+
 [metrics.ignore_list.vulture_whitelist]
 kind = "lines"
 file = "backend/vulture_whitelist.py"
@@ -245,3 +249,14 @@ removals_tighten = true
 
 [ci_budget.slot_wait_p95]
 "ci.yml" = 120
+
+# Lines that `repo-gates public-text` patterns may not fail. An entry exempts its whole
+# line from every pattern (never from a private term), so each entry names the
+# placeholder it admits.
+[public_text]
+allow = [
+    # The dev stack, tests and guides reach the app on loopback.
+    { line = '\bhttps?://(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)\b' },
+    # The backend image's own user; "[/]" keeps this line from matching the pattern itself.
+    { path = "docker/backend/Dockerfile", line = '[/]home/appuser/' },
+]

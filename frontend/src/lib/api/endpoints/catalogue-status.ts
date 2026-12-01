@@ -1,8 +1,6 @@
-import { apiClient } from '../client';
-import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
 export const catalogueStatusAPI = {
-  get: (config: RequestConfig = {}) =>
-    apiClient.get<components['schemas']['CatalogueStatus']>('/catalogue-status', config),
+  get: (config: RequestConfig = {}) => openapiRequest('get', '/api/catalogue-status', {}, config),
 };

@@ -1,8 +1,8 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import type { Organism } from '@/lib/api/endpoints/organisms';
 import { organismsAPI } from '@/lib/api/endpoints/organisms';
-import type { Organism } from '@/lib/validation/organisms.schema';
 import { organismsKey } from '../lib/query-keys';
 
 const PAGE_LIMIT = 200;

@@ -1,4 +1,4 @@
-import type { MeasurementCategory, MetricListItem } from '@/lib/validation/metrics.schema';
+import type { MeasurementCategory, MetricListItem } from '@/lib/api/endpoints/metrics';
 
 export const CATEGORY_LABELS: Record<MeasurementCategory, string> = {
   process_variable: 'Process variables',
@@ -14,6 +14,10 @@ export const CATEGORY_ORDER: MeasurementCategory[] = [
   'derived',
 ];
 
+export function isMeasurementCategory(value: string | null): value is MeasurementCategory {
+  return value !== null && Object.hasOwn(CATEGORY_LABELS, value);
+}
+
 export type MetricGroup = {
   category: MeasurementCategory | 'uncategorized';
   label: string;
@@ -26,7 +30,9 @@ export function groupMetricsByCategory(
   const grouped = new Map<MeasurementCategory | 'uncategorized', MetricListItem[]>();
 
   for (const metric of metrics) {
-    const category = metric.measurement_category ?? 'uncategorized';
+    const category = isMeasurementCategory(metric.measurement_category)
+      ? metric.measurement_category
+      : 'uncategorized';
     const existing = grouped.get(category);
     if (existing) {
       existing.push(metric);

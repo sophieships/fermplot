@@ -5,8 +5,8 @@ import { vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { type Theme, ThemeProvider } from '@/components/theme-provider';
+import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { RunStatus } from '@/lib/run-status';
-import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
 import { type RunView } from '../types';
 
 Object.defineProperty(window, 'matchMedia', {
@@ -88,7 +88,7 @@ export function generateTestRuns(count: number, overrides: Partial<RunView> = {}
   );
 }
 
-export const metricMapping: MetricMapping = {
+export const metricMapping = {
   id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
   data_source_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
   run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
@@ -112,20 +112,30 @@ export const metricMapping: MetricMapping = {
   confidence: 0,
   candidates: [],
   is_confirmed: false,
+  ignore_reason: null,
   source_profile: null,
   data_source: {
     id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
     run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     source_type: 'csv_upload',
+    source_name: null,
+    uploaded_file_id: null,
+    uploaded_filename: null,
+    checksum: null,
+    ingested_at: null,
   },
   source_data_context: {
     raw_count: 2,
     unit_raw_values: ['AU'],
+    time_hours_min: null,
+    time_hours_max: null,
+    value_numeric_min: null,
+    value_numeric_max: null,
     sample_values: [],
   },
   created_at: '2026-05-10T00:00:00Z',
   updated_at: '2026-05-10T00:00:00Z',
-};
+} satisfies MetricMapping;
 
 export function dataRows(): HTMLElement[] {
   return screen.getAllByRole('row').filter((row) => row.id.startsWith('runs-row-'));

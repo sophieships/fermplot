@@ -82,9 +82,6 @@ backend/docs/sphinx/_static/schema-diagram.svg
 # ignore .tokenignore, which is used to ignore files for token counting.
 .tokenignore
 
-# Performance test results
-scripts/performance/results/
-
 # Archived documentation (tracked for reference)
 
 # local prod-like data root (FERMPLOT_DATA_ROOT in docker-compose.prod.yml)

@@ -35,20 +35,21 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import type {
+  CurationAction,
+  CurationJobReceipt,
+  CurationMetric,
+  CurationMutationResponse,
+  StoredPoint,
+} from '@/lib/api/endpoints/curation';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { humanizeCode, processStatusMeta } from '@/lib/status';
+import { humanizeCode, NEUTRAL, processStatusMeta, QUALITY_META } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type {
-  CurationAction,
-  CurationMetric,
-  CurationMutationResponse,
-  PointAddress,
-  StoredPoint,
-} from '@/lib/validation/curation.schema';
+import type { PointAddress } from '@/lib/validation/curation.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useCurationCommand } from '../hooks/use-curation-command';
 import { type CurationJobOutcome, useReversalJob } from '../hooks/use-curation-job';
@@ -60,6 +61,12 @@ const HISTORY_PAGE_SIZE = 50;
 const NO_ACTIONS: CurationAction[] = [];
 const NO_METRICS: CurationMetric[] = [];
 const NO_POINTS: StoredPoint[] = [];
+
+const CURATION_STATUSES = {
+  applied: true,
+  reversed: true,
+  failed: true,
+} satisfies Record<CurationAction['status'], true>;
 
 function pointAddress(point: StoredPoint): PointAddress {
   return {
@@ -80,6 +87,16 @@ interface CurationPanelProps {
   onRunDataChanged: (dataRevision?: DataRevision) => void;
 }
 
+/**
+ * A queued reversal answers with a job receipt. Only a receipt carries both its id and the
+ * job it queued, so a field either shape might gain later cannot route one as the other.
+ */
+function isCurationJobReceipt(
+  response: CurationMutationResponse | CurationJobReceipt
+): response is CurationJobReceipt {
+  return 'receipt_id' in response && 'result' in response;
+}
+
 function mutationRevision(
   response: CurationMutationResponse,
   runId: string
@@ -95,7 +112,7 @@ function pointLabel(point: StoredPoint): string {
   return `${formatElapsedHours(point.time_hours)} · ${formatMeasurement(
     point.curated_value_numeric,
     point.unit
-  )} · ${point.curated_quality}`;
+  )} · ${Object.hasOwn(QUALITY_META, point.curated_quality) ? point.curated_quality : 'unknown quality'}`;
 }
 
 interface ReverseActionDialogProps {
@@ -350,12 +367,12 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     setError(null);
     const result = await command.reverseAction(actionId, { reason });
     if (!result) return false;
-    if ('receipt_id' in result) {
+    if (isCurationJobReceipt(result)) {
       setMessage(null);
       reverseJob.track(result.result.id);
-      return true;
+    } else {
+      await finishMutation('Curation action reversed.', mutationRevision(result, runId));
     }
-    await finishMutation('Curation action reversed.', mutationRevision(result, runId));
     return true;
   }
 
@@ -602,7 +619,16 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                       {humanizeCode(action.action_type)}
                     </TableCell>
                     <TableCell className="space-x-1">
-                      <StatusMetaBadge meta={processStatusMeta(action.status)} />
+                      <StatusMetaBadge
+                        meta={
+                          Object.hasOwn(CURATION_STATUSES, action.status)
+                            ? processStatusMeta(action.status)
+                            : { ...NEUTRAL, label: 'Unknown status' }
+                        }
+                      />
+                      {action.replay_outcomes.some(
+                        ({ outcome }) => outcome !== 'replayed' && outcome !== 'orphaned'
+                      ) && <StatusMetaBadge meta={processStatusMeta('unknown_replay_outcome')} />}
                       {action.status === 'applied' &&
                         action.replay_outcomes.some(({ outcome }) => outcome === 'orphaned') && (
                           <StatusMetaBadge meta={processStatusMeta('orphaned')} />
