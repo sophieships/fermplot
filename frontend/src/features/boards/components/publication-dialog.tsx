@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { StatusMetaBadge } from '@/components/ui/badge';
@@ -21,7 +22,6 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { isValidationError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { Link } from '@/lib/navigation';
 import type { StatusMeta } from '@/lib/status';
 import { PUBLICATION_RENDER_OPTIONS } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -176,7 +176,11 @@ function PublicationReview({
       <>
         <div role="status" className="space-y-3 px-6 py-5">
           <p>Published to Reports.</p>
-          <Link className="text-primary underline" href={`/reports/${command.receipt.result.id}`}>
+          <Link
+            className="text-primary underline"
+            to="/reports/$publication_id"
+            params={{ publication_id: command.receipt.result.id }}
+          >
             Open the published report
           </Link>
         </div>

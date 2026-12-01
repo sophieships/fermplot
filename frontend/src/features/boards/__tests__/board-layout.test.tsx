@@ -47,7 +47,6 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
@@ -67,7 +66,7 @@ beforeEach(() => {
 
 describe('board editor layout', () => {
   it('keeps every item, its evidence and its controls reachable in document mode', async () => {
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
 
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
@@ -76,7 +75,7 @@ describe('board editor layout', () => {
   });
 
   it('names a document narrative and links to its artifact from its options', async () => {
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     const narrative = await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
 
     expect(within(narrative).getByRole('heading', { name: 'Interpretation' })).toBeInTheDocument();
@@ -88,7 +87,7 @@ describe('board editor layout', () => {
   });
 
   it("reads as a document: no provenance, and status folded under each item's options", async () => {
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     const chart = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
     await screen.findByTestId('chart');
 
@@ -108,7 +107,7 @@ describe('board editor layout', () => {
     vi.mocked(boardsAPI.get).mockResolvedValue(
       versionedBoard(boardDetail([chartItem()], { mode: 'grid' }))
     );
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     const chart = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
     await screen.findByTestId('chart');
 
@@ -117,7 +116,7 @@ describe('board editor layout', () => {
   });
 
   it('scrolls a wide retained-point table inside its own container', async () => {
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     await screen.findByTestId('chart');
 
     const table = screen.getAllByRole('table')[0];
@@ -129,7 +128,7 @@ describe('board editor layout', () => {
       versionedBoard(boardDetail([kpiItem()], { mode: 'grid' }))
     );
     vi.mocked(artifactsAPI.materialization).mockResolvedValue(kpiMaterialization());
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
 
     const kpi = await screen.findByRole('article', { name: 'Board item 1: Mean titer' });
     expect(kpi).toHaveClass('lg:col-span-4');
@@ -180,7 +179,7 @@ describe.each(['light', 'dark'] as const)('board editor in the %s theme', (initi
         ? narrativeMaterialization()
         : chartMaterialization({ payload: flaggedSeriesFixture() })
     );
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { initialTheme });
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { initialTheme });
 
     const narrative = await screen.findByRole('article', {
       name: 'Board item 2: Interpretation',

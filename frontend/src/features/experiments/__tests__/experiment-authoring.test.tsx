@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
@@ -30,7 +29,6 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock(
   '@/lib/api/endpoints/experiments',
   () =>
@@ -86,11 +84,12 @@ async function fillCreate() {
 describe('Experiment metadata authoring', () => {
   it('retries a lost response with the identical command before fetching detail', async () => {
     vi.mocked(experimentsAPI.create).mockRejectedValueOnce(new NetworkError('Response lost'));
-    renderWithProviders(<ExperimentAuthoring />);
+    const { router } = await renderWithProviders(<ExperimentAuthoring />, { url: '/experiments' });
     const user = await fillCreate();
     await user.click(screen.getByRole('button', { name: 'Create planned experiment' }));
     await user.click(await screen.findByRole('button', { name: 'Retry saved request' }));
-    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/experiments/${id}`));
+    await waitFor(() => expect(router.state.location.href).toBe(`/experiments/${id}`));
+    expect(router.history.length).toBe(2);
     const [first, retry] = vi.mocked(experimentsAPI.create).mock.calls;
     expect(retry.slice(0, 2)).toEqual(first.slice(0, 2));
     expect(experimentsAPI.get).toHaveBeenCalledTimes(1);
@@ -98,11 +97,11 @@ describe('Experiment metadata authoring', () => {
 
   it('retries only the detail fetch after a confirmed receipt', async () => {
     vi.mocked(experimentsAPI.get).mockRejectedValueOnce(new NetworkError('Read failed'));
-    renderWithProviders(<ExperimentAuthoring />);
+    const { router } = await renderWithProviders(<ExperimentAuthoring />, { url: '/experiments' });
     const user = await fillCreate();
     await user.click(screen.getByRole('button', { name: 'Create planned experiment' }));
     await user.click(await screen.findByRole('button', { name: 'Retry saved request' }));
-    await waitFor(() => expect(navigation.push).toHaveBeenCalled());
+    await waitFor(() => expect(router.state.location.href).toBe(`/experiments/${id}`));
     expect(experimentsAPI.create).toHaveBeenCalledTimes(1);
     expect(experimentsAPI.get).toHaveBeenCalledTimes(2);
   });
@@ -120,7 +119,7 @@ describe('Experiment metadata authoring', () => {
       name: 'Remote title',
       record_revision: '2',
     });
-    renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
+    await renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
     await user.clear(screen.getByLabelText(/Name/));
@@ -145,8 +144,8 @@ describe('Experiment metadata authoring', () => {
     expect(calls[0][2]).not.toBe(calls[1][2]);
   });
 
-  it('shows read-only lifecycle reasons and hides authoring below scientist', () => {
-    const view = renderWithProviders(
+  it('shows read-only lifecycle reasons and hides authoring below scientist', async () => {
+    const view = await renderWithProviders(
       <ExperimentAuthoring experiment={{ ...experiment, status: 'completed', editable: false }} />
     );
     expect(screen.getByText(/Completed experiment metadata is read-only/)).toBeInTheDocument();
@@ -156,7 +155,7 @@ describe('Experiment metadata authoring', () => {
   });
 
   it('clears private drafts when the workspace scope changes', async () => {
-    const view = renderWithProviders(<ExperimentAuthoring />);
+    const view = await renderWithProviders(<ExperimentAuthoring />);
     await fillCreate();
     auth.scopeKey = 'person:another-workspace';
     view.rerender(<ExperimentAuthoring />);
@@ -166,7 +165,7 @@ describe('Experiment metadata authoring', () => {
   });
   it('closes an unconfirmed request and recovers the same command when reopened', async () => {
     vi.mocked(experimentsAPI.create).mockRejectedValueOnce(new NetworkError('Response lost'));
-    renderWithProviders(<ExperimentAuthoring />);
+    const { router } = await renderWithProviders(<ExperimentAuthoring />, { url: '/experiments' });
     const user = await fillCreate();
     await user.click(screen.getByRole('button', { name: 'Create planned experiment' }));
     await user.click(await screen.findByRole('button', { name: 'Close and recover later' }));
@@ -174,7 +173,7 @@ describe('Experiment metadata authoring', () => {
     await user.click(screen.getByRole('button', { name: 'Recover saved request' }));
     expect(screen.getByLabelText(/Name/)).toHaveValue('Feed study');
     await user.click(screen.getByRole('button', { name: 'Retry saved request' }));
-    await waitFor(() => expect(navigation.push).toHaveBeenCalled());
+    await waitFor(() => expect(router.state.location.href).toBe(`/experiments/${id}`));
     const [first, retry] = vi.mocked(experimentsAPI.create).mock.calls;
     expect(retry.slice(0, 2)).toEqual(first.slice(0, 2));
   });
@@ -184,7 +183,7 @@ describe('Experiment metadata authoring', () => {
       new APIError(412, 'Precondition failed')
     );
     vi.mocked(experimentsAPI.get).mockRejectedValueOnce(new APIError(404, 'Not found'));
-    renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
+    await renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
     await user.type(screen.getByLabelText(/Name/), ' private draft');
@@ -197,7 +196,7 @@ describe('Experiment metadata authoring', () => {
 });
 
 it('discards an open metadata draft when the capability is withdrawn', async () => {
-  const view = renderWithProviders(<ExperimentAuthoring />);
+  const view = await renderWithProviders(<ExperimentAuthoring />);
   await fillCreate();
   auth.capability = false;
   view.rerender(<ExperimentAuthoring />);
@@ -212,7 +211,7 @@ it('discards an open metadata draft when the capability is withdrawn', async () 
 });
 
 it('preserves an open draft during unavailable verification and blocks saves until recovery', async () => {
-  const view = renderWithProviders(<ExperimentAuthoring />);
+  const view = await renderWithProviders(<ExperimentAuthoring />);
   await fillCreate();
   auth.unavailable = true;
   view.rerender(<ExperimentAuthoring />);

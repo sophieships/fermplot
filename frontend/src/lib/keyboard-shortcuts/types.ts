@@ -1,9 +1,11 @@
+import type { LinkProps } from '@tanstack/react-router';
+
 export type ShortcutCategory = 'navigation' | 'actions' | 'modals';
 
 export type ModalId = 'search' | 'keyboardShortcuts' | 'help' | 'settings';
 
 type ShortcutAction =
-  | { type: 'navigate'; path: string }
+  | { type: 'navigate'; path: NonNullable<LinkProps['to']> }
   | { type: 'toggleSidebar' }
   | { type: 'openModal'; modalId: ModalId };
 

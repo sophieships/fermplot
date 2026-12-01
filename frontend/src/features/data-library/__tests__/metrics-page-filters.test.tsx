@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { toast } from '@/__tests__/toast-mock';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import { MetricsPage } from '../components/metrics-page';
@@ -52,7 +53,8 @@ function deferred<T>() {
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(
+  return renderAt(
+    '/',
     <QueryClientProvider client={client}>
       <MetricsPage />
     </QueryClientProvider>
@@ -76,7 +78,7 @@ it('keeps the Create metric dialog closed after a save succeeds during a list er
     .mockReturnValueOnce(search.promise)
     .mockResolvedValueOnce(listing([titer]));
   mocks.create.mockReturnValueOnce(save.promise);
-  renderPage();
+  await renderPage();
 
   await user.type(await screen.findByPlaceholderText('Search metrics...'), 'titer');
   await waitFor(() =>
@@ -114,7 +116,7 @@ describe('metrics search', () => {
     mocks.list
       .mockResolvedValueOnce(listing([metric('glucose', 'Glucose'), metric('ph', 'pH')]))
       .mockReturnValueOnce(pending.promise);
-    renderPage();
+    await renderPage();
 
     const input = await screen.findByPlaceholderText('Search metrics...');
     await user.type(input, 'gluc');
@@ -147,7 +149,7 @@ describe('metrics search', () => {
     mocks.list
       .mockResolvedValueOnce(listing([metric('ph', 'pH')]))
       .mockResolvedValueOnce(listing([]));
-    renderPage();
+    await renderPage();
 
     const input = await screen.findByPlaceholderText('Search metrics...');
     await user.type(input, 'zzz');
@@ -166,7 +168,7 @@ describe('metrics admin filters', () => {
     mocks.list
       .mockResolvedValueOnce(listing([metric('ph', 'pH', false)]))
       .mockResolvedValueOnce(listing([]));
-    renderPage();
+    await renderPage();
     await screen.findByRole('button', { name: /pH/ });
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Include unreviewed' }));

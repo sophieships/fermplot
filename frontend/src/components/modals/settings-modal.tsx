@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,6 @@ import {
 } from '@/components/ui/dialog';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { canManageAgentCredentials } from '@/lib/credential-management';
-import { Link } from '@/lib/navigation';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 /**
@@ -38,7 +38,7 @@ export function SettingsModal(): React.ReactElement {
         <ThemeToggle />
         {credentials ? (
           <Button variant="outline" asChild onClick={() => closeModal('settings')}>
-            <Link href="/settings/agent-credentials">Agent credentials</Link>
+            <Link to="/settings/agent-credentials">Agent credentials</Link>
           </Button>
         ) : null}
       </DialogContent>

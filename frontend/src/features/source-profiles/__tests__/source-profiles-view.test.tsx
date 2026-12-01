@@ -27,7 +27,6 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const RETIRED_ID = '88888888-8888-4888-8888-888888888888';
 const MOMENT = '2026-11-15T10:00:00Z';
@@ -95,7 +94,7 @@ describe('source profiles list', () => {
         next_cursor: null,
       });
 
-    renderWithProviders(<SourceProfilesView />);
+    await renderWithProviders(<SourceProfilesView />);
 
     const link = await screen.findByRole('link', { name: 'Bioreactor export' });
     expect(link).toHaveAttribute('href', `/data-library/source-profiles/${PROFILE_ID}`);
@@ -117,7 +116,7 @@ describe('source profiles list', () => {
       next_cursor: null,
     });
 
-    renderWithProviders(<SourceProfilesView />);
+    await renderWithProviders(<SourceProfilesView />);
 
     expect(await screen.findByText('No source profiles.')).toBeInTheDocument();
   });
@@ -127,7 +126,7 @@ describe('source profile detail', () => {
   it('shows each revision with its state and the sources read under it', async () => {
     vi.mocked(sourceProfilesAPI.get).mockResolvedValue(withRevisions());
 
-    renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
 
     expect(await screen.findByRole('heading', { name: 'Bioreactor export' })).toBeInTheDocument();
     const [, second, first] = screen.getAllByRole('row');
@@ -162,7 +161,7 @@ describe('source profile detail', () => {
       profileReceipt('source_profiles.retire', 'source_profile', PROFILE_ID)
     );
 
-    renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Retire' }));
     expect(sourceProfilesAPI.retire).not.toHaveBeenCalled();
@@ -179,7 +178,7 @@ describe('source profile detail', () => {
       new APIError(409, 'Conflict', { detail: { code: 'source_profile_retired' } })
     );
 
-    renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Retire' }));
     await userEvent.click(screen.getByRole('button', { name: 'Retire profile' }));
@@ -191,7 +190,7 @@ describe('source profile detail', () => {
     auth.role = 'viewer';
     vi.mocked(sourceProfilesAPI.get).mockResolvedValue(withRevisions());
 
-    renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
 
     await screen.findByRole('heading', { name: 'Bioreactor export' });
     expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();

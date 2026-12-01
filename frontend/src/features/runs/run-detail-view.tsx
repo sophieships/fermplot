@@ -1,5 +1,6 @@
 'use client';
 
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
@@ -14,14 +15,14 @@ import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { useRunTab } from '@/features/runs/hooks/use-run-tab';
 import { landingRunTab } from '@/features/runs/lib/run-detail-tabs';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { useParams, useRouter } from '@/lib/navigation';
 import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 
+const runRoute = getRouteApi('/_dashboard/runs/$id');
+
 export default function RunDetailView() {
-  const params = useParams<{ id: string }>();
-  const runId = params.id;
-  const router = useRouter();
+  const runId = runRoute.useParams({ select: (params) => params.id });
+  const navigate = useNavigate();
   const { principal } = useCurrentUser();
   const workspaceRole = principal?.active_workspace?.role;
 
@@ -69,7 +70,11 @@ export default function RunDetailView() {
 
   return (
     <PageContainer className="min-w-0 space-y-4" data-testid="run-detail-page">
-      <RunHeader run={run} workspaceRole={workspaceRole} onArchived={() => router.push('/runs')} />
+      <RunHeader
+        run={run}
+        workspaceRole={workspaceRole}
+        onArchived={() => void navigate({ to: '/runs' })}
+      />
 
       {run.status === RunStatus.ARCHIVED && (
         <ArchivedRunBanner run={run} workspaceRole={workspaceRole} />

@@ -1,5 +1,6 @@
 'use client';
 
+import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,7 +16,6 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
-import { useRouter } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { unhandledKind } from '@/lib/unhandled-kind';
 import {
@@ -38,7 +38,7 @@ import { ExperimentReferencePicker } from './experiment-reference-picker';
 import { StudyUnitSelection } from './study-unit-selection';
 
 function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const capabilities = useSessionCapabilities();
   const allowed = capabilities.can('experiments.duplicate');
   const [open, setOpen] = useState(false),
@@ -127,7 +127,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
     switch (receipt.result.kind) {
       case 'experiment':
         dismiss();
-        router.push(`/experiments/${receipt.result.id}`);
+        void navigate({ to: '/experiments/$id', params: { id: receipt.result.id } });
         return;
       case 'experiment_move':
         return;

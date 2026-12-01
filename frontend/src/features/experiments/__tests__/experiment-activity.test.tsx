@@ -48,7 +48,7 @@ it('labels recorded design and assignment fields in words', async () => {
     limit: 20,
     offset: 0,
   });
-  renderWithProviders(<ExperimentActivity experimentId="experiment-1" />);
+  await renderWithProviders(<ExperimentActivity experimentId="experiment-1" />);
 
   expect(await screen.findByText(/^pH setpoint:/)).toBeInTheDocument();
   expect(screen.getByText(/^Unit ID: old-unit/)).toBeInTheDocument();
@@ -90,7 +90,7 @@ it('marks the change a delegated credential made with its name', async () => {
     limit: 20,
     offset: 0,
   });
-  renderWithProviders(<ExperimentActivity experimentId="experiment-1" />);
+  await renderWithProviders(<ExperimentActivity experimentId="experiment-1" />);
 
   const [reviewed, drafted] = await screen.findAllByRole('listitem');
   expect(within(drafted).getByText('Agent credential: planning agent')).toBeInTheDocument();
