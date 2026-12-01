@@ -838,6 +838,24 @@
   },
   {
     "type": "dependency",
+    "from": "src/features/experiments/__tests__/experiment-wire.test.tsx",
+    "to": "src/features/runs/__tests__/test-utils.tsx",
+    "rule": {
+      "severity": "error",
+      "name": "no-cross-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/experiments/__tests__/experiment-wire.test.tsx",
+    "to": "src/features/runs/lib/export.ts",
+    "rule": {
+      "severity": "error",
+      "name": "no-cross-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
     "from": "src/features/experiments/__tests__/experiments-view.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
     "rule": {

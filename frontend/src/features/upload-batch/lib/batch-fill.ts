@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { plannedUnitLabel } from '@/features/experiments/lib/design-utils';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
+import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import { loadRunIndex, placeForRun } from './batch-rows';
 
 const PAGE = 200;

@@ -1,10 +1,10 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import type { Condition, FactorPage } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI, type VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { ValidationError } from '@/lib/api/errors';
 import { retryUnlessRefused } from '@/lib/query-client';
-import type { Condition, FactorPage } from '@/lib/validation/experiment-design.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { DESIGN_PAGE_SIZE } from '../lib/design-utils';
 
@@ -47,7 +47,7 @@ export function useDesignCatalog(enabled: boolean) {
     retry: retryUnlessRefused,
   });
 }
-export type ConditionMatrix = { assignments: Condition[] };
+export type ConditionMatrix = { assignments: Condition[]; factors: FactorPage['factors'] };
 export async function readConditionMatrix(
   id: string,
   unitId: string,
@@ -77,7 +77,7 @@ export async function readConditionMatrix(
       assignments.push(...page.data.assignments);
     }
   }
-  return { data: { assignments }, etag: factors.etag };
+  return { data: { assignments, factors: factors.data.factors }, etag: factors.etag };
 }
 export function useConditionMatrix(
   id: string,

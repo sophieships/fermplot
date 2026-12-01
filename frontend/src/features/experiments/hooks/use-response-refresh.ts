@@ -2,9 +2,10 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
 import { experimentEtag } from '@/lib/api/entity-tag';
-import type { Experiment } from '@/lib/validation/experiments.schema';
+import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { OpenPreparedRefreshStatusSchema } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useResponseJobCommand } from './use-response-jobs';
@@ -57,7 +58,7 @@ export function useResponseRefresh(
     };
   }, [study, pageSelectionKey]);
   const key = JSON.stringify([scopeKey, experiment.id, selection.body, selection.identities]);
-  const editable = enabled && experiment.editable && !study?.over_capacity;
+  const editable = enabled && isExperimentEditable(experiment) && !study?.over_capacity;
 
   useEffect(() => {
     if (

@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
 import {
   type MatrixParams,
@@ -11,7 +12,6 @@ import {
 } from '@/lib/api/endpoints/study-results';
 import { retryUnlessRefused } from '@/lib/query-client';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
-import type { Experiment } from '@/lib/validation/experiments.schema';
 import {
   type MatrixSort,
   type MatrixValueFilter,

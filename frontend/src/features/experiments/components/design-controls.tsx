@@ -93,6 +93,7 @@ export function DesignCommandFeedback<T, TBody extends object>({
   canAccept?: boolean;
   subject?: 'design' | 'assignments' | 'responses';
 }) {
+  const canAcceptRevision = canAccept && command.canAcceptLatest;
   return (
     <>
       {command.error && (
@@ -129,12 +130,12 @@ export function DesignCommandFeedback<T, TBody extends object>({
               <Button
                 type="button"
                 variant="outline"
-                disabled={command.busy || !canAccept}
+                disabled={command.busy || !canAcceptRevision}
                 onClick={command.acceptLatest}
               >
                 Use reviewed revision for my changes
               </Button>
-              {!canAccept && (
+              {!canAcceptRevision && (
                 <p className="text-sm">These changes cannot be applied to the latest experiment.</p>
               )}
             </>

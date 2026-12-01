@@ -1,11 +1,12 @@
+import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
+import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import {
   type ExecutionMoveBatch,
   ExecutionMoveBatchSchema,
-  type ReferenceRun,
 } from '@/lib/validation/experiment-actions.schema';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { type BindingDraft, prepareBindings } from './binding-drafts';
 import type { PreparedBatch } from './design-drafts';
 
@@ -47,7 +48,7 @@ export function prepareMoves(
       errors.push(`${row.run.name}: Only stopped, non-archived runs can move.`);
     if (!row.experimentId) errors.push(`${row.run.name}: Choose a destination experiment.`);
     for (const id of [row.run.experiment_id, row.experimentId])
-      if (id && !parents.get(id)?.editable)
+      if (id && !isExperimentEditable(parents.get(id)))
         errors.push(`${row.run.name}: Both source and destination must be planned or active.`);
     if (row.unit) {
       const unit = review.units.find((item) => item.id === row.unit!.id);

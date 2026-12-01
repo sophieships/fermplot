@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { commandSignature } from '@/hooks/use-command-replay';
+import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import {
   isAccessRefusal,
   isAPIError,
@@ -8,8 +10,6 @@ import {
   isValidationError,
 } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
 import type { UploadDestination } from '@/lib/validation/upload-destination.schema';
 

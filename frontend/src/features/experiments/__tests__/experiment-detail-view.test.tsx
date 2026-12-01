@@ -6,11 +6,11 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import ExperimentDetailView from '../experiment-detail-view';
 
 const auth = vi.hoisted(() => ({
@@ -159,6 +159,32 @@ beforeEach(() => {
 });
 
 describe('Experiment page', () => {
+  it.each(['__proto__', 'paused'])(
+    'keeps metadata and run writes unavailable for study state %s',
+    async (status) => {
+      auth.principal = { active_workspace: { role: 'scientist' } };
+      getExperiment.mockResolvedValue(
+        experiment({
+          status: status as ExperimentDetail['status'],
+          editable: true,
+        })
+      );
+      await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+      const user = userEvent.setup();
+
+      expect(await screen.findByText('Unknown', { exact: true })).toBeVisible();
+      expect(screen.getByText('Experiment metadata is read-only.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Edit metadata' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('tab', { name: 'Runs' }));
+      const runs = within(screen.getByRole('region', { name: /^Runs/ }));
+      expect(
+        runs.getByText('Unknown experiment status. This experiment is read-only.')
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Add reference run' })).toBeDisabled();
+      expect(runs.queryByRole('button', { name: 'Assign existing runs' })).not.toBeInTheDocument();
+    }
+  );
+
   it('shows the identity, description, status and run count', async () => {
     await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 

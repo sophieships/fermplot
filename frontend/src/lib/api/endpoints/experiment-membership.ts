@@ -4,11 +4,7 @@ import {
   type ExecutionUnassign,
   ExecutionUnassignSchema,
 } from '@/lib/validation/experiment-membership.schema';
-import {
-  type ExperimentReceipt,
-  ExperimentReceiptSchema,
-} from '@/lib/validation/experiments.schema';
-import { apiClient } from '../client';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
 export const experimentMembershipAPI = {
@@ -19,14 +15,17 @@ export const experimentMembershipAPI = {
     etag: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.post<ExperimentReceipt>(
-      `/experiments/${encodeURIComponent(id)}/runs`,
-      ExecutionBindingBatchSchema.parse(body),
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/runs',
       {
-        ...config,
-        headers: { 'Idempotency-Key': key, 'If-Match': etag },
-        schema: ExperimentReceiptSchema,
-      }
+        body: ExecutionBindingBatchSchema.parse(body),
+        params: {
+          path: { experiment_id: id },
+          header: { 'Idempotency-Key': key, 'If-Match': etag },
+        },
+      },
+      { ...config, headers: undefined }
     ),
   unassign: (
     id: string,
@@ -36,13 +35,16 @@ export const experimentMembershipAPI = {
     etag: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.post<ExperimentReceipt>(
-      `/experiments/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/unassign`,
-      ExecutionUnassignSchema.parse(body),
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/runs/{run_id}/unassign',
       {
-        ...config,
-        headers: { 'Idempotency-Key': key, 'If-Match': etag },
-        schema: ExperimentReceiptSchema,
-      }
+        body: ExecutionUnassignSchema.parse(body),
+        params: {
+          path: { experiment_id: id, run_id: runId },
+          header: { 'Idempotency-Key': key, 'If-Match': etag },
+        },
+      },
+      { ...config, headers: undefined }
     ),
 };

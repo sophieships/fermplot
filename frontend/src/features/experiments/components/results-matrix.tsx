@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import type {
   PreparedCell,
@@ -30,7 +31,6 @@ import {
   SAMPLE_ROLE_LABELS,
 } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
-import type { ReferenceRun } from '@/lib/validation/experiment-actions.schema';
 import type { MatrixSort, MatrixValueFilter } from '@/lib/validation/prepared-study.schema';
 import {
   MATRIX_MAX_COLUMNS,

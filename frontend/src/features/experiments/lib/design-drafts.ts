@@ -1,17 +1,15 @@
 import { z } from 'zod';
+import type { Condition, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import {
-  type Condition,
   type ConditionBatch,
   ConditionBatchSchema,
   type ConditionKind,
-  type Factor,
   type FactorBatch,
   FactorBatchSchema,
-  type PlannedUnit,
   type UnitBatch,
   UnitBatchSchema,
 } from '@/lib/validation/experiment-design.schema';
-import { designFieldLabels, nonblank, plannedUnitLabel } from './design-utils';
+import { designFieldLabels, hasKnownFactorKind, nonblank, plannedUnitLabel } from './design-utils';
 
 export type FactorDraft = {
   key: string;
@@ -117,24 +115,28 @@ export function prepareFactors(drafts: FactorDraft[]): PreparedBatch<FactorBatch
     errors: string[] = [];
   drafts.forEach((draft, index) => {
     const label = draft.name.trim() || `Factor row ${index + 1}`;
+    if (draft.original && !hasKnownFactorKind(draft.original)) {
+      errors.push(`${label}: Unknown factor type`);
+      return;
+    }
     if (draft.retire && draft.original) {
       factors.push({ id: draft.original.id, retire: true });
       labels.push(label);
       return;
     }
-    if (draft.kind === 'numeric' && !draft.unitChoice)
+    const kind = draft.original?.kind ?? draft.kind;
+    if (kind === 'numeric' && !draft.unitChoice)
       errors.push(`${label}: Choose a canonical unit or explicitly choose dimensionless.`);
     const values = {
       name: draft.name.trim(),
-      kind: draft.kind,
       position: Number(draft.position),
       unit_id:
-        draft.kind === 'numeric' && draft.unitChoice !== 'dimensionless'
+        kind === 'numeric' && draft.unitChoice !== 'dimensionless'
           ? draft.unitChoice || null
           : null,
-      dimensionless: draft.kind === 'numeric' && draft.unitChoice === 'dimensionless',
+      dimensionless: kind === 'numeric' && draft.unitChoice === 'dimensionless',
       levels:
-        draft.kind === 'categorical'
+        kind === 'categorical'
           ? draft.levels
               .trim()
               .split(/\r?\n/)
@@ -146,7 +148,7 @@ export function prepareFactors(drafts: FactorDraft[]): PreparedBatch<FactorBatch
       const changes = changedFields(values, previous);
       if (!Object.keys(changes).length) return;
       factors.push({ id: draft.original.id, ...changes });
-    } else factors.push(values);
+    } else factors.push({ ...values, kind });
     labels.push(label);
   });
   if (errors.length) return { ok: false, errors };
@@ -201,6 +203,11 @@ export function prepareConditions(
     labels: string[] = [],
     errors: string[] = [];
   for (const draft of drafts) {
+    const label = `${draft.factor.name} — ${kind}`;
+    if (!hasKnownFactorKind(draft.factor)) {
+      errors.push(`${label}: Unknown factor type`);
+      continue;
+    }
     const value = draft.value.trim(),
       provenance = draft.provenance.trim(),
       reason = draft.reason.trim();
@@ -213,7 +220,6 @@ export function prepareConditions(
     )
       continue;
     if (!value && !draft.original) continue;
-    const label = `${draft.factor.name} — ${kind}`;
     if (kind === 'recorded' && draft.original && !reason)
       errors.push(`${label}: Explain the correction or clearing of recorded evidence.`);
     if (

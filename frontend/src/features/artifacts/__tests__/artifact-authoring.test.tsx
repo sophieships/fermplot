@@ -13,6 +13,7 @@ import {
   requestRead,
   saveInBackground,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { chooseOption } from '@/__tests__/select-option';
@@ -158,8 +159,11 @@ beforeEach(() => {
     metrics: [metricFixture('titer', 'Titer', { id: METRIC_ID })],
     total: 1,
   });
-  vi.mocked(experimentsAPI.list, { partial: true, deep: true }).mockResolvedValue({
-    experiments: [{ id: ids.experiment, name: 'Titer study' }],
+  vi.mocked(experimentsAPI.list).mockResolvedValue({
+    experiments: [experimentFixture({ id: ids.experiment, name: 'Titer study' })],
+    total: 1,
+    limit: 50,
+    offset: 0,
   });
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
     data: {

@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse as json } from '@/__tests__/json-response';
 import { readConditionMatrix } from '@/features/experiments/hooks/use-design-pages';
 import { readDestinationContext } from '@/features/upload/hooks/use-destination-context';
+import { isValidationError } from '../../errors';
+import type { components } from '../../generated/openapi';
 import { experimentDesignAPI } from '../experiment-design';
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -25,7 +28,7 @@ const strongEtag = `"experiment:${experimentId}:3"`;
 // What nginx sends once its gzip filter has compressed the body (docker/nginx).
 const weakEtag = `W/${strongEtag}`;
 
-const factorPage = {
+const factorPage: components['schemas']['FactorListResponse'] = {
   total: 1,
   limit: 20,
   offset: 0,
@@ -48,7 +51,7 @@ const factorPage = {
     },
   ],
 };
-const unitPage = {
+const unitPage: components['schemas']['UnitListResponse'] = {
   total: 1,
   limit: 1,
   offset: 0,
@@ -69,7 +72,7 @@ const unitPage = {
     },
   ],
 };
-const conditionPage = {
+const conditionPage: components['schemas']['ConditionListResponse'] = {
   total: 1,
   limit: 2,
   offset: 0,
@@ -90,33 +93,18 @@ const conditionPage = {
     },
   ],
 };
-const experiment = {
+const experiment = experimentFixture({
   id: experimentId,
   name: 'Browser acceptance glucose study',
-  description: null,
   status: 'active',
-  editable: true,
   run_count: 2,
-  created_at: '2026-09-06T00:00:00Z',
-  updated_at: '2026-09-06T00:00:00Z',
-  objective: null,
   experiment_type: 'comparison',
-  program: null,
-  legacy_status: null,
-  owner_membership_id: null,
-  predecessor_id: null,
   record_revision: '3',
   context_revision: '3',
   planned_unit_count: 4,
   bound_unit_count: 2,
-  started_at: null,
-  completed_at: null,
-  archived_at: null,
-  archived_from_status: null,
-  owner: null,
-  predecessor: null,
-};
-const receipt = {
+});
+const receipt: components['schemas']['CommandReceiptRead'] = {
   receipt_id: 'bbbbbbbb-1111-4222-8333-444444444444',
   operation: 'experiment.conditions.edit',
   idempotency_key: 'ui-key',
@@ -195,5 +183,73 @@ describe('design reads behind a compressing proxy', () => {
 
     expect(context.etag).toBe(strongEtag);
     expect(context.unit.id).toBe(unitId);
+  });
+  it('trims a decimal condition without rounding its significant digits', async () => {
+    mockFetch.mockResolvedValueOnce(
+      json(
+        {
+          ...conditionPage,
+          assignments: [
+            {
+              ...conditionPage.assignments[0],
+              value_numeric: ' 9007199254740993.125 ',
+              value_categorical: null,
+            },
+          ],
+        } satisfies components['schemas']['ConditionListResponse'],
+        { headers: { ETag: weakEtag } }
+      )
+    );
+
+    const page = await experimentDesignAPI.conditions(experimentId, { unit_id: unitId });
+
+    expect(page.data.assignments[0].value_numeric).toBe('9007199254740993.125');
+  });
+
+  it('refuses a condition with both numeric and categorical values', async () => {
+    mockFetch.mockResolvedValueOnce(
+      json(
+        {
+          ...conditionPage,
+          assignments: [{ ...conditionPage.assignments[0], value_numeric: '12.5' }],
+        } satisfies components['schemas']['ConditionListResponse'],
+        { headers: { ETag: weakEtag } }
+      )
+    );
+
+    await expect(experimentDesignAPI.conditions(experimentId, {})).rejects.toMatchObject({
+      name: 'ValidationError',
+      message: 'Response validation failed',
+    });
+  });
+  it('retries invalid condition values before checking the revision tag', async () => {
+    mockFetch
+      .mockResolvedValueOnce(
+        json({
+          ...conditionPage,
+          assignments: [{ ...conditionPage.assignments[0], value_numeric: '12.5' }],
+        })
+      )
+      .mockResolvedValueOnce(json(conditionPage, { headers: { ETag: weakEtag } }));
+
+    const page = await experimentDesignAPI.conditions(
+      experimentId,
+      {},
+      {
+        retry: {
+          times: 2,
+          delay: 0,
+          shouldRetry: (error) => {
+            expect(error).toMatchObject({
+              errors: { issues: [expect.objectContaining({ path: ['assignments', 0] })] },
+            });
+            return isValidationError(error);
+          },
+        },
+      }
+    );
+
+    expect(page.data.assignments[0].value_categorical).toBe('clean');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });
