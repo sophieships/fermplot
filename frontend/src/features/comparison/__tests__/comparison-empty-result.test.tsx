@@ -19,7 +19,13 @@ it('lists the cause of each of two runs of one name', () => {
 
   render(
     <ComparisonEmptyResult
-      state={{ kind: 'filtered', title: 'Filtered out', causes: [cause('run-1'), cause('run-2')] }}
+      state={{
+        kind: 'filtered',
+        title: 'Filtered out',
+        causes: [cause('run-1'), cause('run-2')],
+        offerElapsed: false,
+      }}
+      onUseElapsed={() => undefined}
     />
   );
 
