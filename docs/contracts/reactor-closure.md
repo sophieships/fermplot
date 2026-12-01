@@ -137,3 +137,64 @@ closes at 96.7 % with the effluent counted and at 48.5 % without it.
 Mammalian cell culture is outside these closures and has no rule of its own: ingredients
 nobody assays count as used up with their share reported, and a missing gas term makes
 the result partial.
+
+## Mass
+
+`backend/app/services/reactor_mass.py` closes a vessel's broth mass over one interval:
+the mass calculated from what went in and out against the mass the scale reads. It needs
+no assay and no species.
+
+    calculated end mass = start mass + solutions delivered + net oxygen uptake
+                          − net carbon dioxide release − sampled mass − other mass removed
+    mass closure        = calculated end mass / measured end mass
+    unaccounted mass    = calculated end mass − measured end mass
+
+The unaccounted mass is signed, in grams, and sits beside the ratio. A positive amount
+left by a way no term counts, such as evaporated water. A negative amount came from a
+source no term counts. Net oxygen uptake and net carbon dioxide release are the signed
+cumulative series of `reactor_gas.py` and enter as they are, never clipped.
+
+Mass closure is not (end + out) / (start + in). When a stream is left out, the two move
+in opposite directions: with 20 g of evaporation left out of a run whose calculated end
+mass is 1,403.2 g, mass closure reads 1.014253 and the other ratio 0.987013.
+
+**Inputs.**
+`mass_closure(record, start, end, *, delivered_g, gas_exchange_g, absent, removed_g, density, scale_reads, max_bracket_gap_hours)`
+takes the run's `ReactorRecord` for its volume and sampling, one cumulative mass delivered
+per solution (feed, base, antifoam), the net exchange of `oxygen` and `carbon_dioxide` in
+grams, the gases declared absent, and the cumulative other mass removed, which is where a
+water-loss estimate enters. Every series is read at the interval's two ends with the
+balance's online reader and its gap cap. A solution's total is a counter and may not fall
+on any segment that overlaps the interval.
+
+**Independent masses.** The start and end masses come from one source that does not
+depend on the ledger being checked:
+
+- a `weight_over_density` volume whose scale reads the broth (`scale_reads` `broth`): the
+  broth mass is the series, its tare already taken off by the caller;
+- a `measured` ungassed volume times a density the caller gives in one of the three forms
+  of `reactor-balance.md`.
+
+A `controller` or `reconstructed` volume is calculated from the same additions and
+withdrawals, so it closes by construction; it is refused with `end_mass_not_independent`.
+A scale that reads the vessel and the broth (`vessel_and_broth`) is refused with the same
+code until a tare can be declared. A gassed level is `gassed_level`.
+
+**Sampled mass** is sampled volume times broth density: each listed sample at the density
+at its time, or a sampled-volume channel weighed through the interval, every segment of it
+under the gap cap. The density is the record's own on `weight_over_density` and the
+caller's on `measured`; there is no default. The result reports how sampling was counted
+(`withdrawal_source`).
+
+**Coverage.** Net oxygen uptake and net carbon dioxide release are required terms. Each is
+counted when given, 0 when declared absent, and missing otherwise; a missing term is left
+out of the calculated end mass and named in `missing_terms`, and the result is partial.
+Water that leaves with the gas counts only as other mass removed. Sampling counted as
+`not_supplied` does not make the result partial.
+
+**Refusals.** Every refusal of the balance's readers for the series read,
+`no_volume_channel`, `non_positive_volume` for a start or end mass at or below 0,
+`decreasing_counter` for a solution or sampled volume that falls, and
+`end_mass_not_independent`. A gas other than oxygen or carbon dioxide, a gas given and
+declared absent, a measured volume with no density, and a density or no scale reading on
+a `weight_over_density` volume are the caller's defect.
