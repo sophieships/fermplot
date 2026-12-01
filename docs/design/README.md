@@ -6,7 +6,7 @@ August 2026 (issues #563–#570).
 ## The design language
 
 The direction is called "Hybrid Instrument" (Direction C). The implementation source of
-truth is `frontend/src/app/globals.css`. The delivered design reference is
+truth is `frontend/src/globals.css`. The delivered design reference is
 `claude-design-pack/tokens/hybrid-instrument-theme.css`; its colour, status, chart and radius
 values match the live file, while its font aliases remain literal stacks so the export works
 standalone. `claude-design-pack/tokens/globals.css` is the pre-redesign shadcn scaffold that
@@ -99,7 +99,7 @@ design-system components.
 
 1. Read the surface's `spec.md` and, for a component, its `.prompt.md` under
    `exports/design-system/components/`.
-2. Take every colour from a token in `frontend/src/app/globals.css`. Add a named semantic
+2. Take every colour from a token in `frontend/src/globals.css`. Add a named semantic
    token in the same PR if none fits; never write a hex literal in `frontend/src`.
 3. Compose from existing components (`frontend/src/components`, `frontend/src/components/ui`)
    and extend `cva` variants rather than overriding class names.

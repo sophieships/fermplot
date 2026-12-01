@@ -9,8 +9,8 @@ you submit.
 
 ## Run the stack
 
-Follow "Setup" in [README.md](README.md). You need Docker with Compose and Git. You need
-no secrets and no `.env` file.
+Follow "Try it" in [README.md](README.md#try-it). You need Docker with Compose and Git.
+You need no secrets and no `.env` file.
 
 ## Run the tests
 
