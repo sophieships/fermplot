@@ -1,8 +1,8 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
-import { Link } from '@/lib/navigation';
 import type { MembershipReview } from '../hooks/use-binding-reads';
 import { runBindingLabel } from '../lib/binding-drafts';
 import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
@@ -19,8 +19,8 @@ export function BindingReview({ review }: { review: MembershipReview }) {
         {review.runs.slice(offset, offset + DESIGN_PAGE_SIZE).map(({ run, unit }) => (
           <li key={run.id} className="space-y-1 p-3 text-sm">
             <Link
-              href={`/runs/${run.id}`}
-              prefetch={false}
+              to="/runs/$id"
+              params={{ id: run.id }}
               className="text-primary underline underline-offset-4"
             >
               {runBindingLabel(run)}

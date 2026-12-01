@@ -2,7 +2,6 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
 import { useCurrentUser } from '../auth-provider';
@@ -31,12 +30,10 @@ vi.mock(
 
 vi.mock('@/lib/dev-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
-  devPersonaSelectionEnabled: true,
+  devPersonaSelectionEnabled: () => true,
 }));
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 describe('AuthProvider context values', () => {
   beforeEach(() => {
@@ -49,7 +46,7 @@ describe('AuthProvider context values', () => {
     it('reports the scope, persona and role of a signed-in principal', async () => {
       vi.mocked(authAPI.me).mockResolvedValue(admin());
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
       expect(text('scope')).toBe(`${adminId}:${sandboxId}`);
@@ -62,7 +59,7 @@ describe('AuthProvider context values', () => {
         scientist({ active_workspace: null, context_required: true })
       );
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('name')).toBe('Scientist'));
       expect(text('scope')).toBe(`${scientistId}:context-required`);
@@ -70,10 +67,9 @@ describe('AuthProvider context values', () => {
     });
 
     it('reports the anonymous scope and no persona without a session', async () => {
-      navigation.pathname = '/login';
       vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
 
-      renderProvider();
+      await renderProvider({ url: '/login' });
 
       await waitFor(() => expect(text('workspace')).toBe('none'));
       expect(text('scope')).toBe('anonymous');
@@ -86,7 +82,7 @@ describe('AuthProvider context values', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       vi.mocked(authAPI.me).mockRejectedValue(new APIError(503, 'Service unavailable'));
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('error')).toBe('API Error: 503 Service unavailable'));
       expect(warn).toHaveBeenCalledWith(
@@ -99,7 +95,7 @@ describe('AuthProvider context values', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       vi.mocked(authAPI.me).mockResolvedValue(admin());
 
-      renderProvider();
+      await renderProvider();
 
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
       expect(warn).not.toHaveBeenCalled();
@@ -111,7 +107,7 @@ describe('AuthProvider context values', () => {
         .mockResolvedValueOnce(admin())
         .mockRejectedValueOnce(new APIError(401, 'Unauthorized'));
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
 
       await user.click(screen.getByRole('button', { name: 'Select company' }));

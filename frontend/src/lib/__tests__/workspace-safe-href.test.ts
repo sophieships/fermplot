@@ -1,17 +1,13 @@
-import { readdirSync } from 'node:fs';
-import path from 'node:path';
+import { createMemoryHistory } from '@tanstack/react-router';
 import { describe, expect, it } from 'vitest';
+import { createAppRouter } from '@/router';
 import { workspaceSafeHref } from '../workspace-safe-href';
 
-const dashboardDir = path.resolve(__dirname, '../../app/(dashboard)');
-
 function dashboardPageRoutes(): string[] {
-  return readdirSync(dashboardDir, { recursive: true, encoding: 'utf8' })
-    .filter((file) => path.basename(file) === 'page.tsx')
-    .map((file) => {
-      const dir = path.dirname(file).split(path.sep).join('/');
-      return dir === '.' ? '/' : `/${dir}`;
-    });
+  const router = createAppRouter(createMemoryHistory());
+  return Object.values(router.routesById)
+    .filter((route) => route.id.startsWith('/_dashboard/'))
+    .map((route) => route.fullPath);
 }
 
 describe('workspaceSafeHref', () => {
@@ -39,13 +35,13 @@ describe('workspaceSafeHref', () => {
 
   it('keeps every static dashboard page and sends every detail page to a static page', () => {
     const routes = dashboardPageRoutes();
-    const staticRoutes = routes.filter((route) => !route.includes('['));
+    const staticRoutes = routes.filter((route) => !route.includes('$'));
     expect(routes.length).toBeGreaterThan(staticRoutes.length);
 
     for (const route of routes) {
-      const concrete = route.replace(/\[[^\]]+\]/g, 'other-workspace-object');
+      const concrete = route.replace(/\$\w+/g, 'other-workspace-object');
       const landing = workspaceSafeHref(concrete);
-      if (route.includes('[')) {
+      if (route.includes('$')) {
         expect(staticRoutes, `${route} lands on ${landing}`).toContain(landing);
         expect(landing).not.toBe('/');
       } else {

@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
 import { Badge } from '@/components/ui/badge';
@@ -15,8 +16,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useChartTheme } from '@/lib/chart-theme';
+import { dynamic } from '@/lib/dynamic';
 import { formatCount } from '@/lib/format-number';
-import { dynamic, Link } from '@/lib/navigation';
 import type {
   ArtifactRendering,
   EvidenceRenderOptions,
@@ -347,7 +348,11 @@ export function ArtifactEvidence({
                 {rendering.narrative.citations.map((citation, index) => (
                   <li key={citation.materialization_id}>
                     [{citation.label ?? index + 1}]{' '}
-                    <Link href={`/artifacts/${citation.artifact_id}`} className="underline">
+                    <Link
+                      to="/artifacts/$id"
+                      params={{ id: citation.artifact_id }}
+                      className="underline"
+                    >
                       Open artifact
                     </Link>
                   </li>

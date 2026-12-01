@@ -59,7 +59,6 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -96,7 +95,7 @@ beforeEach(() => {
 });
 
 async function previewCompleteBinding() {
-  renderWithProviders(<TemplatesView />);
+  await renderWithProviders(<TemplatesView />);
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
   await completeBinding();
   await userEvent.click(screen.getByRole('button', { name: 'Preview' }));

@@ -65,7 +65,7 @@ vi.mock('@/providers/auth-provider', () => ({
 const summaryRead = vi.mocked(studyResultsAPI.summary);
 const lastParams = () => summaryRead.mock.calls.at(-1)![1];
 
-// ECharts transformation inside next/dynamic can exhaust findByRole before React renders.
+// ECharts transformation inside `dynamic` can exhaust findByRole before React renders.
 beforeAll(async () => {
   await import('../components/results-summary-plot');
 });
@@ -118,7 +118,7 @@ beforeEach(() => {
 
 async function openSummary() {
   const user = userEvent.setup();
-  renderWithProviders(<StudyResults experiment={experiment} active />);
+  await renderWithProviders(<StudyResults experiment={experiment} active />);
   await screen.findByRole('row', { name: /Run A/ });
   await user.click(screen.getByRole('tab', { name: 'Summary' }));
   await screen.findByRole('region', { name: /Eligible runs for Peak titer/ });

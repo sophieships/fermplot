@@ -1,5 +1,6 @@
 'use client';
 
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { OptionSelect } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
@@ -27,7 +28,6 @@ import {
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { Link, useRouter } from '@/lib/navigation';
 import type { BoardMode, BoardRead, BoardState } from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
@@ -35,7 +35,7 @@ import { useBoardPages, useTemplateTitle } from './hooks/use-boards';
 import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
 
 function NewBoard() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const command = useBoardCommand(null);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -45,7 +45,7 @@ function NewBoard() {
     const receipt = await command.create({ title: title.trim(), mode, items: [] });
     if (receipt) {
       setOpen(false);
-      router.push(`/boards/${receipt.result.id}`);
+      void navigate({ to: '/boards/$id', params: { id: receipt.result.id } });
     }
   };
 
@@ -103,7 +103,11 @@ function BoardRow({
   return (
     <TableRow>
       <TableCell className="align-top">
-        <Link href={`/boards/${board.id}`} className="hover:underline focus-visible:underline">
+        <Link
+          to="/boards/$id"
+          params={{ id: board.id }}
+          className="hover:underline focus-visible:underline"
+        >
           {board.title}
         </Link>
       </TableCell>
@@ -149,7 +153,7 @@ export default function BoardsView() {
             canCreate ? (
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" asChild>
-                  <Link href="/templates">Start from a template</Link>
+                  <Link to="/templates">Start from a template</Link>
                 </Button>
                 <NewBoard />
               </div>

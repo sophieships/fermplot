@@ -1,9 +1,11 @@
 'use client';
 
+import { getRouteApi, Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { authAPI } from '@/lib/api/endpoints/auth';
-import { Link } from '@/lib/navigation';
 import { type SetPasswordCopy, SetPasswordForm } from './set-password-form';
+
+const resetRoute = getRouteApi('/_auth/reset-password');
 
 export const INVALID_RESET_MESSAGE = 'This reset link is invalid, expired, or already used.';
 
@@ -22,8 +24,10 @@ const previewReset = (token: string) => authAPI.passwordResetPreview(token);
 const resetPassword = (input: { token: string; password: string }) => authAPI.resetPassword(input);
 
 export function ResetPasswordForm(): React.ReactElement {
+  const { token = '' } = resetRoute.useSearch();
   return (
     <SetPasswordForm
+      token={token}
       idPrefix="reset"
       preview={previewReset}
       submit={resetPassword}
@@ -31,10 +35,10 @@ export function ResetPasswordForm(): React.ReactElement {
       invalidActions={
         <>
           <Button asChild className="w-full">
-            <Link href="/forgot-password">Request a new link</Link>
+            <Link to="/forgot-password">Request a new link</Link>
           </Button>
           <Button asChild variant="outline" className="w-full">
-            <Link href="/login">Back to sign in</Link>
+            <Link to="/login">Back to sign in</Link>
           </Button>
         </>
       }

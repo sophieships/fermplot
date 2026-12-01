@@ -121,7 +121,7 @@ describe('Reviewed rate authoring', () => {
       catalogue_epoch: '10',
     });
     const user = userEvent.setup();
-    renderWithProviders(<RateFields />);
+    await renderWithProviders(<RateFields />);
     await screen.findByRole('option', { name: 'Rate' });
     await user.selectOptions(screen.getByLabelText('Calculation'), 'rate:v1');
     const fit = screen.getByLabelText('Rate fit');
@@ -137,7 +137,7 @@ describe('Reviewed rate authoring', () => {
       catalogue_epoch: '10',
     });
     const user = userEvent.setup();
-    renderWithProviders(<RateFields />);
+    await renderWithProviders(<RateFields />);
     await screen.findByRole('option', { name: 'Rate' });
     await user.selectOptions(screen.getByLabelText('Calculation'), 'rate:v1');
     await user.selectOptions(screen.getByLabelText('Input basis'), basisId);
@@ -158,7 +158,7 @@ describe('Reviewed rate authoring', () => {
   });
 
   it('offers only catalog units as the output of a non-rate method', async () => {
-    renderWithProviders(<RateFields />);
+    await renderWithProviders(<RateFields />);
     await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
     const output = screen.getByLabelText('Output unit');
     expect(within(output).queryByRole('option', { name: 'Dimensionless' })).toBeNull();
@@ -166,11 +166,11 @@ describe('Reviewed rate authoring', () => {
   });
 
   it('does not authorize rate from fallback metadata and preserves unavailable saved choices', async () => {
-    const view = renderWithProviders(<RateFields />);
+    const view = await renderWithProviders(<RateFields />);
     await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
     expect(screen.queryByRole('option', { name: 'Rate' })).not.toBeInTheDocument();
     view.unmount();
-    renderWithProviders(
+    await renderWithProviders(
       <RateFields
         initial={{
           ...specDraft(),
@@ -191,7 +191,7 @@ describe('Reviewed rate authoring', () => {
 describe('Response metric discovery', () => {
   it('keeps an inactive UUID label while browsing server pages and searching beyond the first page', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<RateFields />);
+    await renderWithProviders(<RateFields />);
     await waitFor(() =>
       expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive')
     );

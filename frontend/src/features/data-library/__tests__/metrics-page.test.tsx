@@ -1,6 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import { MetricsPage } from '../components/metrics-page';
 
 const mocks = vi.hoisted(() => ({ deleteMetric: vi.fn() }));
@@ -54,7 +55,7 @@ beforeEach(() => {
 });
 
 async function openDeleteDialog() {
-  render(<MetricsPage />);
+  await renderAt('/', <MetricsPage />);
   await userEvent.click(screen.getByRole('button', { name: /pH/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
   return screen.getByRole('alertdialog', { name: 'Delete ph?' });

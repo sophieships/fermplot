@@ -1,9 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { configure } from '@testing-library/react';
 import React from 'react';
-import { vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
+import { setAuthMode } from '@/lib/auth-mode';
 
 global.React = React;
+
+beforeEach(() => setAuthMode('disabled'));
 
 // findBy* and waitFor give up after 1 s by default, and the shared CI runners render up to 13x
 // slower than a laptop (see `testTimeout` in vitest.config.ts). 10 s leaves a hung wait

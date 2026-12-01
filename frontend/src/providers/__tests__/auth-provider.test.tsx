@@ -1,9 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
+import { type AppRouter, renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { apiClient } from '@/lib/api/client';
 import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
@@ -22,12 +22,8 @@ vi.mock(
 
 vi.mock('@/lib/dev-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
-  devPersonaSelectionEnabled: true,
+  devPersonaSelectionEnabled: () => true,
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
-
-let autoCompleteNavigation = true;
 
 const principalId = '00000000-0000-0000-0000-000000000202';
 const sandboxId = '00000000-0000-0000-0000-000000000100';
@@ -161,34 +157,46 @@ function AuthProbe(): React.ReactElement {
   );
 }
 
-function renderProvider() {
+async function renderProvider(url = '/analytics/compare') {
   const queryClient = createTestQueryClient();
-  const providerTree = () => (
+  const { router, unmount } = await renderAt(
+    url,
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <AuthProbe />
       </AuthProvider>
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { route: '__root__' }
   );
-  const rendered = render(providerTree());
+  return { queryClient, router, unmount };
+}
+
+function holdNavigation(router: AppRouter) {
+  const targets: string[] = [];
+  let resume: (blocked: boolean) => void = () => undefined;
+  const held = new Promise<boolean>((resolve) => {
+    resume = resolve;
+  });
+  router.history.block({
+    blockerFn: ({ nextLocation }) => {
+      targets.push(nextLocation.href);
+      return held;
+    },
+    enableBeforeUnload: false,
+  });
   return {
-    queryClient,
-    rerender: () => rendered.rerender(providerTree()),
-    unmount: rendered.unmount,
+    targets,
+    release: () =>
+      act(async () => {
+        resume(false);
+        await held;
+      }),
   };
 }
 
 describe('AuthProvider workspace resolution', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    navigation.pathname = '/analytics/compare';
-    autoCompleteNavigation = true;
-    navigation.replace.mockImplementation((href: string) => {
-      if (!autoCompleteNavigation) return;
-      const url = new URL(href, 'http://localhost:3100');
-      navigation.pathname = url.pathname;
-      navigation.search = url.search.slice(1);
-    });
     overlappingTransitions = null;
     unmountTransition = null;
     personaUnmountTransition = null;
@@ -207,7 +215,7 @@ describe('AuthProvider workspace resolution', () => {
     rememberWorkspace(principalId, companyId);
     vi.mocked(authAPI.me).mockResolvedValueOnce(adminPrincipal(companyId));
 
-    renderProvider();
+    await renderProvider();
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
     expect(authAPI.me).toHaveBeenCalledTimes(1);
@@ -218,7 +226,7 @@ describe('AuthProvider workspace resolution', () => {
   it('asks without a workspace when nothing is remembered', async () => {
     vi.mocked(authAPI.me).mockResolvedValueOnce(adminPrincipal(null));
 
-    renderProvider();
+    await renderProvider();
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
     expect(authAPI.me).toHaveBeenCalledTimes(1);
@@ -233,7 +241,7 @@ describe('AuthProvider workspace resolution', () => {
       .mockRejectedValueOnce(new APIError(404, 'Not Found'))
       .mockResolvedValueOnce(adminPrincipal(null));
 
-    renderProvider();
+    await renderProvider();
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
     expect(authAPI.me).toHaveBeenNthCalledWith(2, null, expect.any(Object));
@@ -248,7 +256,7 @@ describe('AuthProvider workspace resolution', () => {
       .mockResolvedValueOnce(companyScientistPrincipal())
       .mockResolvedValueOnce(adminPrincipal(null));
 
-    renderProvider();
+    await renderProvider();
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
     expect(authAPI.me).toHaveBeenCalledTimes(2);
@@ -261,8 +269,7 @@ describe('AuthProvider workspace resolution', () => {
       .mockResolvedValueOnce(adminPrincipal(null))
       .mockResolvedValueOnce(adminPrincipal(companyId));
     const user = userEvent.setup();
-    navigation.search = 'runs=old-run';
-    const { queryClient } = renderProvider();
+    const { queryClient, router } = await renderProvider('/analytics/compare?runs=old-run');
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('choose');
 
@@ -276,7 +283,8 @@ describe('AuthProvider workspace resolution', () => {
     });
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();
-    expect(navigation.replace).toHaveBeenCalledWith('/analytics/compare');
+    expect(router.state.location.href).toBe('/analytics/compare');
+    expect(router.history.length).toBe(1);
   });
 
   it('switches workspaces after signing in during a retried identity load', async () => {
@@ -285,7 +293,7 @@ describe('AuthProvider workspace resolution', () => {
       .mockReturnValueOnce(new Promise<Principal>(() => undefined))
       .mockResolvedValueOnce(adminPrincipal(companyId));
     const user = userEvent.setup();
-    renderProvider();
+    await renderProvider();
     await screen.findByText('Identity unavailable');
 
     await user.click(screen.getByRole('button', { name: 'Retry identity' }));
@@ -305,7 +313,7 @@ describe('AuthProvider workspace resolution', () => {
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(companyScientistPrincipal());
     const user = userEvent.setup();
-    const { queryClient } = renderProvider();
+    const { queryClient } = await renderProvider();
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('Development Sandbox');
 
@@ -325,18 +333,17 @@ describe('AuthProvider workspace resolution', () => {
     ['/reports/old-workspace-publication', '/reports'],
     ['/experiments/old-workspace-experiment/imports', '/experiments'],
   ])('keeps the old scope blocked until %s reaches %s', async (pathname, listRoute) => {
-    navigation.pathname = pathname;
-    autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(adminPrincipal(companyId));
     const user = userEvent.setup();
-    const { rerender } = renderProvider();
+    const { router } = await renderProvider(pathname);
     await screen.findByText('Development Sandbox');
+    const navigation = holdNavigation(router);
 
     await user.click(screen.getByRole('button', { name: 'Select company' }));
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith(listRoute));
+    await waitFor(() => expect(navigation.targets).toEqual([listRoute]));
     expect(screen.getByTestId('switching')).toHaveTextContent('switching');
     expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
@@ -345,68 +352,66 @@ describe('AuthProvider workspace resolution', () => {
       companyId
     );
 
-    navigation.pathname = listRoute;
-    rerender();
+    await navigation.release();
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
     expect(screen.getByTestId('switching')).toHaveTextContent('idle');
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
+    expect(router.state.location.href).toBe(listRoute);
   });
 
   it('clears run discovery filters before switching workspaces', async () => {
-    navigation.pathname = '/runs';
-    navigation.search = 'program=Legacy+Program&site=Old+Site&model_key=old-model&tag=company-only';
-    autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(adminPrincipal(companyId));
     const user = userEvent.setup();
-    renderProvider();
+    const { router } = await renderProvider(
+      '/runs?program=Legacy+Program&site=Old+Site&model_key=old-model&tag=company-only'
+    );
     await screen.findByText('Development Sandbox');
 
     await user.click(screen.getByRole('button', { name: 'Select company' }));
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    expect(router.history.length).toBe(1);
   });
 
   it.each([
-    ['/experiments/old-workspace-experiment', ''],
-    ['/experiments', 'search=private-study&status=archived&page=2'],
-  ])('clears experiment context when switching from %s', async (pathname, search) => {
-    navigation.pathname = pathname;
-    navigation.search = search;
-    autoCompleteNavigation = false;
+    ['/experiments/old-workspace-experiment'],
+    ['/experiments?search=private-study&status=archived&page=2'],
+  ])('clears experiment context when switching from %s', async (url) => {
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(adminPrincipal(companyId));
     const user = userEvent.setup();
-    const { rerender } = renderProvider();
+    const { router } = await renderProvider(url);
     await screen.findByText('Development Sandbox');
+    const navigation = holdNavigation(router);
 
     await user.click(screen.getByRole('button', { name: 'Select company' }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/experiments'));
+    await waitFor(() => expect(navigation.targets).toEqual(['/experiments']));
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
-    navigation.pathname = '/experiments';
-    navigation.search = '';
-    rerender();
+
+    await navigation.release();
+
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
+    expect(router.state.location.href).toBe('/experiments');
   });
 
   it('rolls back a persona when safe navigation times out', async () => {
-    navigation.pathname = '/runs/old-workspace-run';
-    autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(companyScientistPrincipal())
       .mockResolvedValueOnce(adminPrincipal(sandboxId));
-    renderProvider();
+    const { router } = await renderProvider('/runs/old-workspace-run');
     await screen.findByText('Development Sandbox');
+    const navigation = holdNavigation(router);
     vi.useFakeTimers();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Select scientist' }));
-      await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+      await vi.waitFor(() => expect(navigation.targets).toEqual(['/runs']));
     });
 
     await act(async () => {
@@ -429,16 +434,14 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('clears a pending persona when navigation throws synchronously', async () => {
-    navigation.pathname = '/runs/old-workspace-run';
-    autoCompleteNavigation = false;
-    navigation.replace.mockImplementationOnce(() => {
-      throw new Error('navigation unavailable');
-    });
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(companyScientistPrincipal());
-    const { rerender } = renderProvider();
+    const { router } = await renderProvider('/runs/old-workspace-run');
     await screen.findByText('Development Sandbox');
+    vi.spyOn(router, 'navigate').mockImplementationOnce(() => {
+      throw new Error('navigation unavailable');
+    });
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: 'Select scientist' }));
@@ -448,8 +451,7 @@ describe('AuthProvider workspace resolution', () => {
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
     expect(document.cookie).toContain('fermplot_dev_persona=workspace-administrator');
 
-    navigation.pathname = '/runs';
-    rerender();
+    await act(() => router.navigate({ to: '/runs', replace: true }));
     expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
   });
@@ -462,7 +464,7 @@ describe('AuthProvider workspace resolution', () => {
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockReturnValueOnce(workspaceSelection);
-    renderProvider();
+    await renderProvider();
     await screen.findByText('Development Sandbox');
 
     fireEvent.click(screen.getByRole('button', { name: 'Start overlapping transitions' }));
@@ -491,46 +493,41 @@ describe('AuthProvider workspace resolution', () => {
     const workspaceSelection = new Promise<Principal>((resolve) => {
       resolveWorkspaceSelection = resolve;
     });
-    navigation.pathname = '/runs';
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockReturnValueOnce(workspaceSelection);
-    const { rerender } = renderProvider();
+    const { router } = await renderProvider('/runs');
     await screen.findByText('Development Sandbox');
 
     fireEvent.click(screen.getByRole('button', { name: 'Select company' }));
     await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
 
-    navigation.pathname = '/analytics/compare';
-    navigation.search = 'runs=old-workspace-run';
-    autoCompleteNavigation = false;
-    rerender();
+    await act(() => router.navigate({ href: '/analytics/compare?runs=old-workspace-run' }));
+    const navigation = holdNavigation(router);
     await act(async () => {
       resolveWorkspaceSelection(adminPrincipal(companyId));
     });
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/analytics/compare'));
+    await waitFor(() => expect(navigation.targets).toEqual(['/analytics/compare']));
     expect(screen.getByTestId('switching')).toHaveTextContent('switching');
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
 
-    navigation.search = '';
-    rerender();
+    await navigation.release();
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 
   it('rejects a pending transition when the provider unmounts', async () => {
-    navigation.pathname = '/runs/old-workspace-run';
-    autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(adminPrincipal(companyId));
-    const { unmount } = renderProvider();
+    const { router, unmount } = await renderProvider('/runs/old-workspace-run');
     await screen.findByText('Development Sandbox');
+    const navigation = holdNavigation(router);
 
     fireEvent.click(screen.getByRole('button', { name: 'Start unmount transition' }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    await waitFor(() => expect(navigation.targets).toEqual(['/runs']));
     expect(unmountTransition).not.toBeNull();
 
     unmount();
@@ -546,7 +543,7 @@ describe('AuthProvider workspace resolution', () => {
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockReturnValueOnce(workspaceSelection);
-    const { queryClient, unmount } = renderProvider();
+    const { queryClient, router, unmount } = await renderProvider('/runs/old-workspace-run');
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('Development Sandbox');
 
@@ -564,7 +561,7 @@ describe('AuthProvider workspace resolution', () => {
     await expect(unmountTransition).rejects.toMatchObject({ name: 'AbortError' });
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toEqual(['old workspace data']);
-    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/runs/old-workspace-run');
     expect(localStorage.setItem).not.toHaveBeenCalledWith(
       `fermplot.workspace.${principalId}`,
       companyId
@@ -579,7 +576,7 @@ describe('AuthProvider workspace resolution', () => {
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockReturnValueOnce(personaSelection);
-    const { queryClient, unmount } = renderProvider();
+    const { queryClient, router, unmount } = await renderProvider('/runs/old-workspace-run');
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('Development Sandbox');
 
@@ -598,7 +595,7 @@ describe('AuthProvider workspace resolution', () => {
     expect(document.cookie).toContain('fermplot_dev_persona=workspace-administrator');
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toEqual(['old workspace data']);
-    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/runs/old-workspace-run');
     expect(localStorage.setItem).not.toHaveBeenCalledWith(
       `fermplot.workspace.${principalId}`,
       companyId

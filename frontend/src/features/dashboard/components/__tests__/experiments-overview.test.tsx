@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { ExperimentsOverview } from '../experiments-overview';
 
@@ -59,7 +60,7 @@ beforeEach(() => {
 });
 
 describe('ExperimentsOverview', () => {
-  it('links each experiment and shows its status, runs and start', () => {
+  it('links each experiment and shows its status, runs and start', async () => {
     mocks.experiments.experiments = [
       experiment('e1', {
         name: 'Titre ramp',
@@ -70,7 +71,7 @@ describe('ExperimentsOverview', () => {
       experiment('e2', { name: 'Feed screen', status: 'planned', run_count: 0 }),
     ];
     mocks.experiments.activeTotal = 1;
-    render(<ExperimentsOverview />);
+    await renderAt('/', <ExperimentsOverview />);
 
     expect(screen.getByText('1 active')).toBeInTheDocument();
     const rows = screen.getAllByRole('listitem');
@@ -88,8 +89,8 @@ describe('ExperimentsOverview', () => {
     );
   });
 
-  it('offers to create an experiment when there are none', () => {
-    render(<ExperimentsOverview />);
+  it('offers to create an experiment when there are none', async () => {
+    await renderAt('/', <ExperimentsOverview />);
 
     expect(screen.getByText('No experiments yet')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Create an experiment' })).toHaveAttribute(

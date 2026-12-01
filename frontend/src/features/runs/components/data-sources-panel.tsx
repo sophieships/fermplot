@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { TablePagination } from '@/components/table-pagination';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,7 +19,6 @@ import {
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunDataSource } from '@/lib/validation/data-sources.schema';
@@ -137,7 +137,8 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                   <TableCell>
                     {source.source_profile && (
                       <Link
-                        href={`/data-library/source-profiles/${source.source_profile.id}`}
+                        to="/data-library/source-profiles/$id"
+                        params={{ id: source.source_profile.id }}
                         className="hover:underline focus-visible:underline"
                       >
                         {source.source_profile.name}, revision{' '}

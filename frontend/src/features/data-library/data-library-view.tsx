@@ -1,6 +1,7 @@
 'use client';
 
 import { IconDatabase, IconRulerMeasure, IconUpload } from '@tabler/icons-react';
+import { getRouteApi, Link } from '@tanstack/react-router';
 import { Suspense, useCallback } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { PageContainer } from '@/components/page-container';
@@ -26,8 +27,9 @@ import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
 import { pluralize } from '@/lib/count-label';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { Link, usePathname, useSearchParams } from '@/lib/navigation';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
+
+const dataLibraryRoute = getRouteApi('/_dashboard/data-library');
 
 function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {
   return (
@@ -55,7 +57,8 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
               </TableCell>
               <TableCell>
                 <Link
-                  href={`/runs/${job.run_id}`}
+                  to="/runs/$id"
+                  params={{ id: job.run_id }}
                   className="text-primary underline underline-offset-4 [overflow-wrap:anywhere]"
                 >
                   {job.run_name}
@@ -82,11 +85,9 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
 }
 
 function DataLibraryContent(): React.ReactElement {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const write = useQueryWriter(pathname);
+  const write = useQueryWriter();
 
-  const page = pageFromQuery(searchParams);
+  const page = pageFromQuery(dataLibraryRoute.useSearch({ select: (search) => search.page }));
   const offset = (page - 1) * INGESTION_PAGE_SIZE;
 
   const { data, isPending, isError, error, retry, isFetching } = useIngestionJobs({ offset });
@@ -134,7 +135,7 @@ function DataLibraryContent(): React.ReactElement {
         title="Nothing ingested yet"
         action={
           <Button asChild size="sm">
-            <Link href="/upload">
+            <Link to="/upload">
               <IconUpload className="h-4 w-4" />
               Upload a file
             </Link>
@@ -164,13 +165,13 @@ function DataLibraryContent(): React.ReactElement {
         actions={
           <>
             <Button asChild variant="outline" size="sm">
-              <Link href="/data-library/metrics">
+              <Link to="/data-library/metrics">
                 <IconRulerMeasure className="h-4 w-4" />
                 Metric library
               </Link>
             </Button>
             <Button asChild size="sm">
-              <Link href="/upload">
+              <Link to="/upload">
                 <IconUpload className="h-4 w-4" />
                 Upload
               </Link>
@@ -198,7 +199,6 @@ function DataLibraryContent(): React.ReactElement {
 }
 
 export default function DataLibraryView(): React.ReactElement {
-  // useSearchParams needs a Suspense boundary above it, or the whole route opts out of static rendering.
   return (
     <Suspense fallback={<Skeleton className="h-64 w-full" />}>
       <DataLibraryContent />

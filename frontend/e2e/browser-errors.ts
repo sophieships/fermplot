@@ -5,7 +5,8 @@ type ExpectResponseDuring = <T>(
   step: string,
   path: string,
   status: number,
-  action: () => Promise<T>
+  action: () => Promise<T>,
+  times?: number
 ) => Promise<T>;
 
 export const test = base.extend<{ expectResponseDuring: ExpectResponseDuring }>({
@@ -16,8 +17,14 @@ export const test = base.extend<{ expectResponseDuring: ExpectResponseDuring }>(
       const failedResponses: string[] = [];
       const expectedRequests = new Map<Request, number>();
       const expectedResponses: ExpectedResponse[] = [];
-      let expected: ExpectedResponse | undefined;
+      let expected: (ExpectedResponse & { remaining: number }) | undefined;
 
+      // Chromium does not log a refused `new Function` that the page catches.
+      await page.addInitScript(() => {
+        document.addEventListener('securitypolicyviolation', (event) => {
+          console.error(`CSP refused ${event.effectiveDirective} for ${event.blockedURI}`);
+        });
+      });
       page.on('console', (message) => {
         if (message.type() === 'error') consoleErrors.push(message);
       });
@@ -25,7 +32,8 @@ export const test = base.extend<{ expectResponseDuring: ExpectResponseDuring }>(
       page.on('request', (request) => {
         if (expected && request.method() === 'GET' && request.url() === expected.url) {
           expectedRequests.set(request, expected.status);
-          expected = undefined;
+          expected.remaining -= 1;
+          if (expected.remaining === 0) expected = undefined;
         }
       });
       page.on('response', (response) => {
@@ -38,9 +46,9 @@ export const test = base.extend<{ expectResponseDuring: ExpectResponseDuring }>(
         failedResponses.push(`${response.request().method()} ${response.url()} returned ${status}`);
       });
 
-      await use((step, path, status, action) =>
+      await use((step, path, status, action, times = 1) =>
         base.step(step, async () => {
-          expected = { url: new URL(path, baseURL).href, status };
+          expected = { url: new URL(path, baseURL).href, status, remaining: times };
           try {
             return await action();
           } finally {

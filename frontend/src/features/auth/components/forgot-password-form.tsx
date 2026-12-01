@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,7 +15,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
-import { Link } from '@/lib/navigation';
 
 // One message for every outcome the server reports as 202: whether or not the
 // address holds an account is exactly what this form must not reveal.
@@ -59,7 +59,7 @@ export function ForgotPasswordForm(): React.ReactElement {
         </CardHeader>
         <CardFooter>
           <Button asChild variant="outline" className="w-full">
-            <Link href="/login">Back to sign in</Link>
+            <Link to="/login">Back to sign in</Link>
           </Button>
         </CardFooter>
       </Card>
@@ -99,7 +99,7 @@ export function ForgotPasswordForm(): React.ReactElement {
           </Button>
           <p className="text-muted-foreground text-center text-sm">
             Remembered it?{' '}
-            <Link href="/login" className="underline underline-offset-4">
+            <Link to="/login" className="underline underline-offset-4">
               Back to sign in
             </Link>
           </p>

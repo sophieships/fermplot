@@ -16,7 +16,16 @@ sys.modules[SPEC.name] = ci_changed
 SPEC.loader.exec_module(ci_changed)
 
 
-@pytest.mark.parametrize("path", ["frontend/package.json", "frontend/vitest.config.ts"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "frontend/package.json",
+        "frontend/vitest.config.ts",
+        "frontend/vite.config.ts",
+        "frontend/index.html",
+        "docker/frontend/nginx.conf",
+    ],
+)
 def test_frontend_only_selects_only_the_frontend_lane(path):
     lanes, unknown = ci_changed.classify_paths([path])
 
@@ -154,7 +163,7 @@ def test_an_untested_operations_script_selects_no_test_lane():
         ".env.example",
         "README.md",
         "backend/README.md",
-        "frontend/scripts/performance/README.md",
+        "frontend/README.md",
         "docker/README.md",
         "docs/contracts/run-data.md",
         "infra/alpha/main.tf",
@@ -179,19 +188,18 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
         ("docs/contracts/fixtures/report-publications/manifest.json", True),
         (".gitignore", False),
         (".github/actions/toolchain/action.yml", False),
-        ("frontend/src/app/runs/page.tsx", True),
-        ("frontend/src/app/globals.css", True),
+        ("frontend/src/router.tsx", True),
+        ("frontend/src/globals.css", True),
         (".env.prod.example", False),
         ("docker-compose.prod.yml", False),
         ("docker/db/init-app-role.sql", False),
-        (".env.publish.example", True),
     ],
 )
 def test_a_file_a_test_reads_selects_the_lane_that_reads_it(path, frontend):
     lanes, unknown = ci_changed.classify_paths([path])
 
     assert unknown == []
-    assert lanes.backend != (path == ".env.publish.example")
+    assert lanes.backend
     assert lanes.frontend == frontend
 
 
@@ -202,13 +210,6 @@ def test_a_new_root_script_fails_open():
     assert lanes == ci_changed.LaneSelection(
         backend=True, frontend=True, docstyle=True, docs_models=True
     )
-
-
-def test_the_frontend_build_arg_guard_selects_only_the_frontend_lane():
-    lanes, unknown = ci_changed.classify_paths(["scripts/check-next-public-args.sh"])
-
-    assert unknown == []
-    assert lanes.make_targets() == "ci-frontend"
 
 
 @pytest.fixture
@@ -351,7 +352,7 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
     ("event", "path", "expected"),
     [
         ("pull_request", "backend/uv.lock", "dependencies=true"),
-        ("pull_request", "frontend/src/app/page.tsx", "dependencies=false"),
+        ("pull_request", "frontend/src/main.tsx", "dependencies=false"),
         ("push", "backend/uv.lock", "dependencies=false"),
     ],
 )

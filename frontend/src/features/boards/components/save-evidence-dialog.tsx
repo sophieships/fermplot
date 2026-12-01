@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,7 +18,6 @@ import { isOpenRequest, useArtifactRequests } from '@/features/artifacts/hooks/u
 import type { EvidenceHandoff } from '@/features/artifacts/lib/save-evidence';
 import { AddToBoard } from '@/features/boards/components/add-to-board';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
-import { Link } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -42,7 +42,7 @@ function SavedNotice({ saved }: { saved: SavedArtifact }) {
     <div className="space-y-3">
       <p className="text-sm" role="status">
         {preparationLine(saved, requests)}{' '}
-        <Link className="underline" href={`/artifacts/${saved.artifactId}`}>
+        <Link className="underline" to="/artifacts/$id" params={{ id: saved.artifactId }}>
           Open artifact
         </Link>
       </p>

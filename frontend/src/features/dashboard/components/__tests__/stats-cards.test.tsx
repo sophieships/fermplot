@@ -1,6 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import { StatsCards } from '../stats-cards';
 
 const mocks = vi.hoisted(() => ({
@@ -39,8 +40,8 @@ beforeEach(() => {
 });
 
 describe('StatsCards', () => {
-  it('shows exactly the three workspace KPIs, each card carrying its own value', () => {
-    render(<StatsCards />);
+  it('shows exactly the three workspace KPIs, each card carrying its own value', async () => {
+    await renderAt('/', <StatsCards />);
 
     expect(screen.getAllByRole('link')).toHaveLength(3);
     expect(within(linkFor('Runs in workspace')).getByText('42')).toBeInTheDocument();
@@ -48,15 +49,15 @@ describe('StatsCards', () => {
     expect(within(linkFor('Ingestions, last 7 days')).getByText('5')).toBeInTheDocument();
   });
 
-  it('links each KPI to the view that reports the same number', () => {
-    render(<StatsCards />);
+  it('links each KPI to the view that reports the same number', async () => {
+    await renderAt('/', <StatsCards />);
 
     expect(linkFor('Runs in workspace')).toHaveAttribute('href', '/runs');
     expect(linkFor('Completed runs')).toHaveAttribute('href', '/runs?status=completed');
     expect(linkFor('Ingestions, last 7 days')).toHaveAttribute('href', '/upload');
   });
 
-  it('renders skeletons instead of placeholder numbers while loading', () => {
+  it('renders skeletons instead of placeholder numbers while loading', async () => {
     mocks.stats = {
       runsTotal: undefined,
       completedRunsTotal: undefined,
@@ -66,7 +67,7 @@ describe('StatsCards', () => {
       error: null,
       refetch: vi.fn(),
     };
-    const { container } = render(<StatsCards />);
+    const { container } = await renderAt('/', <StatsCards />);
 
     expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
     expect(screen.queryByText('--')).not.toBeInTheDocument();
@@ -80,7 +81,7 @@ describe('StatsCards', () => {
       error: new Error('Workspace unreachable'),
       refetch,
     };
-    render(<StatsCards />);
+    await renderAt('/', <StatsCards />);
 
     expect(screen.getByText('Workspace stats unavailable')).toBeInTheDocument();
     expect(screen.getByText('Workspace unreachable')).toBeInTheDocument();

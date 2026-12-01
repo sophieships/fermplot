@@ -1,8 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionStore } from '@/__tests__/session-storage';
 import type { runsAPI } from '@/lib/api/endpoints/runs';
@@ -51,14 +51,14 @@ vi.mock(
   '@/lib/api/endpoints/runs',
   () => ({ runsAPI: runs }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
 );
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
 }));
 
 function open(names: string[]) {
   files.list.mockResolvedValue(staged(names));
-  return render(
+  return renderAt(
+    `/data-library/source-profiles/${PROFILE}/batch?revision=${REVISION}`,
     <QueryClientProvider client={createTestQueryClient()}>
       <BatchView profileId={PROFILE} revisionId={REVISION} batchId={null} />
     </QueryClientProvider>
@@ -66,13 +66,13 @@ function open(names: string[]) {
 }
 
 async function planThenReturn() {
-  const first = open(['F1_a.csv']);
+  const first = await open(['F1_a.csv']);
   await fillTemplate('{run}_{skip}.csv');
   await waitFor(() => expect(ingestButton()).toBeEnabled());
   fireEvent.click(ingestButton());
   await waitFor(() => ingestButton());
   first.unmount();
-  open(['F1_a.csv']);
+  await open(['F1_a.csv']);
 }
 
 beforeEach(() => {
@@ -91,23 +91,26 @@ it('sends a lost plan once more under its key when the screen returns, and shows
   files.planBatch.mockResolvedValueOnce(RECEIPT);
   files.ingestBatch.mockResolvedValue(batchRead({ ingested: 2 }));
   files.readBatch.mockResolvedValue(batchRead({ ingested: 2 }));
-  const first = open(['F1_a.csv', 'F2_b.csv']);
+  const first = await open(['F1_a.csv', 'F2_b.csv']);
   await fillTemplate('{run}_{skip}.csv');
   await waitFor(() => expect(ingestButton()).toBeEnabled());
   fireEvent.click(ingestButton());
   await screen.findByText(/could not be confirmed/);
   first.unmount();
 
-  open(['F1_a.csv', 'F2_b.csv']);
+  const { router } = await open(['F1_a.csv', 'F2_b.csv']);
   const counts = await screen.findByRole('status');
   await waitFor(() =>
     expect(within(counts).getByText('Ingested').nextSibling).toHaveTextContent('2')
   );
   const [[body, key], ...again] = files.planBatch.mock.calls;
   expect(again).toEqual([[body, key]]);
-  expect(navigation.replace).toHaveBeenCalledWith(
-    `/data-library/source-profiles/${PROFILE}/batch?revision=${REVISION}&batch=${BATCH}`
+  await waitFor(() =>
+    expect(router.state.location.href).toBe(
+      `/data-library/source-profiles/${PROFILE}/batch?revision=${REVISION}&batch=${BATCH}`
+    )
   );
+  expect(router.history.length).toBe(1);
 });
 
 it('starts the batch whose plan was answered after the screen left', async () => {
@@ -118,7 +121,7 @@ it('starts the batch whose plan was answered after the screen left', async () =>
     })
   );
   files.planBatch.mockResolvedValueOnce(RECEIPT);
-  const first = open(['F1_a.csv']);
+  const first = await open(['F1_a.csv']);
   await fillTemplate('{run}_{skip}.csv');
   await waitFor(() => expect(ingestButton()).toBeEnabled());
   fireEvent.click(ingestButton());
@@ -126,7 +129,7 @@ it('starts the batch whose plan was answered after the screen left', async () =>
   first.unmount();
   await act(async () => answer(RECEIPT));
 
-  open(['F1_a.csv']);
+  await open(['F1_a.csv']);
   await waitFor(() => expect(files.ingestBatch).toHaveBeenCalled());
   const [[body, key], ...again] = files.planBatch.mock.calls;
   expect(again).toEqual([[body, key]]);

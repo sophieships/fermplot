@@ -101,7 +101,7 @@ afterEach(() => {
 
 async function openJobs() {
   const user = userEvent.setup();
-  renderWithProviders(<StudyResults experiment={experiment} active />);
+  await renderWithProviders(<StudyResults experiment={experiment} active />);
   await screen.findByRole('row', { name: /Run A/ });
   await user.click(screen.getByRole('tab', { name: 'Jobs' }));
   await screen.findByRole('region', { name: 'Job list' });
@@ -216,7 +216,7 @@ describe('Response job polling', () => {
   it('polls an active job quickly, slows down and stops once every job is terminal', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderWithProviders(<StudyResults experiment={experiment} active />);
+    await renderWithProviders(<StudyResults experiment={experiment} active />);
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('tab', { name: 'Jobs' }));
     await screen.findByRole('region', { name: 'Job list' });
@@ -276,12 +276,12 @@ describe('a remount after a refresh whose result was lost', () => {
   it('queues nothing again once the matrix shows the first refresh queued', async () => {
     vi.mocked(studyResultsAPI.matrix).mockResolvedValue(withRefresh('needed'));
     vi.mocked(experimentResponsesAPI.refresh).mockRejectedValue(new APIError(503, 'Unavailable'));
-    const first = renderWithProviders(<StudyResults experiment={experiment} active />);
+    const first = await renderWithProviders(<StudyResults experiment={experiment} active />);
     await screen.findByRole('button', { name: 'Retry the saved refresh request' });
     first.unmount();
 
     vi.mocked(studyResultsAPI.matrix).mockResolvedValue(withRefresh('queued'));
-    renderWithProviders(<StudyResults experiment={experiment} active />);
+    await renderWithProviders(<StudyResults experiment={experiment} active />);
     await screen.findByText('Refreshing this selection…');
 
     expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
@@ -299,7 +299,7 @@ describe('a command after an unconfirmed recompute', () => {
       study({ rows: [run(), run({ id: ids.secondRun, name: 'Run B' })] })
     );
     recompute.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
-    renderWithProviders(<StudyResults experiment={experiment} active />);
+    await renderWithProviders(<StudyResults experiment={experiment} active />);
     await screen.findByRole('row', { name: /Run B/ });
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
     await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));

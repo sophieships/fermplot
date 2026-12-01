@@ -1,0 +1,60 @@
+import {
+  createMemoryHistory,
+  type RouteIds,
+  RouterContextProvider,
+  useRouterState,
+} from '@tanstack/react-router';
+import { type RenderOptions, type RenderResult, render } from '@testing-library/react';
+import { Fragment, type ReactElement, type ReactNode } from 'react';
+import { createAppRouter } from '@/router';
+
+export type AppRouter = ReturnType<typeof createAppRouter>;
+type AppRouteId = RouteIds<AppRouter['routeTree']>;
+
+/** The app's router, loaded at `url`, with back and forward reloading it as the app's does. */
+export async function routerAt(url: string): Promise<AppRouter> {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [url] }));
+  router.history.subscribe(() => void router.load());
+  await router.load();
+  return router;
+}
+
+/**
+ * A `wrapper` that draws its children in `router`'s context, inside `Providers`, while `route`
+ * stays matched, as the app's route tree would: leaving it unmounts them, and opening it for
+ * other params remounts them (`defaultRemountDeps`). `route` defaults to the page the router
+ * was loaded at; a layout's id keeps them mounted across its pages.
+ */
+export function inRouter(
+  router: AppRouter,
+  Providers?: RenderOptions['wrapper'],
+  route: string | undefined = router.state.matches.at(-1)?.routeId
+) {
+  function WhileMatched({ children }: { children: ReactNode }) {
+    const params = useRouterState({
+      router,
+      select: (state) => {
+        const match = state.matches.find((candidate) => candidate.routeId === route);
+        return match ? JSON.stringify(match._strictParams) : null;
+      },
+    });
+    return params === null ? null : <Fragment key={params}>{children}</Fragment>;
+  }
+  return function RouterWrapper({ children }: { children: ReactNode }) {
+    const page = <WhileMatched>{children}</WhileMatched>;
+    return (
+      <RouterContextProvider router={router}>
+        {Providers ? <Providers>{page}</Providers> : page}
+      </RouterContextProvider>
+    );
+  };
+}
+
+export async function renderAt(
+  url: string,
+  ui: ReactElement,
+  { wrapper, route, ...options }: RenderOptions & { route?: AppRouteId } = {}
+): Promise<RenderResult & { router: AppRouter }> {
+  const router = await routerAt(url);
+  return { ...render(ui, { ...options, wrapper: inRouter(router, wrapper, route) }), router };
+}
