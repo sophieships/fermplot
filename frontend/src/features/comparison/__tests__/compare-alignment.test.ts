@@ -30,9 +30,14 @@ describe('alignmentRequestFields', () => {
     expect(alignmentRequestFields('clock')).toEqual({ alignment: 'absolute' });
   });
 
+  it('asks for relative time with no anchor for elapsed time from each run’s start', () => {
+    expect(alignmentRequestFields('elapsed')).toEqual({ alignment: 'relative' });
+  });
+
   it('reads clock time as a wall-clock axis and the rest as elapsed hours', () => {
     expect(alignmentAxisMode('clock')).toBe('clock');
     expect(alignmentAxisMode('induction')).toBe('relative');
+    expect(alignmentAxisMode('elapsed')).toBe('relative');
   });
 });
 
@@ -43,8 +48,12 @@ describe('parseCompareAlignment', () => {
   });
 
   it('reads the pre-redesign values as the alignment they meant', () => {
-    expect(parseCompareAlignment('relative')).toBe('inoculation');
+    expect(parseCompareAlignment('relative')).toBe('elapsed');
     expect(parseCompareAlignment('absolute')).toBe('clock');
+  });
+
+  it('reads every alignment it writes', () => {
+    expect(parseCompareAlignment('elapsed')).toBe('elapsed');
   });
 });
 
@@ -155,6 +164,7 @@ describe('alignmentWindowLabel', () => {
   it('reads an aligned window as the duration it is', () => {
     expect(alignmentWindowLabel('inoculation', [0, 48.4])).toBe('0–48 h');
     expect(alignmentWindowLabel('induction', [-12, 36])).toBe('-12–36 h');
+    expect(alignmentWindowLabel('elapsed', [0, 72])).toBe('0–72 h');
   });
 
   it('reads a clock window as two dates, never as epoch hours', () => {
