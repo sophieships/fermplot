@@ -77,7 +77,7 @@ beforeEach(() => {
 async function openEffects(effects?: StudyEffectsRead) {
   if (effects) vi.mocked(studyResultsAPI.effects).mockResolvedValue(effects);
   const user = userEvent.setup();
-  renderWithProviders(<StudyResults experiment={experiment} active />);
+  await renderWithProviders(<StudyResults experiment={experiment} active />);
   await screen.findByRole('row', { name: /Run A/ });
   await user.click(screen.getByRole('tab', { name: 'Effects' }));
   return screen.findByRole('region', { name: 'Effects of Titer' });

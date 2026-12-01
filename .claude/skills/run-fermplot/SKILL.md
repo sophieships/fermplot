@@ -17,27 +17,25 @@ From the checkout root:
 The project name is always `fermplot`; another name creates a second set of volumes and
 clashes on the ports. Published ports: 5532 Postgres, 8100 API, 3100 web. On first start
 the backend container migrates, seeds identities and the metric catalog and loads
-`DEV_DATA_PROFILE=minimal`, the eight-run Development Sandbox workspace, which takes
-about seven minutes. The health check gives up before that, so the first `up` can end with
-`dependency failed to start: container fermplot-backend is unhealthy` and leave the
-frontend and workers in `Created`. Wait until the first readiness check below passes, then
-rerun the same `up` command: it starts the rest in about a minute. The stack is ready when
-both of these succeed:
+`DEV_DATA_PROFILE=demo`: the eight-run Development Sandbox and the 12-run Fictional
+Company History, which takes several minutes. The first `up` waits for that load, up to
+the backend's 20-minute start period. If it still ends with `dependency failed to start:
+container fermplot-backend is unhealthy`, wait until the first readiness check below
+passes, then rerun the same `up` command. The stack is ready when both of these succeed:
 
     curl -sf http://localhost:8100/health
     curl -sf -o /dev/null http://localhost:3100/
 
 Logs: `docker compose -p fermplot -f docker-compose.base.yml -f docker-compose.dev.yml logs -f backend worker frontend`.
 `backend/` and `frontend/src/` are bind-mounted, so edits reload; a dependency change
-needs `up -d --build`. The first request to each page compiles it: expect 10 to 30 s on a
-cold frontend, then fast. `down` stops it and keeps the data; `down -v` drops the data and
+needs `up -d --build`. `down` stops it and keeps the data; `down -v` drops the data and
 the next `up` reseeds.
 
 One host runs one stack on these ports. A second checkout runs natively instead:
 backend `UV_NO_SYNC=1 uv run python -m uvicorn app.main:app --log-config app/core/logging.json --port 8100` with
 `AUTH_MODE=disabled` and the database URLs from `docker-compose.dev.yml` rewritten to
-`localhost:5532`; frontend `node node_modules/next/dist/bin/next dev --turbopack -p 3100`,
-with `BACKEND_URL` pointing the `/api` rewrite at a different backend port if needed.
+`localhost:5532`; frontend `bun run dev -- --port 3100 --strictPort`,
+with `BACKEND_URL` pointing the `/api` proxy at a different backend port if needed.
 
 ## Who you are
 
@@ -67,7 +65,7 @@ The public demo is https://alpha.fermplot.com/demo: a read-only viewer session i
 
 | Path | URL | What a working stack shows |
 |---|---|---|
-| Landing | http://localhost:3100/ | Dashboard: Experiments ("No experiments yet" on the minimal profile), Needs attention listing the flagged runs, Recent activity |
+| Landing | http://localhost:3100/ | Dashboard: Experiments, Needs attention listing the flagged runs, Recent activity |
 | Demo | https://alpha.fermplot.com/demo | Lands on `/runs` with the simulated-data banner and no edit controls |
 | Upload | http://localhost:3100/upload | Pick `backend/sample-data/synthetic_data_02.csv` (01 is already seeded); the outcome links to the new run once the worker ingests it, within a minute |
 | Run detail | http://localhost:3100/runs/<id> | Tabs Overview, Data (chart of mapped columns), Analysis, Assays, Quality, Mappings, Events |
@@ -89,13 +87,13 @@ the worker ingests and `completed` within a minute, when `/runs/<run_id>` shows 
 
 ## Screenshots
 
-Save under `<agent notes>`, 1440 px
+Save under `<report-dir>/shots/<n>-<what>.png`, 1440 px
 wide, and cite each by absolute path from the report in the same folder. Headless Chrome
 needs nothing installed and renders a page as the default persona in 5 to 10 s:
 
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu \
       --hide-scrollbars --window-size=1440,900 --virtual-time-budget=15000 \
-      --screenshot="<agent notes>" \
+      --screenshot="<report-dir>/shots/1-runs.png" \
       http://localhost:3100/runs
 
 For clicks and forms, the Claude in Chrome tools work only when `list_connected_browsers`

@@ -1,4 +1,9 @@
-import { redirectToLogin, refreshSession, shouldAttemptRefresh } from './auth-session';
+import {
+  redirectToLogin,
+  refreshSession,
+  sentNoSession,
+  shouldAttemptRefresh,
+} from './auth-session';
 import { strongEntityTag } from './entity-tag';
 import { APIError, NetworkError, TimeoutError, ValidationError } from './errors';
 import { interceptors } from './interceptors';
@@ -105,7 +110,7 @@ class APIClient {
   private workspaceRequests = new Map<string, Set<AbortController>>();
 
   constructor(baseURL?: string, defaultTimeout: number = 30000) {
-    this.baseURL = baseURL || process.env.NEXT_PUBLIC_API_URL || '/api';
+    this.baseURL = baseURL || '/api';
     this.defaultTimeout = defaultTimeout;
   }
 
@@ -255,7 +260,7 @@ class APIClient {
       if (!(error instanceof APIError) || error.status !== 401 || !shouldAttemptRefresh(url)) {
         throw error;
       }
-      if (!(await refreshSession())) {
+      if (sentNoSession(error) || !(await refreshSession())) {
         redirectToLogin();
         throw error;
       }

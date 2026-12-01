@@ -178,7 +178,7 @@ async function chooseExistingUnit() {
 }
 it('allows a running unhomed run and safely replays the exact saved binding after closing', async () => {
   vi.mocked(experimentMembershipAPI.bind).mockRejectedValueOnce(new NetworkError('Lost response'));
-  renderWithProviders(
+  await renderWithProviders(
     <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
   );
   const user = await chooseExistingUnit();
@@ -200,7 +200,7 @@ it('allows a running unhomed run and safely replays the exact saved binding afte
 });
 it('preserves a stale binding draft and refuses an occupied latest unit', async () => {
   vi.mocked(experimentMembershipAPI.bind).mockRejectedValueOnce(new APIError(412, 'Changed'));
-  renderWithProviders(
+  await renderWithProviders(
     <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
   );
   const user = await chooseExistingUnit();
@@ -226,7 +226,7 @@ it('requires a reason and recovers an unassignment without creating a second com
   );
   const closed = vi.fn();
   const user = userEvent.setup();
-  renderWithProviders(
+  await renderWithProviders(
     <ExperimentRunUnassign
       experiment={experiment}
       run={{ ...run(), status: RunStatus.COMPLETED, experiment_id: id }}

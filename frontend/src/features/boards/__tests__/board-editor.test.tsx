@@ -64,7 +64,6 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     error: null,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
@@ -100,20 +99,20 @@ beforeEach(() => {
 });
 
 async function open() {
-  renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
   await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
 }
 
 describe('board editor states', () => {
-  it('holds a skeleton while the board is in flight', () => {
+  it('holds a skeleton while the board is in flight', async () => {
     get.mockReturnValue(new Promise(() => undefined));
-    const { container } = renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    const { container } = await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
   });
 
   it('says a foreign or absent board is not visible without echoing the id', async () => {
     get.mockRejectedValue(new APIError(404, 'Not Found', { detail: { code: 'not_found' } }));
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     const alert = await screen.findByText('This board is not visible in this workspace.');
     expect(alert).toBeInTheDocument();
     expect(screen.queryByText(new RegExp(boardIds.board))).not.toBeInTheDocument();
@@ -134,7 +133,7 @@ describe('board editor states', () => {
 
   it('reports an empty board rather than an empty arrangement', async () => {
     get.mockResolvedValue(versionedBoard(boardDetail([])));
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     expect(await screen.findByText(/This board holds nothing yet/)).toBeInTheDocument();
   });
 
@@ -564,7 +563,7 @@ describe('board commands', () => {
         )
       )
     );
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     await screen.findByRole('article', { name: 'Board item 24: Synthetic titer' });
 
     expect(

@@ -1,6 +1,7 @@
 'use client';
 
 import { IconUpload } from '@tabler/icons-react';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
@@ -17,9 +18,9 @@ import {
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { countLabel } from '@/lib/count-label';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
+import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
-import { dynamic, Link, useRouter } from '@/lib/navigation';
 import { readStored, writeStored } from '@/lib/storage';
 import { MAX_COMPARISON_RUNS, MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -264,7 +265,7 @@ function RunsViewContent() {
     return () => controller.abort();
   }, []);
 
-  const router = useRouter();
+  const navigate = useNavigate();
   const {
     selectedRunIds,
     selectedRuns,
@@ -275,12 +276,9 @@ function RunsViewContent() {
   } = useRunsSelection(runs);
 
   const openCompare = useCallback(
-    (runIds: readonly string[]) => {
-      const params = new URLSearchParams();
-      params.set('runs', runIds.join(','));
-      router.push(`/analytics/compare?${params.toString()}`);
-    },
-    [router]
+    (runIds: readonly string[]) =>
+      void navigate({ to: '/analytics/compare', search: { runs: runIds.join(',') } }),
+    [navigate]
   );
 
   const handleCompare = useCallback(
@@ -494,7 +492,7 @@ function RunsViewContent() {
             ) : null
           ) : (
             <Button variant="cta" asChild>
-              <Link href="/upload">
+              <Link to="/upload">
                 <IconUpload aria-hidden="true" className="size-4" />
                 Upload
               </Link>

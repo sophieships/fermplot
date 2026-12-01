@@ -49,7 +49,7 @@ beforeEach(() => {
 describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) => {
   it('renders all frozen items, retained values and narrative citations without live artifact reads', async () => {
     const manifest = manifestFixture(name);
-    renderWithProviders(<FrozenEdition manifest={manifest} />);
+    await renderWithProviders(<FrozenEdition manifest={manifest} />);
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(
       name === 'four-kinds' ? 4 : 24
     );
@@ -70,7 +70,7 @@ describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) 
 it.each([
   ['biological', 'independent'],
   ['technical', 'grouped'],
-])('renders a published response table with a %s replicate', (legacy, current) => {
+])('renders a published response table with a %s replicate', async (legacy, current) => {
   const manifest = manifestFixture();
   const item = manifest.items[1];
   const table = ResponseTablePayloadSchema.parse(item.payload);
@@ -86,7 +86,7 @@ it.each([
     ...manifest,
     items: [manifest.items[0], { ...item, payload }, ...manifest.items.slice(2)],
   });
-  renderWithProviders(<FrozenEdition manifest={edition} />);
+  await renderWithProviders(<FrozenEdition manifest={edition} />);
 
   const evidence = within(screen.getByRole('region', { name: 'response-table-v1 1' }));
   const matrix = within(evidence.getByRole('table'));
@@ -99,8 +99,8 @@ it.each([
 
 it.each(['current', 'newer', 'unavailable'] as const)(
   'shows source state %s separately from immutable evidence',
-  (source_state) => {
-    renderWithProviders(
+  async (source_state) => {
+    await renderWithProviders(
       <SourceStatus
         status={{ source_state, definition_state: 'newer', evidence_state: 'newer', reasons: [] }}
       />
@@ -110,8 +110,8 @@ it.each(['current', 'newer', 'unavailable'] as const)(
     expect(screen.getByText(/Newer evidence available/)).toBeInTheDocument();
   }
 );
-it('lists the reasons sources moved in words', () => {
-  renderWithProviders(
+it('lists the reasons sources moved in words', async () => {
+  await renderWithProviders(
     <SourceStatus
       status={{
         source_state: 'newer',
@@ -127,7 +127,7 @@ it('renders the edition at a mobile viewport with table scrolling inside the evi
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
   const response = versionedReport({ source_state: 'newer', reasons: ['run_changed'] });
   vi.mocked(reportsAPI.get).mockResolvedValue(response);
-  renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />);
+  await renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />);
   expect(
     await screen.findByRole('heading', { name: 'Titer study, edition 1' })
   ).toBeInTheDocument();
@@ -143,7 +143,7 @@ it('renders the edition at a mobile viewport with table scrolling inside the evi
   );
   expect(artifactsAPI.materialization).not.toHaveBeenCalled();
 });
-it('accepts the current manifest fields recorded by the backend publication test', () => {
+it('accepts the current manifest fields recorded by the backend publication test', async () => {
   const manifest = manifestFixture();
   const narrative = manifest.items[3];
   const citation = narrative.payload.citations as {
@@ -173,7 +173,7 @@ it('accepts the current manifest fields recorded by the backend publication test
       coverage: index === 1 ? { cells: 2, cells_with_result: 2, cells_missing: 0 } : null,
     })),
   });
-  renderWithProviders(<FrozenEdition manifest={edition} />);
+  await renderWithProviders(<FrozenEdition manifest={edition} />);
   expect(screen.getByText('Titer over time')).toBeInTheDocument();
   expect(screen.getByText('Coverage: 2 of 2 cells have results; 0 missing.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Fig 1' })).toHaveAttribute(
@@ -187,9 +187,9 @@ it('accepts the current manifest fields recorded by the backend publication test
 
 it.each(['narrative-only', 'repeated-materialization'])(
   'loads and renders the shared %s manifest',
-  (name) => {
+  async (name) => {
     const manifest = manifestFixture(name);
-    renderWithProviders(<FrozenEdition manifest={manifest} />);
+    await renderWithProviders(<FrozenEdition manifest={manifest} />);
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(manifest.items.length);
     if (name === 'narrative-only') expect(manifest.evidence.runs).toEqual([]);
     else expect(manifest.items[0].materialization_id).toBe(manifest.items[1].materialization_id);

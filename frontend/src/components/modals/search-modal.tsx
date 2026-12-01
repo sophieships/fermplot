@@ -12,6 +12,7 @@ import {
   IconUpload,
 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import { useDebounce } from 'use-debounce';
 import { z } from 'zod';
@@ -27,7 +28,6 @@ import { Input } from '@/components/ui/input';
 import { type RunFacets, runsAPI } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { logError } from '@/lib/error-utils';
-import { useRouter } from '@/lib/navigation';
 import { readStoredJson, signedInStorageKey, writeStoredJson } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -62,7 +62,7 @@ const FILTER_FIELDS: readonly FilterParam[] = [
   'campaign',
 ];
 
-// Stored history is hand-editable. `href` goes straight to `router.push`, so it must be an
+// Stored history is hand-editable. `href` goes straight to `navigate`, so it must be an
 // in-app path.
 const RecentSelectionSchema = z.object({
   label: z.string().min(1),
@@ -131,7 +131,7 @@ function PaletteMessage({
 }
 
 function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElement {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { scopeKey } = useCurrentUser();
   const [query, setQuery] = React.useState('');
   const [activeIndex, setActiveIndex] = React.useState(0);
@@ -227,9 +227,9 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
     (item: PaletteItem) => {
       rememberSelection(scopeKey, { label: item.label, href: item.href });
       onClose();
-      router.push(item.href);
+      void navigate({ href: item.href });
     },
-    [onClose, router, scopeKey]
+    [navigate, onClose, scopeKey]
   );
 
   // ⌘K is re-bound here: the global handler skips keydown from inputs (`isInputElement`).

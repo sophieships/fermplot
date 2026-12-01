@@ -1,8 +1,9 @@
 'use client';
 
+import { Link, linkOptions, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { Card, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { compareHref } from '@/features/experiments/lib/experiment-utils';
+import { compareLink } from '@/features/experiments/lib/experiment-utils';
 import { METRICS_PARAM } from '@/features/runs/lib/metric-presets';
 import type { ArtifactRead } from '@/lib/api/endpoints/artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
@@ -10,13 +11,12 @@ import { authAPI } from '@/lib/api/endpoints/auth';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
-import { Link, useRouter } from '@/lib/navigation';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export const DEMO_UNAVAILABLE_MESSAGE = 'The demo is not available right now';
 const TOO_MANY_MESSAGE = 'Too many attempts from this connection. Wait a minute and try again.';
-const RUNS_HREF = '/runs';
+const RUNS = linkOptions({ to: '/runs', replace: true });
 const ARTIFACT_PAGE_MAX = 100;
 const METRIC_PAGE_MAX = 200;
 
@@ -55,24 +55,26 @@ async function metricCodes(metricIds: readonly string[]): Promise<string[]> {
   return metricIds.flatMap((id) => codes.get(id) ?? []);
 }
 
-async function demoLandingHref(): Promise<string> {
+async function demoLanding() {
   // The oldest overlay, not the newest: the demo authoring tool creates the lead overlay
   // first, and later overlays must not take the landing page from it.
   const lead = await oldestOverlay();
-  if (!lead) return RUNS_HREF;
+  if (!lead) return RUNS;
   const { data } = await artifactsAPI.get(lead.id);
   const spec = data.head_version?.spec;
-  if (spec?.kind !== 'timeseries:v1') return RUNS_HREF;
+  if (spec?.kind !== 'timeseries:v1') return RUNS;
   const { run_ids: runIds, metric_ids: metricIds } = spec.query;
-  if (runIds.length < 2 || runIds.length > MAX_COMPARISON_RUNS) return RUNS_HREF;
-  const href = compareHref(runIds);
+  if (runIds.length < 2 || runIds.length > MAX_COMPARISON_RUNS) return RUNS;
+  const compare = compareLink(runIds);
   const codes = metricIds?.length ? await metricCodes(metricIds) : [];
-  if (codes.length === 0) return href;
-  return `${href}&${new URLSearchParams({ [METRICS_PARAM]: codes.join(',') }).toString()}`;
+  const search = codes.length
+    ? { ...compare.search, [METRICS_PARAM]: codes.join(',') }
+    : compare.search;
+  return linkOptions({ ...compare, search, replace: true });
 }
 
 export function DemoEntry(): React.ReactElement {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { principal, isLoading, signIn } = useCurrentUser();
   const [failure, setFailure] = useState<string | null>(null);
   // One request per visit: development's double-mounted effect would otherwise open two
@@ -83,30 +85,30 @@ export function DemoEntry(): React.ReactElement {
     if (isLoading || started.current) return;
     started.current = true;
     if (principal) {
-      router.replace('/runs');
+      void navigate(RUNS);
       return;
     }
     authAPI
       .startDemo()
       .then((demoPrincipal) => {
         signIn(demoPrincipal);
-        return demoLandingHref()
+        return demoLanding()
           .catch((error: unknown) => {
             logError(error, { context: 'auth', operation: 'demoLanding' });
-            return RUNS_HREF;
+            return RUNS;
           })
-          .then((href) => router.replace(href));
+          .then((landing) => navigate(landing));
       })
       .catch((error: unknown) => {
         if (isAPIError(error) && error.status === 409) {
-          router.replace('/runs');
+          void navigate(RUNS);
           return;
         }
         setFailure(
           isAPIError(error) && error.status === 429 ? TOO_MANY_MESSAGE : DEMO_UNAVAILABLE_MESSAGE
         );
       });
-  }, [isLoading, principal, router, signIn]);
+  }, [isLoading, navigate, principal, signIn]);
 
   return (
     <Card>
@@ -117,10 +119,10 @@ export function DemoEntry(): React.ReactElement {
       </CardHeader>
       {failure && (
         <CardFooter className="flex flex-col gap-3 text-sm">
-          <Link href="/login" className="underline underline-offset-4">
+          <Link to="/login" className="underline underline-offset-4">
             Sign in
           </Link>
-          <Link href="/request-access" className="underline underline-offset-4">
+          <Link to="/request-access" className="underline underline-offset-4">
             Request access
           </Link>
         </CardFooter>

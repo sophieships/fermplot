@@ -1,17 +1,17 @@
 'use client';
 
 import { IconAlertTriangle, IconFileAlert } from '@tabler/icons-react';
+import { Link, type LinkOptions } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useNeedsAttention } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
-import { Link } from '@/lib/navigation';
 
 interface AttentionRow {
   id: string;
-  href: string;
+  runId: string;
   title: string;
   detail: string | null;
 }
@@ -34,13 +34,13 @@ function AttentionSection({
   icon: Icon,
   total,
   rows,
-  moreHref,
+  more,
 }: {
   heading: string;
   icon: React.ComponentType<{ className?: string }>;
   total: number;
   rows: AttentionRow[];
-  moreHref: string;
+  more: LinkOptions;
 }): React.ReactElement {
   const hidden = total - rows.length;
   return (
@@ -54,7 +54,8 @@ function AttentionSection({
         {rows.map((row) => (
           <li key={row.id}>
             <Link
-              href={row.href}
+              to="/runs/$id"
+              params={{ id: row.runId }}
               className="flex items-baseline gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent focus-visible:bg-accent"
             >
               <span className="min-w-0 truncate">{row.title}</span>
@@ -66,7 +67,7 @@ function AttentionSection({
         ))}
       </ul>
       {hidden > 0 ? (
-        <Link href={moreHref} className="text-sm text-primary underline-offset-4 hover:underline">
+        <Link {...more} className="text-sm text-primary underline-offset-4 hover:underline">
           {formatCount(hidden)} more
         </Link>
       ) : null}
@@ -115,10 +116,10 @@ export function NeedsAttention(): React.ReactElement {
             heading="Failed ingestions"
             icon={IconFileAlert}
             total={failedTotal}
-            moreHref="/data-library"
+            more={{ to: '/data-library' }}
             rows={failedIngestions.map((job) => ({
               id: job.id,
-              href: `/runs/${job.run_id}`,
+              runId: job.run_id,
               // `||`, not `??`: the schema allows an empty filename.
               title: job.filename || job.run_name,
               detail: job.filename ? job.run_name : null,
@@ -130,10 +131,10 @@ export function NeedsAttention(): React.ReactElement {
             heading="Flagged runs"
             icon={IconAlertTriangle}
             total={flaggedTotal}
-            moreHref="/runs?flagged=true"
+            more={{ to: '/runs', search: { flagged: 'true' } }}
             rows={flaggedRuns.map((run) => ({
               id: run.id,
-              href: `/runs/${run.id}`,
+              runId: run.id,
               title: run.name,
               detail: flagSummary(run.quality),
             }))}

@@ -143,7 +143,7 @@ describe('CurationPanel', () => {
   it('applies a quality action to the chosen metric and time range and refreshes run data', async () => {
     const user = userEvent.setup();
     const onRunDataChanged = vi.fn();
-    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    await render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
@@ -163,7 +163,7 @@ describe('CurationPanel', () => {
     const user = userEvent.setup();
     const onRunDataChanged = vi.fn();
     vi.mocked(curationAPI.markSuspect).mockRejectedValueOnce(new APIError(502, 'Bad Gateway'));
-    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    await render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
@@ -186,7 +186,7 @@ describe('CurationPanel', () => {
   ])('routes %s quality actions to the matching endpoint', async (actionLabel, apiMethod) => {
     const user = userEvent.setup();
     const onRunDataChanged = vi.fn();
-    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    await render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
@@ -210,7 +210,7 @@ describe('CurationPanel', () => {
   it('routes deviation notes with note text and optional reason', async () => {
     const user = userEvent.setup();
     const onRunDataChanged = vi.fn();
-    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    await render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
@@ -237,7 +237,7 @@ describe('CurationPanel', () => {
   it('keeps value edits of a picked measurement behind an explicit confirmation dialog', async () => {
     const user = userEvent.setup();
     const onRunDataChanged = vi.fn();
-    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    await render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
@@ -280,7 +280,7 @@ describe('CurationPanel', () => {
         },
       })
     );
-    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    await render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await waitFor(() =>
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
@@ -307,7 +307,7 @@ describe('CurationPanel', () => {
   it('rejects empty numeric value edits before calling the API', async () => {
     const user = userEvent.setup();
     const onRunDataChanged = vi.fn();
-    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+    await render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
     await selectEarlyOd(user);
     await user.click(screen.getByRole('button', { name: 'Edit value' }));

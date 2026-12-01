@@ -10,7 +10,6 @@ import {
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
-import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
@@ -61,7 +60,6 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -99,7 +97,7 @@ beforeEach(() => {
 });
 
 async function previewCompleteBinding() {
-  renderWithProviders(<TemplatesView />);
+  await renderWithProviders(<TemplatesView />);
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
   await completeBinding();
   await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
@@ -152,7 +150,7 @@ it('keeps template creation closed for an unfamiliar committed result kind', asy
   const receipt = boardReceipt();
   Reflect.set(receipt.result, 'kind', 'scheduled_board');
   instantiate.mockResolvedValue(receipt);
-  renderWithProviders(<TemplatesView />);
+  const { router } = await renderWithProviders(<TemplatesView />, { url: '/templates' });
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
   await completeBinding();
   await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
@@ -162,5 +160,5 @@ it('keeps template creation closed for an unfamiliar committed result kind', asy
   ).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Create the board' })).toBeNull();
   expect(instantiate).toHaveBeenCalledTimes(1);
-  expect(navigation.push).not.toHaveBeenCalled();
+  expect(router.state.location.href).toBe('/templates');
 });

@@ -1,25 +1,13 @@
 'use client';
 
 import { IconDeviceDesktop, IconMoon, IconSun } from '@tabler/icons-react';
-import { useTheme } from 'next-themes';
-import { useEffect, useState } from 'react';
+import { type Theme, useTheme } from '@/components/theme-provider';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
-function useMounted(): boolean {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  return mounted;
-}
-
-export function ThemeToggle(): React.ReactElement | null {
+export function ThemeToggle(): React.ReactElement {
   const { theme, setTheme } = useTheme();
-  const mounted = useMounted();
-
-  if (!mounted) {
-    return null;
-  }
 
   return (
     <div className="space-y-3">
@@ -28,7 +16,8 @@ export function ThemeToggle(): React.ReactElement | null {
         type="single"
         value={theme}
         onValueChange={(value) => {
-          if (value) setTheme(value);
+          const choice = THEME_CYCLE.find((option) => option === value);
+          if (choice) setTheme(choice);
         }}
         className="grid w-full grid-cols-3"
       >
@@ -61,40 +50,25 @@ export function ThemeToggle(): React.ReactElement | null {
   );
 }
 
-const THEME_CYCLE = ['system', 'light', 'dark'] as const;
+const THEME_CYCLE: readonly Theme[] = ['system', 'light', 'dark'];
 
-type ThemeChoice = (typeof THEME_CYCLE)[number];
-
-const THEME_LABELS: Record<ThemeChoice, string> = {
-  system: 'system',
-  light: 'light',
-  dark: 'dark',
-};
-
-function asThemeChoice(value: string | undefined): ThemeChoice {
-  return THEME_CYCLE.find((choice) => choice === value) ?? 'system';
-}
-
-function nextTheme(current: ThemeChoice): ThemeChoice {
+function nextTheme(current: Theme): Theme {
   return THEME_CYCLE[(THEME_CYCLE.indexOf(current) + 1) % THEME_CYCLE.length];
 }
 
 export function ThemeToggleButton(): React.ReactElement {
-  const { theme, resolvedTheme, setTheme } = useTheme();
-  const mounted = useMounted();
-
-  // The icon reads `resolvedTheme`; reading `theme` lagged a click behind under System.
-  const current = mounted ? asThemeChoice(theme) : 'system';
+  const { theme: current, resolvedTheme, setTheme } = useTheme();
   const upcoming = nextTheme(current);
-  const isDark = mounted && resolvedTheme === 'dark';
+  // The icon reads `resolvedTheme`; reading `theme` lagged a click behind under System.
+  const isDark = resolvedTheme === 'dark';
 
   return (
     <Button
       variant="ghost"
       size="icon"
       onClick={() => setTheme(upcoming)}
-      aria-label={`Theme: ${THEME_LABELS[current]}. Switch to ${THEME_LABELS[upcoming]}`}
-      title={`Theme: ${THEME_LABELS[current]}`}
+      aria-label={`Theme: ${current}. Switch to ${upcoming}`}
+      title={`Theme: ${current}`}
     >
       {current === 'system' ? (
         <IconDeviceDesktop className="h-4 w-4" />

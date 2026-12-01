@@ -1,6 +1,7 @@
 'use client';
 
 import { IconArrowsLeftRight } from '@tabler/icons-react';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -11,12 +12,11 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
-import { Link, useRouter } from '@/lib/navigation';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { EXPERIMENT_RUNS_PAGE_SIZE, useExperimentRuns } from '../hooks/use-experiment-runs';
 import { designReadOnlyReason } from '../lib/design-utils';
-import { compareHref, experimentRunsHref } from '../lib/experiment-utils';
+import { compareLink, experimentRunsLink } from '../lib/experiment-utils';
 import { ExperimentRunBinding } from './experiment-run-binding';
 import { ExperimentRunUnassign } from './experiment-run-unassign';
 import { ExperimentRunsTable } from './experiment-runs-table';
@@ -92,7 +92,7 @@ function RunsSection({
   const total = response?.total ?? 0;
   const page = Math.floor(offset / EXPERIMENT_RUNS_PAGE_SIZE) + 1;
   const compareIds = response ? comparableRunIds(runs, response.offset, total) : null;
-  const router = useRouter();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!response || query.isPlaceholderData) return;
@@ -143,7 +143,7 @@ function RunsSection({
         {compareIds ? (
           <Button
             size="sm"
-            onClick={() => router.push(compareHref(compareIds))}
+            onClick={() => void navigate(compareLink(compareIds))}
             data-testid="experiment-compare-all"
           >
             <IconArrowsLeftRight aria-hidden="true" />
@@ -154,7 +154,7 @@ function RunsSection({
             Compare takes at most{' '}
             <span className="font-mono tabular-nums">{MAX_COMPARISON_RUNS}</span> runs.{' '}
             <Link
-              href={experimentRunsHref(experiment.id)}
+              {...experimentRunsLink(experiment.id)}
               className="text-primary underline underline-offset-4 hover:text-primary/80"
             >
               Choose a set in Runs

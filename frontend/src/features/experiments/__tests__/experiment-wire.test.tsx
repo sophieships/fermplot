@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse } from '@/__tests__/json-response';
-import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { downloadBlob } from '@/features/runs/lib/export';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
@@ -13,7 +12,6 @@ import type { components } from '@/lib/api/generated/openapi';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
 
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
@@ -114,7 +112,9 @@ it('confirms an unfamiliar duplicate receipt and sends one write after a second 
         )
   );
   vi.stubGlobal('fetch', fetch);
-  renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+  const { router } = await renderWithProviders(<ExperimentDuplicate experiment={experiment} />, {
+    url: `/experiments/${experiment.id}`,
+  });
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
   await user.type(screen.getByLabelText('Follow-up name'), 'Next feed study');
@@ -128,7 +128,7 @@ it('confirms an unfamiliar duplicate receipt and sends one write after a second 
   await user.click(submit);
 
   expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
-  expect(navigation.push).not.toHaveBeenCalled();
+  expect(router.state.location.href).toBe(`/experiments/${experiment.id}`);
 });
 
 it.each(['__proto__', 'reference'])(
@@ -146,7 +146,7 @@ it.each(['__proto__', 'reference'])(
       )
     );
     vi.stubGlobal('fetch', fetch);
-    renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+    await renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
     await user.type(screen.getByLabelText('Follow-up name'), 'Next feed study');
@@ -177,7 +177,7 @@ it.each(['__proto__', 'reference'])(
       'fetch',
       vi.fn<typeof globalThis.fetch>().mockImplementation(async () => list())
     );
-    renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+    await renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
     await user.click(screen.getByRole('radio', { name: 'Choose units explicitly' }));
@@ -202,7 +202,7 @@ it.each([200, 204])(
     });
 
     const exportRequest = vi.spyOn(experimentActionsAPI, 'export');
-    renderWithProviders(<ExperimentDesignExport experimentId={experiment.id} />);
+    await renderWithProviders(<ExperimentDesignExport experimentId={experiment.id} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Export design' }));
     const download = screen.getByRole('button', { name: 'Download JSON' });
@@ -229,7 +229,7 @@ it('rejects an unsupported design document version before starting a download', 
     vi.fn().mockResolvedValueOnce(jsonResponse({ ...manifest, schema_version: 2 }))
   );
   const exportRequest = vi.spyOn(experimentActionsAPI, 'export');
-  renderWithProviders(<ExperimentDesignExport experimentId={experiment.id} />);
+  await renderWithProviders(<ExperimentDesignExport experimentId={experiment.id} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Export design' }));
   await user.click(screen.getByRole('button', { name: 'Download JSON' }));
@@ -255,7 +255,7 @@ it('downloads only the portable design document fields', async () => {
       })
     )
   );
-  renderWithProviders(<ExperimentDesignExport experimentId={experiment.id} />);
+  await renderWithProviders(<ExperimentDesignExport experimentId={experiment.id} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Export design' }));
   await user.click(screen.getByRole('button', { name: 'Download JSON' }));

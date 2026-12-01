@@ -5,7 +5,7 @@ export const SERIES_REPRESENTATION = 'acquisition-v1' as const;
 export const SeriesRepresentationSchema = z.literal(SERIES_REPRESENTATION);
 export const SeriesIdSchema = z.string().regex(/^acquisition-v1:[0-9a-f]{64}$/);
 
-export const NativeOriginSchema = z.discriminatedUnion('kind', [
+const NativeOriginSchema = z.discriminatedUnion('kind', [
   z.object({ schema_version: z.literal(1), kind: z.literal('absolute_utc') }),
   z.object({
     schema_version: z.literal(1),
@@ -36,7 +36,7 @@ export const ObservationOriginSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('manual_entry'), entry_id: UuidSchema }),
 ]);
 
-export const AcquisitionReadSchema = z.object({
+const AcquisitionReadSchema = z.object({
   id: UuidSchema,
   run_id: UuidSchema,
   source_kind: z.enum(['timeseries', 'assay']),

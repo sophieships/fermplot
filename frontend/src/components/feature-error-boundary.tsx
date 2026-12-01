@@ -1,14 +1,12 @@
 'use client';
 
 import { IconAlertTriangle, IconHome, IconRefresh } from '@tabler/icons-react';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { isChunkLoadError } from '@/lib/error-utils';
-import { usePathname, useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './error-boundary';
-
-type FallbackError = Error & { digest?: string };
 
 interface FeatureErrorBoundaryProps {
   children: React.ReactNode;
@@ -38,21 +36,21 @@ export function FeatureErrorBoundary({
 }
 
 interface FeatureErrorFallbackProps {
-  error: FallbackError;
+  error: Error;
   reset: () => void;
   featureName?: string;
   minHeightClassName?: string;
 }
 
 export function FeatureErrorFallback(props: FeatureErrorFallbackProps): React.ReactElement {
-  const router = useRouter();
-  const pathname = usePathname();
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   // A soft navigation to the current route leaves the boundary in its error state.
-  const onLeave = pathname !== '/' ? () => router.push('/') : undefined;
+  const onLeave = pathname !== '/' ? () => void navigate({ to: '/' }) : undefined;
   return <ErrorFallbackCard {...props} onLeave={onLeave} />;
 }
 
-// global-error.tsx renders outside the app router, where useRouter throws.
+// The boot error renders outside the router, and the root route's error outside the providers.
 export function ErrorFallbackCard({
   error,
   reset,
@@ -80,9 +78,6 @@ export function ErrorFallbackCard({
         <CardContent>
           <div className="rounded-lg bg-muted p-4 mb-4 space-y-1">
             <p className="text-sm text-muted-foreground font-mono">{error.message}</p>
-            {error.digest ? (
-              <p className="text-xs text-muted-foreground">Error ID {error.digest}</p>
-            ) : null}
           </div>
           <div className="flex gap-2">
             <Button

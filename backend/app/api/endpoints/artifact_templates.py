@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.api.command_routes import no_store_route, run_prepared_command, versioned_command_response
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_technician,
@@ -45,6 +46,7 @@ def get_templates(request: Request) -> TemplatesRead:
     "/templates/{key}",
     response_model=TemplateRead,
     operation_id="get_template",
+    responses=refusal_responses(404, "No such template", coded_refusal("not_found")),
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)

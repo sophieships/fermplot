@@ -33,7 +33,7 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   ambiguous: 'Ambiguous',
 };
 
-export const REASON_LABELS: Record<ReasonCode, string> = {
+const REASON_LABELS: Record<ReasonCode, string> = {
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',
   acquisition_none_eligible: 'no acquisition matched this definition',
   acquisition_ambiguous: 'more than one acquisition matched this definition',

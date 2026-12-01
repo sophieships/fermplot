@@ -23,7 +23,7 @@ export const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 import { JsonValueSchema } from './common.schema';
 
 const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
-export const ReasonCodeSchema = z.enum([
+const ReasonCodeSchema = z.enum([
   'output_unit_incompatible',
   'acquisition_none_eligible',
   'acquisition_ambiguous',
@@ -46,7 +46,7 @@ export const ReasonCodeSchema = z.enum([
   'tied_winning_time',
   'tied_winning_candidate',
 ]);
-export const ResolverReasonSchema = z.enum([
+const ResolverReasonSchema = z.enum([
   'acquisition_unresolved',
   'metric_identity_unresolved',
   'observation_withheld',
@@ -125,7 +125,7 @@ const RetainedRateFitSchema = z
     'A standard error needs a value or its withheld reason.'
   );
 
-export const RateIntervalSchema = z.object({
+const RateIntervalSchema = z.object({
   interval_low: z.number().finite().nullable(),
   interval_high: z.number().finite().nullable(),
 });
@@ -167,7 +167,7 @@ const RetainedUnitSchema = z.object({
   offset_denominator: z.number().int().nullable(),
 });
 
-export const RetainedWindowSchema = z.object({
+const RetainedWindowSchema = z.object({
   kind: z.enum(['all', 'interval', 'phase', 'event', 'unresolved']),
   instance_id: UuidSchema.nullable(),
   start_hours: z.number().finite().nullable(),
@@ -179,7 +179,7 @@ export const RetainedWindowSchema = z.object({
 
 export const PreparedSampleRoleSchema = z.enum(['treatment', 'control', 'blank', 'unclassified']);
 const FreshnessSchema = z.enum(['current', 'stale', 'uncomputed', 'unavailable']);
-export const FreshnessReasonSchema = z.enum([
+const FreshnessReasonSchema = z.enum([
   'spec_changed',
   'method_changed',
   'resolver_changed',
@@ -496,9 +496,6 @@ export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;
 export type PreparedSampleRole = z.infer<typeof PreparedSampleRoleSchema>;
 export type SortDirection = z.infer<typeof SortDirectionSchema>;
 export type RetainedScalarResult = z.infer<typeof RetainedScalarResultSchema>;
-export type RateInterval = z.infer<typeof RateIntervalSchema>;
-export type RetainedUnit = z.infer<typeof RetainedUnitSchema>;
-export type RetainedWindow = z.infer<typeof RetainedWindowSchema>;
 export type PreparedResponse = z.infer<typeof PreparedResponseSchema>;
 export type PreparedCell = z.infer<typeof PreparedCellSchema>;
 export type PreparedRun = z.infer<typeof PreparedRunSchema>;

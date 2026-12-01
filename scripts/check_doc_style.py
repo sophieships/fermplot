@@ -26,6 +26,7 @@ CHECKED = (
     "docs/contracts/metric-identity.md",
     "docs/contracts/run-data.md",
     "docs/contracts/scientific-response-jobs.md",
+    "docs/run-bundle-pandas.md",
     "frontend/README.md",
 )
 

@@ -295,6 +295,7 @@ class _Source:
 
     member: str
     filename: str
+    data_source_id: str
     path: Path
     checksum: str | None
 
@@ -538,6 +539,7 @@ def _manifest(
                     {
                         "member": source.member,
                         "filename": source.filename,
+                        "data_source_id": source.data_source_id,
                         "checksum_sha256": source.checksum,
                         "integrity": "verified_sha256" if source.checksum else "unverified_source",
                     }
@@ -948,6 +950,7 @@ def _resolve_sources(db: Session, run: Run) -> _SourceSelection:
             _Source(
                 member=f"{SOURCES_PREFIX}{_unique_member(used, uploaded.filename)}",
                 filename=uploaded.filename,
+                data_source_id=str(data_source.id),
                 path=path,
                 checksum=data_source.checksum,
             )

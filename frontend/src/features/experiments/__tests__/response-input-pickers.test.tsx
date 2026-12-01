@@ -97,7 +97,7 @@ describe('Response binding discovery', () => {
       offset: 0,
       selection_mode: 'page',
     });
-    renderWithProviders(<ResponseBindingsEditor {...props} />);
+    await renderWithProviders(<ResponseBindingsEditor {...props} />);
     expect(
       await screen.findByRole('option', { name: 'Fermenter A · Unknown membership' })
     ).toBeVisible();
@@ -108,7 +108,7 @@ describe('Response binding discovery', () => {
   });
 
   it('leaves a saved acquisition unresolved when its scientific source is unknown', async () => {
-    renderWithProviders(
+    await renderWithProviders(
       <ResponseSavedBindings
         {...props}
         sourceKind={'future_source' as SpecDraft['sourceKind']}
@@ -138,7 +138,7 @@ describe('Response binding discovery', () => {
       selection_mode: 'page',
     }));
     vi.mocked(responseInputAPI.acquisitions).mockResolvedValue(acquisitionPage(reference));
-    const view = renderWithProviders(<ResponseBindingsEditor {...props} />);
+    const view = await renderWithProviders(<ResponseBindingsEditor {...props} />);
     await waitFor(() =>
       expect(responseInputAPI.runs).toHaveBeenCalledWith(
         study.experiment_id,
@@ -185,7 +185,7 @@ describe('Response binding discovery', () => {
       if (params.ids) throw new APIError(404, 'Not Found', { detail: { code: 'not_found' } });
       return { study, runs: [], total: 0, limit: 50, offset: 0, selection_mode: 'page' };
     });
-    renderWithProviders(
+    await renderWithProviders(
       <ResponseBindingsEditor
         {...props}
         bindings={[{ run_id: run.id, instance_id: acquisition.id }]}
@@ -215,7 +215,7 @@ describe('Response binding discovery', () => {
           settle = resolve;
         })
     );
-    const view = renderWithProviders(<ResponseBindingsEditor {...props} />);
+    const view = await renderWithProviders(<ResponseBindingsEditor {...props} />);
     await screen.findByRole('option', { name: /Fermenter A/ });
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     await waitFor(() => expect(responseInputAPI.acquisitions).toHaveBeenCalled());
@@ -255,7 +255,7 @@ describe('Response binding discovery', () => {
       offset: 0,
       selection_mode: 'explicit',
     });
-    renderWithProviders(
+    await renderWithProviders(
       <ResponseBindingsEditor
         {...props}
         kind="event"
@@ -292,7 +292,7 @@ describe('Event and phase choices', () => {
         { id: eventId(3), event_type: 'Harvest', event_ts_utc: null, time_source: 'unknown' },
       ],
     });
-    renderWithProviders(<ResponseBindingsEditor {...props} kind="event" />);
+    await renderWithProviders(<ResponseBindingsEditor {...props} kind="event" />);
     await screen.findByRole('option', { name: /Fermenter A/ });
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     await screen.findByRole('option', { name: 'Harvest · Untimed' });
@@ -320,7 +320,7 @@ describe('Event and phase choices', () => {
         { ...phase, id: eventId(6), end_time_hours: 72 },
       ],
     });
-    renderWithProviders(<ResponseBindingsEditor {...props} kind="phase" />);
+    await renderWithProviders(<ResponseBindingsEditor {...props} kind="phase" />);
     await screen.findByRole('option', { name: /Fermenter A/ });
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     await screen.findByRole('option', { name: 'Fed-batch · Event – 72 h (native)' });

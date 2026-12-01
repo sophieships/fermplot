@@ -21,6 +21,12 @@ echo "-- PostgreSQL database dump"
 
 STUB_AWS = """#!/bin/sh
 echo "$*" >> "$AWS_CALL_LOG"
+if [ "$1 $2" = "sts get-caller-identity" ]; then
+  echo 123456789012
+fi
+if [ "$1 $2" = "s3api head-bucket" ]; then
+  [ "${STUB_FAIL:-}" = owner ] && exit 254
+fi
 if [ "$1 $2" = "s3 cp" ]; then
   cat > /dev/null
   [ "${STUB_FAIL:-}" = upload ] && exit 1
@@ -69,6 +75,9 @@ def test_a_verified_backup_publishes_one_heartbeat(tmp_path: Path):
     returncode, calls = _run_backup(tmp_path, failure=None)
 
     assert returncode == 0
+    assert any(
+        call.startswith("s3 cp - s3://fermplot-backups-123456789012/alpha/") for call in calls
+    )
     heartbeats = [call for call in calls if call.startswith("cloudwatch put-metric-data")]
     assert heartbeats == [
         (
@@ -78,7 +87,7 @@ def test_a_verified_backup_publishes_one_heartbeat(tmp_path: Path):
     ]
 
 
-@pytest.mark.parametrize("failure", ["dump", "upload", "verify"])
+@pytest.mark.parametrize("failure", ["owner", "dump", "upload", "verify"])
 def test_a_failed_backup_publishes_no_heartbeat(tmp_path: Path, failure: str):
     returncode, calls = _run_backup(tmp_path, failure=failure)
 

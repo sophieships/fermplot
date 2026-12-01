@@ -46,7 +46,6 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -90,7 +89,7 @@ beforeEach(() => {
 });
 
 async function open() {
-  renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
   await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
 }
 
@@ -265,7 +264,7 @@ describe('narrative citation pins', () => {
       )
     );
     serve(boardIds.chart, boardIds.narrative, boardIds.chart);
-    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     await screen.findByRole('article', { name: 'Board item 3: Interpretation' });
 
     await userEvent.click(
