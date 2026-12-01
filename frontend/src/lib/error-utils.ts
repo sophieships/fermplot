@@ -1,12 +1,11 @@
 /**
- * A lazy chunk that failed to download (a deploy replaced it). next/dynamic memoizes the
+ * A lazy chunk that failed to download (a deploy replaced it). React.lazy memoizes the
  * rejection, so an error boundary's reset re-throws it and only a full reload recovers.
  */
 export function isChunkLoadError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if (error.name === 'ChunkLoadError') return true;
-  // The three message shapes: webpack, native ESM, Firefox.
-  return /Loading (CSS )?chunk .* failed|Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(
+  // Chromium, Firefox and Safari word the failed dynamic import differently.
+  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i.test(
     error.message
   );
 }
@@ -15,6 +14,10 @@ export function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
   return 'An unexpected error occurred';
+}
+
+export function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(getErrorMessage(error));
 }
 
 export function serializeError(error: unknown): Record<string, unknown> {

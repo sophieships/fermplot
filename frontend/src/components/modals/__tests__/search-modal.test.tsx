@@ -1,8 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import type {
   RunFacetField,
@@ -17,8 +17,6 @@ import { SearchModal } from '../search-modal';
 const mocks = vi.hoisted(() => ({
   closeModal: vi.fn(),
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
@@ -98,14 +96,16 @@ function runList(runs: RunListItem[]): RunListResponse {
   return { runs, total: runs.length, limit: 8, offset: 0 };
 }
 
-function renderPalette(): HTMLInputElement {
+async function renderPalette() {
   const client = createTestQueryClient();
-  render(
+  const { router } = await renderAt(
+    '/',
     <QueryClientProvider client={client}>
       <SearchModal />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { route: '/_dashboard' }
   );
-  return screen.getByRole('combobox') as HTMLInputElement;
+  return { input: screen.getByRole('combobox') as HTMLInputElement, router };
 }
 
 function lastStoredHistory(): unknown {
@@ -128,7 +128,7 @@ beforeEach(() => {
 describe('SearchModal command palette', () => {
   it('debounces the run request and lists matching runs', async () => {
     listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
-    const input = renderPalette();
+    const { input } = await renderPalette();
 
     type(input, 'Ferm');
     type(input, 'Fermen');
@@ -144,7 +144,7 @@ describe('SearchModal command palette', () => {
 
   it('navigates to the highlighted run on Enter after arrow keys', async () => {
     listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12'), run('run-2', 'Ferm B')]));
-    const input = renderPalette();
+    const { input, router } = await renderPalette();
 
     type(input, 'Ferm');
     await screen.findByRole('option', { name: /Ferm B/ });
@@ -152,7 +152,8 @@ describe('SearchModal command palette', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    expect(navigation.push).toHaveBeenCalledWith('/runs/run-2');
+    await waitFor(() => expect(router.state.location.href).toBe('/runs/run-2'));
+    expect(router.history.length).toBe(2);
     expect(mocks.closeModal).toHaveBeenCalledWith('search');
   });
 
@@ -162,60 +163,61 @@ describe('SearchModal command palette', () => {
         program: { buckets: [{ value: 'Upstream', count: 3 }], missing_count: 0 },
       })
     );
-    const input = renderPalette();
+    const { input, router } = await renderPalette();
 
     type(input, 'ups');
     const option = await screen.findByRole('option', { name: /Filter runs by program: Upstream/ });
 
     fireEvent.click(option);
-    expect(navigation.push).toHaveBeenCalledWith('/runs?program=Upstream');
+    await waitFor(() => expect(router.state.location.href).toBe('/runs?program=Upstream'));
   });
 
   it('navigates to a page from the Pages section', async () => {
-    const input = renderPalette();
+    const { input, router } = await renderPalette();
 
     type(input, 'comp');
     fireEvent.click(await screen.findByRole('option', { name: 'Compare' }));
 
-    expect(navigation.push).toHaveBeenCalledWith('/analytics/compare');
+    await waitFor(() => expect(router.state.location.href).toBe('/analytics/compare'));
   });
 
   it('wraps the highlight with the arrow keys and ignores Enter on an empty list', async () => {
     listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12'), run('run-2', 'Ferm B')]));
-    const input = renderPalette();
+    const { input, router } = await renderPalette();
 
     type(input, 'Ferm');
     await screen.findByRole('option', { name: /Ferm B/ });
 
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(navigation.push).toHaveBeenCalledWith('/runs/run-2');
+    await waitFor(() => expect(router.state.location.href).toBe('/runs/run-2'));
 
-    navigation.push.mockClear();
     listRuns.mockResolvedValue(runList([]));
     type(input, 'zzz');
     await screen.findByText(/No matches/);
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(navigation.push).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/runs/run-2');
+    expect(router.history.length).toBe(2);
   });
 
-  it('focuses the input when the palette opens', () => {
-    expect(renderPalette()).toHaveFocus();
+  it('focuses the input when the palette opens', async () => {
+    const { input } = await renderPalette();
+    expect(input).toHaveFocus();
   });
 
   it('shows the run status and discovery chips beside each run', async () => {
     listRuns.mockResolvedValue(
       runList([{ ...run('run-1', 'Fermentation 12'), program: 'Upstream', campaign: 'C-7' }])
     );
-    const input = renderPalette();
+    const { input } = await renderPalette();
 
     type(input, 'Ferm');
 
     expect(await screen.findByText('completed · Upstream · C-7')).toBeInTheDocument();
   });
 
-  it('closes on Escape and on a second ⌘K from inside the input', () => {
-    const input = renderPalette();
+  it('closes on Escape and on a second ⌘K from inside the input', async () => {
+    const { input } = await renderPalette();
 
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(mocks.closeModal).toHaveBeenCalledWith('search');
@@ -227,7 +229,7 @@ describe('SearchModal command palette', () => {
 
   it('shows an error row when the run search fails, and nothing that contradicts it', async () => {
     listRuns.mockRejectedValue(new Error('network down'));
-    const input = renderPalette();
+    const { input } = await renderPalette();
 
     type(input, 'Ferm');
 
@@ -237,7 +239,7 @@ describe('SearchModal command palette', () => {
 
   it('waits for the facet suggestions before declaring that nothing matched', async () => {
     getFacets.mockReturnValue(new Promise(() => {}));
-    const input = renderPalette();
+    const { input } = await renderPalette();
 
     type(input, 'ups');
 
@@ -247,7 +249,7 @@ describe('SearchModal command palette', () => {
 
   it('does not claim nothing matched when the facet request failed', async () => {
     getFacets.mockRejectedValue(new Error('facets down'));
-    const input = renderPalette();
+    const { input } = await renderPalette();
 
     type(input, 'ups');
 
@@ -258,7 +260,7 @@ describe('SearchModal command palette', () => {
 
   it('drops the error row as soon as the query it belongs to is replaced', async () => {
     listRuns.mockRejectedValue(new Error('network down'));
-    const input = renderPalette();
+    const { input } = await renderPalette();
 
     type(input, 'Ferm');
     await screen.findByText('Run search failed. Try again.');
@@ -271,7 +273,7 @@ describe('SearchModal command palette', () => {
   it('degrades to runs only when the facets request fails', async () => {
     getFacets.mockRejectedValue(new Error('facets down'));
     listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
-    const input = renderPalette();
+    const { input } = await renderPalette();
 
     type(input, 'Ferm');
 
@@ -281,7 +283,7 @@ describe('SearchModal command palette', () => {
 
   it('keeps searching rather than claiming no matches while the request is unsettled', async () => {
     listRuns.mockReturnValue(new Promise(() => {}));
-    const input = renderPalette();
+    const { input } = await renderPalette();
 
     type(input, 'Ferm');
 
@@ -291,7 +293,7 @@ describe('SearchModal command palette', () => {
 
   it('never offers a run from the previous query while the debounce is pending', async () => {
     listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
-    const input = renderPalette();
+    const { input, router } = await renderPalette();
 
     type(input, 'Ferm');
     await screen.findByRole('option', { name: /Fermentation 12/ });
@@ -300,20 +302,20 @@ describe('SearchModal command palette', () => {
     expect(screen.queryByRole('option', { name: /Fermentation 12/ })).not.toBeInTheDocument();
 
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(navigation.push).not.toHaveBeenCalledWith('/runs/run-1');
+    expect(router.state.location.href).not.toBe('/runs/run-1');
   });
 
   it('requests facets once per open and matches facet buckets as the user types', async () => {
     getFacets.mockResolvedValue(
       facetsResponse({ product: { buckets: [{ value: 'A&B/2', count: 1 }], missing_count: 0 } })
     );
-    const input = renderPalette();
+    const { input, router } = await renderPalette();
 
     type(input, 'a');
     type(input, 'a&');
     fireEvent.click(await screen.findByRole('option', { name: /Filter runs by product: A&B\/2/ }));
 
-    expect(navigation.push).toHaveBeenCalledWith('/runs?product=A%26B%2F2');
+    await waitFor(() => expect(router.state.location.href).toBe('/runs?product=A%26B%2F2'));
     expect(getFacets).toHaveBeenCalledTimes(1);
   });
 
@@ -321,12 +323,12 @@ describe('SearchModal command palette', () => {
     vi.mocked(window.localStorage.getItem).mockReturnValue(
       JSON.stringify([{ label: 'Fermentation 12', href: '/runs/run-1' }])
     );
-    const input = renderPalette();
+    const { input, router } = await renderPalette();
 
     const recent = await screen.findByRole('option', { name: 'Fermentation 12' });
     fireEvent.click(recent);
 
-    expect(navigation.push).toHaveBeenCalledWith('/runs/run-1');
+    await waitFor(() => expect(router.state.location.href).toBe('/runs/run-1'));
     expect(window.localStorage.getItem).toHaveBeenCalledWith(
       'fermplot.signed-in.principal:workspace.palette.recent'
     );
@@ -351,7 +353,7 @@ describe('SearchModal command palette', () => {
   ])('renders with no history when storage holds %s', async (_case, stored) => {
     vi.mocked(window.localStorage.getItem).mockReturnValue(stored);
 
-    renderPalette();
+    await renderPalette();
 
     expect(await screen.findByRole('option', { name: 'Dashboard' })).toBeInTheDocument();
     expect(screen.queryByText('Recent')).not.toBeInTheDocument();
@@ -360,7 +362,7 @@ describe('SearchModal command palette', () => {
   it('caps the stored history at five entries and never repeats one', async () => {
     const stored = [1, 2, 3, 4, 5].map((n) => ({ label: `Run ${n}`, href: `/runs/run-${n}` }));
     vi.mocked(window.localStorage.getItem).mockReturnValue(JSON.stringify(stored));
-    renderPalette();
+    await renderPalette();
 
     fireEvent.click(await screen.findByRole('option', { name: 'Run 3' }));
 
@@ -383,7 +385,7 @@ describe('SearchModal command palette', () => {
   });
 
   it('says so when nothing matches', async () => {
-    const input = renderPalette();
+    const { input } = await renderPalette();
 
     type(input, 'zzz');
 

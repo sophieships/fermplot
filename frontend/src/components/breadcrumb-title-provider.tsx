@@ -1,7 +1,11 @@
 'use client';
 
+import { useLocation } from '@tanstack/react-router';
 import * as React from 'react';
-import { usePathname } from '@/lib/navigation';
+
+function usePathname(): string {
+  return useLocation({ select: (location) => location.pathname });
+}
 
 // The pathname is stored with the title, so a stale title never labels the next page.
 interface BreadcrumbTitleEntry {

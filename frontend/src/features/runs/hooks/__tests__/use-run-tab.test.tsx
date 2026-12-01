@@ -1,54 +1,56 @@
-import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { navigation } from '@/__tests__/navigation-mock';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { inRouter, routerAt } from '@/__tests__/memory-router';
 import type { RunTab } from '@/features/runs/lib/run-detail-tabs';
 import { useRunTab } from '../use-run-tab';
 
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
-
-function tabHook(query = '', landingTab: RunTab | null = 'data') {
-  navigation.search = query;
-  return renderHook(() => useRunTab('run-1', landingTab)).result;
+async function tabHook(query = '', landingTab: RunTab | null = 'data') {
+  const router = await routerAt(query ? `/runs/run-1?${query}` : '/runs/run-1');
+  const { result } = renderHook(() => useRunTab('run-1', landingTab), {
+    wrapper: inRouter(router),
+  });
+  return { tab: result, router };
 }
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  navigation.pathname = '/runs/run-1';
-});
+async function activeTab(query = '', landingTab: RunTab | null = 'data') {
+  return (await tabHook(query, landingTab)).tab.current.activeTab;
+}
 
 describe('useRunTab', () => {
-  it('reads the tab from the URL and falls back to the landing tab', () => {
-    expect(tabHook('tab=quality').current.activeTab).toBe('quality');
-    expect(tabHook('tab=overview').current.activeTab).toBe('overview');
-    expect(tabHook('tab=invented').current.activeTab).toBe('data');
-    expect(tabHook().current.activeTab).toBe('data');
-    expect(tabHook('', 'overview').current.activeTab).toBe('overview');
+  it('reads the tab from the URL and falls back to the landing tab', async () => {
+    expect(await activeTab('tab=quality')).toBe('quality');
+    expect(await activeTab('tab=overview')).toBe('overview');
+    expect(await activeTab('tab=invented')).toBe('data');
+    expect(await activeTab()).toBe('data');
+    expect(await activeTab('', 'overview')).toBe('overview');
   });
 
-  it('writes the chosen tab beside the rest of the query, without a history entry', () => {
-    const result = tabHook('preset=process');
+  it('writes the chosen tab beside the rest of the query, without a history entry', async () => {
+    const { tab, router } = await tabHook('preset=process');
 
-    act(() => result.current.selectTab('quality'));
+    act(() => tab.current.selectTab('quality'));
 
-    expect(navigation.replace).toHaveBeenCalledWith('/runs/run-1?preset=process&tab=quality');
-    expect(navigation.push).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(router.state.location.href).toBe('/runs/run-1?preset=process&tab=quality')
+    );
+    expect(router.history.length).toBe(1);
   });
 
-  it('leaves the landing tab unsaid and names every other tab', () => {
-    const result = tabHook('tab=quality');
+  it('leaves the landing tab unsaid and names every other tab', async () => {
+    const { tab, router } = await tabHook('tab=quality');
 
-    act(() => result.current.selectTab('data'));
-    expect(navigation.replace).toHaveBeenLastCalledWith('/runs/run-1');
+    act(() => tab.current.selectTab('data'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs/run-1'));
 
-    act(() => result.current.selectTab('overview'));
-    expect(navigation.replace).toHaveBeenLastCalledWith('/runs/run-1?tab=overview');
+    act(() => tab.current.selectTab('overview'));
+    await waitFor(() => expect(router.state.location.href).toBe('/runs/run-1?tab=overview'));
   });
 
-  it('keeps the tab the run opened on when the run later gains data', () => {
-    navigation.search = '';
+  it('keeps the tab the run opened on when the run later gains data', async () => {
+    const router = await routerAt('/runs/run-1');
     const { result, rerender } = renderHook(
       ({ landingTab }: { landingTab: RunTab | null }) => useRunTab('run-1', landingTab),
-      { initialProps: { landingTab: 'overview' as RunTab | null } }
+      { initialProps: { landingTab: 'overview' as RunTab | null }, wrapper: inRouter(router) }
     );
 
     rerender({ landingTab: 'data' });

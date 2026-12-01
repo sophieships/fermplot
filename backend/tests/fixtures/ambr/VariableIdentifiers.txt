@@ -1,0 +1,312 @@
+﻿Variable identifiers, Format Version 2.0
+
+START_VARIABLE_ID_VERSION_1
+KEY=Temperature_Property (°C)
+NAME=Temperature
+UNITS=°C
+MODE=Property
+Setpoint is directly effective
+DATATYPE=double
+ROLE=Property
+PROP=Temperature
+BASEPROPNAME=Temperature
+DESCRIPTION=The temperature of the liquid in the bioreactor
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Temperature_Property (°C)
+NAME=Temperature
+UNITS=°C
+MODE=Property
+Setpoint is directly effective
+DATATYPE=double
+ROLE=Property
+PROP=Temperature
+BASEPROPNAME=Temperature
+DESCRIPTION=The temperature of the liquid in the bioreactor
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Base flow rate_Property (mL/h)
+NAME=Base flow rate
+UNITS=mL/h
+MODE=Property
+DATATYPE=double
+ROLE=Property
+PROP=Liquid flow rate
+BASEPROPNAME=Base flow rate
+DESCRIPTION=Flow rate into or out of bioreactor for pump.%%%RET%%%%%%NL%%%%%%RET%%%%%%NL%%%Sign of rate corresponds to role of pump.%%%RET%%%%%%NL%%%Flow before liquid reaches bioreactor is ignored.
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Base flow rate_Property (mL/h)
+NAME=Base flow rate
+UNITS=mL/h
+MODE=Property
+DATATYPE=double
+ROLE=Property
+PROP=Liquid flow rate
+BASEPROPNAME=Base flow rate
+DESCRIPTION=Flow rate into or out of bioreactor for pump.%%%RET%%%%%%NL%%%%%%RET%%%%%%NL%%%Sign of rate corresponds to role of pump.%%%RET%%%%%%NL%%%Flow before liquid reaches bioreactor is ignored.
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Base flow rate_Property (mL/h)
+NAME=Base flow rate
+UNITS=mL/h
+MODE=Property
+DATATYPE=double
+ROLE=Property
+PROP=Liquid flow rate
+BASEPROPNAME=Base flow rate
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Reference times
+NAME=Reference times
+UNITS=
+MODE=Continuous
+GROUP=Bioreactor state
+GROUP=Diagnostics
+OBJECTCLASS=Bioreactor
+DATATYPE=string
+ROLE=PresentValue
+PROPVARIDKEY=Reference times_Property
+PROP=String
+BASEPROPNAME=Reference times
+DESCRIPTION=Record of reference times for the bioreactor such as when it was inoculated
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Export enabled_SP
+NAME=Export on/off.SP
+UNITS=
+MODE=ExtendPointsForward
+No present value
+Setpoint is directly effective
+GROUP=Bioreactor state
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=Setpoint
+PROPVARIDKEY=Export enabled_Property
+PROP=Enabled
+BASEPROPNAME=Export on/off
+DESCRIPTION=Flag set when periodic export of data for the bioreactor is on
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Temperature (°C)
+NAME=Temperature
+UNITS=°C
+MODE=Continuous
+GROUP=Common
+GROUP=Temperature
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=Temperature_Property (°C)
+PROP=Temperature
+BASEPROPNAME=Temperature
+DESCRIPTION=The temperature of the liquid in the bioreactor
+TAGS=Tap.Pegasus.Globals.Data.DataConstants.MeasuredData
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Temperature_SP (°C)
+NAME=Temperature.SP
+UNITS=°C
+MODE=ExtendPointsForward
+Setpoint is directly effective
+GROUP=Common
+GROUP=Temperature
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=Setpoint
+PROPVARIDKEY=Temperature_Property (°C)
+PROP=Temperature
+BASEPROPNAME=Temperature
+DESCRIPTION=The temperature of the liquid in the bioreactor
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Stir speed (rpm)
+NAME=Stir speed
+UNITS=rpm
+MODE=Continuous
+GROUP=Stirring
+GROUP=Common
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=Stir speed_Property (rpm)
+PROP=Stir speed
+BASEPROPNAME=Stir speed
+DESCRIPTION=The speed of rotation of the impeller in the bioreactor
+TAGS=Tap.Pegasus.Globals.Data.DataConstants.MeasuredData
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Total O₂ flow (mL/min)
+NAME=Total O₂ flow
+UNITS=mL/min
+MODE=Continuous
+GROUP=Off-gas
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=Total O₂ flow_Property (mL/min)
+PROP=Gas flow
+BASEPROPNAME=Total O₂ flow
+DESCRIPTION=Flow of oxygen into bioreactor from air and oxygen flows
+TAGS=Tap.Pegasus.Globals.Data.DataConstants.MeasuredData
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=OUR (simple) (mmol/L/h)
+NAME=OUR (simple)
+UNITS=mmol/L/h
+MODE=Continuous
+GROUP=Common
+GROUP=Off-gas
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=OUR (simple)_Property (mmol/L/h)
+PROP=Uptake/evolution rate
+BASEPROPNAME=OUR (simple)
+DESCRIPTION=The oxygen uptake rate normalized by the volume specified in the 'System Options'.%%%RET%%%%%%NL%%%Results are filtered to ignore fluctuations after the cap is removed from a bioreactor.%%%RET%%%%%%NL%%%%%%RET%%%%%%NL%%%Calculation is based on current values without any smoothing.%%%RET%%%%%%NL%%%
+TAGS=Tap.Pegasus.Globals.Data.DataConstants.MeasuredData
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=RQ
+NAME=RQ
+UNITS=
+MODE=Continuous
+GROUP=Off-gas
+GROUP=Common
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=RQ_Property
+PROP=Respiratory quotient
+BASEPROPNAME=RQ
+DESCRIPTION=The ratio CER/OUR
+TAGS=Tap.Pegasus.Globals.Data.DataConstants.MeasuredData
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=pH (pH)
+NAME=pH
+UNITS=pH
+MODE=Continuous
+GROUP=Common
+GROUP=pH
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=pH_Property (pH)
+PROP=pH
+BASEPROPNAME=pH
+DESCRIPTION=The pH of the culture
+TAGS=Tap.Pegasus.Globals.Data.DataConstants.MeasuredData
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=pH offset (pH)
+NAME=pH offset
+UNITS=pH
+MODE=AuditPointsExtendedForward, CannotChangePastValues
+GROUP=pH
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=pH offset_Property (pH)
+PROP=pH Offset
+BASEPROPNAME=pH offset
+DESCRIPTION=The offset added to the raw pH reading to provide the pH of the culture
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=pH before offset (pH)
+NAME=pH before offset
+UNITS=pH
+MODE=AuditInterpolated
+GROUP=pH
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=pH before offset_Property (pH)
+PROP=pH
+BASEPROPNAME=pH before offset
+DESCRIPTION=The raw pH reading before the offset is applied
+TAGS=Tap.Pegasus.Globals.Data.DataConstants.MeasuredData
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=DO (% air sat.)
+NAME=DO
+UNITS=% air sat.
+MODE=Continuous
+GROUP=Common
+GROUP=Dissolved oxygen
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=DO_Property (% air sat.)
+PROP=DO
+BASEPROPNAME=DO
+DESCRIPTION=The dissolved oxygen tension in the culture as a percentage of air saturation
+TAGS=Tap.Pegasus.Globals.Data.DataConstants.MeasuredData
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Volume (mL)
+NAME=Volume
+UNITS=mL
+MODE=ExtendPointsForward
+GROUP=Common
+GROUP=Liquid volume
+GROUP=Foam sensor
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=Volume_Property (mL)
+PROP=Volume
+BASEPROPNAME=Volume
+DESCRIPTION=The volume of liquid in the bioreactor.
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Pump A commanded flow rate (mL/h)
+NAME=Pump A commanded flow rate
+UNITS=mL/h
+MODE=ExtendPointsForward
+No present value
+GROUP=Pump state tracking
+GROUP=Diagnostics
+OBJECTCLASS=Bioreactor
+DATATYPE=double
+ROLE=PresentValue
+PROPVARIDKEY=Pump A commanded flow rate_Property (mL/h)
+PROP=Liquid flow rate
+BASEPROPNAME=Pump A commanded flow rate
+DESCRIPTION=Flow rate requested of the pump after taking all adjustments into consideration
+TAGS=Tap.Pegasus.Globals.Data.DataConstants.MeasuredData
+END_VARIABLE_ID
+
+START_VARIABLE_ID_VERSION_1
+KEY=Pump B automatic pumping enabled
+NAME=Pump B automatic pumping enabled
+UNITS=
+MODE=Discontinuous
+GROUP=Pump state tracking
+GROUP=Diagnostics
+OBJECTCLASS=Bioreactor
+DATATYPE=bool
+ROLE=PresentValue
+PROPVARIDKEY=Pump B automatic pumping enabled_Property
+PROP=Flag
+BASEPROPNAME=Pump B automatic pumping enabled
+DESCRIPTION=Flag set when automatic operation of the pump is enabled
+END_VARIABLE_ID

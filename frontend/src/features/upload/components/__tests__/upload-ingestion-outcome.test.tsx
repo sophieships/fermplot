@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import { makeQueryClient } from '@/lib/query-client';
 import { profileMatch } from '@/lib/validation/__tests__/source-profile-fixtures';
 import { SourceProfileLine } from '../upload-ingestion-outcome';
@@ -22,7 +23,7 @@ it('counts the staged files again for the next outcome, after one was consumed',
     </QueryClientProvider>
   );
   count.mockResolvedValue({ count: 2 });
-  const view = render(outcomes(false));
+  const view = await renderAt('/', outcomes(false));
   await screen.findByText('· 2 staged files match');
 
   count.mockResolvedValue({ count: 1 });

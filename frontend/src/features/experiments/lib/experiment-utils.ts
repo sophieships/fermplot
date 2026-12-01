@@ -1,3 +1,4 @@
+import { linkOptions } from '@tanstack/react-router';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 
@@ -6,17 +7,14 @@ export function experimentDisplayName(experiment: Pick<Experiment, 'id' | 'name'
   return experiment.name.trim() || experimentIdLabel(experiment.id);
 }
 
-export function experimentRunsHref(experimentId: string): string {
-  return `/runs?experiment_id=${encodeURIComponent(experimentId)}`;
+export function experimentRunsLink(experimentId: string) {
+  return linkOptions({ to: '/runs', search: { experiment_id: experimentId } });
 }
 
-export function uploadDestinationHref(experimentId: string, unitId: string): string {
-  const params = new URLSearchParams({ experiment_id: experimentId, unit_id: unitId });
-  return `/upload?${params.toString()}`;
+export function uploadDestinationLink(experimentId: string, unitId: string) {
+  return linkOptions({ to: '/upload', search: { experiment_id: experimentId, unit_id: unitId } });
 }
 
-export function compareHref(runIds: readonly string[]): string {
-  const params = new URLSearchParams();
-  params.set('runs', runIds.join(','));
-  return `/analytics/compare?${params.toString()}`;
+export function compareLink(runIds: readonly string[]) {
+  return linkOptions({ to: '/analytics/compare', search: { runs: runIds.join(',') } });
 }

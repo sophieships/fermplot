@@ -1,3 +1,5 @@
+import { type AuthMode, authMode } from '@/lib/auth-mode';
+
 export const DEV_PERSONA_COOKIE = 'fermplot_dev_persona';
 
 export const devPersonas = [
@@ -21,18 +23,17 @@ export const devPersonas = [
 export type DevPersonaKey = (typeof devPersonas)[number]['key'];
 
 interface DevAuthEnvironment {
-  nodeEnv: string | undefined;
-  authMode: string | undefined;
+  buildMode: string;
+  authMode: AuthMode;
 }
 
-export function isDevPersonaSelectionEnabled({ nodeEnv, authMode }: DevAuthEnvironment): boolean {
-  return nodeEnv === 'development' && authMode === 'disabled';
+export function isDevPersonaSelectionEnabled({ buildMode, authMode }: DevAuthEnvironment): boolean {
+  return buildMode === 'development' && authMode === 'disabled';
 }
 
-export const devPersonaSelectionEnabled = isDevPersonaSelectionEnabled({
-  nodeEnv: process.env.NODE_ENV,
-  authMode: process.env.NEXT_PUBLIC_AUTH_MODE,
-});
+export function devPersonaSelectionEnabled(): boolean {
+  return isDevPersonaSelectionEnabled({ buildMode: import.meta.env.MODE, authMode: authMode() });
+}
 
 export function devPersonaKeyForPrincipal(principalId: string): DevPersonaKey | null {
   return devPersonas.find((persona) => persona.principalId === principalId)?.key ?? null;

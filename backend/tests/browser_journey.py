@@ -51,8 +51,6 @@ def run() -> int:
                 JWT_SECRET=secrets.token_urlsafe(48),
                 ENV="development",
                 ALLOWED_ORIGINS=frontend_origin,
-                NEXT_PUBLIC_AUTH_MODE="jwt",
-                NEXT_PUBLIC_API_URL="",
                 DOCKER_ENV="false",
                 EMAIL_BACKEND="console",
                 UPLOAD_STORAGE_DIR=str(Path(scratch).resolve() / "uploads"),

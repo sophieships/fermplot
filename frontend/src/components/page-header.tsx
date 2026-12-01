@@ -38,7 +38,7 @@ export function PageHeader({
   className,
   ...props
 }: PageHeaderProps): React.ReactElement {
-  if (process.env.NODE_ENV !== 'production') {
+  if (import.meta.env.DEV) {
     const ctaCount = countCtaButtons(actions);
     if (ctaCount > 1) {
       throw new Error(

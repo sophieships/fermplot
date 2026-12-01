@@ -9,7 +9,7 @@ after arm is the slice branch that merged as PR #1485, at `ea43f19f` for the bac
 
 ## Backend, mutmut 3.8.0
 
-Host the runner host, `--max-children 1`, load average 15 to 59 during the runs, dedicated
+The self-hosted runner host, `--max-children 1`, load average 15 to 59 during the runs, dedicated
 test databases. Tests selected: `test_workspace_write_scoping`, `test_process_phases_api`,
 `test_audit`, `test_run_origin`, `test_assay_reprocess_guard`, plus `test_run_commands` in
 the after arm, where it is new. Score = killed + timeout over covered mutants.

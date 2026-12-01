@@ -9,7 +9,6 @@ import {
   materializationRead,
   versionedDetail,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
-import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import ArtifactDetailView from '../artifact-detail-view';
@@ -36,14 +35,12 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('../components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
-  navigation.pathname = '/artifacts/a';
   vi.mocked(artifactsAPI.get).mockResolvedValue(
     versionedDetail({
       artifact: artifactRead({
@@ -65,7 +62,9 @@ beforeEach(() => {
 
 describe('artifact detail layout', () => {
   it('keeps the evidence, its numbers and its provenance reachable', async () => {
-    renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />);
+    await renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
+      url: `/artifacts/${ids.artifact}`,
+    });
 
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
     const table = screen.getByRole('table');
@@ -75,7 +74,9 @@ describe('artifact detail layout', () => {
   });
 
   it('scrolls the wide table inside its own container rather than the page', async () => {
-    renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />);
+    await renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
+      url: `/artifacts/${ids.artifact}`,
+    });
     await screen.findByTestId('chart');
 
     const table = screen.getByRole('table');
@@ -84,7 +85,7 @@ describe('artifact detail layout', () => {
   });
 });
 
-describe.each(['light', 'dark'])('artifact detail in the %s theme', (initialTheme) => {
+describe.each(['light', 'dark'] as const)('artifact detail in the %s theme', (initialTheme) => {
   it('states every status in words and a glyph, never in colour alone', async () => {
     vi.mocked(artifactsAPI.get).mockResolvedValue(
       versionedDetail({
@@ -94,7 +95,10 @@ describe.each(['light', 'dark'])('artifact detail in the %s theme', (initialThem
         head_materialization: materializationRead({ payload: flaggedSeriesFixture() }),
       })
     );
-    renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, { initialTheme });
+    await renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
+      initialTheme,
+      url: `/artifacts/${ids.artifact}`,
+    });
     await screen.findByTestId('chart');
 
     expect(screen.getByTitle('Data changed: the unit catalog changed')).toHaveTextContent(

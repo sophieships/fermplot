@@ -1,11 +1,11 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
-import { Link } from '@/lib/navigation';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import { useBoardCommand } from '../hooks/use-board-command';
 import { useBoardPages } from '../hooks/use-boards';
@@ -84,7 +84,7 @@ export function AddToBoard({ artifactId }: { artifactId: string }) {
     return (
       <p className="text-sm">
         Added to the board.{' '}
-        <Link className="underline" href={`/boards/${added}`}>
+        <Link className="underline" to="/boards/$id" params={{ id: added }}>
           Open it
         </Link>
         .
@@ -97,7 +97,7 @@ export function AddToBoard({ artifactId }: { artifactId: string }) {
       {options.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           This workspace has no active board yet.{' '}
-          <Link className="underline" href="/boards">
+          <Link className="underline" to="/boards">
             Create one
           </Link>{' '}
           to place this evidence on it.

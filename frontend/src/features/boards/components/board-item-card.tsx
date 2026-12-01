@@ -1,12 +1,12 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { OptionSelect } from '@/components/option-select';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type { CitationState } from '@/lib/api/endpoints/boards';
-import { Link } from '@/lib/navigation';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   EVIDENCE_CHART_HEIGHT_PX,
@@ -236,7 +236,7 @@ function DocumentItem(props: ItemProps) {
         <h3 className="sr-only">{item.title}</h3>
       ) : (
         <h3 className="font-medium">
-          <Link href={`/artifacts/${item.artifactId}`} className="hover:underline">
+          <Link to="/artifacts/$id" params={{ id: item.artifactId }} className="hover:underline">
             {item.title}
           </Link>
         </h3>
@@ -252,7 +252,11 @@ function DocumentItem(props: ItemProps) {
           <ItemCitations {...props} />
           {narrative ? (
             <>
-              <Link href={`/artifacts/${item.artifactId}`} className="block hover:underline">
+              <Link
+                to="/artifacts/$id"
+                params={{ id: item.artifactId }}
+                className="block hover:underline"
+              >
                 Open {item.title}
               </Link>
               <CaptionField {...props} />
@@ -279,7 +283,7 @@ export function BoardItemCard(props: ItemProps) {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="text-muted-foreground text-xs tabular-nums">{index + 1}</span>
           <h3 className="font-medium">
-            <Link href={`/artifacts/${item.artifactId}`} className="hover:underline">
+            <Link to="/artifacts/$id" params={{ id: item.artifactId }} className="hover:underline">
               {item.title}
             </Link>
           </h3>

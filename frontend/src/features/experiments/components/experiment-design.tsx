@@ -1,5 +1,6 @@
 'use client';
 
+import type { LinkOptions } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
@@ -8,7 +9,7 @@ import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designReadOnlyReason } from '../lib/design-utils';
-import { uploadDestinationHref } from '../lib/experiment-utils';
+import { uploadDestinationLink } from '../lib/experiment-utils';
 import { DesignConditionsPanel } from './design-conditions-panel';
 import { DesignFactorsPanel } from './design-factors-panel';
 import { DesignUnitsPanel } from './design-units-panel';
@@ -18,13 +19,13 @@ function DesignContent({
   active,
   onAssignRuns,
   capabilityReason,
-  uploadHref,
+  uploadLink,
 }: {
   experiment: Experiment;
   active: boolean;
   onAssignRuns?: () => void;
   capabilityReason: string | null;
-  uploadHref?: (unit: PlannedUnit) => string;
+  uploadLink?: (unit: PlannedUnit) => LinkOptions;
 }) {
   const { principal } = useCurrentUser();
   const [tab, setTab] = useState('factors');
@@ -52,7 +53,7 @@ function DesignContent({
             active={active && tab === 'units'}
             readOnlyReason={readOnlyReason}
             onAssignRuns={onAssignRuns}
-            uploadHref={uploadHref}
+            uploadLink={uploadLink}
           />
         </TabsContent>
         <TabsContent
@@ -93,7 +94,7 @@ export function ExperimentDesign({
       experiment={experiment}
       active={active}
       onAssignRuns={canBind ? onAssignRuns : undefined}
-      uploadHref={canUpload ? (unit) => uploadDestinationHref(experiment.id, unit.id) : undefined}
+      uploadLink={canUpload ? (unit) => uploadDestinationLink(experiment.id, unit.id) : undefined}
     />
   );
 }

@@ -1,8 +1,11 @@
-// Under `NEXT_PUBLIC_AUTH_MODE=jwt` a 401 usually means the access cookie expired: the
-// client refreshes once and retries, and goes to /login only when the refresh is refused.
+// Under the jwt auth mode a 401 usually means the access cookie expired: the client
+// refreshes once and retries, and goes to /login only when the refresh is refused.
 
+import { z } from 'zod';
+import { authMode } from '@/lib/auth-mode';
 import { removeSignedInStorage } from '@/lib/storage';
-import { NetworkError, TimeoutError } from './errors';
+import { type APIError, NetworkError, TimeoutError } from './errors';
+import { problemDetail } from './problem';
 
 const AUTH_ROUTE_PREFIXES = [
   '/login',
@@ -29,12 +32,8 @@ const NO_REFRESH_ENDPOINTS = [
 
 const PLACEHOLDER_ORIGIN = 'http://placeholder.invalid';
 
-function apiBase(): string {
-  return process.env.NEXT_PUBLIC_API_URL || '/api';
-}
-
 export function sessionAuthEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_AUTH_MODE === 'jwt';
+  return authMode() === 'jwt';
 }
 
 export function isAuthRoute(pathname: string): boolean {
@@ -57,21 +56,36 @@ export function shouldAttemptRefresh(url: string): boolean {
   return !NO_REFRESH_ENDPOINTS.some((endpoint) => pathname.endsWith(endpoint));
 }
 
+/**
+ * The request carried no access cookie. That cookie lives as long as the refresh cookie
+ * (`backend/app/api/session_cookies.py`), so a refresh would only be refused.
+ */
+export function sentNoSession(error: APIError): boolean {
+  return problemDetail(error.body, z.string()) === 'Missing session token';
+}
+
 export function loginHref(next: string | null): string {
   return next && next !== '/login' ? `/login?next=${encodeURIComponent(next)}` : '/login';
 }
 
 /**
- * Only a relative path with a single leading `/` is accepted: `//evil.example`,
- * `https://evil.example` and a backslash (some browsers' `//`) are open-redirect forms.
+ * Checked after the URL parser has normalised it, as the browser will: the parser drops tabs
+ * and newlines, reads a backslash as `/` and resolves dot segments, so `/\t/evil.example` and
+ * `/.//evil.example` both become `//evil.example`.
  */
 export function safeNextPath(candidate: string | null | undefined, fallback = '/runs'): string {
-  if (!candidate) return fallback;
-  if (!candidate.startsWith('/') || candidate.startsWith('//') || candidate.startsWith('/\\')) {
+  if (!candidate?.startsWith('/') || !URL.canParse(candidate, PLACEHOLDER_ORIGIN)) {
     return fallback;
   }
-  if (isAuthRoute(candidate)) return fallback;
-  return candidate;
+  const target = new URL(candidate, PLACEHOLDER_ORIGIN);
+  if (
+    target.origin !== PLACEHOLDER_ORIGIN ||
+    target.pathname.startsWith('//') ||
+    isAuthRoute(target.pathname)
+  ) {
+    return fallback;
+  }
+  return `${target.pathname}${target.search}${target.hash}`;
 }
 
 const REFRESH_TIMEOUT_MS = 30_000;
@@ -99,7 +113,7 @@ export function refreshSession(): Promise<boolean> {
   inflightRefresh = (async () => {
     let response: Response;
     try {
-      response = await fetch(`${apiBase()}/auth/refresh`, {
+      response = await fetch('/api/auth/refresh', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // Every 401'd request awaits this one promise, so a hung refresh would hang all of them.

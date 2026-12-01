@@ -1,12 +1,13 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { dynamic, Link } from '@/lib/navigation';
+import { dynamic } from '@/lib/dynamic';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
 import { useArtifactKinds } from '../hooks/use-artifacts';
@@ -23,7 +24,7 @@ export function SaveLinkFailedAlert() {
     <Alert variant="warning">
       <AlertDescription>
         Saved, but the link could not be loaded.{' '}
-        <Link className="underline" href="/artifacts">
+        <Link className="underline" to="/artifacts">
           Open the Artifacts page
         </Link>
       </AlertDescription>
