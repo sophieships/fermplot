@@ -1,18 +1,21 @@
 # fermPlot
 
-A web application for analysing bioprocess data from fermentation runs. Scientists upload
-CSV exports, the backend ingests them into runs, and the frontend shows run lists, run
-detail with time-series charts, run comparison, a metric library, curation, and offline
-sample/assay data.
+fermPlot keeps a shared record of bioprocess runs. A run is one fermentation in one vessel.
+You upload the online data from the bioreactor and the offline assay results from the lab.
+fermPlot reads each file in full or refuses it with the row, column and cell that failed.
+It stores the raw value, the normalized value and your curations separately. You can then
+plot a run, compare runs and export a run with its provenance.
 
-- Frontend: React 19 single-page app built with Vite, TanStack Router, TypeScript strict,
-  Tailwind CSS v4, shadcn/ui, Apache ECharts, TanStack Query and Table, Zod, Vitest.
-- Backend: FastAPI (Python 3.13), SQLAlchemy 2, Alembic, PostgreSQL 16, pandas/numpy/scipy.
-- Deployment: Docker Compose with nginx in front; `alpha.fermplot.com` runs the same images.
+fermPlot is self-hosted. One deployment serves one organisation. Each team works in its own
+workspace.
 
-## Setup
+## Try it
 
-Prerequisites: Docker with Compose, Git. No secrets and no `.env` file are needed.
+A read-only demo with simulated data runs at https://alpha.fermplot.com/demo. It needs no
+sign-in, and a demo session lasts four hours.
+
+To run it on your own machine, you need Docker with Compose and Git. No secrets and no
+`.env` file are needed.
 
 1. Clone the repository and start the stack from its root:
 
@@ -26,18 +29,109 @@ Prerequisites: Docker with Compose, Git. No secrets and no `.env` file are neede
    development profile Company Scientist shows the 12 demo runs of Fictional Company
    History. API http://localhost:8100, OpenAPI http://localhost:8100/docs.
 
-`.env.example` lists the settings you can override in a `.env` file. `DEV_DATA_PROFILE`
-is `demo` when it is empty.
+Stop it with `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down`.
+Add `-v` to delete the data. `.env.example` lists the settings you can override in a `.env`
+file; `DEV_DATA_PROFILE` is `demo` when it is empty. [`docker/README.md`](docker/README.md)
+has the other modes, and `backend/README.md` and `frontend/README.md` run one service
+natively.
 
-To run one service natively instead, see `backend/README.md` or `frontend/README.md`.
+The demo data is synthetic. It does not represent a real organism or process.
 
-## Commands
+## Files it reads
 
-- `make help` lists every target. `make ci` is the full local gate (needs the compose
-  database, `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`); `make ci-fast` needs no
-  services; `make test-changed BASE_REF=origin/main` is the inner loop.
+| File | How |
+| --- | --- |
+| Time-series CSV | Plain parser. A `Time (h)` column (elapsed hours) or a `Timestamp` column, then one column per channel. |
+| Assay CSV | Plain parser. Columns `sample_code`, `analyte`, `value`, `unit`, and `sample_time_hours` or `sample_timestamp`. |
+| Other tables (`.csv`, `.tsv`, `.txt`, `.xlsx`) | Layout review. fermPlot proposes a layout profile from the file. You check a preview and approve it. The next file in the same layout uses the approved profile. |
+| ambr 250 station export | A ZIP built with `scripts/pack_ambr_station.py`. You select channels and an optional time interval. |
+| Roche Cedex Bio HT export, Beckman Vi-CELL XR report, ChemoMetec NucleoView NC-200 report | Analyser readers. You map each test or result line to a metric. |
 
-## Where things are
+A naive timestamp is read in the timezone you give at upload. A local time that does not
+exist or is ambiguous in that zone is refused, not shifted.
+
+The upload rules and refusal codes are in [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md).
+
+## What you can do with runs
+
+- **Overlay offline assays on online data.** The run's Data tab plots assay results on the
+  same time axis as the online channels.
+- **Compare runs.** Overlay a channel across runs, aligned to inoculation, to induction, to
+  each run's start or on clock time. A summary table gives the last, maximum, minimum or
+  mean value, or the value at a time.
+- **Curate with history.** Mark a reading suspect or invalid, change a value, change a
+  channel's metric or add a deviation note. Each curation is a recorded action that you can
+  reverse. The raw and normalized values stay as ingested. When a source is reprocessed,
+  fermPlot applies the eligible curations again and records why any could not apply.
+- **Export a run bundle.** One ZIP holds the run's time series, assay results, events,
+  phases, source files, curation actions and a manifest with the run's data revision.
+- **Find a growth window.** fermPlot suggests an exponential window on a biomass channel.
+
+Rates and other values that fermPlot calculates today do not correct for feed additions or
+sample withdrawals.
+
+## Engineering
+
+### Stack
+
+- Backend: Python 3.13, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, pandas, NumPy, SciPy.
+- Frontend: React 19 single-page app built with Vite, TanStack Router, TypeScript strict,
+  Tailwind CSS v4, shadcn/ui, Apache ECharts, TanStack Query and Table, Zod.
+- A worker process runs ingestion and background jobs from the same database.
+- Docker Compose for development and deployment, with nginx in front in production.
+  alpha.fermplot.com runs the same images.
+
+### Architecture
+
+[`docs/architecture.md`](docs/architecture.md) explains how the parts connect in plain
+words. The main rules:
+
+- A workspace owns its private data. Metrics, units and organisms are global. A workspace
+  or object you cannot see answers a generic `404`.
+- Each write goes through one command runner. It takes an advisory lock, checks access
+  again inside the transaction and stores a receipt, so a retry with the same idempotency
+  key returns the stored result.
+- A reading has three layers: raw, normalized and curated.
+- Run, job and file status changes follow declared state machines. Database triggers refuse
+  any other move.
+- Same-workspace links are enforced by the database, not only by application code.
+
+[`docs/adr/`](docs/adr/) records the decisions behind these rules, and `docs/contracts/`
+holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain terms.
+
+### Testing
+
+- Backend: pytest unit tests, and integration tests against a disposable PostgreSQL
+  database per checkout.
+- Frontend: Vitest component and unit tests, and a Playwright browser journey on the
+  production build.
+- Scientific regression: `make ci-scientific` runs a fixed synthetic profile through
+  ingestion and evaluation and checks it against independent arithmetic and unit goldens.
+  A changed result needs a new evaluator or resolver version, which marks stored results
+  stale.
+- Contract conformance: golden tests per route against the OpenAPI document, and a
+  generative sweep that runs nightly.
+- Analysis scoring: `make analysis-scoring` scores the analysis against the known truth
+  of the synthetic data generator.
+- Clean clone: a pull request that changes the setup starts a fresh clone with the command
+  above and draws a demo run in a browser.
+
+### Gates
+
+`make help` lists every target.
+
+- `make ci-fast`: static checks and tests that need no services.
+- `make test-changed BASE_REF=origin/main`: the inner loop, the tests your diff selects.
+- `make ci`: the full gate. It needs the compose database
+  (`docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`).
+- `make ci-pr BASE_REF=origin/main`: the pull-request gate. It runs static checks, a set
+  of `core` tests every change must keep, and the tests the diff selects.
+- A merge train runs every lane on the combined tree of queued pull requests before it
+  merges them.
+- Ratchets only tighten: code metrics, import contracts, a type-error baseline and the list
+  of database commits outside the command runners.
+
+### Where things are
 
 | Path | Contents |
 | --- | --- |
@@ -47,6 +141,13 @@ To run one service natively instead, see `backend/README.md` or `frontend/README
 | `docs/` | Index in `docs/README.md`: contracts, ops runbooks, performance evidence, design |
 | `AGENTS.md` | Rules for coding agents; `CLAUDE.md` is a one-line import of it |
 
-## License
+## Contributing
 
-Apache-2.0, see `LICENSE` and `NOTICE`. Issues and questions go to the GitHub issue tracker.
+Issues and questions go to the GitHub issue tracker. [`CONTRIBUTING.md`](CONTRIBUTING.md)
+says how to run the tests and what a pull request needs. Report a vulnerability as
+[`SECURITY.md`](SECURITY.md) says, not in an issue.
+[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) applies in every project space.
+
+## Licence
+
+Apache-2.0. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
