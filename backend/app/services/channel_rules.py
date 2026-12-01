@@ -99,11 +99,12 @@ def pin_rules(
     units = load_unit_resolver(db) if for_proposal else None
     pinned: dict[str, MetricRule | IgnoreRule] = dict(rules)
     for name, rule in metric_rules.items():
-        metric_id, unit_id = str(rule.metric_id), str(rule.unit_id)
+        metric_id = str(rule.metric_id)
+        unit_id = str(rule.unit_id) if rule.unit_id is not None else None
         metric = active.get(rule.metric_id)
         if metric is None:
             raise Refusal(RefusalKind.INVALID, RULE_INVALID, channel=name, field="metric_id")
-        if unit_id not in unit_pins:
+        if unit_id is not None and unit_id not in unit_pins:
             raise Refusal(RefusalKind.INVALID, RULE_INVALID, channel=name, field="unit_id")
         if units is not None:
             problem = rule_binding_problem(name, metric, units.by_id(rule.unit_id), units)
@@ -123,34 +124,36 @@ def pin_rules(
         pinned[name] = rule.model_copy(
             update={
                 "metric_fingerprint": rule.metric_fingerprint or metric_pins[metric_id],
-                "unit_fingerprint": rule.unit_fingerprint or unit_pins[unit_id],
+                "unit_fingerprint": None
+                if unit_id is None
+                else rule.unit_fingerprint or unit_pins[unit_id],
             }
         )
     return pinned
 
 
 def stale_rules(db: Session, rules: Rules) -> list[dict[str, Any]]:
-    """List each metric rule whose metric row or unit tree is no longer the one it pins."""
+    """List each metric rule whose metric row or unit tree is no longer the one it pins.
+
+    A rule that names no unit can be stale only in its metric, and lists a null ``unit_id``.
+    """
     metric_rules = _metric_rules(rules)
     if not metric_rules:
         return []
     metrics, units = metric_row_fingerprints(db), unit_tree_fingerprints(db)
     stale = []
     for name, rule in sorted(metric_rules.items()):
-        changed = [
-            part
-            for part, pinned, current in (
-                ("metric", rule.metric_fingerprint, metrics.get(str(rule.metric_id))),
-                ("unit", rule.unit_fingerprint, units.get(str(rule.unit_id))),
-            )
-            if pinned != current
-        ]
+        unit_id = None if rule.unit_id is None else str(rule.unit_id)
+        pins = [("metric", rule.metric_fingerprint, metrics.get(str(rule.metric_id)))]
+        if unit_id is not None:
+            pins.append(("unit", rule.unit_fingerprint, units.get(unit_id)))
+        changed = [part for part, pinned, current in pins if pinned != current]
         if changed:
             stale.append(
                 {
                     "channel": name,
                     "metric_id": str(rule.metric_id),
-                    "unit_id": str(rule.unit_id),
+                    "unit_id": unit_id,
                     "stale": changed,
                 }
             )
@@ -182,6 +185,7 @@ def bind_channel(
     """Return the binding the channel's rule gives it, else the resolver's.
 
     The caller has refused stale rules, so every rule's metric and unit are in the catalogue.
+    A rule that names no unit binds its metric in the unit the channel states.
 
     Raises:
         LayoutRefusal: When a rule uses a measured flow metric for a setpoint, or its unit
@@ -204,7 +208,7 @@ def bind_channel(
             ignore_reason=rule.reason,
         )
     metric = db.get_one(MeasurementType, rule.metric_id)
-    declared = db.get_one(Unit, rule.unit_id)
+    declared = db.get_one(Unit, rule.unit_id) if rule.unit_id is not None else None
     proposed = ProposedBinding(
         metric, producer.column_label(column_name), unit_symbol, declared, "profile"
     )
@@ -216,7 +220,7 @@ def bind_channel(
             safe_failure_message(CHANNEL_RULE_SETPOINT_MISMATCH, context),
             context,
         )
-    if checked.problem is not None:
+    if checked.problem is not None and declared is not None:
         raise _unit_conflict(
             column_name,
             units.resolve_stated(checked.conflicting_symbol or unit_symbol),
@@ -267,10 +271,31 @@ def _unit_conflict(
     )
 
 
-def rule_binds_as(rule: MetricRule | IgnoreRule | None, mapping: MetricMapping) -> bool:
-    """Return whether the rule binds the mapping's channel to the mapping's metric and unit."""
+def rule_binds_as(
+    rule: MetricRule | IgnoreRule | None,
+    mapping: MetricMapping,
+    metric: MeasurementType | None,
+    units: UnitResolver | None,
+    *,
+    source_header: str | None = None,
+) -> bool:
+    """Return whether the rule reproduces the mapping's metric and unit decision."""
     if isinstance(rule, IgnoreRule):
         return mapping.ignore_reason == rule.reason
-    if isinstance(rule, MetricRule):
-        return (mapping.measurement_type_id, mapping.unit_id) == (rule.metric_id, rule.unit_id)
-    return False
+    if not isinstance(rule, MetricRule) or metric is None or metric.id != rule.metric_id:
+        return False
+    assert units is not None
+    declared = units.by_id(rule.unit_id)
+    if rule.unit_id is not None and declared is None:
+        return False
+    bound = check_channel_binding(
+        ProposedBinding(metric, mapping.column_name, mapping.unit_symbol_raw, declared, "profile"),
+        units,
+        source_header=source_header,
+    )
+    return (
+        bound.metric_bound
+        and bound.problem is None
+        and (bound.unit_id, bound.unit_state, bound.unit_origin)
+        == (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin)
+    )

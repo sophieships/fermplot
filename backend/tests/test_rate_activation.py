@@ -17,12 +17,12 @@ from app.models.domain import (
     MeasurementType,
     PilotCatalogueRegistration,
     ScientificRateUnit,
+    Species,
     Unit,
-    UnitAlias,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan
-from app.services.catalogue_readiness import catalogue_snapshot
-from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
+from app.services.pilot_catalogue_plans import PlanRegistrationError, register_pilot_plan
 
 pytestmark = pytest.mark.integration
 
@@ -52,11 +52,9 @@ def engine(guarded_database, request):
             json.dumps(
                 {
                     "schema_version": 2,
-                    "expected_catalogue_digest": catalogue_snapshot(
-                        db.scalars(select(MeasurementType)).all(),
-                        db.scalars(select(Unit)).all(),
-                        db.scalars(select(UnitAlias)).all(),
-                    )["catalogue_digest"],
+                    "expected_catalogue_digest": catalogue_snapshot(*load_bounded_catalogue(db))[
+                        "catalogue_digest"
+                    ],
                     "reviewer": "Synthetic rate activation fixture",
                     "reviewed_at": "2026-10-01T00:00:00+00:00",
                     "metrics": [
@@ -111,6 +109,19 @@ def _apply(engine):
         )
         db.commit()
     return report
+
+
+def test_a_plan_cannot_be_registered_after_a_species_formula_edit(engine):
+    plan = PilotCataloguePlan.model_validate_json(json.dumps(_state(engine)["active_plan"]))
+    with Session(engine) as db:
+        acetate = db.get_one(Species, "acetate")
+        acetate.formula, acetate.charge = "C2H4O2", 0
+        db.commit()
+
+    with Session(engine) as db, pytest.raises(PlanRegistrationError) as refused:
+        register_pilot_plan(db, plan=plan, operator="fixture", activate=True)
+
+    assert [issue["code"] for issue in refused.value.report["issues"]] == ["catalogue_changed"]
 
 
 def test_activation_pins_rates_and_extends_the_active_plan(engine):

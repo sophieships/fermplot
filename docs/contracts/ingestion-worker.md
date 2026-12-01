@@ -133,7 +133,8 @@ depends on the attempt limit.
 | `time_inconsistent` | no | yes | The sample's hours and timestamp disagree under the declared run origin. An operator can correct the origin. |
 | `invalid_worker_payload`, `curation_failed`, `upload_destination_unavailable` | no | no | The command cannot proceed with the requested work. |
 | `remap_metric_reprocess_failed` | no | no | A failed metric remap never applies later. |
-| Other registered input codes, including `no_rows_parsed`, `duplicate_timestamp`, `value_not_numeric`, `non_finite_value`, `assay_duplicate_result` and `assay_unit_incompatible` | no | no | The attempt refused the input. |
+| `assay_unit_incompatible` | no | no | A reported unit cannot convert through its unit tree or the analyte's species, or the catalog rejects the reported or canonical unit. |
+| Other registered input codes, including `no_rows_parsed`, `duplicate_timestamp`, `value_not_numeric`, `non_finite_value` and `assay_duplicate_result` | no | no | The attempt refused the input. |
 
 - `ingestion_worker_failed` is the code of a failure that no step named. The worker logs
   a warning for it, because it marks a defect and not a refused file.

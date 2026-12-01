@@ -3,7 +3,6 @@
 import builtins
 import hashlib
 import io
-from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +20,7 @@ from app.services.ingestion_pipeline import (
     CodedIngestionInputError,
     IngestionPipeline,
 )
+from app.services.scientific_eligibility import UnitFingerprints
 from app.services.unit_resolution import UnitResolver
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
 from tests.db_doubles import OwnedSourceLeaseDB
@@ -29,6 +29,11 @@ from tests.unit_resolution_support import (
     keyed,
     register_ingest_principal,
 )
+
+
+class _AnyMetricFingerprints(UnitFingerprints):
+    def __missing__(self, _metric_id: str) -> str:
+        return "0" * 64
 
 
 class _RecordingAssayPipeline:
@@ -105,7 +110,7 @@ def _fake_creators(monkeypatch):
     monkeypatch.setattr(
         ingestion_pipeline,
         "unit_evidence_fingerprints",
-        lambda _db: defaultdict(lambda: "0" * 64),
+        lambda _db: _AnyMetricFingerprints(),
     )
     monkeypatch.setattr(ingestion_pipeline, "create_sample", fake_create_sample)
     monkeypatch.setattr(ingestion_pipeline, "create_assay_result", fake_create_assay_result)

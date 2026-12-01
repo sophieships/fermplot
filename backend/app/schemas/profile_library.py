@@ -21,11 +21,14 @@ Count = Annotated[int, Field(ge=0)]
 
 
 class CatalogueRule(Closed):
-    """The channel is the metric with this code, in the unit with this symbol or alias."""
+    """The channel is the metric with this code, in the unit with this symbol or alias.
+
+    A rule with no unit binds the metric only, and leaves the channel's unit to unit review.
+    """
 
     action: Literal["metric"]
     metric: Annotated[str, StringConstraints(min_length=1, max_length=METRIC_CODE_CHARS)]
-    unit: Annotated[str, StringConstraints(min_length=1, max_length=UNIT_CHARS)]
+    unit: Annotated[str, StringConstraints(min_length=1, max_length=UNIT_CHARS)] | None = None
 
 
 LibraryRule = Annotated[CatalogueRule | IgnoreRule, Field(discriminator="action")]

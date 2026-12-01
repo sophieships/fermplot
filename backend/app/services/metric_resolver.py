@@ -7,15 +7,10 @@ from typing import Optional
 from rapidfuzz import fuzz
 from sqlalchemy.orm import Session
 
-from app.core.gas_references import MEASURED_GAS_FLOW_KINDS, is_setpoint_label
+from app.core.gas_references import excluded_quantity_kinds
 from app.models.domain import MeasurementType
 
 TRAILING_HEADER_UNIT = re.compile(r"\s*(?:\([^)]*\)|\[[^\]]*\])\s*$")
-
-
-def excluded_quantity_kinds(header: str) -> frozenset[str]:
-    """Return measured flow kinds that a setpoint header cannot bind."""
-    return MEASURED_GAS_FLOW_KINDS if is_setpoint_label(header) else frozenset()
 
 
 @dataclass

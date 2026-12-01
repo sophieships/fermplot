@@ -50,6 +50,7 @@ from app.services.command_receipts import (
     replay_command,
 )
 from app.services.gas_flow_check import GasProblem
+from app.services.source_profile_examples import Example, read_example
 from app.services.staged_source_files import visible_staged_file
 
 TOO_LARGE_CODE = "source_profile_request_too_large"
@@ -201,8 +202,8 @@ def _example(
     body: SourceProfileProposal,
     layout: LayoutProfile,
     rules: Rules,
-) -> service.Example:
-    return service.read_example(
+) -> Example:
+    return read_example(
         db,
         visible_staged_file(db, workspace_id, body.source_file_id),
         upload_endpoint.UPLOAD_STORAGE_DIR,
@@ -420,7 +421,7 @@ def approve_source_profile_revision(
     visible = partial(_visible, db, workspace_id, profile_id, revision_id)
     outcome = replay_profile_command(db, actor, command, visible)
     if outcome is None:
-        service.check_approval(
+        preview_epoch = service.check_approval(
             db,
             actor,
             workspace_id,
@@ -429,13 +430,20 @@ def approve_source_profile_revision(
             body,
             upload_endpoint.UPLOAD_STORAGE_DIR,
         )
+        db.rollback()
         outcome = run_profile_command(
             request,
             db,
             actor,
             command,
             lambda context: service.decide_revision(
-                db, context, profile_id, revision_id, body.preview_digest
+                db,
+                context,
+                profile_id,
+                revision_id,
+                body,
+                upload_endpoint.UPLOAD_STORAGE_DIR,
+                preview_epoch=preview_epoch,
             ),
             visible,
         )
@@ -471,7 +479,9 @@ def reject_source_profile_revision(
             path={"profile_id": str(profile_id), "revision_id": str(revision_id)},
             body={},
         ),
-        lambda context: service.decide_revision(db, context, profile_id, revision_id, None),
+        lambda context: service.decide_revision(
+            db, context, profile_id, revision_id, None, upload_endpoint.UPLOAD_STORAGE_DIR
+        ),
         lambda: _visible(db, workspace_id, profile_id, revision_id),
     )
     return profile_receipt(response, outcome, profile_id)

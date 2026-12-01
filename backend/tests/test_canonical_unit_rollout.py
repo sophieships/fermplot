@@ -1,6 +1,7 @@
 """Atomic operator catalog adoption and historical assay preservation."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -27,6 +28,27 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.audit import stage_required_audit
+
+
+@pytest.mark.parametrize(
+    ("module", "option"),
+    [("pilot_catalogue", "--register"), ("adopt_canonical_units", "--apply")],
+)
+def test_catalogue_operator_help_requires_no_application_database(module, option):
+    env = os.environ.copy()
+    env.pop("DATABASE_URL", None)
+    env.pop("MIGRATION_DATABASE_URL", None)
+    help_result = subprocess.run(
+        [sys.executable, "-m", f"app.db.{module}", "--help"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert help_result.returncode == 0, help_result.stderr
+    assert option in help_result.stdout
 
 
 @pytest.fixture

@@ -54,7 +54,6 @@ from app.models.domain import (
     ScientificStorageReservation,
     SessionRevocationReason,
     Unit,
-    UnitAlias,
     UploadedFile,
     User,
     UserSession,
@@ -65,7 +64,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.report_publication import parse_manifest
 from app.schemas.retained_storage_configuration import RestoreBindingPlan, RetainedStoragePlan
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.retained_backup import (
     MANIFEST_NAME,
@@ -341,11 +340,7 @@ def source_phase(window: int) -> None:
                 storage_root=root,
             )
         with Session(engine) as db:
-            snapshot = catalogue_snapshot(
-                list(db.scalars(select(MeasurementType))),
-                list(db.scalars(select(Unit))),
-                list(db.scalars(select(UnitAlias))),
-            )
+            snapshot = catalogue_snapshot(*load_bounded_catalogue(db))
             plan = PilotCataloguePlan.model_validate(
                 {
                     "schema_version": 2,

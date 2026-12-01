@@ -658,9 +658,9 @@ stored interpretation. Stored options that no longer parse, or whose `target` is
 `samples`, are `source_interpretation_unsupported`. The rows then take the plain assay
 path: a repeated sample and analyte is `assay_duplicate_result`, a sample whose fields
 disagree across its rows is refused, and each analyte must name a catalogue metric
-(`unknown_analyte`) and each unit a catalog unit (`unknown_unit`). A reported or canonical
-unit the catalog rejects, or a reported unit outside the metric's dimension, produces
-`assay_unit_incompatible`. A result's `metadata` holds its `source_row_number` and its
+(`unknown_analyte`) and each unit a catalog unit (`unknown_unit`). A rejected reported or
+canonical unit, or a reported unit that cannot convert through the unit tree or metric's species,
+produces `assay_unit_incompatible` (`metric-identity.md`). A result's `metadata` holds its `source_row_number` and its
 `source_field`, the header text of its column. The summary's source columns are
 `header.find`. An analyte cell that states a reporting bound, such as `<0.1`, stores the
 bound in the cell's unit and its `censoring` (`metric-identity.md`).

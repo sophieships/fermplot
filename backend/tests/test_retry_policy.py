@@ -82,6 +82,37 @@ def test_a_dimension_refusal_names_the_row_it_came_from():
     )
 
 
+@pytest.mark.parametrize(
+    ("reason", "species", "why"),
+    [
+        ("metric_species_missing", None, "broth_density names no species"),
+        ("species_formula_missing", "product", "species product has none"),
+        (
+            "reported_as_not_convertible",
+            "nitrogen",
+            "a mole of the species of broth_density does not hold one mole of nitrogen",
+        ),
+    ],
+)
+def test_a_refusal_with_no_species_to_convert_through_says_why(reason, species, why):
+    message = safe_failure_message(
+        "assay_unit_incompatible",
+        {
+            "row": 4,
+            "analyte": "broth_density",
+            "unit": "mM",
+            "canonical_unit": "g/L",
+            "reason": reason,
+            "species": species,
+        },
+    )
+
+    assert message == (
+        "Row 4 reports broth_density in mM, which converts to g/L only through a species "
+        f"formula, and {why}. Correct the unit and upload the file again."
+    )
+
+
 @pytest.mark.parametrize("missing", ["row", "analyte", "unit", "canonical_unit"])
 def test_a_dimension_refusal_missing_one_field_still_says_what_happened(missing: str):
     detail = {"row": 4, "analyte": "glucose", "unit": "cm", "canonical_unit": "g/L"}

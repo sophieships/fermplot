@@ -101,11 +101,12 @@ def catalogue(
 ) -> tuple[MeasurementType, PilotMetricApproval, dict[UUID, Unit], _CatalogueEvidence, str]:
     """Validate the complete approved catalogue after bounding its database representation."""
     try:
-        metrics, units, aliases = load_bounded_catalogue(db, limit_bytes=MAX_CONTEXT_BYTES)
+        definitions = load_bounded_catalogue(db, limit_bytes=MAX_CONTEXT_BYTES)
         rate_units = load_rate_units(db)
     except CatalogueTooLarge as exc:
         raise RetainedStorageError("retained_catalogue_limit") from exc
-    report = validate_pilot_catalogue(plan, metrics, units, aliases, rate_units=rate_units)
+    report = validate_pilot_catalogue(plan, *definitions, rate_units=rate_units)
+    metrics, units, *_ = definitions
     if not report["ready"]:
         raise RetainedStorageError("retained_catalogue_unapproved")
     approved = next((item for item in plan.metrics if item.metric_id == metric_id), None)

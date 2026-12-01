@@ -10,6 +10,8 @@ import logging
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -18,7 +20,21 @@ from sqlalchemy.orm import Session
 from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, GAS_REFERENCES, MOLAR_FLOW_ROOT
 from app.core.record_producers import unit_may_be_cut
 from app.models.domain import MeasurementType, Unit, UnitAlias, UnitResolutionState
-from app.services.unit_conversion import normalize_value, units_share_dimension
+from app.services.metric_resolver import TRAILING_HEADER_UNIT
+from app.services.species_conversion import (
+    Formulas,
+    RootPair,
+    SpeciesBasis,
+    SpeciesBasisMissing,
+    paired_root,
+    root_pair,
+    species_basis,
+)
+from app.services.unit_conversion import (
+    conversion_root,
+    normalize_value,
+    units_share_dimension,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +57,11 @@ _GAS_REFERENCES_BY_SYMBOL = {reference.symbol: reference for reference in GAS_RE
 
 
 class AssayUnitIncompatibleError(ValueError):
-    """An assay row cannot use its reported or canonical unit."""
+    """An assay row cannot use its reported or canonical unit.
+
+    A unit that converts only through a species names, in ``reason``, why the analyte has
+    none to convert through, and in ``species`` the species that lacks what is needed.
+    """
 
     code = ASSAY_UNIT_INCOMPATIBLE_CODE
 
@@ -53,6 +73,7 @@ class AssayUnitIncompatibleError(ValueError):
         canonical_symbol: str | None,
         row: int | None = None,
         rejected_symbol: str | None = None,
+        missing: SpeciesBasisMissing | None = None,
     ) -> None:
         self.context: dict[str, Any] = {
             "analyte": analyte,
@@ -68,10 +89,16 @@ class AssayUnitIncompatibleError(ValueError):
                 f"{prefix}the unit catalog rejects {rejected_symbol!r} for analyte {analyte!r}"
             )
             return
-        super().__init__(
-            f"{prefix}unit {unit_symbol!r} is not convertible to the canonical unit "
-            f"{canonical_symbol!r} of analyte {analyte!r}"
-        )
+        cause = ""
+        if missing is not None:
+            self.context |= {"reason": missing.reason, "species": missing.species}
+            cause = f": {missing.reason}" + (
+                f" for species {missing.species!r}" if missing.species is not None else ""
+            )
+        target = f"analyte {analyte!r}"
+        if canonical_symbol is not None:
+            target = f"the canonical unit {canonical_symbol!r} of {target}"
+        super().__init__(f"{prefix}unit {unit_symbol!r} is not convertible to {target}{cause}")
 
 
 class RejectedCanonicalUnitError(ValueError):
@@ -259,22 +286,33 @@ class UnitResolver:
             )
         return unit
 
-    def accepted_symbols(self, metric: MeasurementType) -> list[str]:
+    def accepted_symbols(self, metric: MeasurementType, formulas: Formulas) -> list[str]:
         """Return the catalog symbols an assay of this analyte can be entered in, sorted.
 
-        With a canonical unit these are the bindable units that share its dimension.
-        Without one, all bindable catalog symbols are accepted.
+        With a canonical unit these are the bindable units that share its dimension and
+        any paired-root units that can convert through its species. Without one, all
+        bindable catalog symbols are accepted.
 
         Raises:
             ValueError: the metric's canonical unit is invalid or missing, or a unit chain
                 is cyclic.
         """
         canonical = self.canonical_unit(metric)
+        paired = None if canonical is None else paired_root(conversion_root(canonical).symbol)
+        if paired is not None:
+            try:
+                species_basis(metric.species, metric.reported_as, formulas)
+            except SpeciesBasisMissing:
+                paired = None
         return sorted(
             unit.symbol
             for unit in self._by_id.values()
             if unit.id not in self._unbound_ids
-            and (canonical is None or units_share_dimension(unit, canonical))
+            and (
+                canonical is None
+                or units_share_dimension(unit, canonical)
+                or (paired is not None and conversion_root(unit).symbol == paired)
+            )
         )
 
 
@@ -295,14 +333,15 @@ def refuse_incompatible_assay_units(
     *,
     metrics_by_code: dict[str, MeasurementType],
     resolver: UnitResolver,
+    formulas: Formulas,
 ) -> None:
-    """Refuse every parsed assay row whose unit cannot become a canonical value.
+    """Refuse a parsed assay row with an incompatible unit or ammonium mass basis.
 
     Runs before any sample or result is written.
 
     Raises:
-        AssayUnitIncompatibleError: a row's reported or canonical unit fails binding
-            checks, or the units have different roots.
+        AssayUnitIncompatibleError: a unit fails binding checks, cannot convert to the
+            analyte's canonical unit, or reports ammonium mass for a different basis.
         ValueError: a configured canonical unit is missing from the catalog.
     """
     for row in rows:
@@ -320,7 +359,6 @@ def refuse_incompatible_assay_units(
                 row=row.row_number,
                 rejected_symbol=exc.symbol,
             ) from exc
-        unit = resolution.unit
         if resolution.catalog_rejected:
             raise AssayUnitIncompatibleError(
                 analyte=metric.code,
@@ -329,17 +367,61 @@ def refuse_incompatible_assay_units(
                 row=row.row_number,
                 rejected_symbol=row.unit,
             )
+        unit = resolution.unit
         if (
             unit is not None
-            and canonical_unit is not None
-            and not units_share_dimension(unit, canonical_unit)
+            and metric.code == "ammonia_conc"
+            and (metric.reported_as or metric.species) != "ammonium"
+            and conversion_root(unit).symbol == "g/L"
+            and TRAILING_HEADER_UNIT.sub("", row.source_field).strip().casefold() == "nh4+"
         ):
             raise AssayUnitIncompatibleError(
                 analyte=metric.code,
                 unit_symbol=unit.symbol,
-                canonical_symbol=canonical_unit.symbol,
+                canonical_symbol=None if canonical_unit is None else canonical_unit.symbol,
                 row=row.row_number,
+                missing=SpeciesBasisMissing("ammonium_mass_basis", "ammonium"),
             )
+        assay_species_basis(metric, canonical_unit, unit, formulas, row=row.row_number)
+
+
+def _pair(unit: Unit, canonical_unit: Unit) -> RootPair | None:
+    return root_pair(conversion_root(unit).symbol, conversion_root(canonical_unit).symbol)
+
+
+def assay_species_basis(
+    metric: MeasurementType,
+    canonical_unit: Unit | None,
+    unit: Unit | None,
+    formulas: Formulas,
+    *,
+    row: int | None = None,
+) -> SpeciesBasis | None:
+    """Return the species an assay unit converts through, None when it needs no species.
+
+    It needs none when either unit is missing or the unit shares the canonical unit's
+    root. Otherwise the two roots must pair, as ``mM`` and ``g/L`` do, and the analyte's
+    species must have a formula.
+
+    Raises:
+        AssayUnitIncompatibleError: the roots do not pair, or the analyte has no species
+            to convert through; the latter names the reason and the species.
+    """
+    if canonical_unit is None or unit is None or units_share_dimension(unit, canonical_unit):
+        return None
+    refusal = partial(
+        AssayUnitIncompatibleError,
+        analyte=metric.code,
+        unit_symbol=unit.symbol,
+        canonical_symbol=canonical_unit.symbol,
+        row=row,
+    )
+    if _pair(unit, canonical_unit) is None:
+        raise refusal()
+    try:
+        return species_basis(metric.species, metric.reported_as, formulas)
+    except SpeciesBasisMissing as missing:
+        raise refusal(missing=missing) from missing
 
 
 def assay_canonical_value(
@@ -347,22 +429,34 @@ def assay_canonical_value(
     canonical_unit: Unit | None,
     unit: Unit | None,
     value: float | None,
+    basis: SpeciesBasis | None = None,
 ) -> float | None:
     """Return one assay value in the analyte's canonical unit, or None when there is none.
 
     There is none when the analyte defines no canonical unit, when no unit was supplied,
-    or when the value is not numeric.
+    or when the value is not numeric. A unit of the paired root converts through the
+    molar mass of ``basis``, the species ``assay_species_basis`` returned.
 
     Raises:
         AssayUnitIncompatibleError: the supplied unit shares no base-unit root with the
-            analyte's canonical unit, so no conversion is defined.
+            analyte's canonical unit, and no basis converts between their roots.
+        ConversionOverflowError: the value in the canonical unit is too large for a float.
     """
     if canonical_unit is None or unit is None or value is None:
         return None
-    if not units_share_dimension(unit, canonical_unit):
+    if units_share_dimension(unit, canonical_unit):
+        return normalize_value(value, unit, canonical_unit)
+    pair = _pair(unit, canonical_unit)
+    if pair is None or basis is None:
         raise AssayUnitIncompatibleError(
             analyte=metric.code,
             unit_symbol=unit.symbol,
             canonical_symbol=canonical_unit.symbol,
         )
-    return normalize_value(value, unit, canonical_unit)
+    grams_per_molar_unit = Fraction(basis.molar_mass) * pair.moles_per_molar_unit
+    return normalize_value(
+        value,
+        unit,
+        canonical_unit,
+        root_factor=grams_per_molar_unit if pair.to_mass else 1 / grams_per_molar_unit,
+    )

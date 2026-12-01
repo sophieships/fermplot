@@ -33,13 +33,11 @@ def _inspect(engine: Engine, plan: PilotCataloguePlan | None) -> dict:
                 statement_timeout_ms=5_000,
                 lock_timeout_ms=250,
             ):
-                metrics, units, aliases = load_bounded_catalogue(db)
+                catalogue = load_bounded_catalogue(db)
                 report = (
-                    validate_pilot_catalogue(
-                        plan, metrics, units, aliases, rate_units=load_rate_units(db)
-                    )
+                    validate_pilot_catalogue(plan, *catalogue, rate_units=load_rate_units(db))
                     if plan is not None
-                    else catalogue_snapshot(metrics, units, aliases)
+                    else catalogue_snapshot(*catalogue)
                 )
                 db.commit()
     return report

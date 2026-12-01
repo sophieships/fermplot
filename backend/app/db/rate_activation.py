@@ -215,7 +215,8 @@ def activate_rates(db: Session, *, actor: str, reviewer: str, reviewed_at: datet
         raise RateActivationError(f"Unit evidence would go stale for metrics {changed}")
     stale_after = stale_observation_count(db)
 
-    metrics, units, aliases = load_bounded_catalogue(db)
+    catalogue = load_bounded_catalogue(db)
+    metrics, *_ = catalogue
     codes = {metric.id: metric.code for metric in metrics}
     approved: dict[str, str] = {}
     approvals = []
@@ -237,7 +238,7 @@ def activate_rates(db: Session, *, actor: str, reviewer: str, reviewed_at: datet
     }
     new_plan = PilotCataloguePlan(
         schema_version=PLAN_SCHEMA_VERSION,
-        expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
+        expected_catalogue_digest=catalogue_snapshot(*catalogue)["catalogue_digest"],
         reviewer=reviewer,
         reviewed_at=reviewed_at,
         metrics=approvals,

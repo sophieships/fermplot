@@ -29,14 +29,13 @@ from app.models.domain import (
     Run,
     ServicePrincipal,
     Unit,
-    UnitAlias,
     UploadedFile,
     Workspace,
     WorkspaceMembership,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan
-from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers.ingestion import IngestionWorker
 
@@ -306,6 +305,12 @@ def mapping_for(run_id: str, column_name: str) -> MetricMapping:
         )
 
 
+def unit_evidence(row: MeasurementNormalized) -> dict:
+    """Return the scientific unit evidence a normalized row records."""
+    assert row.norm_metadata is not None
+    return row.norm_metadata["scientific_unit_evidence"]
+
+
 def normalized_rows(run_id: str, column_name: str) -> list[MeasurementNormalized]:
     with SessionLocal() as db:
         return (
@@ -374,13 +379,12 @@ def adopt_default_units(units: dict[str, str]) -> None:
 def activate_ph_plan(absent_unit: str) -> None:
     """Activate a plan approving pH alone with ``absent_unit``; pH must be reviewed, with a unit."""
     with SessionLocal() as db:
-        metrics = db.scalars(select(MeasurementType)).all()
+        catalogue = load_bounded_catalogue(db)
+        metrics, *_ = catalogue
         ph = next(metric for metric in metrics if metric.code == "ph")
         plan = PilotCataloguePlan(
             schema_version=2,
-            expected_catalogue_digest=catalogue_snapshot(
-                metrics, db.scalars(select(Unit)).all(), db.scalars(select(UnitAlias)).all()
-            )["catalogue_digest"],
+            expected_catalogue_digest=catalogue_snapshot(*catalogue)["catalogue_digest"],
             reviewer="Synthetic absent-unit fixture",
             reviewed_at=datetime.now(timezone.utc),
             metrics=[
@@ -447,19 +451,15 @@ def run_data_admission(client, api_key, run_id):
 
 def glucose_plan(db) -> PilotCataloguePlan:
     """Return a plan over the current catalogue that approves glucose reported in mg/L."""
-    metrics = db.scalars(select(MeasurementType)).all()
-    units = db.scalars(select(Unit)).all()
+    catalogue = load_bounded_catalogue(db)
+    metrics, units, *_ = catalogue
     metric = next(row for row in metrics if row.code == "glucose")
     source = next(row for row in units if row.symbol == "mg/L")
     return PilotCataloguePlan.model_validate_json(
         json.dumps(
             {
                 "schema_version": 2,
-                "expected_catalogue_digest": catalogue_snapshot(
-                    metrics,
-                    units,
-                    db.scalars(select(UnitAlias)).all(),
-                )["catalogue_digest"],
+                "expected_catalogue_digest": catalogue_snapshot(*catalogue)["catalogue_digest"],
                 "reviewer": "Synthetic test fixture",
                 "reviewed_at": datetime.now(timezone.utc).isoformat(),
                 "metrics": [

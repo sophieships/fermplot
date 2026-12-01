@@ -497,9 +497,10 @@ server release.
 - Those responses vary on `Authorization`, `Cookie` and `X-Workspace-ID`. No shared
   proxy may cache them.
 
-`catalog` is the SHA-256 of the metric and unit rows of the catalog, in ID order with
-sorted keys (`scientific_catalog_fingerprint`). It covers the identity, labels and
-symbols of the catalog, the canonical units and the conversions.
+`catalog` is the SHA-256 of the metric, unit and species rows of the catalog, in
+primary-key order with sorted keys (`scientific_catalog_fingerprint`). It covers the
+identity, labels and symbols of the catalog, the canonical units, the conversions and
+the species formulas that affect assay admission.
 
 The owners of a response field are the inputs that can change its value.
 

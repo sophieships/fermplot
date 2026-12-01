@@ -110,6 +110,8 @@ def _problems(
         problems.append({"field": "metric", "value": rule.metric, "reason": "unknown"})
     elif binding_problem == GasProblem.SETPOINT_NEEDS_SETPOINT_METRIC:
         problems.append({"field": "metric", "value": rule.metric, "reason": binding_problem.value})
+    if rule.unit is None:
+        return problems
     if unit is None:
         problems.append({"field": "unit", "value": rule.unit, "reason": "unknown"})
     elif binding_problem == GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW:
@@ -151,8 +153,10 @@ def resolve_rules(db: Session, found: Entry) -> dict[str, MetricRule | IgnoreRul
         metric, unit = metrics.get(rule.metric), resolver.resolve(rule.unit).unit
         problems = _problems(resolver, channel, rule, metric, unit)
         unresolved.extend({"channel": channel, **problem} for problem in problems)
-        if metric is not None and unit is not None and not problems:
-            rules[channel] = MetricRule(action="metric", metric_id=metric.id, unit_id=unit.id)
+        if metric is not None and not problems:
+            rules[channel] = MetricRule(
+                action="metric", metric_id=metric.id, unit_id=None if unit is None else unit.id
+            )
     if unresolved:
         raise Refusal(RefusalKind.INVALID, RULES_UNRESOLVED, rules=unresolved)
     return pin_rules(db, rules)

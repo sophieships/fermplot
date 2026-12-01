@@ -37,14 +37,13 @@ from app.models.domain import (
     ScientificStorageBudget,
     SourceClockAlignment,
     Unit,
-    UnitAlias,
     UploadedFile,
     Workspace,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan, RateApproval, RateUnitPin
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.scientific_rate_units import set_rate_unit
@@ -143,9 +142,9 @@ def fixture_setup(engine, root, case, monkeypatch):
         db.commit()
         plan = PilotCataloguePlan(
             schema_version=2,
-            expected_catalogue_digest=catalogue_snapshot(
-                list(metrics.values()), list(units.values()), list(db.scalars(select(UnitAlias)))
-            )["catalogue_digest"],
+            expected_catalogue_digest=catalogue_snapshot(*load_bounded_catalogue(db))[
+                "catalogue_digest"
+            ],
             reviewer="Explicit synthetic regression fixture approval",
             reviewed_at=FIXED_CLOCK,
             metrics=[

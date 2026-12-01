@@ -233,7 +233,13 @@ def _load_raw_source_contexts(
     }
 
 
-def _rule_sources(db: Session, mappings: list[MetricMapping]) -> dict[UUID, SourceProfileReference]:
+def _rule_sources(
+    db: Session,
+    mappings: list[MetricMapping],
+    metrics: dict[UUID, MeasurementType],
+    sources: dict[UUID, DataSource],
+    units: UnitResolver | None,
+) -> dict[UUID, SourceProfileReference]:
     """Name, by mapping id, the pinned revision whose rule binds each profile mapping."""
     profiled = [mapping for mapping in mappings if mapping.resolution_method == PROFILE_METHOD]
     if not profiled:
@@ -258,7 +264,19 @@ def _rule_sources(db: Session, mappings: list[MetricMapping]) -> dict[UUID, Sour
         if mapping.data_source_id not in pins:
             continue
         reference, rules = revisions[pins[mapping.data_source_id]]
-        if rule_binds_as(rules.get(mapping.column_name), mapping):
+        metric_id = mapping.measurement_type_id
+        metric = None if metric_id is None else metrics.get(metric_id)
+        if rule_binds_as(
+            rules.get(mapping.column_name),
+            mapping,
+            metric,
+            units,
+            source_header=profiled_channel_header(
+                db, sources[mapping.data_source_id], mapping.column_name
+            )
+            if metric is not None
+            else None,
+        ):
             named[mapping.id] = reference
     return named
 
@@ -303,14 +321,18 @@ def _load_related(
         if metric_ids
         else []
     )
-    gas_units = (
+    needs_rule_units = any(
+        mapping.resolution_method == PROFILE_METHOD and mapping.measurement_type_id is not None
+        for mapping in mappings
+    )
+    resolver = (
         load_unit_resolver(db)
-        if any(metric.quantity_kind in GAS_FLOW_KINDS for metric in metrics)
+        if needs_rule_units or any(metric.quantity_kind in GAS_FLOW_KINDS for metric in metrics)
         else None
     )
-    if gas_units is not None:
+    if resolver is not None:
         units_by_id = {
-            unit_id: unit for unit_id in unit_ids if (unit := gas_units.by_id(unit_id)) is not None
+            unit_id: unit for unit_id in unit_ids if (unit := resolver.by_id(unit_id)) is not None
         }
     else:
         units = db.query(Unit).filter(Unit.id.in_(unit_ids)).all() if unit_ids else []
@@ -323,15 +345,16 @@ def _load_related(
     candidate_metrics = (
         db.query(MeasurementType).filter(MeasurementType.code.in_(codes)).all() if codes else []
     )
+    metrics_by_id = {metric.id: metric for metric in metrics}
     return (
         data_sources_by_id,
-        {metric.id: metric for metric in metrics},
+        metrics_by_id,
         units_by_id,
         {uploaded_file.id: uploaded_file for uploaded_file in uploaded_files},
         {metric.code: metric for metric in candidate_metrics},
         _load_raw_source_contexts(db, mapping_keys),
-        _rule_sources(db, mappings),
-        gas_units,
+        _rule_sources(db, mappings, metrics_by_id, data_sources_by_id, resolver),
+        resolver,
     )
 
 

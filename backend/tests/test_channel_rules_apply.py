@@ -32,11 +32,17 @@ from tests.channel_rules_fixtures import (
     ingested_under_rules,
     pins,
     source_state,
+    uploaded,
 )
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
-from tests.unit_resolution_support import keyed
+from tests.unit_resolution_support import (
+    adopt_default_units,
+    keyed,
+    normalized_rows,
+    unit_evidence,
+)
 from tests.upload_fixtures import (
     OTHER_KEY,
     _approved_revision,
@@ -383,3 +389,49 @@ def test_the_database_never_moves_a_rules_pin_to_a_retired_profiles_revision(pro
 
     assert refused.value.orig.diag.constraint_name == "data_source_channel_rules_revision"
     assert pins(source_id) == (first, first, 1)
+
+
+def test_a_kept_profile_unit_keeps_its_original_provenance_under_a_metric_only_rule(
+    profiling,
+    client,
+):
+    headers = profiling.session()
+    adopt_default_units({"airflow_lpm": "mol/h"})
+    air = "Air Flow"
+    csv = b"Time (h),Air Flow\n0,1\n1,2\n"
+    layout = document(["Time (h)", air], [HOURS, value()])
+    staged_id = _staged(client, headers, "gas.csv", csv)
+    rule = metric_rule("airflow_lpm", "SL/min 20°C 1 atm")
+    profile_id, first = _approved_revision(client, headers, staged_id, layout, channels={air: rule})
+    job_id = uploaded(client, headers, first, csv)
+    _ingest()
+    source = source_state(job_id)
+    source_id = source["source_id"]
+    mapping = _mappings(client, headers, source_id)[air]
+    confirmed = client.post(f"/api/metric-mappings/{mapping['id']}/confirm", headers=keyed(headers))
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["source_profile"]["revision"]["id"] == first
+    _, second = _approved_revision(
+        client,
+        headers,
+        staged_id,
+        layout,
+        profile_id=profile_id,
+        channels={air: {"action": "metric", "metric_id": rule["metric_id"]}},
+    )
+
+    applied = apply(client, headers, source_id, second)
+    assert applied.status_code == 202, applied.text
+    pending = _mappings(client, headers, source_id)[air]
+    _ingest()
+
+    after = _mappings(client, headers, source_id)[air]
+    assert (pending["source_profile"], after["source_profile"]) == (None, None)
+    assert (after["is_confirmed"], after["unit"]["symbol"]) == (True, "SL/min 20°C 1 atm")
+    assert [
+        (
+            unit_evidence(row)["unit_origin"],
+            unit_evidence(row)["source_profile_revision_id"],
+        )
+        for row in normalized_rows(source["run_id"], air)
+    ] == [("profile", first), ("profile", first)]

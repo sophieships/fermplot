@@ -9,7 +9,7 @@ const ChannelRuleSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('metric'),
     metric_id: UuidSchema,
-    unit_id: UuidSchema,
+    unit_id: UuidSchema.nullable().optional(),
     metric_fingerprint: DigestSchema.nullable().optional(),
     unit_fingerprint: DigestSchema.nullable().optional(),
   }),

@@ -12,9 +12,9 @@ from sqlalchemy import select
 from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units, main
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
-from app.models.domain import MeasurementType, Unit, UnitAlias
+from app.models.domain import MeasurementType, Unit
 from app.schemas.catalogue_readiness import PilotCataloguePlan
-from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import active_plan, register_pilot_plan
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from tests.factories.catalogue_metrics import catalog_state
@@ -304,9 +304,9 @@ def test_a_pilot_plan_adopting_ph_and_au_registers_and_activates_on_the_bootstra
         db.flush()
         plan = PilotCataloguePlan(
             schema_version=2,
-            expected_catalogue_digest=catalogue_snapshot(
-                metrics, db.scalars(select(Unit)).all(), db.scalars(select(UnitAlias)).all()
-            )["catalogue_digest"],
+            expected_catalogue_digest=catalogue_snapshot(*load_bounded_catalogue(db))[
+                "catalogue_digest"
+            ],
             reviewer="Bootstrap plan fixture",
             reviewed_at=datetime.now(timezone.utc),
             metrics=[

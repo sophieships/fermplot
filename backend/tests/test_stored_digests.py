@@ -301,13 +301,14 @@ def test_an_experiment_change_digest_is_unchanged(monkeypatch):
     assert staged["digest"] == ("3b414b92dd30e66fb6e2bfa7f240cb92f4378cdbbe489bfec7c2091bf632104b")
 
 
-def test_the_scientific_catalogue_fingerprint_is_unchanged():
+def test_the_scientific_catalogue_fingerprint_covers_species_rows():
     snapshot = _Snapshot(
         [{"id": 1, "code": "µ", "molar_mass": Decimal("1.20"), "created_at": WHEN}],
         [{"id": IDENTITY, "symbol": "°C", "factor": -0.0}],
+        [{"code": "acetate", "formula": "C2H3O2", "charge": -1}],
     )
     assert scientific_catalog_fingerprint(snapshot) == (
-        "4d871b4a2cad5a9d2b9d2f0956ed5a0da7829fb1de511967067b842efcc3d2d8"
+        "e1635ddc73b4965f227883f473e4e72859a6ac0afa62aba48f65dad22d037d9a"
     )
 
 
@@ -325,6 +326,9 @@ def test_unit_evidence_fingerprints_are_unchanged():
                 "basis": "µ",
                 "wavelength": None,
                 "assay_type": None,
+                "quantity_kind": None,
+                "species": None,
+                "reported_as": None,
             }
         ],
         [
@@ -349,7 +353,6 @@ def test_unit_evidence_fingerprints_are_unchanged():
                 "base_unit_id": root,
             },
         ],
-        [],
         [],
     )
     assert unit_evidence_fingerprints(snapshot) == {
@@ -468,7 +471,7 @@ def test_a_starter_template_hash_is_unchanged():
     assert template.hash == ("c87ae6300a35d5476ca03e82caf2751f37ee0275976d7cbcf96c1c4117e15d6b")
 
 
-def test_a_catalogue_snapshot_digest_is_unchanged():
+def test_a_catalogue_snapshot_digest_includes_empty_species_tables():
     metric = MeasurementType(
         id=IDENTITY, code="µ", name="Glucose", wavelength=Decimal("180.16"), created_at=WHEN
     )
@@ -479,8 +482,8 @@ def test_a_catalogue_snapshot_digest_is_unchanged():
         conversion_factor_numerator=1,
         conversion_factor_denominator=1,
     )
-    assert catalogue_snapshot([metric], [unit], [])["catalogue_digest"] == (
-        "648d4f2c6a8e06e11024729e8ae0cc7c182b1c880653696b12035e95f988404a"
+    assert catalogue_snapshot([metric], [unit], [], (), ())["catalogue_digest"] == (
+        "3d8314f8e0b25001c3ca27c5a28d07e8582547b2e1ab1c69b784b7be07c2648d"
     )
 
 

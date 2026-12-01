@@ -15,20 +15,22 @@ from uuid import UUID
 
 import numpy as np
 
-from app.schemas.rate_interval import rate_interval
-from app.schemas.retained_inputs import RetainedRateFit, RetainedScalarResult
-from app.schemas.scientific_specs import (
-    AllWindow,
+from app.schemas.balance_specs import (
     BalanceCalculation,
     BalanceMethodName,
     BalanceParameters,
     BalanceRole,
     BalanceSelection,
+    ScientificSpecV2,
+)
+from app.schemas.rate_interval import rate_interval
+from app.schemas.retained_inputs import RetainedRateFit, RetainedScalarResult
+from app.schemas.scientific_specs import (
+    AllWindow,
     IntervalWindow,
     RateCalculation,
     RateParameters,
     ScientificSpecV1,
-    ScientificSpecV2,
     SpecInput,
     SpecOutput,
     SpecSelection,
