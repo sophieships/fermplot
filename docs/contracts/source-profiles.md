@@ -140,6 +140,11 @@ way. A split takes the revision in place of its inline layout, with the same ref
 records it on each series' source (`retained-scientific-inputs.md`, "Splitting a staged
 file into runs").
 
+A new run that an upload or a batch's unit row creates without a caller's name takes the
+file's stem. Read under a revision whose layout names a sheet, from a staged workbook that
+held tables on more than one sheet when it was staged, it takes `<stem> (<sheet>)`, the
+stem cut so the name stays within 255 characters.
+
 The source's rules pin (`data_sources.channel_rules_revision_id`) starts at the same
 revision. Normalisation reads the rules from the pinned revision and nowhere else, so a
 plain reprocess applies the rules the source was last pinned to, never the profile's
@@ -189,6 +194,7 @@ only when that revision has a layout fingerprint, so a revision approved before
 fingerprints were stored is never matched. At most 64 are compared, the most recently
 approved first, against a file of their container kind; `matches_limited` is true when
 more were left out. Exact matches come first, then partial ones, each by profile name.
+Each match names the sheet its revision's layout reads (`sheet`, null for a delimited file).
 
 - **Exact.** The file read under the revision's layout, with every container check,
   gives the revision's fingerprint: the same decode facts, the same header cells in the

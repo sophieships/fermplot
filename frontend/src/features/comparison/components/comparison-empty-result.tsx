@@ -41,7 +41,7 @@ export function ComparisonEmptyResult({
         >
           {state.causes.map((cause, index) => (
             <li
-              key={`${cause.code}-${cause.runName ?? index}`}
+              key={`${cause.code}-${cause.runId ?? index}`}
               className="rounded-md border bg-muted/40 px-3 py-2 text-sm"
             >
               <span className="font-medium">{cause.label}</span>

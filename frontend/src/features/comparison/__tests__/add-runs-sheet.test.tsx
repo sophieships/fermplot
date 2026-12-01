@@ -468,4 +468,20 @@ describe('the run library behind the sheet', () => {
 
     expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent('Status: Completed');
   });
+
+  it('lists two runs of one name as two rows and adds the one ticked', async () => {
+    const twins = [1, 2].map((index) => ({ ...run(index), name: 'Tamminen2022_pH4_pair' }));
+    vi.mocked(runsAPI.list).mockResolvedValue({ runs: twins, total: 2, limit: 50, offset: 0 });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const onApply = renderSheet(cohortOf(0));
+
+    expect(await rows()).toHaveLength(2);
+    await user.click(screen.getAllByRole('checkbox', { name: 'Tamminen2022_pH4_pair' })[1]);
+    await user.click(screen.getByTestId('apply-cohort'));
+
+    expect(onApply).toHaveBeenCalledWith(['run-2']);
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    errors.mockRestore();
+  });
 });

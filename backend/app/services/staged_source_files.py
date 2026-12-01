@@ -22,6 +22,7 @@ from app.models.domain import (
     StagedSourceFileLayout,
     UploadedFile,
 )
+from app.schemas.source_file_split import RUN_NAME_CHARS
 from app.services.retained_storage import (
     RetainedStorageError,
     abandon_retained_upload,
@@ -71,6 +72,11 @@ def visible_staged_file(
     return row
 
 
+def revision_sheet(revision: SourceProfileRevision) -> str | None:
+    """Return the worksheet a revision's layout reads, none for a delimited file."""
+    return json.loads(revision.body)["layout"]["container"].get("sheet")
+
+
 def _revision_table(revision: SourceProfileRevision) -> TableLayout | None:
     """Return the table a revision reads: its layout's sheet, with the revision's fingerprint.
 
@@ -78,8 +84,33 @@ def _revision_table(revision: SourceProfileRevision) -> TableLayout | None:
     """
     if revision.layout_fingerprint is None:
         return None
-    container = json.loads(revision.body)["layout"]["container"]
-    return TableLayout(container.get("sheet"), revision.layout_fingerprint)
+    return TableLayout(revision_sheet(revision), revision.layout_fingerprint)
+
+
+def new_run_name(
+    db: Session, safe_name: str, revision_id: UUID | None, staged: StagedSourceFile | None
+) -> str:
+    """Return the name of a new run an upload names none for: the file's stem.
+
+    A file read under a revision that names a sheet, from a staged workbook that held tables
+    on more than one sheet, takes ``<stem> (<sheet>)``, the stem cut to keep it within a run
+    name's bound. Called before the upload deletes the staged file, which deletes its tables.
+    """
+    stem = Path(safe_name).stem
+    revision = None if revision_id is None else db.get(SourceProfileRevision, revision_id)
+    sheet = None if revision is None else revision_sheet(revision)
+    if sheet is None or staged is None:
+        return stem
+    sheets = db.scalar(
+        select(func.count(StagedSourceFileLayout.sheet.distinct())).where(
+            StagedSourceFileLayout.staged_source_file_id == staged.id,
+            StagedSourceFileLayout.workspace_id == staged.workspace_id,
+        )
+    )
+    if (sheets or 0) < 2:
+        return stem
+    suffix = f" ({sheet})"
+    return stem[: RUN_NAME_CHARS - len(suffix)] + suffix
 
 
 def _holding(revision: SourceProfileRevision) -> ColumnElement[bool]:

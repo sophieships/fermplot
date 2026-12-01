@@ -177,6 +177,7 @@ def match_staged_file(
         SourceProfileMatchRead(
             kind="exact",
             profile=reviewed[key].reference(),
+            sheet=_sheet(layouts[key].container),
             known=list(found.exact[key]["header"]),
             new=[],
             absent=[],
@@ -188,6 +189,7 @@ def match_staged_file(
         SourceProfileMatchRead(
             kind="partial",
             profile=reviewed[key].reference(),
+            sheet=_sheet(layouts[key].container),
             known=list(found.partial[key].known),
             new=list(found.partial[key].new),
             absent=list(found.partial[key].absent),

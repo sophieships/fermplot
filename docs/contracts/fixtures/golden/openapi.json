@@ -28601,7 +28601,7 @@
       },
       "SourceProfileMatchRead": {
         "additionalProperties": false,
-        "description": "A live profile whose latest approved revision the file matches, exactly or in part.\n\nAn ``exact`` match reads the file as the revision read its example: an upload names\nthe revision. A ``partial`` match decodes the file the same way, and its header row\nholds a time header and a value header of the revision with another set of columns.\n``known`` lists the file's header cells the revision reads, ``new`` the others and\n``absent`` the revision's header cells the file lacks. ``next_revision`` is the body\nthat proposes the revision adapted to the file, absent for an exact match and when a\nnew column's role is left to a question.",
+        "description": "A live profile whose latest approved revision the file matches, exactly or in part.\n\nAn ``exact`` match reads the file as the revision read its example: an upload names\nthe revision. A ``partial`` match decodes the file the same way, and its header row\nholds a time header and a value header of the revision with another set of columns.\n``known`` lists the file's header cells the revision reads, ``new`` the others and\n``absent`` the revision's header cells the file lacks. ``next_revision`` is the body\nthat proposes the revision adapted to the file, absent for an exact match and when a\nnew column's role is left to a question. ``sheet`` is the worksheet the revision's\nlayout reads, absent for a delimited file.",
         "properties": {
           "absent": {
             "items": {
@@ -28644,11 +28644,23 @@
           },
           "profile": {
             "$ref": "#/components/schemas/SourceProfileReference"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
           }
         },
         "required": [
           "kind",
           "profile",
+          "sheet",
           "known",
           "new",
           "absent",

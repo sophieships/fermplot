@@ -65,6 +65,7 @@ export function profileMatch(
     profileId = PROFILE_ID,
     name = 'Bioreactor export',
     revisionId = REVISION_ID,
+    sheet = null,
     added = [],
     layout = {},
     channels = {},
@@ -72,6 +73,7 @@ export function profileMatch(
     profileId?: string;
     name?: string;
     revisionId?: string;
+    sheet?: string | null;
     added?: string[];
     layout?: LayoutFields;
     channels?: NonNullable<SourceProfileMatch['next_revision']>['channels'];
@@ -80,6 +82,7 @@ export function profileMatch(
   return {
     kind,
     profile: { id: profileId, name, revision: { id: revisionId, revision_number: 1 } },
+    sheet,
     known: ['Timestamp'],
     new: added,
     absent: [],
