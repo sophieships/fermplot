@@ -2,14 +2,15 @@
 
 ## Supported Versions
 
-fermPlot has no releases yet. Security fixes go to the `main` branch and to the hosted
-alpha at alpha.fermplot.com.
+Security fixes go to the `main` branch, to a new `v0.1.x` release and to the hosted alpha
+at alpha.fermplot.com.
 
 | Version            | Supported          |
 | ------------------ | ------------------ |
+| `v0.1.x`           | :white_check_mark: |
 | `main`             | :white_check_mark: |
 | alpha.fermplot.com | :white_check_mark: |
-| Older commits      | :x:                |
+| Older versions     | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -21,14 +22,14 @@ Report them through GitHub's private vulnerability reporting instead: open the
 use GitHub's form, email sophie@fermplot.com.
 
 You should receive a response within 7 days. If the issue is confirmed, a fix will go to
-`main` and alpha.fermplot.com as soon as possible, and you will be credited in the advisory
-unless you prefer not to be.
+`main`, a new `v0.1.x` release and alpha.fermplot.com as soon as possible, and you will be
+credited in the advisory unless you prefer not to be.
 
 Please include:
 
 - the type of issue and its impact
 - steps to reproduce it, or a proof of concept
-- the commit or page you tested
+- the version, commit or page you tested
 
 Where you can, test against a local copy (see the [README](README.md)). On
 alpha.fermplot.com, do not access or change data that is not yours. Do not run automated
