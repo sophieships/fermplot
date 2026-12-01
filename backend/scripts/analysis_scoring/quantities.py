@@ -11,7 +11,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from uuid import UUID
 
 import numpy as np
 
@@ -38,32 +37,32 @@ from app.schemas.scientific_specs import (
 )
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
 from app.services.scientific_balance import BalanceResult, evaluate_balance
-from app.services.scientific_methods import (
-    Observation,
-    Outcome,
-    ResolvedAcquisition,
-    RunEvaluationInput,
-    ScalarResult,
-    evaluate,
+from app.services.scientific_methods import Outcome, RunEvaluationInput, ScalarResult, evaluate
+from scripts.analysis_scoring.closures import (
+    ETHANOL_FORMULA,
+    GLUCOSE_FORMULA,
+    ClosureSpec,
+    Element,
+)
+from scripts.analysis_scoring.columns import (
+    BIOMASS_COLUMNS,
+    DRY_CELL_WEIGHT,
+    ETHANOL,
+    GLUCOSE,
+    GLUCOSE_DELIVERED,
+    GRAMS_PER_KG,
+    MAX_BRACKET_GAP_HOURS,
+    SAMPLED_VOLUME,
+    SERIES,
+    VOLUME,
+    run_input,
 )
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
 
-DRY_CELL_WEIGHT = "Dry Cell Weight (g/L)"
-BIOMASS_COLUMNS = (DRY_CELL_WEIGHT, "Viable Cell Density (10^6 cells/mL)")
-GLUCOSE = "Glucose (g/L)"
-ETHANOL = "Ethanol (g/L)"
-VOLUME = "Vessel Volume (L)"
-SAMPLED_VOLUME = "Sampled Volume (L)"
-GLUCOSE_DELIVERED = "Glucose Delivered (kg)"
-GRAMS_PER_KG = 1000.0
-MAX_BRACKET_GAP_HOURS = 0.5
-GLUCOSE_FORMULA = read_formula("C6H12O6", FormulaKind.MOLECULAR)
-ETHANOL_FORMULA = read_formula("C2H6O", FormulaKind.MOLECULAR)
 # The generator's dry cell weight carries no ash, so its biomass formula describes every gram.
 BIOMASS_FORMULA = read_formula("CH1.8O0.5N0.2", FormulaKind.EMPIRICAL)
 
-_SERIES = UUID(int=0)
-_SERIES_BASIS = SpecOutput(unit_id=_SERIES)
+_SERIES_BASIS = SpecOutput(unit_id=SERIES)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,30 +136,6 @@ def _biomass(run: CorpusRun) -> tuple[str, Readings] | None:
     return None
 
 
-def _observations(readings: Readings, scale: float = 1.0) -> list[Observation]:
-    return [
-        Observation(
-            origin_id=str(index),
-            acquisition_id=_SERIES,
-            quality="good",
-            value=value * scale,
-            time_hours=time,
-        )
-        for index, (time, value) in enumerate(
-            zip(readings.times_hours, readings.values, strict=True)
-        )
-    ]
-
-
-def _run_input(readings: Readings | None, scale: float = 1.0) -> RunEvaluationInput:
-    return RunEvaluationInput(
-        run_id=_SERIES,
-        acquisition=ResolvedAcquisition(_SERIES),
-        values_unit_id=_SERIES,
-        observations=[] if readings is None else _observations(readings, scale),
-    )
-
-
 def _balance(
     method: BalanceMethodName,
     inputs: dict[BalanceRole, RunEvaluationInput],
@@ -168,7 +143,7 @@ def _balance(
 ) -> BalanceResult:
     spec = ScientificSpecV2(
         schema_version=2,
-        inputs={role: SpecInput(metric_id=_SERIES, source_kind="measurements") for role in inputs},
+        inputs={role: SpecInput(metric_id=SERIES, source_kind="measurements") for role in inputs},
         selection=BalanceSelection(window=window),
         calculation=BalanceCalculation(
             method=method,
@@ -179,9 +154,9 @@ def _balance(
 
 
 def _vessel(run: CorpusRun) -> dict[BalanceRole, RunEvaluationInput]:
-    inputs: dict[BalanceRole, RunEvaluationInput] = {"volume": _run_input(run.channels.get(VOLUME))}
+    inputs: dict[BalanceRole, RunEvaluationInput] = {"volume": run_input(run.channels.get(VOLUME))}
     if SAMPLED_VOLUME in run.channels:
-        inputs["sampled_volume"] = _run_input(run.channels[SAMPLED_VOLUME])
+        inputs["sampled_volume"] = run_input(run.channels[SAMPLED_VOLUME])
     return inputs
 
 
@@ -209,7 +184,7 @@ def growth_chosen_window(run: CorpusRun) -> RunScore:
 
 def _rate_v1(readings: Readings, start: float, end: float) -> ScalarResult:
     spec = ScientificSpecV1(
-        input=SpecInput(metric_id=_SERIES, source_kind="measurements"),
+        input=SpecInput(metric_id=SERIES, source_kind="measurements"),
         selection=SpecSelection(
             window=IntervalWindow(kind="interval", start_hours=start, end_hours=end)
         ),
@@ -219,7 +194,7 @@ def _rate_v1(readings: Readings, start: float, end: float) -> ScalarResult:
         ),
         output=_SERIES_BASIS,
     )
-    return evaluate(spec, _run_input(readings))
+    return evaluate(spec, run_input(readings))
 
 
 def _truth_window_rate(run: CorpusRun) -> tuple[float, ScalarResult] | None:
@@ -296,7 +271,7 @@ def growth_on_amounts(run: CorpusRun) -> RunScore:
     biomass = _biomass(run)
     result = _balance(
         "growth_rate_on_amounts:v1",
-        _vessel(run) | {"concentration": _run_input(None if biomass is None else biomass[1])},
+        _vessel(run) | {"concentration": run_input(None if biomass is None else biomass[1])},
         IntervalWindow(kind="interval", start_hours=start, end_hours=end),
     )
     if result.outcome is not Outcome.VALUE or result.value is None:
@@ -309,11 +284,11 @@ def growth_on_amounts(run: CorpusRun) -> RunScore:
 
 def _yield_on_glucose(run: CorpusRun, formed: Readings | None) -> Measured | Refused:
     inputs = _vessel(run) | {
-        "formed_concentration": _run_input(formed),
-        "consumed_concentration": _run_input(run.channels.get(GLUCOSE)),
+        "formed_concentration": run_input(formed),
+        "consumed_concentration": run_input(run.channels.get(GLUCOSE)),
     }
     if GLUCOSE_DELIVERED in run.channels:
-        inputs["consumed_delivered"] = _run_input(run.channels[GLUCOSE_DELIVERED], GRAMS_PER_KG)
+        inputs["consumed_delivered"] = run_input(run.channels[GLUCOSE_DELIVERED], GRAMS_PER_KG)
     result = _balance("yield:v1", inputs, AllWindow(kind="all"))
     if result.outcome is not Outcome.VALUE or result.value is None:
         return Refused(str(result.reason))
@@ -370,6 +345,31 @@ def biomass_yield(run: CorpusRun) -> RunScore:
     return result if isinstance(result, Refused) else Measured(result.value, formed / -glucose)
 
 
+def _closure(run: CorpusRun, element: Element) -> RunScore:
+    block = run.truth.get("balance", {}).get("element_closure", {}).get(element)
+    if block is None or block["expected"]["closure"] is None:
+        return None
+    result = ClosureSpec(run, element).evaluate()
+    if result.outcome is not Outcome.VALUE or result.value is None:
+        return Refused(str(result.reason))
+    return Measured(result.value, block["expected"]["closure"])
+
+
+def carbon_closure(run: CorpusRun) -> RunScore:
+    """``closure:v1`` of carbon over the run, against the truth's expected carbon closure."""
+    return _closure(run, "carbon")
+
+
+def nitrogen_closure(run: CorpusRun) -> RunScore:
+    """``closure:v1`` of nitrogen over the run, for a model whose truth holds nitrogen."""
+    return _closure(run, "nitrogen")
+
+
+def electron_closure(run: CorpusRun) -> RunScore:
+    """``closure:v1`` of electrons over the run, oxygen on the output side, against truth."""
+    return _closure(run, "electrons")
+
+
 QUANTITIES: tuple[Quantity, ...] = (
     Quantity("growth_rate_chosen_window", growth_chosen_window),
     Quantity("growth_rate_truth_window", growth_truth_window),
@@ -377,6 +377,9 @@ QUANTITIES: tuple[Quantity, ...] = (
     Quantity("growth_rate_on_amounts", growth_on_amounts),
     Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
+    Quantity("carbon_closure", carbon_closure),
+    Quantity("nitrogen_closure", nitrogen_closure),
+    Quantity("electron_closure", electron_closure),
     Quantity(
         "biomass_yield_ceiling",
         biomass_yield_ceiling,

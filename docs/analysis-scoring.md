@@ -37,8 +37,23 @@ the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 | `growth_rate_on_amounts` | `growth_rate_on_amounts:v1` on biomass over the truth window as an `interval` window | `mu_max_fit_1_per_h + D` | runs with both fields |
 | `biomass_yield_on_glucose` | `yield:v1`, dry cell weight formed over glucose consumed, over an `all` window | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
 | `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
+| `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | `balance.element_closure.carbon.expected.closure` | every run whose truth has that field |
+| `nitrogen_closure` | `closure:v1` of nitrogen, on the same spec without its gas form | `element_closure.nitrogen.expected.closure` | runs of a model whose truth `nitrogen` is not null |
+| `electron_closure` | `closure:v1` of electrons, oxygen on the output side | `element_closure.electrons.expected.closure` | every run whose truth has that field |
 | `biomass_yield_ceiling` | the biomass yield | at most `yield_ceiling_g_per_g` of CH1.8O0.5N0.2 on C6H12O6 = 0.7811 g/g | runs with dry cell weight and glucose columns |
 | `ethanol_yield_ceiling` | the ethanol yield | at most `yield_ceiling_g_per_g` of C2H6O on C6H12O6 = 0.5114 g/g (glucose to two ethanol and two CO2) | runs with ethanol and glucose columns |
+
+A closure's scoring spec lists one species entry per column that names a species with a
+formula: dry cell weight as biomass with the truth's `element_closure.biomass` formula and
+ash fraction, and glucose, glycerol, methanol, lactose, acetate, lactate, ethanol,
+penicillin, total nitrogen, glutamine and ammonia with their catalogue formulas. A column
+in mmol/L is converted to g/L with `mass_from_amount`, and a `… Delivered (kg)` column is
+its species' delivered grams. Product, amino acid and viable cell columns name no species
+with a formula and are not read. The gas form is the rates form: `OUR (mmol/L*hr)` and
+`CER (mmol/L*hr)`, each `as_named` and divided by `Vessel Volume (L)`, since the corpus's
+`Airflow (vvm)` resolves to no gas-flow unit. A run without both columns has no gas form,
+so its carbon and electron closures are `partial_coverage`. Each row is compared with the
+truth's `expected` closure, the one a perfect reading of the exported columns gives.
 
 A ceiling is the most product a gram of glucose gives when every electron of the
 glucose ends in the product (`core/composition.py`, `yield_ceiling_g_per_g`). The biomass
