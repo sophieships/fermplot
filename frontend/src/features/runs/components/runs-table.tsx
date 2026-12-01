@@ -107,9 +107,6 @@ function buildOwnColumns(density: RunsDensity, onCompareRun: (run: RunView) => v
           <>
             <Link
               href={`/runs/${run.id}`}
-              // prefetch={false}: there is no loading.tsx above /runs/[id], so Next would fetch the
-              // whole RSC payload for every visible row and the origin sheds them with 503s.
-              prefetch={false}
               className="block truncate leading-tight font-medium outline-none hover:underline focus-visible:underline"
               onClick={(event) => event.stopPropagation()}
             >
@@ -175,7 +172,6 @@ function buildOwnColumns(density: RunsDensity, onCompareRun: (run: RunView) => v
         <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
           <Link
             href={`/runs/${run.id}`}
-            prefetch={false}
             onClick={(event) => event.stopPropagation()}
             className="text-primary hover:bg-accent focus-visible:ring-ring flex h-[22px] items-center rounded px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
           >

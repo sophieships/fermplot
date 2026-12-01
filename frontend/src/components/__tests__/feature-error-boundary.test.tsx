@@ -53,7 +53,7 @@ describe('FeatureErrorBoundary', () => {
     try {
       render(
         <FeatureErrorBoundary featureName="Runs">
-          <ThrowingComponent message="Loading chunk 4821 failed." />
+          <ThrowingComponent message="Failed to fetch dynamically imported module: /assets/x.js" />
         </FeatureErrorBoundary>
       );
 

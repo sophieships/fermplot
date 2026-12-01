@@ -8,8 +8,6 @@ import { usePathname, useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './error-boundary';
 
-type FallbackError = Error & { digest?: string };
-
 interface FeatureErrorBoundaryProps {
   children: React.ReactNode;
   featureName?: string;
@@ -38,7 +36,7 @@ export function FeatureErrorBoundary({
 }
 
 interface FeatureErrorFallbackProps {
-  error: FallbackError;
+  error: Error;
   reset: () => void;
   featureName?: string;
   minHeightClassName?: string;
@@ -52,7 +50,7 @@ export function FeatureErrorFallback(props: FeatureErrorFallbackProps): React.Re
   return <ErrorFallbackCard {...props} onLeave={onLeave} />;
 }
 
-// global-error.tsx renders outside the app router, where useRouter throws.
+// The boot error renders outside the router, and the root route's error outside the providers.
 export function ErrorFallbackCard({
   error,
   reset,
@@ -80,9 +78,6 @@ export function ErrorFallbackCard({
         <CardContent>
           <div className="rounded-lg bg-muted p-4 mb-4 space-y-1">
             <p className="text-sm text-muted-foreground font-mono">{error.message}</p>
-            {error.digest ? (
-              <p className="text-xs text-muted-foreground">Error ID {error.digest}</p>
-            ) : null}
           </div>
           <div className="flex gap-2">
             <Button

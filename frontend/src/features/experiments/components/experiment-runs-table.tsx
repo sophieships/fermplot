@@ -95,10 +95,6 @@ export function ExperimentRunsTable({
                     <td className={CELL_CLASS}>
                       <Link
                         href={`/runs/${run.id}`}
-                        // prefetch={false}: there is no loading.tsx above /runs/[id], so Next would
-                        // fetch the whole RSC payload for every visible row and the origin sheds
-                        // them with 503s.
-                        prefetch={false}
                         className="block truncate leading-tight font-medium outline-none hover:underline focus-visible:underline"
                       >
                         {run.name}
@@ -127,7 +123,7 @@ export function ExperimentRunsTable({
                       {/* hover *and* focus-within, never hover-only: keyboard focus must reveal the
                           actions too. */}
                       <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
-                        <Link href={`/runs/${run.id}`} prefetch={false} className={ROW_LINK_CLASS}>
+                        <Link href={`/runs/${run.id}`} className={ROW_LINK_CLASS}>
                           Open
                         </Link>
                         <Link

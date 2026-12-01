@@ -8,8 +8,6 @@ import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { twoRunTiterChart } from './fixtures/metric-panel-chart';
 import { singleUnitRun } from './fixtures/synthetic-runs';
 
-vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-
 const noop = () => undefined;
 const canvasContext = new Proxy(
   {},

@@ -165,13 +165,11 @@ the standard `AWS/EC2` CPU and credit metrics before reducing the instance size.
 ```bash
 cd ~/repos/fermplot
 git checkout main && git pull
-cp .env.publish.example .env.publish   # once; then set the production values
 make publish-images
 ```
 
-`make publish-images` refuses a dirty tree, a non-`main` branch, a local `main` behind
-`origin/main`, a missing or CRLF `.env.publish`, and a `.env.publish` missing any
-`NEXT_PUBLIC_*` name. `FORCE=1` overrides the tree checks and then deliberately does
+`make publish-images` refuses a dirty tree, a non-`main` branch and a local `main` behind
+`origin/main`. `FORCE=1` overrides the tree checks and then deliberately does
 **not** move `:latest`. It also refuses a commit without a successful `ci.yml` run on
 `main` (push or dispatch) for that exact SHA, which `FORCE=1` does not override. Main
 coalesces runs, so not every merged commit has one; publish the head of a green main run.
@@ -194,8 +192,8 @@ publish the commit. To replace a bad image, merge a fix and publish the new comm
 not delete a tag to publish it again: a rebuild gives a new digest, and the deploy log
 and the slot records name the old one.
 
-`NEXT_PUBLIC_*` values are compiled into the frontend bundle at publish time. Nothing in
-`.env.prod` on the box can change them; changing one means a new publish.
+The frontend image holds no settings, so one image serves every deployment. The browser
+asks the backend for the auth mode, and `AUTH_MODE` in `.env.prod` sets it.
 
 One-time push credential, Sophie's login:
 
@@ -215,7 +213,7 @@ docker manifest inspect ghcr.io/sophieships/fermplot-frontend:latest | grep arch
 
 `fermplot-multiarch` has two nodes: the Mac builds `linux/arm64` natively and
 the build host (x86_64, over Tailscale SSH) builds `linux/amd64` natively. Under QEMU
-on the Mac the amd64 `next build` took 72 minutes (2026-08-26), long enough for the
+on the Mac the amd64 Next.js build took 72 minutes (2026-08-26), long enough for the
 buildx client session to expire, after which the push loops on
 `no active session ... context deadline exceeded`. With both legs native a frontend
 publish takes minutes.
@@ -249,7 +247,7 @@ If the push stalls on `no active session`, stop the client (Ctrl-C) and run
 `make publish-images` again. A tag appears in the registry only after its whole image is
 pushed, so the rerun keeps each image whose tag exists and builds only the missing one.
 The built layers are still in the builder's cache, so that build hits `CACHED` on both
-`next build` legs and only pushes. Deploy only after a run that ends with both digests
+frontend build legs and only pushes. Deploy only after a run that ends with both digests
 printed.
 
 Docker Desktop gives the Mac node as many CPUs as its VM has (Settings > Resources); a

@@ -28,7 +28,7 @@ schema in the OpenAPI document:
 
 ```json
 {"channels": ["pH (pH)", "Temperature (°C)"],
- "interval": {"start": "REDACTED", "end": "REDACTED"}}
+ "interval": {"start": "2020-10-05T21:09:05.6340361", "end": "2020-10-05T21:12:09.5919100"}}
 ```
 
 `channels` lists the VariableKeys to import; without it the import takes the channels of

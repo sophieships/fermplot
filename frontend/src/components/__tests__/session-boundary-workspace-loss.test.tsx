@@ -10,6 +10,7 @@ import { LoginForm } from '@/features/auth/components/login-form';
 import { apiClient } from '@/lib/api/client';
 import { authAPI, type Principal, type WorkspaceAccess } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
+import { setAuthMode } from '@/lib/auth-mode';
 import { AuthProvider, useCurrentUser } from '@/providers/auth-provider';
 
 vi.mock(
@@ -104,7 +105,7 @@ function routesAfter(href: string): string[] {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+  setAuthMode('jwt');
   vi.mocked(authAPI.demoAvailability).mockResolvedValue({ available: false });
   vi.mocked(authAPI.logout).mockResolvedValue(null);
   apiClient.setActiveWorkspace(null);

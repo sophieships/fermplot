@@ -5,24 +5,29 @@ CSV exports, the backend ingests them into runs, and the frontend shows run list
 detail with time-series charts, run comparison, a metric library, curation, and offline
 sample/assay data.
 
-- Frontend: Next.js 16 (App Router), TypeScript strict, Tailwind CSS v4, shadcn/ui,
-  Apache ECharts, TanStack Table, Zod, Vitest.
+- Frontend: React 19 single-page app built with Vite, TanStack Router, TypeScript strict,
+  Tailwind CSS v4, shadcn/ui, Apache ECharts, TanStack Query and Table, Zod, Vitest.
 - Backend: FastAPI (Python 3.13), SQLAlchemy 2, Alembic, PostgreSQL 16, pandas/numpy/scipy.
 - Deployment: Docker Compose with nginx in front; `alpha.fermplot.com` runs the same images.
 
 ## Setup
 
-Prerequisites: Docker with Compose, Git.
+Prerequisites: Docker with Compose, Git. No secrets and no `.env` file are needed.
 
-1. Secrets. `.env` files come from the private `sophieships/dev-secrets` repo (SOPS + age);
-   run its `bootstrap.sh` after cloning. `.env.example` lists the expected variables.
-2. Start the stack:
+1. Clone the repository and start the stack from its root:
 
    ```bash
    docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
    ```
 
-   Frontend http://localhost:3100, API http://localhost:8100, OpenAPI http://localhost:8100/docs.
+   The first start builds the images, migrates the database and loads the demo data. It
+   takes several minutes, and the command returns when the stack is up.
+2. Open http://localhost:3100. Sign-in is off in development. In the user menu, the
+   development profile Company Scientist shows the 12 demo runs of Fictional Company
+   History. API http://localhost:8100, OpenAPI http://localhost:8100/docs.
+
+`.env.example` lists the settings you can override in a `.env` file. `DEV_DATA_PROFILE`
+is `demo` when it is empty.
 
 To run one service natively instead, see `backend/README.md` or `frontend/README.md`.
 
@@ -36,7 +41,7 @@ To run one service natively instead, see `backend/README.md` or `frontend/README
 
 | Path | Contents |
 | --- | --- |
-| `frontend/` | Next.js app; `frontend/README.md` |
+| `frontend/` | React single-page app; `frontend/README.md` |
 | `backend/` | FastAPI service; `backend/README.md`, `backend/docs/API.md`, `backend/docs/DATABASE.md` |
 | `docker/` | Dockerfiles, nginx; `docker/README.md` for local Compose operation |
 | `docs/` | Index in `docs/README.md`: contracts, ops runbooks, performance evidence, design |

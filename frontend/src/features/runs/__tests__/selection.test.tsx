@@ -70,7 +70,7 @@ describe('Selection Functionality', () => {
       }
     });
 
-    it('links each name to the run, without prefetching it', () => {
+    it('links each name to the run', () => {
       renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 3)}
@@ -81,7 +81,6 @@ describe('Selection Functionality', () => {
 
       const link = screen.getByRole('link', { name: 'BPR-2024-002' });
       expect(link).toHaveAttribute('href', '/runs/test-run-2');
-      expect(link).not.toHaveAttribute('data-prefetch');
       expect(link.closest('button')).toBeNull();
       expect(
         within(link.closest('tr')!)

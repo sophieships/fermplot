@@ -2,7 +2,7 @@ import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render } from '@testing-library/react';
 import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
+import RunDetailView from '@/features/runs/run-detail-view';
 
 export function openRun(id: string): void {
   navigation.pathname = `/runs/${id}`;
@@ -10,7 +10,7 @@ export function openRun(id: string): void {
 }
 
 export function renderPage(client: QueryClient = createTestQueryClient()): RenderResult {
-  return render(<RunDetailPage />, {
+  return render(<RunDetailView />, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
