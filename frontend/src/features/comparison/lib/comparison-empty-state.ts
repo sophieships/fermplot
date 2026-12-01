@@ -26,6 +26,7 @@ const POINT_DROPPING_CODES = Object.keys(FILTER_HINTS) as RunComparisonWarningCo
 export type ComparisonEmptyCause = {
   code: RunComparisonWarningCode;
   label: string;
+  runId: string | null;
   runName: string | null;
   message: string;
   hint: string | null;
@@ -58,6 +59,7 @@ function toCause(
   return {
     code: warning.code,
     label: comparisonWarningLabel(warning.code),
+    runId,
     runName: runId ? (runNames?.get(runId) ?? runId) : null,
     message: withRunNames(warning.message, runNames),
     hint: filterHint(warning.code, alignment),
