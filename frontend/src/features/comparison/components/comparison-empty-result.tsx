@@ -3,6 +3,7 @@
 import { IconChartLine, IconDatabaseOff, IconFilterOff } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
+import { useComparisonParams } from '../hooks/use-comparison-params';
 import type { ComparisonEmptyState } from '../lib/comparison-empty-state';
 
 const ICONS = {
@@ -13,6 +14,7 @@ const ICONS = {
 
 export function ComparisonEmptyResult({ state }: { state: ComparisonEmptyState }) {
   const Icon = ICONS[state.kind];
+  const { setAlignment } = useComparisonParams();
 
   return (
     <div
@@ -45,6 +47,12 @@ export function ComparisonEmptyResult({ state }: { state: ComparisonEmptyState }
             </li>
           ))}
         </ul>
+      )}
+
+      {state.offerElapsed && (
+        <Button variant="outline" size="sm" onClick={() => setAlignment('elapsed')}>
+          Use elapsed time
+        </Button>
       )}
 
       {state.kind === 'no-data' && (
