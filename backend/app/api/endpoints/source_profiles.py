@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from functools import partial
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -49,6 +49,7 @@ from app.services.command_receipts import (
     CommandResult,
     replay_command,
 )
+from app.services.gas_flow_check import GasProblem
 from app.services.staged_source_files import visible_staged_file
 
 TOO_LARGE_CODE = "source_profile_request_too_large"
@@ -70,10 +71,23 @@ _CONFLICT = refusal_responses(
     409, "The profile, revision or example refuses the command, or the key was reused", _CODED
 )
 _WRITE = {**_NOT_FOUND, **_CONFLICT, **validation_responses(_INVALID)}
+_PROPOSAL_RULE_REFUSED = {
+    **RULE_REFUSED,
+    "properties": {
+        **cast(dict[str, object], RULE_REFUSED["properties"]),
+        "reason": {
+            "type": "string",
+            "enum": [
+                GasProblem.SETPOINT_NEEDS_SETPOINT_METRIC,
+                GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW,
+            ],
+        },
+    },
+}
 
 
 def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str, Any]]:
-    """Declare a proposal's refusals, with any further 422 details the route refuses with."""
+    """Declare a proposal's refusals and its route-specific 422 details."""
     return {
         **_NOT_FOUND,
         **_CONFLICT,
@@ -86,13 +100,12 @@ def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str,
         **validation_responses(
             _INVALID,
             *upload_options.LAYOUT_DOCUMENT_REFUSALS,
-            RULE_REFUSED,
             *details,
         ),
     }
 
 
-_PROPOSAL = proposal_responses()
+_PROPOSAL = proposal_responses(_PROPOSAL_RULE_REFUSED)
 
 
 def profile_receipt(
@@ -231,7 +244,7 @@ def create_source_profile(
     )
     outcome = replay_profile_command(db, actor, command)
     if outcome is None:
-        rules = pin_rules(db, body.channels)
+        rules = pin_rules(db, body.channels, for_proposal=True)
         example = _example(db, workspace_id, body, layout, rules)
         outcome = run_profile_command(
             request,
@@ -329,7 +342,7 @@ def propose_source_profile_revision(
     outcome = replay_profile_command(db, actor, command, visible)
     if outcome is None:
         service.check_proposal(db, workspace_id, profile_id, if_match)
-        rules = pin_rules(db, body.channels)
+        rules = pin_rules(db, body.channels, for_proposal=True)
         example = _example(db, workspace_id, body, layout, rules)
         outcome = run_profile_command(
             request,

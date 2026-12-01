@@ -202,15 +202,6 @@ BIOPROCESS_METRICS: list[dict] = [
         "species": None,
     },
     {
-        "code": "airflow_lpm",
-        "name": "Air flow rate",
-        "description": "Air flow rate in liters per minute",
-        "measurement_category": "process_variable",
-        "is_timeseries": True,
-        "alternative_names": ["Air Flow", "Airflow", "Air (L/min)", "Air Flow (LPM)"],
-        "valid_range_min": 0,
-    },
-    {
         "code": "viable_cell_density",
         "name": "Viable cell density",
         "description": "Concentration of viable cells per mL",

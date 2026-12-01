@@ -10,6 +10,8 @@ export const QUANTITY_KIND_LABELS: Record<QuantityKind, string> = {
   outlet_gas_fraction: 'Outlet gas fraction',
   volumetric_consumption_rate: 'Volumetric consumption rate',
   volumetric_evolution_rate: 'Volumetric evolution rate',
+  vessel_consumption_rate: 'Vessel consumption rate',
+  vessel_evolution_rate: 'Vessel evolution rate',
   optical_density: 'Optical density',
   volume: 'Volume',
   cumulative_volume_withdrawn: 'Cumulative volume withdrawn',
@@ -18,6 +20,10 @@ export const QUANTITY_KIND_LABELS: Record<QuantityKind, string> = {
   density: 'Density',
   cumulative_mass_delivered: 'Cumulative mass delivered',
   cumulative_volume_delivered: 'Cumulative volume delivered',
+  inlet_gas_flow: 'Inlet gas flow',
+  inlet_gas_flow_setpoint: 'Inlet gas flow setpoint',
+  outlet_gas_flow: 'Outlet gas flow',
+  analyser_sample_flow: 'Analyzer sample flow',
 };
 
 export function isQuantityKind(value: string | null): value is QuantityKind {
@@ -34,6 +40,8 @@ const SPECIES_KINDS: ReadonlySet<QuantityKind> = new Set([
   'outlet_gas_fraction',
   'volumetric_consumption_rate',
   'volumetric_evolution_rate',
+  'vessel_consumption_rate',
+  'vessel_evolution_rate',
   'optical_density',
 ]);
 

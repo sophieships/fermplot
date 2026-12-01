@@ -48,6 +48,7 @@ function refusalFacts(context: Context): Fact[] {
     ['Row', context.row],
     ['Column', context.column],
     ['Cell', context.value],
+    ['Rule unit', context.reason === 'gas_unit_not_molar_flow' ? context.declared_unit : undefined],
   ];
 }
 

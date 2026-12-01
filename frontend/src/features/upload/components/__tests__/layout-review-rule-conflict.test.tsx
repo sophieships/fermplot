@@ -20,6 +20,7 @@ import {
 import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import type { components } from '@/lib/api/generated/openapi';
 import { LayoutReview } from '../layout-review';
+import { LayoutRefusalAlert } from '../layout-review-preview';
 
 const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
 vi.mock(
@@ -80,6 +81,7 @@ const UNMATCHED = 'No column matched a metric in the catalogue.';
 type Unit = typeof GRAMS;
 type Rule = {
   action: string;
+  metric_id?: string;
   unit_id?: string;
   reason?: components['schemas']['IgnoreRule']['reason'];
 };
@@ -152,6 +154,25 @@ function answer(analytes: string[], others: components['schemas']['SeriesRead'][
 const onUpload = vi.fn();
 const approveButton = () => screen.getByRole('button', { name: 'Approve' });
 
+it('shows an inadmissible rule unit for a column with no stated unit', () => {
+  render(
+    <LayoutRefusalAlert
+      title="Layout refused"
+      refusal={{
+        code: 'layout_unit_conflict',
+        message: "Column 'Air Flow': the rule declares '%' for airflow_lpm.",
+        context: { column: 'Air Flow', declared_unit: '%', reason: 'gas_unit_not_molar_flow' },
+      }}
+    />
+  );
+
+  const alert = within(screen.getByRole('alert'));
+  expect(alert.getByText('Air Flow')).toBeVisible();
+  expect(alert.getByText('Rule unit')).toBeVisible();
+  expect(alert.getByText('%', { exact: true })).toBeVisible();
+  expect(alert.queryByText('Cell')).not.toBeInTheDocument();
+});
+
 beforeAll(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false);
   Element.prototype.setPointerCapture = vi.fn();
@@ -170,11 +191,11 @@ beforeEach(() => {
   catalogue.units.mockResolvedValue(UNITS);
 });
 
-async function openReview(matches: SourceProfileMatch[]) {
+async function openReview(matches: SourceProfileMatch[], header = HEADER) {
   api.inspect.mockResolvedValue(
     inspectionOf({
-      sample: [{ row: 1, cells: HEADER }],
-      proposal: { evidence: {}, fields: { 'header.find': HEADER }, questions: [] },
+      sample: [{ row: 1, cells: header }],
+      proposal: { evidence: {}, fields: { 'header.find': header }, questions: [] },
       channels: [],
       refusal: null,
       matches,
@@ -184,7 +205,7 @@ async function openReview(matches: SourceProfileMatch[]) {
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <LayoutReview
-        file={new File([HEADER.join(',')], 'reader.csv')}
+        file={new File([header.join(',')], 'reader.csv')}
         timezone="UTC"
         busy={false}
         blockedReason={null}
@@ -196,8 +217,13 @@ async function openReview(matches: SourceProfileMatch[]) {
   return user;
 }
 
-function extending(kept: Record<string, typeof KEPT>) {
-  return [profileMatch('partial', { added: ['DO'], layout: LAYOUT, channels: kept })];
+function extending(kept: Record<string, typeof KEPT>, layout = LAYOUT) {
+  return [
+    {
+      ...profileMatch('partial', { added: ['DO'], layout, channels: kept }),
+      known: Object.keys(kept),
+    },
+  ];
 }
 
 async function pick(user: ReturnType<typeof userEvent.setup>, control: string, option: RegExp) {
@@ -218,13 +244,13 @@ async function expectRefusedWithControls(channel: string) {
   expect(shown.getByRole('combobox', { name: `Unit for ${channel}` })).toHaveTextContent('g/L');
 }
 
-async function expectProposed(channels: object) {
+async function expectProposed(channels: object, layout = LAYOUT) {
   await waitFor(() =>
     expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
   );
   expect(profiles.propose).toHaveBeenCalledWith(
     PROFILE_ID,
-    expect.objectContaining({ layout: LAYOUT, channels }),
+    expect.objectContaining({ layout, channels }),
     expect.any(String),
     expect.any(String)
   );
@@ -305,3 +331,84 @@ it('opens every contradicted known channel, whichever one the refusal names', as
   const fixed = { ...KEPT, unit_id: MILLIGRAMS.id };
   await expectProposed({ Glucose: fixed, 'Feed glucose': fixed });
 });
+
+it.each(['assigning a setpoint metric', 'ignoring the channel'] as const)(
+  'extends a profile with a legacy setpoint rule after %s',
+  async (repair) => {
+    const channel = 'Air Flow SP (NL/min 0°C 1 atm)';
+    const header = ['Time (h)', 'Glucose', channel, 'DO'];
+    const layout = { ...LAYOUT, header: { find: header } };
+    const measured: typeof KEPT = {
+      action: 'metric',
+      metric_id: 'airflow',
+      unit_id: 'normal-liters',
+    };
+    const setpoint = {
+      id: 'airflow-setpoint',
+      code: 'airflow_setpoint',
+      display_name: 'Air flow setpoint',
+      default_unit_id: 'normal-liters',
+    };
+    const liters = {
+      id: 'normal-liters',
+      symbol: 'NL/min 0°C 1 atm',
+      name: 'NL/min 0°C 1 atm',
+      unit_type: 'molar_flow',
+      base_unit_id: null,
+    };
+    const message = `Column '${channel}' is a setpoint and requires a setpoint metric.`;
+    catalogue.metrics.mockResolvedValue({ metrics: [setpoint], total: 1 });
+    catalogue.metric.mockResolvedValue(setpoint);
+    catalogue.units.mockResolvedValue([...UNITS, liters]);
+    api.preview.mockImplementation(async (_id: string, { channels }: Body) => {
+      const rule = channels[channel];
+      const mismatched = rule?.metric_id === 'airflow';
+      const row = series(channel, 2, liters.symbol, null);
+      return {
+        schema_version: 1,
+        preview_digest: PREVIEW_DIGEST,
+        series: [
+          series('Glucose', 1, 'g/L', GRAMS),
+          {
+            ...row,
+            binding:
+              rule?.metric_id === 'airflow-setpoint'
+                ? { metric: { ...setpoint, name: setpoint.display_name }, unit: liters }
+                : null,
+            withheld: mismatched ? 'channel_rule_setpoint_mismatch' : null,
+            ignore_reason: rule?.reason ?? null,
+          },
+          series('DO', 3, '%', null),
+        ],
+        accounting: null,
+        refusal: mismatched
+          ? { code: 'channel_rule_setpoint_mismatch', message, context: { column: channel } }
+          : null,
+      };
+    });
+    const user = await openReview(
+      extending({ Glucose: KEPT, [channel]: measured }, layout),
+      header
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(approveButton()).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: `Reading of ${channel}` })).toBeEnabled();
+    expect(screen.queryByRole('combobox', { name: 'Reading of Glucose' })).toBeNull();
+
+    let fixed: Rule;
+    if (repair === 'assigning a setpoint metric') {
+      await user.click(screen.getByRole('button', { name: `Metric for ${channel}` }));
+      await user.click(await screen.findByRole('option', { name: /^Air flow setpoint/ }));
+      await pick(user, `Unit for ${channel}`, /^NL\/min/);
+      fixed = { action: 'metric', metric_id: 'airflow-setpoint', unit_id: 'normal-liters' };
+    } else {
+      await pick(user, `Reading of ${channel}`, /^Ignore: setpoint/);
+      fixed = { action: 'ignore', reason: 'setpoint' };
+    }
+
+    await waitFor(() => expect(approveButton()).toBeEnabled());
+    await user.click(approveButton());
+    await expectProposed({ Glucose: KEPT, [channel]: fixed }, layout);
+  }
+);

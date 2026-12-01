@@ -20,9 +20,9 @@ from tests.test_ingestion_worker_lease import (
     _seed_source,
     _write_timeseries,
 )
-from tests.test_queued_remap import REMAP, _accepted, _fault, _run_worker
+from tests.test_queued_remap import REMAP, _accepted, _fault
 from tests.test_queued_remap import remap_env as remap_env
-from tests.unit_resolution_support import keyed
+from tests.unit_resolution_support import keyed, run_ingestion_worker
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -162,7 +162,7 @@ def test_a_failed_remap_records_its_job_completion_on_the_database_clock(remap_e
     with monkeypatch.context() as fault:
         _fault(fault, "runtime", job_id)
         with pytest.raises(RemapMetricError):
-            _run_worker()
+            run_ingestion_worker()
     with SessionLocal() as db:
         after = _now(db)
         failed = db.query(CurationAction).filter(CurationAction.status == "failed").one()

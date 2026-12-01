@@ -1,5 +1,6 @@
 """Atomic operator catalog adoption and historical assay preservation."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -163,6 +164,39 @@ def test_adoption_refuses_to_hide_a_historical_numeric_result(rollout_database):
 
 
 @pytest.mark.integration
+def test_backfill_refuses_a_stored_gas_reference_with_the_wrong_factor(rollout_database):
+    db, _plan, metric_id, _reported, _canonical, ids = rollout_database
+    metric = db.get(MeasurementType, metric_id)
+    metric.quantity_kind = "inlet_gas_flow"
+    reference = db.scalars(select(Unit).filter_by(symbol="SL/min 20°C 1 atm")).one()
+    reference.conversion_factor_numerator = 5
+    reference.conversion_factor_denominator = 2
+    for _, result_id, _, _ in ids:
+        result = db.get(AssayResult, result_id)
+        result.unit_id = reference.id
+        result.value_numeric = 2
+    db.commit()
+    plan = CanonicalUnitPlan(workspace_scope="all", units={"rollout_metric": "mol/h"})
+
+    with pytest.raises(
+        ValueError, match="rejects 'SL/min 20°C 1 atm' for analyte 'rollout_metric'"
+    ):
+        adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.rollback()
+
+    assert db.get(MeasurementType, metric_id).default_unit_id is None
+    for run_id, result_id, _, _ in ids:
+        result = db.get(AssayResult, result_id)
+        assert (result.value_numeric, result.canonical_unit_id, result.canonical_value_numeric) == (
+            2,
+            None,
+            None,
+        )
+        assert db.get(Run, run_id).data_revision == 0
+    assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
+
+
+@pytest.mark.integration
 def test_backfill_failure_rolls_back_assays_catalog_revisions_and_audit(
     rollout_database, monkeypatch
 ):
@@ -185,16 +219,8 @@ def test_backfill_failure_rolls_back_assays_catalog_revisions_and_audit(
     assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
 
 
-@pytest.mark.integration
-@pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
-def test_adoption_whose_audit_fails_exits_non_zero_and_commits_nothing(
-    rollout_database, rejecting_audit, guarded_database, tmp_path, strict
-):
-    db, plan, metric_id, _reported, _canonical, ids = rollout_database
-    plan_path = tmp_path / "plan.json"
-    plan_path.write_text(plan.model_dump_json())
-
-    adopted = subprocess.run(
+def _apply_plan(plan_path, environment, *flags):
+    return subprocess.run(
         [
             sys.executable,
             "-m",
@@ -204,12 +230,48 @@ def test_adoption_whose_audit_fails_exits_non_zero_and_commits_nothing(
             "--actor",
             "rollout test",
             "--apply",
+            *flags,
         ],
         cwd=Path(__file__).resolve().parents[1],
-        env={**guarded_database.child_environment(), "AUDIT_STRICT": strict},
+        env=environment,
         capture_output=True,
         text=True,
         check=False,
+    )
+
+
+@pytest.mark.integration
+def test_filled_airflow_plan_skips_while_an_assay_write_is_open(
+    rollout_database, guarded_database, tmp_path
+):
+    db, _plan, _metric_id, _reported, _canonical, ids = rollout_database
+    plan = CanonicalUnitPlan(workspace_scope="all", units={"airflow_lpm": "mol/h"})
+    adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.commit()
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(plan.model_dump_json())
+
+    with db.begin():
+        assay = db.get(AssayResult, ids[0][1])
+        assay.value_numeric = 2000
+        db.flush()
+        adopted = _apply_plan(plan_path, guarded_database.child_environment(), "--fill")
+
+        assert adopted.returncode == 0, adopted.stderr
+        assert json.loads(adopted.stdout) == {"apply": True, "skipped": True}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
+def test_adoption_whose_audit_fails_exits_non_zero_and_commits_nothing(
+    rollout_database, rejecting_audit, guarded_database, tmp_path, strict
+):
+    db, plan, metric_id, _reported, _canonical, ids = rollout_database
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(plan.model_dump_json())
+
+    adopted = _apply_plan(
+        plan_path, {**guarded_database.child_environment(), "AUDIT_STRICT": strict}
     )
 
     assert adopted.returncode != 0

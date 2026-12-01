@@ -99,7 +99,7 @@ def create_assay_result(
     Raises:
         AssayUnitIncompatibleError: the unit shares no dimension with the analyte's
             canonical unit, so nothing is written.
-        ValueError: the analyte names a unit the catalog no longer holds.
+        ValueError: the analyte's configured canonical unit is missing or fails its binding checks.
     """
     canonical_unit = resolver.canonical_unit(metric)
     canonical_value = assay_canonical_value(metric, canonical_unit, unit, value_numeric)

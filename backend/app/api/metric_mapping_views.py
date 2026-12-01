@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case, TableValuedColumn
 from sqlalchemy.sql.functions import Function
 
+from app.core.profiled_table import profiled_channel_header
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.models.domain import (
     CHANNEL_VALUE_CONDITION_CODES,
     DataSource,
@@ -36,8 +38,10 @@ from app.schemas.metric_mappings import (
 from app.schemas.source_profile_matches import SourceProfileReference
 from app.services.channel_rules import revision_rules, rule_binds_as
 from app.services.column_resolution import PROFILE_METHOD
+from app.services.gas_flow_check import check_mapping_binding
 from app.services.metric_mapping_commands import candidate_codes
 from app.services.source_profile_references import profile_reference, profiled_revisions
+from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
 
 def _metric_summary(metric: MeasurementType) -> MetricMappingMetricSummary:
@@ -270,6 +274,7 @@ def _load_related(
     dict[str, MeasurementType],
     dict[tuple[UUID, str], MetricMappingSourceContext],
     dict[UUID, SourceProfileReference],
+    UnitResolver | None,
 ]:
     data_source_ids = {mapping.data_source_id for mapping in mappings}
     metric_ids = {
@@ -298,7 +303,18 @@ def _load_related(
         if metric_ids
         else []
     )
-    units = db.query(Unit).filter(Unit.id.in_(unit_ids)).all() if unit_ids else []
+    gas_units = (
+        load_unit_resolver(db)
+        if any(metric.quantity_kind in GAS_FLOW_KINDS for metric in metrics)
+        else None
+    )
+    if gas_units is not None:
+        units_by_id = {
+            unit_id: unit for unit_id in unit_ids if (unit := gas_units.by_id(unit_id)) is not None
+        }
+    else:
+        units = db.query(Unit).filter(Unit.id.in_(unit_ids)).all() if unit_ids else []
+        units_by_id = {unit.id: unit for unit in units}
     uploaded_files = (
         db.query(UploadedFile).filter(UploadedFile.id.in_(uploaded_file_ids)).all()
         if uploaded_file_ids
@@ -310,17 +326,19 @@ def _load_related(
     return (
         data_sources_by_id,
         {metric.id: metric for metric in metrics},
-        {unit.id: unit for unit in units},
+        units_by_id,
         {uploaded_file.id: uploaded_file for uploaded_file in uploaded_files},
         {metric.code: metric for metric in candidate_metrics},
         _load_raw_source_contexts(db, mapping_keys),
         _rule_sources(db, mappings),
+        gas_units,
     )
 
 
 def _build_mapping_response(
     mapping: MetricMapping,
     *,
+    db: Session,
     data_sources_by_id: dict[UUID, DataSource],
     metrics_by_id: dict[UUID, MeasurementType],
     units_by_id: dict[UUID, Unit],
@@ -328,6 +346,7 @@ def _build_mapping_response(
     candidate_metrics_by_code: dict[str, MeasurementType],
     contexts_by_mapping: dict[tuple[UUID, str], MetricMappingSourceContext],
     rule_sources: dict[UUID, SourceProfileReference],
+    gas_units: UnitResolver | None,
 ) -> MetricMappingRead:
     data_source = data_sources_by_id.get(mapping.data_source_id)
     metric = metrics_by_id.get(mapping.measurement_type_id)
@@ -345,6 +364,14 @@ def _build_mapping_response(
         (mapping.data_source_id, mapping.column_name),
         MetricMappingSourceContext(raw_count=None),
     )
+    admissible_unit_ids = None
+    if gas_units is not None and metric is not None and metric.quantity_kind in GAS_FLOW_KINDS:
+        admissible_unit_ids = check_mapping_binding(
+            mapping,
+            metric,
+            gas_units,
+            source_header=profiled_channel_header(db, data_source, mapping.column_name),
+        ).admissible_unit_ids
     return MetricMappingRead(
         id=mapping.id,
         data_source_id=mapping.data_source_id,
@@ -354,6 +381,7 @@ def _build_mapping_response(
         unit=_unit_summary(units_by_id.get(mapping.unit_id)),
         unit_resolution=UnitResolutionState(mapping.unit_resolution),
         unit_symbol_raw=mapping.unit_symbol_raw,
+        admissible_unit_ids=admissible_unit_ids,
         resolution_method=mapping.resolution_method,
         confidence=mapping.confidence,
         candidates=_candidate_summaries(mapping, candidate_metrics_by_code),
@@ -405,6 +433,7 @@ def list_mappings_for_data_sources(
     responses = [
         _build_mapping_response(
             mapping,
+            db=db,
             data_sources_by_id=related[0],
             metrics_by_id=related[1],
             units_by_id=related[2],
@@ -412,6 +441,7 @@ def list_mappings_for_data_sources(
             candidate_metrics_by_code=related[4],
             contexts_by_mapping=related[5],
             rule_sources=related[6],
+            gas_units=related[7],
         )
         for mapping in mappings
     ]
@@ -429,6 +459,7 @@ def build_single_mapping_response(db: Session, mapping: MetricMapping) -> Metric
     related = _load_related(db, [mapping])
     return _build_mapping_response(
         mapping,
+        db=db,
         data_sources_by_id=related[0],
         metrics_by_id=related[1],
         units_by_id=related[2],
@@ -436,4 +467,5 @@ def build_single_mapping_response(db: Session, mapping: MetricMapping) -> Metric
         candidate_metrics_by_code=related[4],
         contexts_by_mapping=related[5],
         rule_sources=related[6],
+        gas_units=related[7],
     )

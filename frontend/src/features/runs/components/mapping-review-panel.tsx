@@ -102,6 +102,7 @@ function UnitConfirm({
     <div className="flex flex-wrap items-center gap-2 pt-1">
       <UnitPicker
         metricCode={mapping.current_metric?.code ?? null}
+        admissibleUnitIds={mapping.admissible_unit_ids}
         value={unitId}
         onValueChange={setUnitId}
         disabled={disabled}

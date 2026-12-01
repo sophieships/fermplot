@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { type Theme, ThemeProvider } from '@/components/theme-provider';
+import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { RunStatus } from '@/lib/run-status';
 import { type RunView } from '../types';
@@ -108,6 +109,7 @@ export const metricMapping = {
   },
   unit_resolution: 'resolved',
   unit_symbol_raw: 'AU',
+  admissible_unit_ids: null,
   resolution_method: 'auto_created',
   confidence: 0,
   candidates: [],
@@ -136,6 +138,32 @@ export const metricMapping = {
   created_at: '2026-05-10T00:00:00Z',
   updated_at: '2026-05-10T00:00:00Z',
 } satisfies MetricMapping;
+
+const molarFlowId = '10000000-0000-0000-0000-000000000001';
+
+export const gasFlowUnits = [
+  unitFixture({
+    id: molarFlowId,
+    symbol: 'mol/h',
+    name: 'molar flow',
+    unit_type: 'molar_flow',
+    base_unit_id: null,
+  }),
+  unitFixture({
+    id: '10000000-0000-0000-0000-000000000002',
+    symbol: 'SL/h 20°C 1 atm',
+    name: 'hourly reference',
+    unit_type: 'molar_flow',
+    base_unit_id: molarFlowId,
+  }),
+  unitFixture({
+    id: '10000000-0000-0000-0000-000000000003',
+    symbol: 'SL/min 20°C 1 atm',
+    name: 'minute reference',
+    unit_type: 'molar_flow',
+    base_unit_id: molarFlowId,
+  }),
+];
 
 export function dataRows(): HTMLElement[] {
   return screen.getAllByRole('row').filter((row) => row.id.startsWith('runs-row-'));

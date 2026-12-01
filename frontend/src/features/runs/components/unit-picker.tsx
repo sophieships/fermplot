@@ -19,24 +19,22 @@ function unitLabel(unit: UnitSummary): string {
     : `${symbol} (${unit.name})`;
 }
 
-/**
- * The units that convert to a metric's canonical unit, or every unit for a metric with
- * none. Until the metric loads, the chosen unit is shown as it stands.
- */
 export function UnitPicker({
   metricCode,
+  admissibleUnitIds,
   value,
   onValueChange,
   disabled,
   ariaLabel,
 }: {
   metricCode: string | null;
+  admissibleUnitIds: readonly string[] | null;
   value: string;
   onValueChange: (unitId: string) => void;
   disabled: boolean;
   ariaLabel: string;
 }): React.ReactElement | null {
-  const units = useCompatibleUnits(metricCode);
+  const units = useCompatibleUnits(metricCode, admissibleUnitIds);
   const catalogue = useUnitList();
   if (units.length === 0) {
     const chosen = catalogue?.find((unit) => unit.id === value);

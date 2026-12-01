@@ -11,6 +11,7 @@ from app.services.audit_snapshots import mapping_state, restore_mapping_state
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
+    adopt_default_units,
     create_run,
     ingest,
     keyed,
@@ -18,6 +19,8 @@ from tests.unit_resolution_support import (
     normalized_rows,
     prepare_ingest_env,
     run_data_admission,
+    run_ingestion_worker,
+    stored_unit_values,
 )
 
 pytestmark = pytest.mark.integration
@@ -142,6 +145,46 @@ def test_a_header_unit_is_persisted_until_the_operator_replaces_it(ingest_env, c
     evidence = _evidence(run_id, column)
     assert _symbol(evidence["source_unit_id"]) == "mg/L"
     assert evidence["unit_origin"] == "mapping"
+
+
+@pytest.mark.core
+def test_a_metric_only_remap_preserves_an_explicit_unit_clear(ingest_env, client):
+    run_id = create_run("Metric-only remap")
+    column = "Glucose [g/L]"
+    source_id = ingest(
+        client, ingest_env, "remap.csv", f"Time (h),{column},pH\n0,1.0,7.0\n", run_id
+    )["data_source_id"]
+    adopt_default_units({"lactate_conc": "mg/L"})
+    headers = {"X-Api-Key": ingest_env}
+    cleared = client.patch(
+        f"/api/metric-mappings/{mapping_for(run_id, column).id}",
+        json={"clear_unit": True},
+        headers=keyed(headers),
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert (cleared.json()["unit"], cleared.json()["unit_resolution"]) == (None, "absent")
+
+    response = client.post(
+        f"/api/curation/data-sources/{source_id}/columns/remap-metric",
+        json={
+            "column_name": column,
+            "measurement_type_code": "lactate_conc",
+            "reason": "Correct metric identity",
+        },
+        headers=keyed(headers),
+    )
+    assert response.status_code == 202, response.text
+    run_ingestion_worker()
+    job = client.get(response.headers["Location"], headers=headers)
+    assert job.status_code == 200, job.text
+    assert job.json()["status"] == "completed"
+    retained = mapping_for(run_id, column)
+    assert (retained.unit_id, retained.unit_resolution, retained.unit_origin) == (
+        None,
+        "absent",
+        None,
+    )
+    assert stored_unit_values(run_id, "lactate_conc") == ({"mg/L"}, [1.0])
 
 
 def test_redeclaring_the_header_unit_keeps_the_exact_match_admitted(ingest_env, client):

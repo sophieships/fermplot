@@ -8,7 +8,13 @@ from dataclasses import dataclass
 from app.models.domain import MeasurementChannel
 from app.schemas.common import DIGEST_PATTERN
 from app.services.column_resolution import PROFILE_METHOD
-from app.services.scientific_eligibility import MAPPING_UNCONFIRMED, UnitFingerprints
+from app.services.scientific_eligibility import (
+    GAS_FLOW_CHECK_KEY,
+    GAS_FLOW_UNCHECKED,
+    MAPPING_UNCONFIRMED,
+    UnitFingerprints,
+    gas_flow_stamp_matches,
+)
 
 
 @dataclass(frozen=True)
@@ -43,9 +49,16 @@ def _is_number(document: object, key: str, number: int) -> bool:
 
 
 def _stored_channel_reason(
-    channel: MeasurementChannel, fingerprint: str | None, adopted_unit: str | None
+    channel: MeasurementChannel,
+    fingerprint: str | None,
+    adopted_unit: str | None,
+    gas_role: str | None,
 ) -> tuple[str | None, bool]:
     evidence = channel.unit_evidence
+    if gas_role is not None and not gas_flow_stamp_matches(
+        evidence.get(GAS_FLOW_CHECK_KEY) if isinstance(evidence, dict) else None, gas_role
+    ):
+        return GAS_FLOW_UNCHECKED, False
     metric_id = str(channel.measurement_type_id)
     unit_id = None if channel.unit_id is None else str(channel.unit_id)
     version = channel.measurement_type_version
@@ -120,7 +133,16 @@ def stored_channel_ineligibility(
     adopting = (
         unit_fingerprints.adopt_canonical if isinstance(unit_fingerprints, UnitFingerprints) else {}
     )
-    constant, reviewable = _stored_channel_reason(channel, fingerprint, adopting.get(metric_id))
+    gas_role = (
+        unit_fingerprints.gas_flow_metric_ids.get(metric_id)
+        if isinstance(unit_fingerprints, UnitFingerprints)
+        else None
+    )
+    constant, reviewable = _stored_channel_reason(
+        channel, fingerprint, adopting.get(metric_id), gas_role
+    )
+    if constant == GAS_FLOW_UNCHECKED:
+        return ChannelIneligibility(constant, ())
     version_text = None if version is None else str(version)
     review = channel.unit_review
     groups = (review or {}).get("groups") or [] if _is_number(review, "schema_version", 2) else []

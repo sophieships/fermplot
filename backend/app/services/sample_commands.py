@@ -124,13 +124,12 @@ def _measurement_type(db: Session, code: str) -> MeasurementType:
 
 
 def _unit(
-    db: Session,
     payload: AssayResultCreateRequest,
     metric: MeasurementType,
     resolver: UnitResolver,
 ) -> Unit:
     if payload.unit_id is not None:
-        unit = db.get(Unit, payload.unit_id)
+        unit = resolver.binding_by_id(payload.unit_id)
         supplied = str(payload.unit_id)
     else:
         unit = resolver.resolve(payload.unit_symbol).unit
@@ -165,7 +164,7 @@ def create_assay_result(
     catalogue_epoch = read_catalog_epoch(db)
     metric = _measurement_type(db, payload.measurement_type_code)
     resolver = load_unit_resolver(db)
-    unit = _unit(db, payload, metric, resolver)
+    unit = _unit(payload, metric, resolver)
     result_metadata = dict(payload.metadata) if payload.metadata else {}
     if payload.note:
         result_metadata["note"] = payload.note

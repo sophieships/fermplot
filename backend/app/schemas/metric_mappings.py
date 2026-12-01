@@ -106,6 +106,7 @@ class MetricMappingRead(ResponseModel):
     unit: Optional[MetricMappingUnitSummary] = None
     unit_resolution: UnitResolutionState
     unit_symbol_raw: Optional[str] = None
+    admissible_unit_ids: tuple[UUID, ...] | None = None
     resolution_method: MappingResolutionMethod
     confidence: float = Field(..., ge=0, le=100)
     candidates: list[MetricMappingCandidate] = Field(default_factory=list)

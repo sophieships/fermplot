@@ -78,6 +78,7 @@ function ChannelRule({
           {choice.metric ? (
             <UnitPicker
               metricCode={choice.metric.code}
+              admissibleUnitIds={null}
               value={choice.unitId ?? ''}
               onValueChange={(unitId) => onChoose({ ...choice, unitId })}
               disabled={disabled}

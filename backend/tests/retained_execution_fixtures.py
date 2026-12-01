@@ -32,7 +32,7 @@ from app.schemas.scientific_specs import ScientificSpecV1
 from app.services import retained_execution as execution
 from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
-from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import retained_file_exclusion
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
@@ -272,6 +272,12 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
         yield fixture
     finally:
         engine.dispose()
+
+
+def refresh_fixture_plan(db: Session, plan: PilotCataloguePlan) -> PilotCataloguePlan:
+    """Keep the synthetic approvals and bind them to the current catalog digest."""
+    snapshot = catalogue_snapshot(*load_bounded_catalogue(db))
+    return plan.model_copy(update={"expected_catalogue_digest": snapshot["catalogue_digest"]})
 
 
 def prepare(fixture, guard=None, limit_bytes=8 * 1024**2):

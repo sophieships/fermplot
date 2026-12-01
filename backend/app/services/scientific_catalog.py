@@ -7,6 +7,7 @@ from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session, attributes
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     ActivePilotCataloguePlan,
@@ -160,11 +161,7 @@ def metric_row_fingerprints(db: Session) -> dict[str, str]:
 
 
 def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
-    """Hash value and unit semantics for each metric and its default conversion tree.
-
-    The result also carries the active plan's metrics that adopt their canonical unit for
-    observations whose source gave no unit.
-    """
+    """Return unit fingerprints with current gas-flow roles and canonical-unit adoptions."""
     metric_rows = (
         db.execute(
             select(*(MeasurementType.__table__.c[field] for field in _METRIC_FIELDS)).order_by(
@@ -174,22 +171,28 @@ def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
         .mappings()
         .all()
     )
-    metrics = [dict(row) for row in metric_rows]
     trees = _conversion_trees(db)
+    fingerprints = {
+        str(metric["id"]): canonical_digest(
+            {
+                "measurement_types": [dict(metric)],
+                "units": trees[metric["default_unit_id"]]
+                if metric["default_unit_id"] is not None
+                else [],
+            },
+            ASCII_COMPACT_STR,
+        )
+        for metric in metric_rows
+    }
+    gas_metrics = db.execute(
+        select(MeasurementType.id, MeasurementType.quantity_kind).where(
+            MeasurementType.quantity_kind.in_(GAS_FLOW_KINDS)
+        )
+    )
     return UnitFingerprints(
-        {
-            str(metric["id"]): canonical_digest(
-                {
-                    "measurement_types": [metric],
-                    "units": trees[metric["default_unit_id"]]
-                    if metric["default_unit_id"] is not None
-                    else [],
-                },
-                ASCII_COMPACT_STR,
-            )
-            for metric in metrics
-        },
+        fingerprints,
         adopt_canonical=_adopting_metrics(db),
+        gas_flow_metric_ids={str(metric_id): role for metric_id, role in gas_metrics if role},
     )
 
 

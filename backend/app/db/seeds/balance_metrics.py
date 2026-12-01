@@ -31,6 +31,62 @@ def _fraction(
 
 
 BALANCE_METRICS: list[dict] = [
+    _metric(
+        "airflow_lpm",
+        "Air flow rate",
+        "Air flow into the vessel",
+        ["Air Flow", "Airflow", "Air (L/min)", "Air Flow (LPM)"],
+        "inlet_gas_flow",
+    ),
+    _metric(
+        "airflow_setpoint",
+        "Air flow setpoint",
+        "Air flow setpoint into the vessel",
+        ["Air Flow SP", "Airflow Setpoint"],
+        "inlet_gas_flow_setpoint",
+    ),
+    _metric(
+        "o2_flow",
+        "O2 flow in",
+        "Oxygen flow into the vessel",
+        ["O2 Flow", "Oxygen Flow", "O2 In"],
+        "inlet_gas_flow",
+    ),
+    _metric(
+        "o2_flow_setpoint",
+        "O2 flow setpoint",
+        "Oxygen flow setpoint into the vessel",
+        ["O2 Flow SP"],
+        "inlet_gas_flow_setpoint",
+    ),
+    _metric(
+        "co2_flow",
+        "CO2 flow in",
+        "Carbon dioxide flow into the vessel",
+        ["CO2 Flow", "CO2 In"],
+        "inlet_gas_flow",
+    ),
+    _metric(
+        "co2_flow_setpoint",
+        "CO2 flow setpoint",
+        "Carbon dioxide flow setpoint into the vessel",
+        ["CO2 Flow SP"],
+        "inlet_gas_flow_setpoint",
+    ),
+    _metric(
+        "off_gas_flow",
+        "Off-gas flow",
+        "Gas flow out of the vessel",
+        ["Offgas Flow", "Exhaust Flow", "Outlet Gas Flow"],
+        "outlet_gas_flow",
+    ),
+    _metric(
+        "analyser_sample_flow",
+        "Analyzer sample flow",
+        "Gas drawn through the off-gas analyzer for sampling",
+        ["Analyser Sample Flow", "Sample Gas Flow"],
+        "analyser_sample_flow",
+    ),
     _fraction(
         "inlet_o2_percent",
         "Inlet O2",
@@ -131,6 +187,22 @@ BALANCE_METRICS: list[dict] = [
         "carbon_dioxide",
         analysis_role="peak",
         valid_range_min=None,
+    ),
+    _metric(
+        "vessel_our",
+        "Vessel OUR",
+        "Oxygen uptake rate of the whole vessel",
+        ["Total OUR"],
+        "vessel_consumption_rate",
+        "oxygen",
+    ),
+    _metric(
+        "vessel_cer",
+        "Vessel CER",
+        "Carbon dioxide evolution rate of the whole vessel",
+        ["Total CER"],
+        "vessel_evolution_rate",
+        "carbon_dioxide",
     ),
     _metric(
         "o2_uptake_total",

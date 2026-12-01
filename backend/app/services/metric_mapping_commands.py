@@ -6,6 +6,8 @@ from pydantic.experimental.missing_sentinel import MISSING
 from sqlalchemy.orm import Query, Session
 
 from app.core.authorization import workspace_not_found
+from app.core.profiled_table import profiled_channel_header
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
@@ -20,7 +22,8 @@ from app.schemas.metric_mappings import MetricMappingUpdate
 from app.services.audit import log_event
 from app.services.audit_snapshots import mapping_snapshot
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.unit_resolution import load_unit_resolver
+from app.services.gas_flow_check import GasProblem, check_mapping_binding
+from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
 UNRESOLVED_CONFIRMATION = "Unresolved mappings must be assigned a metric before confirmation"
 
@@ -124,16 +127,16 @@ def _active_metric(db: Session, code: str) -> MeasurementType:
     return metric
 
 
-def _payload_unit(db: Session, payload: MetricMappingUpdate) -> Unit | None:
+def _payload_unit(units: UnitResolver, payload: MetricMappingUpdate) -> Unit | None:
     if payload.unit_id is not None:
-        unit = db.get(Unit, payload.unit_id)
+        unit = units.binding_by_id(payload.unit_id)
         if unit is None:
             raise Refusal(
                 RefusalKind.INVALID, "unit_not_found", message=f"Unit {payload.unit_id} not found"
             )
         return unit
     if payload.unit_symbol is not None:
-        unit = load_unit_resolver(db).resolve(payload.unit_symbol).unit
+        unit = units.resolve(payload.unit_symbol).unit
         if unit is None:
             raise Refusal(
                 RefusalKind.INVALID,
@@ -147,24 +150,57 @@ def _payload_unit(db: Session, payload: MetricMappingUpdate) -> Unit | None:
 def _apply_identity(
     db: Session, mapping: MetricMapping, payload: MetricMappingUpdate
 ) -> tuple[bool, bool]:
-    identity_changed = False
+    metric = None
     if payload.measurement_type_code is not None:
         metric = _active_metric(db, payload.measurement_type_code)
-        if mapping.measurement_type_id != metric.id:
-            mapping.measurement_type_id = metric.id
-            identity_changed = True
-    unit = _payload_unit(db, payload)
-    if unit is not None:
-        unit_changed = mapping.unit_id != unit.id
-        return identity_changed or unit_changed, _adopt_operator_unit(mapping, unit)
-    elif payload.clear_unit and (
-        mapping.unit_id is not None or mapping.unit_resolution != UnitResolutionState.ABSENT.value
-    ):
-        mapping.unit_id = None
-        mapping.unit_resolution = UnitResolutionState.ABSENT.value
-        mapping.unit_origin = None
-        identity_changed = True
-    return identity_changed, False
+    elif mapping.measurement_type_id is not None:
+        metric = db.get(MeasurementType, mapping.measurement_type_id)
+    units = load_unit_resolver(db)
+    chosen = _payload_unit(units, payload)
+    source = db.get_one(DataSource, mapping.data_source_id)
+    binding = check_mapping_binding(
+        mapping,
+        metric,
+        units,
+        source_header=profiled_channel_header(db, source, mapping.column_name),
+        chosen_unit=chosen,
+        clear_unit=payload.clear_unit,
+    )
+    if binding.problem is GasProblem.SETPOINT_NEEDS_SETPOINT_METRIC:
+        raise Refusal(
+            RefusalKind.INVALID,
+            "mapping_setpoint_requires_setpoint_metric",
+            message="Choose a setpoint metric for this column.",
+        )
+    if binding.problem is not None:
+        message = "Choose mol/h or a registered gas reference unit."
+        if binding.problem is GasProblem.CHOSEN_UNIT_CONTRADICTS_HEADER:
+            message = (
+                f"The selected unit contradicts the source unit {binding.conflicting_symbol!r}."
+            )
+        raise Refusal(
+            RefusalKind.INVALID,
+            binding.problem.value,
+            message=message,
+            accepted_units=sorted(
+                unit.symbol
+                for unit_id in binding.admissible_unit_ids
+                if (unit := units.binding_by_id(unit_id)) is not None
+            ),
+        )
+    metric_changed = metric is not None and mapping.measurement_type_id != metric.id
+    if metric_changed:
+        mapping.measurement_type_id = metric.id
+    if chosen is not None:
+        unit_id_changed = mapping.unit_id != chosen.id
+        return metric_changed or unit_id_changed, _adopt_operator_unit(mapping, chosen)
+    if not payload.clear_unit and (metric is None or metric.quantity_kind not in GAS_FLOW_KINDS):
+        return metric_changed, False
+    unit_fields = (binding.unit_id, binding.unit_state.value, binding.unit_origin)
+    if unit_fields == (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin):
+        return metric_changed, False
+    mapping.unit_id, mapping.unit_resolution, mapping.unit_origin = unit_fields
+    return True, False
 
 
 def _apply_review_fields(
@@ -193,7 +229,8 @@ def update_mapping(
     An update that changes nothing stages no audit row; the receipt alone records it.
 
     Raises:
-        Refusal: 422 ``metric_not_found``, ``unit_not_found`` or ``mapping_unresolved``.
+        Refusal: 422 for an unknown metric or unit, a measured flow assigned to a setpoint,
+            or confirmation without a metric.
     """
     mapping = _locked_mapping(db, context, mapping_id)
     before = _snapshot(db, mapping)

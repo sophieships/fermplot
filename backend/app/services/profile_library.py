@@ -19,7 +19,8 @@ from app.schemas.profile_library import (
     LibraryEntryRead,
     LibraryProfile,
 )
-from app.services.channel_rules import pin_rules
+from app.services.channel_rules import pin_rules, rule_binding_problem
+from app.services.gas_flow_check import GasProblem
 from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
@@ -95,13 +96,24 @@ def _accepts(resolver: UnitResolver, metric: MeasurementType, unit: Unit) -> boo
 
 
 def _problems(
-    resolver: UnitResolver, rule: CatalogueRule, metric: MeasurementType | None, unit: Unit | None
+    resolver: UnitResolver,
+    channel: str,
+    rule: CatalogueRule,
+    metric: MeasurementType | None,
+    unit: Unit | None,
 ) -> list[dict[str, str]]:
     problems = []
+    binding_problem = (
+        rule_binding_problem(channel, metric, unit, resolver) if metric is not None else None
+    )
     if metric is None:
         problems.append({"field": "metric", "value": rule.metric, "reason": "unknown"})
+    elif binding_problem == GasProblem.SETPOINT_NEEDS_SETPOINT_METRIC:
+        problems.append({"field": "metric", "value": rule.metric, "reason": binding_problem.value})
     if unit is None:
         problems.append({"field": "unit", "value": rule.unit, "reason": "unknown"})
+    elif binding_problem == GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW:
+        problems.append({"field": "unit", "value": rule.unit, "reason": binding_problem.value})
     elif metric is not None and not _accepts(resolver, metric, unit):
         problems.append({"field": "unit", "value": rule.unit, "reason": "incompatible"})
     return problems
@@ -115,7 +127,8 @@ def resolve_rules(db: Session, found: Entry) -> dict[str, MetricRule | IgnoreRul
             sorted by channel, naming its ``channel``, ``field`` (``metric`` or ``unit``),
             the ``value`` the entry names and the ``reason``: ``unknown`` for a metric code
             that is not active or a unit symbol the catalogue does not hold,
-            ``incompatible`` for a unit that does not share the metric's dimension.
+            ``incompatible`` for a unit that does not share the metric's dimension, or the
+            code for an invalid gas-flow metric or unit choice.
     """
     resolver = load_unit_resolver(db)
     codes = {
@@ -136,7 +149,7 @@ def resolve_rules(db: Session, found: Entry) -> dict[str, MetricRule | IgnoreRul
             rules[channel] = rule
             continue
         metric, unit = metrics.get(rule.metric), resolver.resolve(rule.unit).unit
-        problems = _problems(resolver, rule, metric, unit)
+        problems = _problems(resolver, channel, rule, metric, unit)
         unresolved.extend({"channel": channel, **problem} for problem in problems)
         if metric is not None and unit is not None and not problems:
             rules[channel] = MetricRule(action="metric", metric_id=metric.id, unit_id=unit.id)

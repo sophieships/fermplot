@@ -12,8 +12,8 @@ import { ruleControls } from './layout-review-rules';
 
 /**
  * A partly matching profile's next revision, reviewed on the file's new headers and on any
- * known header whose unit its rule contradicts: the other known headers keep their layout
- * and channel rules.
+ * known header whose rule conflicts with its unit or setpoint label. Other known headers
+ * keep their layout and channel rules.
  */
 export function LayoutReviewExtend({
   stagedId,

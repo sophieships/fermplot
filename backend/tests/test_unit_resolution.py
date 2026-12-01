@@ -1,10 +1,22 @@
 from fractions import Fraction
-from uuid import uuid4
+from types import SimpleNamespace
+from typing import cast
+from unittest.mock import MagicMock
+from uuid import UUID, uuid4
 
 import pytest
 
+from app.core.csv_processor import CSVProcessor
 from app.core.record_producers import UNIT_RAW_LIMIT
-from app.models.domain import MeasurementType, Unit, UnitResolutionState
+from app.kernel.refusals import Refusal
+from app.models.domain import MeasurementType, Run, Sample, Unit, UnitResolutionState
+from app.schemas.samples import AssayResultCreateRequest
+from app.services import sample_commands
+from app.services.audit_context import AuditContext
+from app.services.command_receipts import CommandContext
+from app.services.gas_flow_check import ProposedBinding, check_channel_binding
+from app.services.metric_resolver import excluded_quantity_kinds
+from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import (
     AssayUnitIncompatibleError,
     UnitResolver,
@@ -16,8 +28,14 @@ MICRO_SIGN = "µ"
 GREEK_MU = "μ"
 
 
-def _unit(symbol: str, *, base: Unit | None = None, factor: Fraction | None = None) -> Unit:
-    unit = Unit(id=uuid4(), symbol=symbol, name=symbol, unit_type="concentration")
+def _unit(
+    symbol: str,
+    *,
+    base: Unit | None = None,
+    factor: Fraction | None = None,
+    unit_id: UUID | None = None,
+) -> Unit:
+    unit = Unit(id=unit_id or uuid4(), symbol=symbol, name=symbol, unit_type="concentration")
     if base is not None:
         unit.base_unit_id = base.id
         unit.base_unit = base
@@ -108,6 +126,173 @@ class TestSymbolMatching:
         assert resolver.resolve("grams/L").unit is catalog["g/L"]
         assert resolver.resolve("RPM").unit is catalog["RPM"]
 
+    def test_molar_flow_units_resolve_by_catalog_symbol_only(self, caplog):
+        root = _unit("mol/h")
+        reference = _unit(
+            "SL/h 20°C 1 atm", base=root, factor=Fraction(144_750_000_000, 3_481_978_166_381)
+        )
+        resolver = UnitResolver(
+            [root, reference],
+            [("moles/hour", root), ("sL/hr", reference), ("sL/hr@20°C", reference)],
+        )
+
+        for symbol in ("moles/hour", "sL/hr", "sL/hr@20°C"):
+            result = resolver.resolve(symbol)
+            assert (result.state.value, result.unit) == ("explicit_unresolved", None)
+            assert repr(symbol) in caplog.text
+        assert resolver.resolve("mol/h").unit is root
+        result = resolver.resolve("SL/h 20°C 1 atm")
+        assert (result.state.value, result.unit) == ("resolved", reference)
+        assert resolver.binding_by_id(reference.id) is reference
+
+    def test_unregistered_or_incorrect_molar_flow_units_cannot_be_bound(self, catalog):
+        root = _unit("mol/h")
+        bare = _unit("Nl/min", base=root, factor=Fraction(1))
+        wrong_factor = _unit("SL/min 20°C 1 atm", base=root, factor=Fraction(5, 2))
+        wrong_offset = _unit(
+            "SL/h 20°C 1 atm", base=root, factor=Fraction(144_750_000_000, 3_481_978_166_381)
+        )
+        wrong_offset.set_conversion_offset(Fraction(1))
+        indirect = _unit(
+            "NL/min 0°C 1 atm", base=bare, factor=Fraction(965_000_000_000, 360_491_343_509)
+        )
+        unregistered_descendant = _unit("legacy-flow", base=bare, factor=Fraction(1))
+        wrong_root = _unit("SL/h 20°C 100 kPa")
+        invalid = (bare, wrong_factor, wrong_offset, indirect, unregistered_descendant, wrong_root)
+        resolver = UnitResolver([root, *invalid, *catalog.values()], [("Nl/min", catalog["g/L"])])
+        metric = MeasurementType(code="airflow", name="Air flow", default_unit_id=root.id)
+
+        for unit in invalid:
+            result = resolver.resolve(unit.symbol)
+            assert (result.state.value, result.unit) == ("explicit_unresolved", None)
+            assert resolver.binding_by_id(unit.id) is None
+            assert resolver.by_id(unit.id) is unit
+        assert resolver.accepted_symbols(metric) == ["mol/h"]
+
+    def test_a_volumetric_flow_root_can_still_resolve(self):
+        volume = _unit("Nl/min")
+        resolver = UnitResolver([_unit("mol/h"), volume])
+
+        assert resolver.resolve("Nl/min").unit is volume
+
+    def test_a_cyclic_unit_chain_does_not_block_other_symbol_lookups(self):
+        ph = _unit("pH")
+        first = _unit("legacy-a")
+        second = _unit("legacy-b", base=first, factor=Fraction(1))
+        first.base_unit = second
+        first.base_unit_id = second.id
+        resolver = UnitResolver([_unit("mol/h"), ph, first, second], [("legacy", first)])
+
+        assert resolver.resolve("pH").state.value == "resolved"
+        with pytest.raises(ValueError, match="Unit conversion cycle detected"):
+            normalize_value(1.0, resolver.resolve("legacy").unit, ph)
+
+    def test_a_rejected_row_does_not_hide_the_exact_catalog_symbol(self, catalog):
+        root = _unit("mol/h")
+        factor = Fraction(144_750_000_000, 3_481_978_166_381)
+        reference = _unit("SL/h 20°C 1 atm", base=root, factor=factor)
+        padded = _unit(" SL/h 20°C 1 atm", base=root, factor=factor)
+        resolver = UnitResolver(
+            [root, padded, reference, *catalog.values()], [("SL/h 20°C 1 atm", catalog["g/L"])]
+        )
+
+        result = resolver.resolve("SL/h 20°C 1 atm")
+        assert (result.state.value, result.unit) == ("resolved", reference)
+
+
+@pytest.mark.parametrize(
+    ("stated", "chosen", "chosen_by", "expected"),
+    [
+        (
+            "sccm",
+            "SL/min 20°C 1 atm",
+            "mapping",
+            ("explicit_unresolved", "gas_unit_contradicts_header", None, None),
+        ),
+        (
+            "sL/h",
+            "SL/min 20°C 1 atm",
+            "profile",
+            ("explicit_unresolved", "gas_unit_contradicts_header", None, None),
+        ),
+        (
+            "Nl/min",
+            "NL/min 0°C 1 atm",
+            "mapping",
+            ("resolved", None, "mapping", UUID("00000000-0000-0000-0000-000000000002")),
+        ),
+        (
+            "Nl/min",
+            "NL/min 0°C 1 atm",
+            "profile",
+            ("resolved", None, "profile", UUID("00000000-0000-0000-0000-000000000002")),
+        ),
+        (
+            "unreadable",
+            "SL/min 20°C 1 atm",
+            "mapping",
+            ("explicit_unresolved", "gas_unit_contradicts_header", None, None),
+        ),
+        (
+            "sL/h",
+            "sL/h",
+            "mapping",
+            ("explicit_unresolved", "gas_unit_not_molar_flow", None, None),
+        ),
+    ],
+)
+def test_chosen_gas_unit_must_agree_with_stated_volume_rate(stated, chosen, chosen_by, expected):
+    root = _unit("mol/h", unit_id=UUID("00000000-0000-0000-0000-000000000001"))
+    normal = _unit(
+        "NL/min 0°C 1 atm",
+        base=root,
+        factor=Fraction(965_000_000_000, 360_491_343_509),
+        unit_id=UUID("00000000-0000-0000-0000-000000000002"),
+    )
+    standard = _unit(
+        "SL/min 20°C 1 atm",
+        base=root,
+        factor=Fraction(8_685_000_000_000, 3_481_978_166_381),
+        unit_id=UUID("00000000-0000-0000-0000-000000000003"),
+    )
+    volume = _unit("sL/h", unit_id=UUID("00000000-0000-0000-0000-000000000004"))
+    units = {unit.symbol: unit for unit in (root, normal, standard, volume)}
+    metric = MeasurementType(code="airflow_lpm", name="Airflow", quantity_kind="inlet_gas_flow")
+    resolver = UnitResolver(units.values())
+
+    binding = check_channel_binding(
+        ProposedBinding(metric, "Air Flow", stated, units[chosen], chosen_by), resolver
+    )
+
+    assert (binding.unit_state.value, binding.problem, binding.unit_origin, binding.unit_id) == (
+        expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("header", "metric_bound", "problem"),
+    [
+        ("OPC_AIR_in [Nl/min]", True, None),
+        ("FAir2.PV [sL/h]", True, None),
+        ("FAir2.SP [sL/h]", False, "setpoint_needs_setpoint_metric"),
+    ],
+)
+def test_fresh_binding_and_mapping_edits_read_infors_and_dasgip_labels_the_same_way(
+    header, metric_bound, problem
+):
+    producer = CSVProcessor(require_db=False)
+    metric = MeasurementType(code="airflow_lpm", name="Airflow", quantity_kind="inlet_gas_flow")
+
+    binding = check_channel_binding(
+        ProposedBinding(
+            metric, producer.column_label(header), producer.extract_unit(header), None, None
+        ),
+        UnitResolver([]),
+    )
+
+    assert (binding.metric_bound, binding.problem) == (metric_bound, problem)
+    assert (metric.quantity_kind not in excluded_quantity_kinds(header)) is metric_bound
+
 
 class TestAcceptedSymbols:
     def test_a_canonical_unit_accepts_only_its_dimension(self, catalog):
@@ -148,3 +333,59 @@ class TestAssayCanonicalValue:
         metric = MeasurementType(id=uuid4(), code="od_600", name="OD")
 
         assert assay_canonical_value(metric, None, catalog["RPM"], 1.0) is None
+
+
+class TestAssayGasUnits:
+    @pytest.fixture
+    def gas_units(self):
+        root = _unit("mol/h")
+        return root, _unit("SL/min 20°C 1 atm", base=root, factor=Fraction(5, 2))
+
+    @pytest.mark.parametrize("selector", ["unit_id", "unit_symbol"])
+    def test_manual_assay_refuses_an_invalid_gas_unit(self, gas_units, monkeypatch, selector):
+        root, invalid = gas_units
+        metric = MeasurementType(
+            id=uuid4(), code="airflow", name="Air flow", default_unit_id=root.id
+        )
+        run = Run(id=uuid4(), workspace_id=uuid4())
+        sample = Sample(id=uuid4(), run_id=run.id)
+        db = MagicMock()
+        stored = {(Unit, invalid.id): invalid, (Run, run.id): run}
+        db.get.side_effect = lambda model, identity: stored[model, identity]
+        db.query.return_value.filter.return_value.first.return_value = metric
+        monkeypatch.setattr(sample_commands, "visible_sample", lambda *_: sample)
+        monkeypatch.setattr(sample_commands, "locked_run", lambda *_: run)
+        monkeypatch.setattr(
+            sample_commands, "load_unit_resolver", lambda _: UnitResolver(gas_units)
+        )
+        monkeypatch.setattr(
+            sample_commands, "unit_evidence_fingerprints", lambda _: {str(metric.id): "0" * 64}
+        )
+        monkeypatch.setattr(
+            sample_commands,
+            "bump_run_data_revisions",
+            lambda *_, **__: [SimpleNamespace(data_revision=2)],
+        )
+        context = cast(
+            CommandContext,
+            SimpleNamespace(workspace_id=run.workspace_id, audit=AuditContext.test()),
+        )
+        payload = (
+            AssayResultCreateRequest(
+                measurement_type_code="airflow", value_numeric=1.0, unit_id=invalid.id
+            )
+            if selector == "unit_id"
+            else AssayResultCreateRequest(
+                measurement_type_code="airflow", value_numeric=1.0, unit_symbol="SL/min 20°C 1 atm"
+            )
+        )
+
+        with pytest.raises(Refusal) as excinfo:
+            sample_commands.create_assay_result(db, context, sample.id, payload)
+
+        assert excinfo.value.status == 422
+        detail = excinfo.value.detail
+        assert isinstance(detail, dict)
+        assert detail["code"] == "unknown_unit"
+        assert detail["accepted_units"] == ["mol/h"]
+        db.add.assert_not_called()

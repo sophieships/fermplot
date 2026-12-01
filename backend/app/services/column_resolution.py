@@ -1,13 +1,28 @@
 """The metric and unit normalisation binds one source channel to, before it writes a mapping."""
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.profiled_table import ProfiledTableProducer
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.core.record_producers import RecordProducer
-from app.models.domain import ChannelIgnoreReason, MeasurementType, UnitResolutionState
+from app.models.domain import (
+    ChannelIgnoreReason,
+    MeasurementType,
+    MetricMapping,
+    UnitResolutionState,
+)
+from app.services.gas_flow_check import (
+    GasFlowStamp,
+    ProposedBinding,
+    UnitOrigin,
+    check_channel_binding,
+    check_mapping_binding,
+)
 from app.services.metric_resolver import MetricResolver
 from app.services.unit_resolution import UnitResolver
 
@@ -35,10 +50,11 @@ class ColumnResolution:
         confidence: The metric resolver's score for the channel's label.
         candidates: The metric codes a fuzzy or ambiguous resolution weighed.
         unit_id: The unit the channel's symbol names, or the metric's default unit when
-            the source gave none.
+            the source gave none and the metric is not a gas flow.
         unit_state: How the unit was settled.
-        unit_origin: What supplied the unit.
+        unit_origin: What supplied the unit, or None when no unit binds.
         ignore_reason: Why a channel rule ignores the channel, which then binds nothing.
+        gas_flow_stamp: Evidence of the check of a gas-flow binding.
     """
 
     metric: MeasurementType | None
@@ -47,8 +63,9 @@ class ColumnResolution:
     candidates: list[str] | None
     unit_id: UUID | None
     unit_state: UnitResolutionState
-    unit_origin: str | None
+    unit_origin: UnitOrigin | None
     ignore_reason: ChannelIgnoreReason | None = None
+    gas_flow_stamp: GasFlowStamp | None = None
 
 
 def resolve_column(
@@ -58,6 +75,8 @@ def resolve_column(
     units: UnitResolver,
     column_name: str,
     unit_symbol: str | None,
+    *,
+    source_header: str | None = None,
 ) -> ColumnResolution | None:
     """Return the metric and unit normalisation binds a channel to.
 
@@ -76,26 +95,72 @@ def resolve_column(
                 "No metric type found for resolved code %s (column %s)", code, column_name
             )
             return None
-    resolution = units.resolve_stated(unit_symbol)
-    unit_state = resolution.state
-    unit_id = resolution.unit.id if resolution.unit is not None else None
-    unit_origin = "header" if resolution.unit is not None else None
-    # A default is adopted only when the header supplied no unit at all; an
-    # unresolved symbol never inherits one (#634).
-    if (
-        unit_state is UnitResolutionState.ABSENT
-        and metric is not None
-        and metric.default_unit_id is not None
-    ):
-        unit_id = metric.default_unit_id
-        unit_state = UnitResolutionState.ABSENT_DEFAULT
-        unit_origin = "metric_default"
+    label = producer.column_label(column_name)
+    binding = check_channel_binding(
+        ProposedBinding(metric, label, unit_symbol, None, None), units, source_header=source_header
+    )
+    if metric is not None and not binding.metric_bound:
+        return ColumnResolution(
+            None,
+            "unresolved",
+            0.0,
+            None,
+            binding.unit_id,
+            binding.unit_state,
+            unit_origin=binding.unit_origin,
+        )
     return ColumnResolution(
         metric=metric,
         method=_METHODS.get(status, "fallback"),
-        confidence=metrics.resolve(producer.column_label(column_name)).confidence,
+        confidence=metrics.resolve(label).confidence,
         candidates=candidates or None,
-        unit_id=unit_id,
-        unit_state=unit_state,
-        unit_origin=unit_origin,
+        unit_id=binding.unit_id,
+        unit_state=binding.unit_state,
+        unit_origin=binding.unit_origin,
+        gas_flow_stamp=binding.stamp,
     )
+
+
+def recheck_retained_gas_flows(
+    mappings: Mapping[str, MetricMapping],
+    metrics: Mapping[UUID, MeasurementType],
+    units: UnitResolver,
+    producer: RecordProducer,
+    labels: Mapping[str, str],
+) -> dict[str, GasFlowStamp | None]:
+    """Update kept gas bindings and return the checks for the new generation."""
+    stamps = {}
+    for name, mapping in mappings.items():
+        if mapping.ignore_reason is not None or mapping.measurement_type_id is None:
+            continue
+        metric = metrics.get(mapping.measurement_type_id)
+        if metric is None or (
+            metric.quantity_kind not in GAS_FLOW_KINDS
+            and (
+                mapping.unit_resolution == UnitResolutionState.ABSENT_DEFAULT
+                or not units.is_gas_unit(mapping.unit_id)
+            )
+        ):
+            continue
+        binding = check_mapping_binding(
+            mapping,
+            metric,
+            units,
+            label=labels[name],
+            source_header=(
+                producer.channel_header(name)
+                if isinstance(producer, ProfiledTableProducer)
+                else None
+            ),
+        )
+        if not binding.metric_bound:
+            mapping.measurement_type_id = None
+            mapping.resolution_method = "unresolved"
+            mapping.is_confirmed = False
+            mapping.confidence = 0.0
+            mapping.candidates_json = None
+        mapping.unit_id = binding.unit_id
+        mapping.unit_resolution = binding.unit_state.value
+        mapping.unit_origin = binding.unit_origin
+        stamps[name] = binding.stamp
+    return stamps

@@ -13,6 +13,8 @@ from app.schemas.scientific_specs import (
     ScientificSpecV2,
     balance_role_problems,
 )
+from app.services.reactor_balance import Refusal, species_balance
+from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -41,16 +43,15 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
     return api_key
 
 
-def _stored_kg(run_id: str, code: str) -> list[float | None]:
+def _stored_kg(run_id: str, code: str) -> Series:
     with SessionLocal() as db:
-        return list(
-            db.scalars(
-                select(Measurement.value_numeric)
-                .join(MeasurementType, MeasurementType.id == Measurement.measurement_type_id)
-                .where(Measurement.run_id == UUID(run_id), MeasurementType.code == code)
-                .order_by(Measurement.time_hours)
-            )
-        )
+        rows = db.execute(
+            select(Measurement.time_hours, Measurement.value_numeric)
+            .join(MeasurementType, MeasurementType.id == Measurement.measurement_type_id)
+            .where(Measurement.run_id == UUID(run_id), MeasurementType.code == code)
+            .order_by(Measurement.time_hours)
+        ).all()
+    return Series([time for time, _ in rows], [kilograms for _, kilograms in rows])
 
 
 def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[BalanceRole, str]:
@@ -92,7 +93,7 @@ def test_a_falling_bottle_under_base_weight_is_stored(ingest_env, client):
     ingest(client, ingest_env, "base.csv", FALLING.format(header="Base Weight"), run_id)
 
     assert curated_codes(run_id) == {"base_weight", "ph"}
-    assert _stored_kg(run_id, "base_weight") == pytest.approx([1.0, 0.99, 0.98])
+    assert _stored_kg(run_id, "base_weight").values == pytest.approx([1.0, 0.99, 0.98])
     assert _delivered_by("base_weight") == {
         "delivered": "needs a cumulative_amount_delivered metric, not cumulative_mass_delivered"
     }
@@ -105,8 +106,32 @@ def test_a_falling_bottle_under_base_bottle_mass_is_stored_and_no_balance_reads_
     ingest(client, ingest_env, "bottle.csv", FALLING.format(header="Base Bottle"), run_id)
 
     assert curated_codes(run_id) == {"base_bottle_mass", "ph"}
-    assert _stored_kg(run_id, "base_bottle_mass") == pytest.approx([1.0, 0.99, 0.98])
+    assert _stored_kg(run_id, "base_bottle_mass").values == pytest.approx([1.0, 0.99, 0.98])
     assert _delivered_by("base_bottle_mass") == {
         "delivered": "needs a cumulative_amount_delivered metric, not bottle_mass"
     }
     assert _delivered_by("glucose_delivered", concentration="glucose") == {}
+
+
+def test_a_falling_bottle_under_base_weight_is_refused_as_a_decreasing_counter(ingest_env, client):
+    run_id = create_run("falling-base-weight")
+    ingest(client, ingest_env, "base.csv", FALLING.format(header="Base Weight"), run_id)
+
+    stored = _stored_kg(run_id, "base_weight")
+    assert stored.values == pytest.approx([1.0, 0.99, 0.98])
+    record = ReactorRecord(
+        volume=MeasuredVolume(Series(stored.times_hours, [1.0] * 3), VolumeReading.UNGASSED_VOLUME),
+        concentrations_g_per_l={"ammonia": Series(stored.times_hours, [0.0] * 3)},
+        delivered_g={
+            "ammonia": Series(stored.times_hours, [1000 * value for value in stored.values])
+        },
+    )
+
+    refusal = species_balance(record, "ammonia", 0, 2, max_bracket_gap_hours=1)
+    assert isinstance(refusal, Refusal)
+    assert (refusal.reason, refusal.channel, refusal.species, refusal.time_hours) == (
+        "decreasing_counter",
+        "delivered",
+        "ammonia",
+        0.0,
+    )

@@ -53,6 +53,7 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import (
+    GAS_FLOW_UNCHECKED,
     MAPPING_UNCONFIRMED,
     REVIEW_KEY,
     assay_ineligibility_reason,
@@ -524,7 +525,7 @@ class ReadinessInventory:
             status, action, reason = "safe", "preserve", "pinned_unit_evidence"
         elif (
             isinstance(record, PointRecord)
-            and record.unit_reason != MAPPING_UNCONFIRMED
+            and record.unit_reason not in (MAPPING_UNCONFIRMED, GAS_FLOW_UNCHECKED)
             and self.channel_is_historical(record.lineage, approval)
         ):
             status, action, reason = "safe", "admit", "retained_source_unit_evidence"
@@ -562,12 +563,7 @@ class ReadinessInventory:
         )
 
     def channel_is_historical(self, lineage: ChannelLineage, approval: PilotMetricApproval) -> bool:
-        """Whether the reported unit and values still explain every stored value of a channel.
-
-        The unit symbol the source wrote is the one the channel's column mapping keeps.
-        Zero and non-finite values convert to themselves under every factor, so a channel
-        stored in another unit than its source needs one finite, non-zero value as well.
-        """
+        """Whether the reported unit and values still explain every stored value of a channel."""
         key = _channel_key(lineage.stored)
         if self._historical is None or self._historical[0] != key:
             self._historical = (
@@ -578,7 +574,7 @@ class ReadinessInventory:
                     approval,
                     units=self.units,
                     resolver=self.resolver,
-                    metric_version=self.metrics[approval.metric_id].current_version,
+                    metric=self.metrics[approval.metric_id],
                 ),
             )
         return self._historical[1]

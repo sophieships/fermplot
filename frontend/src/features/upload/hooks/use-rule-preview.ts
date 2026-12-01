@@ -16,7 +16,7 @@ const EVERY_CHANNEL = () => true;
 /**
  * Previews a staged file under a layout and channel rules: the `kept` rules, and those a
  * person sets on the series the file holds under the kept rules alone: each editable one,
- * and each whose kept rule the file's unit contradicts.
+ * and each whose kept rule conflicts with the file's unit or setpoint label.
  */
 export function useRulePreview(
   stagedId: string | null,
@@ -61,7 +61,11 @@ export function useRulePreview(
   const series = listing.data && !listing.isPlaceholderData ? listing.data.preview.series : [];
   const contradicted = new Set(
     series
-      .filter((entry) => entry.withheld === 'layout_unit_conflict')
+      .filter(
+        (entry) =>
+          entry.withheld === 'layout_unit_conflict' ||
+          entry.withheld === 'channel_rule_setpoint_mismatch'
+      )
       .map((entry) => entry.channel)
   );
   const choices = choicesFor(

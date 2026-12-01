@@ -8,10 +8,12 @@ from uuid import UUID
 
 import numpy as np
 
-from app.models.domain import MetricMapping, Unit
+from app.core.quantity_kinds import GAS_FLOW_KINDS
+from app.models.domain import MeasurementType, MetricMapping, Unit, UnitResolutionState
 from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.services.channel_cells import reported_values
 from app.services.channel_fetch import StoredChannel
+from app.services.gas_flow_check import check_reported_channel_binding
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import UnitResolver
 
@@ -23,15 +25,24 @@ def reported_values_explain_channel(
     *,
     units: Mapping[UUID, Unit],
     resolver: UnitResolver,
-    metric_version: int,
+    metric: MeasurementType,
 ) -> bool:
     """Whether the reported unit and values explain every stored value of a channel's rows.
 
-    The unit symbol the source wrote is the one the channel's column mapping keeps.
+    Gas-flow bindings can use an explicit unit choice. Other bindings require
+    the reported symbol to resolve to the stored source unit.
     Zero and non-finite values convert to themselves under every factor, so a channel
     stored in another unit than its source needs one finite, non-zero value as well.
     """
+    if mapping is None:
+        return False
+    gas_flow = metric.quantity_kind in GAS_FLOW_KINDS
+    binding = check_reported_channel_binding(mapping, metric, resolver, label=mapping.column_name)
+    if binding is None or binding.unit_state is not UnitResolutionState.RESOLVED:
+        return False
+
     target = units[approval.canonical_unit_id]
+    relative_tolerance = 1e-9 if gas_flow else 0.0
     converted = witnessed = False
     for stored in chunks:
         channel = stored.channel
@@ -39,12 +50,11 @@ def reported_values_explain_channel(
         values = reported_values(stored)
         if (
             channel.unit_id != target.id
-            or channel.measurement_type_version != metric_version
+            or channel.measurement_type_version != metric.current_version
             or channel.unit_resolution != "resolved"
             or source is None
             or source.id not in approval.source_unit_ids
-            or mapping is None
-            or resolver.resolve_stated(mapping.unit_symbol_raw).unit is not source
+            or binding.unit_id != source.id
             or values is None
         ):
             return False
@@ -58,8 +68,8 @@ def reported_values_explain_channel(
             ],
             dtype=np.float64,
         )
-        if not (
-            (stored.stored_value == expected) | (np.isnan(stored.stored_value) & np.isnan(expected))
+        if not np.isclose(
+            stored.stored_value, expected, rtol=relative_tolerance, atol=0.0, equal_nan=True
         ).all():
             return False
         witnessed = witnessed or bool((np.isfinite(values) & (values != 0)).any())

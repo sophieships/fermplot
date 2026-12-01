@@ -7,9 +7,15 @@ from typing import Optional
 from rapidfuzz import fuzz
 from sqlalchemy.orm import Session
 
+from app.core.gas_references import MEASURED_GAS_FLOW_KINDS, is_setpoint_label
 from app.models.domain import MeasurementType
 
 TRAILING_HEADER_UNIT = re.compile(r"\s*(?:\([^)]*\)|\[[^\]]*\])\s*$")
+
+
+def excluded_quantity_kinds(header: str) -> frozenset[str]:
+    """Return measured flow kinds that a setpoint header cannot bind."""
+    return MEASURED_GAS_FLOW_KINDS if is_setpoint_label(header) else frozenset()
 
 
 @dataclass
@@ -69,12 +75,17 @@ class MetricResolver:
     def resolve(self, column_name: str) -> ResolveResult:
         """Resolve a single CSV column header to a metric."""
         normalized = self._normalize(column_name)
+        excluded = excluded_quantity_kinds(column_name)
 
-        if normalized in self._exact_cache:
-            exact_matches = sorted(
-                self._exact_cache[normalized],
-                key=lambda metric: metric.code,
-            )
+        exact_matches = sorted(
+            (
+                metric
+                for metric in self._exact_cache.get(normalized, [])
+                if metric.quantity_kind not in excluded
+            ),
+            key=lambda metric: metric.code,
+        )
+        if exact_matches:
             candidates = [(metric, 100.0) for metric in exact_matches]
             if len(exact_matches) == 1:
                 return ResolveResult(
@@ -90,7 +101,8 @@ class MetricResolver:
         candidates = [
             (metric, score)
             for metric in self._metrics
-            if (score := self._get_best_fuzzy_score(normalized, metric)) >= self.FUZZY_THRESHOLD
+            if metric.quantity_kind not in excluded
+            and (score := self._get_best_fuzzy_score(normalized, metric)) >= self.FUZZY_THRESHOLD
         ]
         candidates.sort(key=lambda candidate: (-candidate[1], candidate[0].code))
 
@@ -113,6 +125,7 @@ class MetricResolver:
         scores it.
         """
         normalized = self._normalize(column_name)
+        excluded = excluded_quantity_kinds(column_name)
         exact = {metric.code for metric in self._exact_cache.get(normalized, [])}
         scored = [
             (
@@ -120,6 +133,7 @@ class MetricResolver:
                 100.0 if metric.code in exact else self._get_best_fuzzy_score(normalized, metric),
             )
             for metric in self._metrics
+            if metric.quantity_kind not in excluded
         ]
         scored.sort(key=lambda candidate: (-candidate[1], candidate[0].code))
         return scored[:limit]

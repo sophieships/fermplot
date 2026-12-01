@@ -126,15 +126,42 @@ describe('MetricForm', () => {
     expect(screen.getByLabelText('Display name')).toHaveValue('Titer');
   });
 
-  it('takes no species for a volume and sends none', async () => {
-    renderForm({ ...glucose, code: 'vessel_volume', quantity_kind: 'volume', species: null });
+  it.each([
+    ['vessel_volume', 'volume'],
+    ['airflow_lpm', 'inlet_gas_flow'],
+    ['base_bottle_mass', 'bottle_mass'],
+  ] as const)('takes no species for %s, a %s, and sends none', async (code, kind) => {
+    renderForm({ ...glucose, code, quantity_kind: kind, species: null });
 
     expect(screen.getByLabelText('Species')).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(mocks.update).toHaveBeenCalledWith(
-      'vessel_volume',
-      expect.objectContaining({ quantity_kind: 'volume', species: null })
+      code,
+      expect.objectContaining({ quantity_kind: kind, species: null })
+    );
+  });
+
+  it('requires a species for an outlet gas fraction', async () => {
+    renderForm({
+      ...glucose,
+      code: 'o2_percent',
+      quantity_kind: 'outlet_gas_fraction',
+      species: 'oxygen',
+    });
+
+    await userEvent.clear(screen.getByLabelText('Species'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(screen.getByText('Species is required for this quantity kind')).toBeInTheDocument();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('shows Analyzer sample flow for the stored sample-flow kind', () => {
+    renderForm({ ...glucose, quantity_kind: 'analyser_sample_flow', species: null });
+
+    expect(screen.getByRole('combobox', { name: 'Quantity kind' })).toHaveTextContent(
+      'Analyzer sample flow'
     );
   });
 

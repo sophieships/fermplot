@@ -10,7 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import UTF8_COMPACT, canonical_digest
-from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal, echo
+from app.core.layout_profile.refusal import (
+    CHANNEL_RULE_SETPOINT_MISMATCH,
+    LAYOUT_UNIT_CONFLICT,
+    LayoutRefusal,
+    echo,
+)
 from app.core.record_producers import RecordProducer
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
@@ -22,9 +27,11 @@ from app.models.domain import (
 )
 from app.schemas.channel_rules import ChannelRules, IgnoreRule, MetricRule
 from app.services.column_resolution import PROFILE_METHOD, ColumnResolution, resolve_column
+from app.services.gas_flow_check import GasProblem, ProposedBinding, check_channel_binding
+from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.scientific_catalog import metric_row_fingerprints, unit_tree_fingerprints
-from app.services.unit_resolution import UnitResolution, UnitResolver
+from app.services.unit_resolution import UnitResolution, UnitResolver, load_unit_resolver
 
 RULES_STALE = "source_profile_rules_stale"
 RULE_INVALID = "channel_rule_invalid"
@@ -60,34 +67,63 @@ def _metric_rules(rules: Rules) -> dict[str, MetricRule]:
     return {name: rule for name, rule in rules.items() if isinstance(rule, MetricRule)}
 
 
-def pin_rules(db: Session, rules: Rules) -> dict[str, MetricRule | IgnoreRule]:
+def rule_binding_problem(
+    channel: str, metric: MeasurementType, unit: Unit | None, units: UnitResolver
+) -> GasProblem | None:
+    """Check a rule's metric and unit before comparing them with a file's unit text."""
+    return check_channel_binding(
+        ProposedBinding(metric, channel, None, unit, "profile"), units
+    ).problem
+
+
+def pin_rules(
+    db: Session, rules: Rules, *, for_proposal: bool = False
+) -> dict[str, MetricRule | IgnoreRule]:
     """Fill each metric rule's missing fingerprints from the catalogue as it stands.
 
+    A proposal validates the rule itself. Preview binds the file's channels to show refusals
+    alongside their readings.
+
     Raises:
-        Refusal: ``422 channel_rule_invalid`` with the channel and the field, for a rule
-            naming a metric that is not active or a unit the catalogue does not hold.
+        Refusal: ``422 channel_rule_invalid`` with the channel and the field for a rule
+            naming an inactive metric or missing unit, or a proposal with an invalid flow rule.
     """
     metric_rules = _metric_rules(rules)
     if not metric_rules:
         return dict(rules)
-    metrics, units = metric_row_fingerprints(db), unit_tree_fingerprints(db)
+    metric_pins, unit_pins = metric_row_fingerprints(db), unit_tree_fingerprints(db)
     active = {
-        str(metric_id)
-        for metric_id in db.scalars(
-            select(MeasurementType.id).where(MeasurementType.is_active.is_(True))
-        )
+        metric.id: metric
+        for metric in db.scalars(select(MeasurementType).where(MeasurementType.is_active.is_(True)))
     }
+    units = load_unit_resolver(db) if for_proposal else None
     pinned: dict[str, MetricRule | IgnoreRule] = dict(rules)
     for name, rule in metric_rules.items():
         metric_id, unit_id = str(rule.metric_id), str(rule.unit_id)
-        if metric_id not in active:
+        metric = active.get(rule.metric_id)
+        if metric is None:
             raise Refusal(RefusalKind.INVALID, RULE_INVALID, channel=name, field="metric_id")
-        if unit_id not in units:
+        if unit_id not in unit_pins:
             raise Refusal(RefusalKind.INVALID, RULE_INVALID, channel=name, field="unit_id")
+        if units is not None:
+            problem = rule_binding_problem(name, metric, units.by_id(rule.unit_id), units)
+            if problem is not None:
+                field = (
+                    "metric_id"
+                    if problem == GasProblem.SETPOINT_NEEDS_SETPOINT_METRIC
+                    else "unit_id"
+                )
+                raise Refusal(
+                    RefusalKind.INVALID,
+                    RULE_INVALID,
+                    channel=name,
+                    field=field,
+                    reason=problem.value,
+                )
         pinned[name] = rule.model_copy(
             update={
-                "metric_fingerprint": rule.metric_fingerprint or metrics[metric_id],
-                "unit_fingerprint": rule.unit_fingerprint or units[unit_id],
+                "metric_fingerprint": rule.metric_fingerprint or metric_pins[metric_id],
+                "unit_fingerprint": rule.unit_fingerprint or unit_pins[unit_id],
             }
         )
     return pinned
@@ -140,18 +176,22 @@ def bind_channel(
     units: UnitResolver,
     column_name: str,
     unit_symbol: str | None,
+    *,
+    source_header: str | None = None,
 ) -> ColumnResolution | None:
     """Return the binding the channel's rule gives it, else the resolver's.
 
     The caller has refused stale rules, so every rule's metric and unit are in the catalogue.
 
     Raises:
-        LayoutRefusal: ``layout_unit_conflict`` for a metric rule whose channel states a unit
-            that does not resolve to the rule's unit.
+        LayoutRefusal: When a rule uses a measured flow metric for a setpoint, or its unit
+            cannot bind the channel.
     """
     rule = rules.get(column_name)
     if rule is None:
-        return resolve_column(db, producer, metrics, units, column_name, unit_symbol)
+        return resolve_column(
+            db, producer, metrics, units, column_name, unit_symbol, source_header=source_header
+        )
     if isinstance(rule, IgnoreRule):
         return ColumnResolution(
             metric=None,
@@ -164,19 +204,35 @@ def bind_channel(
             ignore_reason=rule.reason,
         )
     metric = db.get_one(MeasurementType, rule.metric_id)
-    stated = units.resolve_stated(unit_symbol)
-    if stated.state is not UnitResolutionState.ABSENT and (
-        stated.unit is None or stated.unit.id != rule.unit_id
-    ):
-        raise _unit_conflict(column_name, stated, metric, db.get_one(Unit, rule.unit_id))
+    declared = db.get_one(Unit, rule.unit_id)
+    proposed = ProposedBinding(
+        metric, producer.column_label(column_name), unit_symbol, declared, "profile"
+    )
+    checked = check_channel_binding(proposed, units, source_header=source_header)
+    if not checked.metric_bound:
+        context = {"column": echo(column_name), "metric": metric.code}
+        raise LayoutRefusal(
+            CHANNEL_RULE_SETPOINT_MISMATCH,
+            safe_failure_message(CHANNEL_RULE_SETPOINT_MISMATCH, context),
+            context,
+        )
+    if checked.problem is not None:
+        raise _unit_conflict(
+            column_name,
+            units.resolve_stated(checked.conflicting_symbol or unit_symbol),
+            metric,
+            declared,
+            checked.problem,
+        )
     return ColumnResolution(
         metric=metric,
         method=PROFILE_METHOD,
         confidence=100.0,
         candidates=None,
-        unit_id=rule.unit_id,
-        unit_state=UnitResolutionState.RESOLVED,
-        unit_origin="profile",
+        unit_id=checked.unit_id,
+        unit_state=checked.unit_state,
+        unit_origin=checked.unit_origin,
+        gas_flow_stamp=checked.stamp,
     )
 
 
@@ -185,25 +241,29 @@ def _unit_conflict(
     stated: UnitResolution,
     metric: MeasurementType,
     declared: Unit,
+    problem: GasProblem,
 ) -> LayoutRefusal:
-    found = (
-        "differs from"
-        if stated.unit is not None
-        else "is not in the unit catalog, so it cannot be matched to"
-    )
-    rule = f"{found} {declared.symbol!r}, the unit its channel rule declares for {metric.code}"
-    symbol = echo(str(stated.supplied_symbol))
+    context = {
+        "column": echo(column_name),
+        "field": "unit",
+        "metric": metric.code,
+        "declared_unit": declared.symbol,
+    }
+    if stated.state is not UnitResolutionState.ABSENT and stated.supplied_symbol is not None:
+        context["value"] = echo(stated.supplied_symbol)
+    if problem == GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW:
+        context["reason"] = problem.value
+    else:
+        found = (
+            "differs from"
+            if stated.unit is not None
+            else "is not in the unit catalog, so it cannot be matched to"
+        )
+        context["rule"] = (
+            f"{found} {declared.symbol!r}, the unit its channel rule declares for {metric.code}"
+        )
     return LayoutRefusal(
-        LAYOUT_UNIT_CONFLICT,
-        f"Column {echo(column_name)!r}: unit {symbol!r} {rule}",
-        {
-            "column": echo(column_name),
-            "field": "unit",
-            "value": symbol,
-            "rule": rule,
-            "metric": metric.code,
-            "declared_unit": declared.symbol,
-        },
+        LAYOUT_UNIT_CONFLICT, safe_failure_message(LAYOUT_UNIT_CONFLICT, context), context
     )
 
 

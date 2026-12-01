@@ -7,6 +7,8 @@ from sqlalchemy import String, and_, case, cast, func, literal, null
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql.elements import Case
 
+from app.core.gas_references import GAS_CHECK_VERSION
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.models.domain import (
     AssayResult,
     MeasurementNormalized,
@@ -17,6 +19,7 @@ from app.models.domain import (
 )
 from app.schemas.common import DIGEST_PATTERN
 from app.services.column_resolution import PROFILE_METHOD, ColumnResolution
+from app.services.gas_flow_check import GasFlowStamp
 from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import UnitResolver
 
@@ -24,6 +27,8 @@ EVIDENCE_KEY = "scientific_unit_evidence"
 REVIEW_KEY = "scientific_unit_review"
 MAPPING_UNCONFIRMED = "mapping_unconfirmed"
 RESULT_CENSORED = "result_censored"
+GAS_FLOW_CHECK_KEY = "gas_flow_check"
+GAS_FLOW_UNCHECKED = "gas_flow_unchecked"
 
 
 class UnitFingerprints(dict[str, str]):
@@ -31,15 +36,28 @@ class UnitFingerprints(dict[str, str]):
 
     ``adopt_canonical`` maps each metric whose active-plan approval says
     ``absent_unit: adopt_canonical`` to the canonical unit that approval names.
+    ``gas_flow_metric_ids`` maps each gas-flow metric to its current role.
     """
 
     def __init__(
         self,
         fingerprints: Mapping[str, str] | Iterable[tuple[str, str]] = (),
         adopt_canonical: dict[str, str] | None = None,
+        gas_flow_metric_ids: dict[str, str] | None = None,
     ) -> None:
         super().__init__(fingerprints)
         self.adopt_canonical = dict(adopt_canonical or {})
+        self.gas_flow_metric_ids = dict(gas_flow_metric_ids or {})
+
+
+def gas_flow_stamp_matches(stamp: object, role: str | None) -> bool:
+    """Require a current check of the channel's gas-flow role."""
+    return (
+        isinstance(stamp, dict)
+        and type(stamp.get("version")) is int
+        and stamp["version"] == GAS_CHECK_VERSION
+        and stamp.get("role") == role
+    )
 
 
 def record_assay_unit_evidence(
@@ -163,6 +181,7 @@ def record_normalization_unit_evidence(
     *,
     catalogue_fingerprint: str,
     rules_revision_id: UUID | None = None,
+    gas_flow_stamp: GasFlowStamp | None = None,
 ) -> None:
     """Capture the actual mapping decision when a new normalization row is authored.
 
@@ -198,6 +217,8 @@ def record_normalization_unit_evidence(
         evidence["source_profile_revision_id"] = (
             None if rules_revision_id is None else str(rules_revision_id)
         )
+    if gas_flow_stamp is not None:
+        evidence[GAS_FLOW_CHECK_KEY] = gas_flow_stamp
     metadata[EVIDENCE_KEY] = evidence
     normalized.norm_metadata = metadata
 
@@ -210,6 +231,10 @@ def channel_ineligibility_reason(
     unit_fingerprints: dict[str, str],
 ) -> str | None:
     """Give a bound channel's fresh points a unit reason; test_staged_source_withheld pins it."""
+    if metric.quantity_kind in GAS_FLOW_KINDS and not gas_flow_stamp_matches(
+        resolution.gas_flow_stamp, metric.quantity_kind
+    ):
+        return GAS_FLOW_UNCHECKED
     if resolution.method not in ("exact", PROFILE_METHOD):
         return MAPPING_UNCONFIRMED
     canonical = units.by_id(metric.default_unit_id)

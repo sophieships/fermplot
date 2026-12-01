@@ -6,9 +6,15 @@ from collections.abc import Mapping
 
 
 def _unit_incompatible_message(detail: Mapping[str, object]) -> str:
-    """Name the row a dimension refusal came from, so the file can be corrected."""
+    """Name the row and unit involved in an assay unit refusal."""
     row = detail.get("row")
     analyte = detail.get("analyte")
+    rejected = detail.get("rejected_unit")
+    if row is not None and analyte is not None and rejected is not None:
+        return (
+            f"Row {row} cannot be imported for {analyte} because the unit catalog rejects "
+            f"{rejected}. Correct the unit catalog before uploading the file again."
+        )
     unit = detail.get("unit")
     canonical = detail.get("canonical_unit")
     if not all(value is not None for value in (row, analyte, unit, canonical)):

@@ -30,6 +30,7 @@ from app.core.layout_profile.fingerprint import fingerprint
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VALUE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
+from app.core.profiled_table import ProfiledTableProducer
 from app.core.quality import build_validation_flag
 from app.core.record_producer_registry import (
     is_current,
@@ -94,6 +95,7 @@ from app.services.audit import log_event, stage_required_audit
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.channel_rules import RULES_STALE, Rules, bind_channel, pinned_rules, stale_rules
+from app.services.column_resolution import recheck_retained_gas_flows
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
@@ -101,6 +103,7 @@ from app.services.empty_ingestion import (
     unnormalized_failure,
     unparsed_failure,
 )
+from app.services.gas_flow_check import GasFlowStamp
 from app.services.ingestion_artifacts import (
     demote_empty_ingestion_artifacts,
     restore_demoted_ingestion_artifacts,
@@ -1033,6 +1036,8 @@ class IngestionPipeline:
         column_units = {r.column_name: r.unit_raw for r in raw_rows}
         self._column_labels = {name: producer.column_label(name) for name in column_names}
         mapping_cache: dict[str, MetricMapping] = {}
+        gas_flow_stamps: dict[str, GasFlowStamp | None] = {}
+        retained_mappings: dict[str, MetricMapping] = {}
 
         for col_name in column_names:
             existing = (
@@ -1042,16 +1047,30 @@ class IngestionPipeline:
                     MetricMapping.column_name == col_name,
                     KEPT_MAPPING,
                 )
+                .with_for_update(of=MetricMapping)
+                .populate_existing()
                 .first()
             )
             if existing:
                 mapping_cache[col_name] = existing
+                retained_mappings[col_name] = existing
                 continue
 
             unit_raw = column_units[col_name]
             try:
                 resolved = bind_channel(
-                    self._db, rules, producer, resolver, unit_resolver, col_name, unit_raw
+                    self._db,
+                    rules,
+                    producer,
+                    resolver,
+                    unit_resolver,
+                    col_name,
+                    unit_raw,
+                    source_header=(
+                        producer.channel_header(col_name)
+                        if isinstance(producer, ProfiledTableProducer)
+                        else None
+                    ),
                 )
             except LayoutRefusal as exc:
                 self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
@@ -1077,6 +1096,7 @@ class IngestionPipeline:
             )
             self._db.add(mapping)
             mapping_cache[col_name] = mapping
+            gas_flow_stamps[col_name] = resolved.gas_flow_stamp
 
         # New mappings must be flushed before the Core inserts reference them.
         self._db.flush()
@@ -1098,6 +1118,16 @@ class IngestionPipeline:
         measurement_type_map = {
             measurement_type.id: measurement_type for measurement_type in measurement_types
         }
+        gas_flow_stamps.update(
+            recheck_retained_gas_flows(
+                retained_mappings,
+                measurement_type_map,
+                unit_resolver,
+                producer,
+                self._column_labels,
+            )
+        )
+
         unit_fingerprints = unit_evidence_fingerprints(self._db)
         normalized_batch = []
         rows_skipped = 0
@@ -1155,6 +1185,7 @@ class IngestionPipeline:
                 measurement_type,
                 catalogue_fingerprint=unit_fingerprints[str(measurement_type.id)],
                 rules_revision_id=data_source.channel_rules_revision_id,
+                gas_flow_stamp=gas_flow_stamps.get(raw.column_name),
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
                 rows_normalization_failed += 1

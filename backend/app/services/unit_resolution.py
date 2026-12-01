@@ -7,6 +7,7 @@ Ingestion and API writes use it for reported unit text
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -14,6 +15,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, GAS_REFERENCES, MOLAR_FLOW_ROOT
 from app.core.record_producers import unit_may_be_cut
 from app.models.domain import MeasurementType, Unit, UnitAlias, UnitResolutionState
 from app.services.unit_conversion import normalize_value, units_share_dimension
@@ -35,10 +37,11 @@ UNCURATABLE_UNIT_STATES = tuple(UNIT_NOTICE_REASONS)
 
 MICRO_SIGN = "µ"
 GREEK_SMALL_LETTER_MU = "μ"
+_GAS_REFERENCES_BY_SYMBOL = {reference.symbol: reference for reference in GAS_REFERENCES}
 
 
 class AssayUnitIncompatibleError(ValueError):
-    """One assay row names a unit outside its analyte's dimension."""
+    """An assay row cannot use its reported or canonical unit."""
 
     code = ASSAY_UNIT_INCOMPATIBLE_CODE
 
@@ -47,8 +50,9 @@ class AssayUnitIncompatibleError(ValueError):
         *,
         analyte: str,
         unit_symbol: str,
-        canonical_symbol: str,
+        canonical_symbol: str | None,
         row: int | None = None,
+        rejected_symbol: str | None = None,
     ) -> None:
         self.context: dict[str, Any] = {
             "analyte": analyte,
@@ -58,9 +62,26 @@ class AssayUnitIncompatibleError(ValueError):
         if row is not None:
             self.context["row"] = row
         prefix = f"Row {row}: " if row is not None else ""
+        if rejected_symbol is not None:
+            self.context["rejected_unit"] = rejected_symbol
+            super().__init__(
+                f"{prefix}the unit catalog rejects {rejected_symbol!r} for analyte {analyte!r}"
+            )
+            return
         super().__init__(
             f"{prefix}unit {unit_symbol!r} is not convertible to the canonical unit "
             f"{canonical_symbol!r} of analyte {analyte!r}"
+        )
+
+
+class RejectedCanonicalUnitError(ValueError):
+    """A metric's configured canonical unit fails the catalog binding checks."""
+
+    def __init__(self, metric_code: str, symbol: str) -> None:
+        self.symbol = symbol
+        super().__init__(
+            f"Metric {metric_code!r} references canonical unit {symbol!r}, "
+            "which is not admissible for binding"
         )
 
 
@@ -74,6 +95,51 @@ def symbol_lookup_key(symbol: str) -> str:
     return symbol.strip().replace(MICRO_SIGN, GREEK_SMALL_LETTER_MU)
 
 
+def _gas_registry_ids(units: Iterable[Unit]) -> set[UUID]:
+    children: dict[UUID, list[UUID]] = defaultdict(list)
+    pending: list[UUID] = []
+    reserved: set[UUID] = set()
+    for unit in units:
+        base_id = getattr(unit, "base_unit_id", None)
+        if base_id is not None:
+            children[base_id].append(unit.id)
+        key = symbol_lookup_key(unit.symbol)
+        if key == MOLAR_FLOW_ROOT:
+            pending.append(unit.id)
+        if key in ADMITTED_MOLAR_FLOW_SYMBOLS:
+            reserved.add(unit.id)
+
+    descendants: set[UUID] = set()
+    while pending:
+        unit_id = pending.pop()
+        if unit_id not in descendants:
+            descendants.add(unit_id)
+            pending.extend(children[unit_id])
+    return descendants | reserved
+
+
+def _matches_gas_registry(unit: Unit) -> bool:
+    root = unit.base_unit if unit.base_unit_id is not None else unit
+    if (
+        root is None
+        or root.symbol != MOLAR_FLOW_ROOT
+        or root.base_unit_id is not None
+        or root.base_unit is not None
+        or root.conversion_factor_ratio not in (None, 1)
+        or root.conversion_offset_ratio not in (None, 0)
+    ):
+        return False
+    if unit is root:
+        return True
+    reference = _GAS_REFERENCES_BY_SYMBOL.get(unit.symbol)
+    return (
+        reference is not None
+        and unit.base_unit_id == root.id
+        and unit.conversion_factor_ratio == reference.factor
+        and unit.conversion_offset_ratio in (None, 0)
+    )
+
+
 @dataclass(frozen=True)
 class UnitResolution:
     """One symbol's resolution outcome, the unit it named, and the text as supplied."""
@@ -81,6 +147,7 @@ class UnitResolution:
     state: UnitResolutionState
     unit: Unit | None
     supplied_symbol: str | None
+    catalog_rejected: bool = False
 
 
 class UnitResolver:
@@ -91,16 +158,31 @@ class UnitResolver:
         units: Iterable[Unit],
         aliases: Iterable[tuple[str, Unit]] = (),
     ) -> None:
+        catalog = sorted(units, key=lambda entry: entry.symbol)
+        self._gas_ids = _gas_registry_ids(catalog)
         self._by_key: dict[str, Unit] = {}
         self._by_id: dict[UUID, Unit] = {}
-        for unit in sorted(units, key=lambda entry: entry.symbol):
-            self._claim_key(symbol_lookup_key(unit.symbol), unit)
+        self._unbound_ids: set[UUID] = set()
+        catalog_keys: set[str] = set()
+        for unit in catalog:
+            key = symbol_lookup_key(unit.symbol)
+            catalog_keys.add(key)
             self._by_id[unit.id] = unit
+            if self.is_gas_unit(unit.id) and not _matches_gas_registry(unit):
+                self._unbound_ids.add(unit.id)
+            else:
+                self._claim_key(key, unit)
         # A catalog symbol outranks an alias: an alias may not shadow a real unit.
         for alias, unit in sorted(aliases, key=lambda entry: entry[0]):
+            if self.is_gas_unit(unit.id):
+                logger.error(
+                    "Unit catalog defect: ignoring alias %r for gas unit %r", alias, unit.symbol
+                )
+                continue
             key = symbol_lookup_key(alias)
-            if key not in self._by_key:
+            if key not in catalog_keys and key not in self._by_key:
                 self._claim_key(key, unit)
+        self._rejected_keys = catalog_keys.difference(self._by_key)
 
     def _claim_key(self, key: str, unit: Unit) -> None:
         """Bind one lookup key to one unit, refusing to let a second silently win.
@@ -123,9 +205,15 @@ class UnitResolver:
         """Classify one supplied symbol as absent, resolved, or explicitly unresolved."""
         if symbol is None or not symbol.strip():
             return UnitResolution(UnitResolutionState.ABSENT, None, symbol)
-        unit = self._by_key.get(symbol_lookup_key(symbol))
+        key = symbol_lookup_key(symbol)
+        unit = self._by_key.get(key)
         if unit is None:
-            return UnitResolution(UnitResolutionState.EXPLICIT_UNRESOLVED, None, symbol)
+            return UnitResolution(
+                UnitResolutionState.EXPLICIT_UNRESOLVED,
+                None,
+                symbol,
+                catalog_rejected=key in self._rejected_keys,
+            )
         return UnitResolution(UnitResolutionState.RESOLVED, unit, symbol)
 
     def resolve_stated(self, unit_raw: str | None) -> UnitResolution:
@@ -140,20 +228,31 @@ class UnitResolver:
         return self.resolve(unit_raw)
 
     def by_id(self, unit_id: UUID | None) -> Unit | None:
-        """Return a catalog unit by identity."""
+        """Return the catalog unit named by a stored identity."""
         return None if unit_id is None else self._by_id.get(unit_id)
 
+    def binding_by_id(self, unit_id: UUID | None) -> Unit | None:
+        """Return the catalog unit if its identity is admissible for a binding."""
+        return None if unit_id in self._unbound_ids else self.by_id(unit_id)
+
+    def is_gas_unit(self, unit_id: UUID | None) -> bool:
+        """Return whether the registry governs this catalog unit."""
+        return unit_id is not None and unit_id in self._gas_ids
+
     def canonical_unit(self, metric: MeasurementType) -> Unit | None:
-        """Return an analyte's canonical unit, or None when it defines none.
+        """Return a bindable canonical unit, or None when the metric has no default.
 
         Raises:
-            ValueError: the metric names a ``default_unit_id`` the catalog no longer
-                holds, which would otherwise read as "this analyte has no canonical unit".
+            ValueError: the configured default is missing from the catalog.
+            RejectedCanonicalUnitError: the configured default fails its binding checks.
         """
         if metric.default_unit_id is None:
             return None
-        unit = self._by_id.get(metric.default_unit_id)
+        unit = self.binding_by_id(metric.default_unit_id)
         if unit is None:
+            rejected = self.by_id(metric.default_unit_id)
+            if rejected is not None:
+                raise RejectedCanonicalUnitError(metric.code, rejected.symbol)
             raise ValueError(
                 f"Metric '{metric.code}' references default_unit_id "
                 f"{metric.default_unit_id}, which is missing from the unit catalog"
@@ -163,19 +262,19 @@ class UnitResolver:
     def accepted_symbols(self, metric: MeasurementType) -> list[str]:
         """Return the catalog symbols an assay of this analyte can be entered in, sorted.
 
-        With a canonical unit these are the units that share its dimension; without one
-        every catalog unit is accepted. Aliases are left out: they are alternative
-        spellings of the symbols listed.
+        With a canonical unit these are the bindable units that share its dimension.
+        Without one, all bindable catalog symbols are accepted.
 
         Raises:
-            ValueError: the metric's canonical unit is missing from the catalog, or a unit
-                chain is cyclic.
+            ValueError: the metric's canonical unit is invalid or missing, or a unit chain
+                is cyclic.
         """
         canonical = self.canonical_unit(metric)
         return sorted(
             unit.symbol
             for unit in self._by_id.values()
-            if canonical is None or units_share_dimension(unit, canonical)
+            if unit.id not in self._unbound_ids
+            and (canonical is None or units_share_dimension(unit, canonical))
         )
 
 
@@ -199,22 +298,42 @@ def refuse_incompatible_assay_units(
 ) -> None:
     """Refuse every parsed assay row whose unit cannot become a canonical value.
 
-    Runs before any sample or result is written, so a wrong-dimension unit anywhere in
-    the file leaves the run untouched.
+    Runs before any sample or result is written.
 
     Raises:
-        AssayUnitIncompatibleError: a row's known unit shares no base-unit root with its
-            analyte's canonical unit.
+        AssayUnitIncompatibleError: a row's reported or canonical unit fails binding
+            checks, or the units have different roots.
+        ValueError: a configured canonical unit is missing from the catalog.
     """
     for row in rows:
         metric = metrics_by_code.get(row.analyte)
         if metric is None:
             continue
-        unit = resolver.resolve(row.unit).unit
-        canonical_unit = resolver.canonical_unit(metric)
-        if unit is None or canonical_unit is None:
-            continue
-        if not units_share_dimension(unit, canonical_unit):
+        resolution = resolver.resolve(row.unit)
+        try:
+            canonical_unit = resolver.canonical_unit(metric)
+        except RejectedCanonicalUnitError as exc:
+            raise AssayUnitIncompatibleError(
+                analyte=metric.code,
+                unit_symbol=row.unit,
+                canonical_symbol=exc.symbol,
+                row=row.row_number,
+                rejected_symbol=exc.symbol,
+            ) from exc
+        unit = resolution.unit
+        if resolution.catalog_rejected:
+            raise AssayUnitIncompatibleError(
+                analyte=metric.code,
+                unit_symbol=row.unit,
+                canonical_symbol=canonical_unit.symbol if canonical_unit is not None else None,
+                row=row.row_number,
+                rejected_symbol=row.unit,
+            )
+        if (
+            unit is not None
+            and canonical_unit is not None
+            and not units_share_dimension(unit, canonical_unit)
+        ):
             raise AssayUnitIncompatibleError(
                 analyte=metric.code,
                 unit_symbol=unit.symbol,
