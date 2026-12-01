@@ -167,6 +167,25 @@ it('leaves the choice between two exact matches to the person', async () => {
   expect(profiles.revision).toHaveBeenCalledWith(OTHER_PROFILE, OTHER_REVISION);
 });
 
+it('names the sheet each matching profile reads of a workbook', async () => {
+  openReview([
+    profileMatch('exact', { sheet: 'pH 4 (1)' }),
+    profileMatch('exact', {
+      profileId: OTHER_PROFILE,
+      name: 'Old export',
+      revisionId: OTHER_REVISION,
+      sheet: 'pH 4 (2)',
+    }),
+  ]);
+
+  const choices = within(await screen.findByRole('group', { name: 'Profile' }));
+  fireEvent.click(choices.getByRole('radio', { name: 'Old export, revision 1, sheet pH 4 (2)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+
+  expect(choices.getByText('Bioreactor export, revision 1, sheet pH 4 (1)')).toBeVisible();
+  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, OTHER_REVISION, 'assay'));
+});
+
 it('holds a matched upload while the destination blocks it', async () => {
   const { rerender } = openReview([profileMatch('exact')]);
   await screen.findByRole('heading', { name: 'Matching profile' });

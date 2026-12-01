@@ -6,7 +6,8 @@ import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import { CommandError, ReasonedButton } from './layout-review-approve';
 
 function matchLabel(match: SourceProfileMatch): string {
-  return `${match.profile.name}, revision ${match.profile.revision.revision_number}`;
+  const label = `${match.profile.name}, revision ${match.profile.revision.revision_number}`;
+  return match.sheet ? `${label}, sheet ${match.sheet}` : label;
 }
 
 function NewHeaders({ match }: { match: SourceProfileMatch }) {

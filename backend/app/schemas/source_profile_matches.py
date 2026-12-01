@@ -45,11 +45,13 @@ class SourceProfileMatchRead(Closed):
     ``known`` lists the file's header cells the revision reads, ``new`` the others and
     ``absent`` the revision's header cells the file lacks. ``next_revision`` is the body
     that proposes the revision adapted to the file, absent for an exact match and when a
-    new column's role is left to a question.
+    new column's role is left to a question. ``sheet`` is the worksheet the revision's
+    layout reads, absent for a delimited file.
     """
 
     kind: Literal["exact", "partial"]
     profile: SourceProfileReference
+    sheet: str | None
     known: list[str]
     new: list[str]
     absent: list[str]

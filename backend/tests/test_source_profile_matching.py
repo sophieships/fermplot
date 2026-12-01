@@ -96,6 +96,7 @@ def test_a_later_file_of_a_reviewed_layout_matches_exactly_and_ingests_under_it(
                 "name": "Plate reader",
                 "revision": {"id": revision_id, "revision_number": 1},
             },
+            "sheet": None,
             "known": ["Time (h)", "OD 600", "pH"],
             "new": [],
             "absent": [],
