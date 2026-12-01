@@ -134,7 +134,7 @@ jobs:
 
       - name: Checkout
         if: steps.live.outputs.active == 'true'
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -235,7 +235,7 @@ jobs:
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-pr-gate
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -302,7 +302,7 @@ jobs:
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -481,7 +481,7 @@ jobs:
         working-directory: frontend
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Bun installs and runs the JS gates; Node runs the build, matching
       # docker/frontend/Dockerfile. Both versions are pinned to what that image resolves to.
@@ -529,7 +529,7 @@ jobs:
       postgres: *ci-postgres
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -570,7 +570,7 @@ jobs:
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-train-probe
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -605,7 +605,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
