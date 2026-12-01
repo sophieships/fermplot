@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -16,7 +17,6 @@ import {
 } from '@/components/ui/table';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { useSourceProfilePages } from './hooks/use-source-profiles';
 
 export default function SourceProfilesView() {
@@ -48,7 +48,8 @@ export default function SourceProfilesView() {
                 <TableRow key={profile.id}>
                   <TableCell className="space-x-2">
                     <Link
-                      href={`/data-library/source-profiles/${profile.id}`}
+                      to="/data-library/source-profiles/$id"
+                      params={{ id: profile.id }}
                       className="hover:underline focus-visible:underline"
                     >
                       {profile.name}

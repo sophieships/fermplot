@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type RenderOptions, render, screen } from '@testing-library/react';
+import { type RenderOptions, screen } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { type Theme, ThemeProvider } from '@/components/theme-provider';
 import { RunStatus } from '@/lib/run-status';
@@ -34,10 +35,11 @@ Object.defineProperty(window.URL, 'revokeObjectURL', {
 
 interface CustomRenderOptions extends Omit<RenderOptions, 'wrapper'> {
   initialTheme?: Theme;
+  url?: string;
 }
 
 export function renderWithProviders(ui: ReactElement, options: CustomRenderOptions = {}) {
-  const { initialTheme = 'light', ...renderOptions } = options;
+  const { initialTheme = 'light', url = '/', ...renderOptions } = options;
   // A client per render: a shared client would carry one case's cached references into the next.
   const queryClient = createTestQueryClient();
 
@@ -49,7 +51,7 @@ export function renderWithProviders(ui: ReactElement, options: CustomRenderOptio
     );
   }
 
-  return render(ui, { wrapper: Wrapper, ...renderOptions });
+  return renderAt(url, ui, { ...renderOptions, wrapper: Wrapper });
 }
 
 export function generateTestRun(overrides: Partial<RunView> = {}): RunView {

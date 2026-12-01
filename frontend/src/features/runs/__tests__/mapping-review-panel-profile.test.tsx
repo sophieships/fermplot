@@ -139,7 +139,7 @@ describe('MappingReviewPanel profile-bound mappings', () => {
   it('names the profile revision instead of Confirm and still offers Confirm on a resolver mapping', async () => {
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue(listing(glucose, setpoint, mapping));
 
-    render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />);
 
     expect(await screen.findByText('GLC')).toBeInTheDocument();
     for (const column of ['GLC', 'Temp SP']) {
@@ -158,7 +158,7 @@ describe('MappingReviewPanel profile-bound mappings', () => {
       listing({ ...glucose, source_profile: null })
     );
 
-    render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />);
 
     expect(await screen.findByText('GLC')).toBeInTheDocument();
     expect(screen.queryByText(/^From /)).not.toBeInTheDocument();
@@ -175,7 +175,7 @@ describe('MappingReviewPanel profile-bound mappings', () => {
     };
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue(listing({ ...glucose, unit: grams }));
 
-    render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />);
 
     await user.click(await screen.findByRole('combobox', { name: 'Unit for GLC' }));
     await user.click(await screen.findByRole('option', { name: /^g\/L/ }));
@@ -196,7 +196,7 @@ describe('MappingReviewPanel profile-bound mappings', () => {
       source_profile: null,
     } as never);
 
-    render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />);
 
     expect(await screen.findByRole('combobox', { name: 'Unit for GLC' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Metric for GLC' }));

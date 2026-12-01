@@ -1,6 +1,7 @@
 'use client';
 
 import { IconArrowsLeftRight } from '@tabler/icons-react';
+import { useNavigate } from '@tanstack/react-router';
 import type * as React from 'react';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/ui/badge';
@@ -12,7 +13,6 @@ import { corpusValue } from '@/features/runs/lib/run-corpus';
 import { DAYS_FROM_HOURS, formatDuration } from '@/features/runs/lib/run-utils';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
-import { useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
 interface RunHeaderProps {
@@ -67,7 +67,7 @@ function runFacts(run: RunDetail): RunFact[] {
 }
 
 export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const facts = runFacts(run);
   const meta = [
     {
@@ -103,11 +103,9 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
           <Button
             size="sm"
             className="max-sm:flex-1"
-            onClick={() => {
-              const params = new URLSearchParams();
-              params.set('runs', String(run.id));
-              router.push(`/analytics/compare?${params.toString()}`);
-            }}
+            onClick={() =>
+              void navigate({ to: '/analytics/compare', search: { runs: String(run.id) } })
+            }
             data-testid="compare-run-button"
           >
             <IconArrowsLeftRight aria-hidden="true" />

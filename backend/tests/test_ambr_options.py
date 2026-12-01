@@ -41,18 +41,18 @@ def test_options_are_canonical_json_pinning_each_selected_member(ambr_station_zi
         ambr_station_zip(),
         "UTC",
         ["Temperature (°C)"],
-        ("2020-02-26T00:00", "2020-02-27T00:00:00.5"),
+        ("2020-10-05T00:00", "2020-10-06T00:00:00.5"),
     )
 
     assert interpretation.options == (
         '{"adapter_version":"ambr250_pegasus003_v1","channels":["Temperature (°C)"],'
-        '"interval":{"end":"2020-02-27T00:00:00.5000000","start":"2020-02-26T00:00:00.0000000"},'
+        '"interval":{"end":"2020-10-06T00:00:00.5000000","start":"2020-10-05T00:00:00.0000000"},'
         '"member_manifest_digest":'
-        '"b401ccefa5fb045a32f5744f8602bee10010ba089d2715b849f4306f76a3ca07",'
+        '"2e4e6fddb3b3b5ea914353b54018e48984f6792cf41150310d960af1fc0f7203",'
         '"members":[{"datatype":"double","mode":"Continuous","name":"Temperature",'
         f'"path":"{TEMPERATURE_MEMBER}",'
         '"role":"PresentValue",'
-        '"sha256":"REDACTED",'
+        '"sha256":"f045a5c01de5e633a23997a453c8682794d37f61792e0a3ce119591115d17bef",'
         '"units":"°C","variable_key":"Temperature (°C)"}],"station":"B01"}'
     )
 
@@ -68,7 +68,7 @@ def test_repacking_identical_members_in_another_order_keeps_the_options(ambr_sta
 
     assert repacked.options == first.options
     assert json.loads(repacked.options)["member_manifest_digest"] == (
-        "012d31d92a3897afdc2f7ae47478069dfa012f2a1beb8d21a024fa83d9ce543e"
+        "1552eff31fc569664d71e39f0c62aaa92876c5550c468b9ad53746c538a487ee"
     )
     assert repacked.fingerprint == first.fingerprint
 
@@ -91,11 +91,11 @@ def test_a_different_channel_list_yields_a_different_fingerprint(ambr_station_zi
     path = ambr_station_zip()
 
     default = plan_interpretation(path, "UTC")
-    with_our = plan_interpretation(
-        path, "UTC", ["DO (% air sat.)", "OUR (simple) (mmol/L/h)", "Temperature (°C)", "pH (pH)"]
+    with_o2_flow = plan_interpretation(
+        path, "UTC", ["DO (% air sat.)", "Temperature (°C)", "Total O₂ flow (mL/min)", "pH (pH)"]
     )
 
-    assert with_our.fingerprint != default.fingerprint
+    assert with_o2_flow.fingerprint != default.fingerprint
 
 
 def test_channel_order_in_the_request_does_not_change_the_options(ambr_station_zip):

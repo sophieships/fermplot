@@ -1,8 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { openRun, renderPage } from '@/__tests__/run-detail-page';
+import { renderPage } from '@/__tests__/run-detail-page';
 import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
@@ -17,8 +16,6 @@ const state = vi.hoisted(() => ({
   getExperiment: vi.fn(),
   listAnalysisRuns: vi.fn(),
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -123,8 +120,6 @@ async function expectExperimentLinks(label: string): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  openRun(runId);
-  navigation.search = 'tab=overview';
   state.get.mockResolvedValue(run());
   state.getEvents.mockImplementation(async (runId) => ({ run_id: runId, events: [], total: 0 }));
   state.listAnalysisRuns.mockResolvedValue({
@@ -138,7 +133,7 @@ describe('run detail experiment link', () => {
   it('labels the link with the experiment name and points it at the experiment page', async () => {
     state.getExperiment.mockResolvedValue(experiment());
 
-    renderPage();
+    await renderPage(`/runs/${runId}?tab=overview`);
 
     await expectExperimentLinks('Glucose feed screen');
     expect(state.getExperiment).toHaveBeenCalledWith(experimentId, expect.anything());
@@ -148,7 +143,7 @@ describe('run detail experiment link', () => {
   it('falls back to a prefix of the id while the name is still loading', async () => {
     state.getExperiment.mockReturnValue(new Promise(() => {}));
 
-    renderPage();
+    await renderPage(`/runs/${runId}?tab=overview`);
 
     await expectExperimentLinks('ffffffff');
     for (const link of screen.getAllByTestId('run-detail-experiment-link')) {
@@ -162,7 +157,7 @@ describe('run detail experiment link', () => {
   ])('keeps the link on the id prefix when the experiment %s', async (_case, stubExperiment) => {
     stubExperiment();
 
-    renderPage();
+    await renderPage(`/runs/${runId}?tab=overview`);
 
     await waitFor(() => expect(state.getExperiment).toHaveBeenCalled());
     await expectExperimentLinks('ffffffff');
@@ -171,7 +166,7 @@ describe('run detail experiment link', () => {
   it('reads no experiment for a run that belongs to none', async () => {
     state.get.mockResolvedValue(run({ experiment_id: null }));
 
-    renderPage();
+    await renderPage(`/runs/${runId}?tab=overview`);
 
     await waitFor(() => expect(screen.getByTestId('run-detail-title')).toBeInTheDocument());
     expect(screen.queryByTestId('run-detail-experiment-link')).toBeNull();

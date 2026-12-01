@@ -1,12 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { SiteHeader } from '../site-header';
 
 const mocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const breadcrumbMock = vi.hoisted(() => ({ override: null as string | null }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/components/breadcrumb-title-provider', () => ({
   useBreadcrumbTitleOverride: () => breadcrumbMock.override,
@@ -26,20 +24,18 @@ function trail(): HTMLElement {
 
 describe('SiteHeader breadcrumbs', () => {
   beforeEach(() => {
-    navigation.pathname = '/runs';
     breadcrumbMock.override = null;
   });
 
-  it('shows the route as a single crumb', () => {
-    render(<SiteHeader />);
+  it('shows the route as a single crumb', async () => {
+    await renderAt('/runs', <SiteHeader />);
 
     expect(within(trail()).getByText('Runs')).toHaveAttribute('aria-current', 'page');
     expect(trail().querySelectorAll('a')).toHaveLength(0);
   });
 
-  it('links the parent of a nested route', () => {
-    navigation.pathname = '/data-library/metrics';
-    render(<SiteHeader />);
+  it('links the parent of a nested route', async () => {
+    await renderAt('/data-library/metrics', <SiteHeader />);
 
     expect(within(trail()).getByRole('link', { name: 'Data library' })).toHaveAttribute(
       'href',
@@ -48,26 +44,23 @@ describe('SiteHeader breadcrumbs', () => {
     expect(within(trail()).getByText('Metrics')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('names Compare alone, as the sidebar lists it', () => {
-    navigation.pathname = '/analytics/compare';
-    render(<SiteHeader />);
+  it('names Compare alone, as the sidebar lists it', async () => {
+    await renderAt('/analytics/compare', <SiteHeader />);
 
     expect(within(trail()).getByText('Compare')).toHaveAttribute('aria-current', 'page');
     expect(trail().querySelectorAll('a')).toHaveLength(0);
   });
 
-  it('shows the run name once the run page publishes it', () => {
-    navigation.pathname = '/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  it('shows the run name once the run page publishes it', async () => {
     breadcrumbMock.override = 'Fed-batch 12';
-    render(<SiteHeader />);
+    await renderAt('/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', <SiteHeader />);
 
     expect(within(trail()).getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
     expect(within(trail()).getByText('Fed-batch 12')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('marks exactly one crumb as the current page', () => {
-    navigation.pathname = '/data-library/metrics';
-    render(<SiteHeader />);
+  it('marks exactly one crumb as the current page', async () => {
+    await renderAt('/data-library/metrics', <SiteHeader />);
 
     expect(trail().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   });
@@ -75,12 +68,11 @@ describe('SiteHeader breadcrumbs', () => {
 
 describe('SiteHeader search', () => {
   beforeEach(() => {
-    navigation.pathname = '/runs';
     breadcrumbMock.override = null;
   });
 
-  it('opens the command palette from the search trigger', () => {
-    render(<SiteHeader />);
+  it('opens the command palette from the search trigger', async () => {
+    await renderAt('/runs', <SiteHeader />);
 
     const trigger = screen.getByRole('button', { name: /Search/ });
     expect(trigger).toHaveTextContent('⌘ + K');

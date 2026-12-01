@@ -77,8 +77,9 @@ Preserve the printed backup path in the operator notes.
 
 The development Docker entrypoint migrates the schema, reconciles the stable
 workspaces/personas, seeds the metric catalog, and then loads `DEV_DATA_PROFILE`.
-The development Compose default is `minimal` (the checked-in eight-run sandbox).
-Use `demo` for sandbox plus company preview, `scale` for sandbox plus the generated
+The development Compose default is `demo` (sandbox plus company preview), also when
+the variable is empty. Use `minimal` for the checked-in eight-run sandbox only, `scale`
+for sandbox plus the generated
 1,000-run company history, or `none` for identities/catalog only. All corpus
 profiles require development workspace enforcement and an owner migration DSN.
 To run the seed steps explicitly from `backend/`:

@@ -1,8 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
 import { vi } from 'vitest';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { apiClient } from '@/lib/api/client';
 import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
@@ -102,14 +102,22 @@ function Probe(): React.ReactElement {
   );
 }
 
-export function renderProvider(children: ReactNode = <Probe />) {
+export async function renderProvider({
+  children = <Probe />,
+  url = '/',
+}: {
+  children?: ReactNode;
+  url?: string;
+} = {}) {
   const queryClient = createTestQueryClient();
-  render(
+  const { router } = await renderAt(
+    url,
     <QueryClientProvider client={queryClient}>
       <AuthProvider>{children}</AuthProvider>
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { route: '__root__' }
   );
-  return { queryClient };
+  return { queryClient, router };
 }
 
 export const text = (testId: string) => screen.getByTestId(testId).textContent;
@@ -124,7 +132,6 @@ export function resetAuthHarness(): void {
   vi.clearAllMocks();
   vi.mocked(authAPI.me).mockReset();
   setAuthMode('jwt');
-  navigation.pathname = '/';
   vi.mocked(localStorage.getItem).mockReturnValue(null);
   apiClient.setActiveWorkspace(null);
   // Reset the dev-only session selector between tests.

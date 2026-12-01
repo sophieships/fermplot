@@ -1,11 +1,11 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
-import { batchHref } from '@/lib/batch-href';
+import { batchLink } from '@/lib/batch-link';
 import { countLabel, pluralize } from '@/lib/count-label';
-import { Link } from '@/lib/navigation';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { humanizeCode } from '@/lib/status';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
@@ -35,7 +35,7 @@ function ProfileLine({ profile }: { profile: SourceProfileReference }) {
           · {countLabel(count, 'staged file')} {pluralize(count, 'matches', 'match')}
         </span>
       )}{' '}
-      <Link className="underline" href={batchHref(profile.id, revisionId)}>
+      <Link {...batchLink(profile.id, revisionId)} className="underline">
         Batch ingest
       </Link>
     </p>
@@ -140,7 +140,7 @@ export function UploadIngestionFailureAlert({
               {isRetrying ? 'Queuing retry…' : 'Retry ingestion'}
             </button>
           )}
-          <Link href="/data-library" className="font-medium underline underline-offset-4">
+          <Link to="/data-library" className="font-medium underline underline-offset-4">
             Open data library
           </Link>
         </div>
@@ -156,6 +156,7 @@ export function DestinationUnconfirmedAlert({
   acceptedUpload: QueuedUpload;
   jobDetail: IngestionJobDetail;
 }) {
+  const experimentId = acceptedUpload.destination?.destination.experiment_id;
   return (
     <Alert variant="warning" className="mt-4 p-4" data-testid="destination-unconfirmed">
       <AlertTitle className="mb-2">Ingestion finished without a reported binding</AlertTitle>
@@ -165,15 +166,18 @@ export function DestinationUnconfirmedAlert({
           check the unit before uploading again.
         </p>
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-          <Link href={`/runs/${jobDetail.run_id}`} className="font-medium underline">
+          <Link to="/runs/$id" params={{ id: jobDetail.run_id }} className="font-medium underline">
             View run
           </Link>
-          <Link
-            href={`/experiments/${acceptedUpload.destination?.destination.experiment_id}`}
-            className="font-medium underline"
-          >
-            Open experiment
-          </Link>
+          {experimentId ? (
+            <Link
+              to="/experiments/$id"
+              params={{ id: experimentId }}
+              className="font-medium underline"
+            >
+              Open experiment
+            </Link>
+          ) : null}
         </div>
       </AlertDescription>
     </Alert>
@@ -187,7 +191,8 @@ export function UploadUnreportedAlert({ jobDetail }: { jobDetail: IngestionJobDe
       <AlertDescription className="block">
         <p>The job reports {jobDetail.status}. Check the run before uploading again.</p>
         <Link
-          href={`/runs/${jobDetail.run_id}`}
+          to="/runs/$id"
+          params={{ id: jobDetail.run_id }}
           className="mt-3 inline-block font-medium underline"
         >
           View run

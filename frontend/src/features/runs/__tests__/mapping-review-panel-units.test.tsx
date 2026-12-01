@@ -124,7 +124,7 @@ describe('MappingReviewPanel unit choice', () => {
       },
       resolution_method: 'manual',
     } as never);
-    render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />);
 
     await user.click(await screen.findByRole('combobox', { name: `Unit for ${COLUMN}` }));
     expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([

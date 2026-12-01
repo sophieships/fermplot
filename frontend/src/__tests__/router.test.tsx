@@ -1,7 +1,7 @@
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAppRouter } from '@/router';
+import { createAppRouter, parseSearch } from '@/router';
 
 vi.mock('@/components/query-provider', () => ({
   QueryProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -108,5 +108,26 @@ describe('app routes', () => {
 
     expect(await screen.findByText('Dashboard content')).toBeInTheDocument();
     expect(router.state.location.href).toBe('/?sample=one&sample=two');
+  });
+});
+
+describe('search strings', () => {
+  it('reads a key named like an Object property as its own value', () => {
+    expect(parseSearch('?constructor=literal&toString=one&toString=two')).toEqual({
+      constructor: 'literal',
+      toString: ['one', 'two'],
+    });
+  });
+
+  it('keeps search values as the raw strings in the URL', async () => {
+    const router = renderAt('/?q=123&q=0042&flag=');
+    await screen.findByText('Dashboard content');
+
+    expect(router.state.location.search).toEqual({ q: ['123', '0042'], flag: '' });
+    expect(router.state.location.href).toBe('/?q=123&q=0042&flag=');
+
+    await act(() => router.navigate({ href: '/?q=true' }));
+    expect(router.state.location.search).toEqual({ q: 'true' });
+    expect(router.state.location.href).toBe('/?q=true');
   });
 });

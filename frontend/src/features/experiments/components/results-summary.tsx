@@ -1,8 +1,8 @@
 'use client';
 
 import { Label } from '@/components/ui/label';
+import { dynamic } from '@/lib/dynamic';
 import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
-import { dynamic } from '@/lib/navigation';
 import {
   blockLabel,
   EXCLUSION_LABELS,

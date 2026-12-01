@@ -15,10 +15,10 @@ from app.core.record_producer_registry import is_current, record_producer
 PH_MEMBER = "01/pH (pH) 2622D5774C5568A15FF2F5CFC4E07FD0D67ED78D.all.csv"
 PH_TOKEN = "ambr1:44492d998c83136334f63ae43397aab2c561bd02a4031f7e0b0f4e334178419d"
 DO_MEMBER = "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv"
-OUR_MEMBER = "01/OUR (simple) (mmol per L per h) REDACTED.all.csv"
+O2_FLOW_MEMBER = "01/Total O2 flow (mL per min) 80C5564376117D552313A2202A5898A383B6034A.all.csv"
 PH_DESCRIPTOR = {
     "path": PH_MEMBER,
-    "sha256": "REDACTED",
+    "sha256": "581d6b1ae127116b584055cf166725de748b0186587e521c555bccaeee4fbc2b",
     "variable_key": "pH (pH)",
     "name": "pH",
     "units": "pH",
@@ -49,16 +49,16 @@ def test_the_first_ph_records_keep_their_tokens_and_nan_condition(ambr_station_z
     ph = [record for record in result["raw_records"] if record["column_name"] == PH_TOKEN]
 
     assert result["success"]
-    assert len(ph) == 1130
+    assert len(ph) == 1145
     assert ph[0] == {
         "row_index": 0,
         "column_name": PH_TOKEN,
         "column_position": 1,
         "time_column_position": 0,
         "coordinate_frame": "absolute_utc",
-        "time_raw": "REDACTED",
+        "time_raw": "2020-10-05T19:28:59.6206628",
         "time_hours": 0.0,
-        "ts_utc": datetime(2020, 2, 25, 22, 35, 20, 607714, tzinfo=UTC),
+        "ts_utc": datetime(2020, 10, 5, 19, 28, 59, 620662, tzinfo=UTC),
         "value_raw": "NaN",
         "value_numeric": None,
         "value_condition": "nan",
@@ -73,17 +73,17 @@ def test_the_first_ph_records_keep_their_tokens_and_nan_condition(ambr_station_z
         for r in ph[1:3]
     ] == [
         (
-            "REDACTED",
-            datetime(2020, 2, 26, 0, 25, 20, 797051, tzinfo=UTC),
+            "2020-10-05T21:08:18.2757968",
+            datetime(2020, 10, 5, 21, 8, 18, 275796, tzinfo=UTC),
             "NaN",
             None,
             "nan",
         ),
         (
-            "REDACTED",
-            datetime(2020, 2, 26, 0, 25, 28, 423475, tzinfo=UTC),
-            "REDACTED",
-            REDACTED,
+            "2020-10-05T21:08:20.5946355",
+            datetime(2020, 10, 5, 21, 8, 20, 594635, tzinfo=UTC),
+            "4.90000009536743",
+            4.90000009536743,
             "finite",
         ),
     ]
@@ -97,9 +97,9 @@ def test_a_third_field_is_kept_as_the_record_annotation(ambr_station_zip):
         (r["row_index"], r["time_raw"], r["value_raw"], r["raw_metadata"]) for r in annotated
     ] == [
         (
-            1120,
-            "REDACTED",
-            "REDACTED",
+            1135,
+            "2020-10-06T17:00:47.0581120",
+            "5.37899979782105",
             {
                 "timestamp_timezone": "UTC",
                 "source_offset": None,
@@ -110,28 +110,29 @@ def test_a_third_field_is_kept_as_the_record_annotation(ambr_station_zip):
 
 
 def test_units_come_from_the_catalog_not_the_sanitized_file_name(ambr_station_zip):
-    _, result = _parse(ambr_station_zip(), ["OUR (simple) (mmol/L/h)"])
+    _, result = _parse(ambr_station_zip(), ["Total O₂ flow (mL/min)"])
 
-    assert {r["unit_raw"] for r in result["raw_records"]} == {"mmol/L/h"}
-    assert result["raw_records"][0]["channel_descriptor"]["path"] == OUR_MEMBER
-    assert result["metadata"]["variables"][0]["variable_key"] == "OUR (simple) (mmol/L/h)"
+    assert len(result["raw_records"]) == 300
+    assert {r["unit_raw"] for r in result["raw_records"]} == {"mL/min"}
+    assert result["raw_records"][0]["channel_descriptor"]["path"] == O2_FLOW_MEMBER
+    assert result["metadata"]["variables"][0]["variable_key"] == "Total O₂ flow (mL/min)"
 
 
 def test_adjacent_intervals_take_each_boundary_record_exactly_once(ambr_station_zip):
     path = ambr_station_zip()
-    boundary = "REDACTED"
+    boundary = "2020-10-06T17:00:47.0581120"
 
-    _, before = _parse(path, ["pH (pH)"], ("2020-02-25T00:00", boundary))
-    _, after = _parse(path, ["pH (pH)"], (boundary, "2020-02-27T00:00"))
+    _, before = _parse(path, ["pH (pH)"], ("2020-10-05T00:00", boundary))
+    _, after = _parse(path, ["pH (pH)"], (boundary, "2020-10-07T00:00"))
 
     before_rows = [r["row_index"] for r in before["raw_records"]]
     after_rows = [r["row_index"] for r in after["raw_records"]]
-    assert before_rows == list(range(1120))
-    assert after_rows == list(range(1120, 1130))
+    assert before_rows == list(range(1135))
+    assert after_rows == list(range(1135, 1145))
     assert after["raw_records"][0]["time_raw"] == boundary
     assert before["metadata"]["variables"][0]["interval_excluded"] == 10
-    assert after["metadata"]["variables"][0]["interval_excluded"] == 1120
-    assert before["metadata"]["total_rows"] == after["metadata"]["total_rows"] == 1130
+    assert after["metadata"]["variables"][0]["interval_excluded"] == 1135
+    assert before["metadata"]["total_rows"] == after["metadata"]["total_rows"] == 1145
 
 
 @pytest.mark.parametrize(

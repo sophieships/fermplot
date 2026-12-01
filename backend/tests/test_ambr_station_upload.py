@@ -33,11 +33,12 @@ STATION = "B01"
 TEMPERATURE_KEY = "Temperature (°C)"
 PH_KEY = "pH (pH)"
 DO_KEY = "DO (% air sat.)"
-OUR_KEY = "OUR (simple) (mmol/L/h)"
+O2_FLOW_KEY = "Total O₂ flow (mL/min)"
 TEMPERATURE = "01/Temperature ( deg C) 723D3D8724C9547CED46278DE940191323BD8CAE.all.csv"
 PH = "01/pH (pH) 2622D5774C5568A15FF2F5CFC4E07FD0D67ED78D.all.csv"
 DO = "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv"
-OUR = "01/OUR (simple) (mmol per L per h) REDACTED.all.csv"
+O2_FLOW = "01/Total O2 flow (mL per min) 80C5564376117D552313A2202A5898A383B6034A.all.csv"
+TEMPERATURE_ROW_5 = b"2020-10-05T21:09:25.9086121,23.7000007629395\r\n"
 CANONICAL_UNITS = {"temperature": "C", "ph": "pH", "do": "%"}
 
 
@@ -223,7 +224,7 @@ def test_an_interval_keeps_its_start_row_drops_its_end_row_and_counts_each_row_o
     ingest_env, client, ambr_station_zip
 ):
     run_id = create_run("ambr-interval")
-    start, end = "REDACTED", "REDACTED"
+    start, end = "2020-10-05T21:09:05.6340361", "2020-10-05T21:12:09.5919100"
 
     detail = _import(
         client,
@@ -240,10 +241,10 @@ def test_an_interval_keeps_its_start_row_drops_its_end_row_and_counts_each_row_o
     kept = _raw_rows(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))
     assert [row.time_raw for row in kept] == [
         start,
-        "REDACTED",
-        "REDACTED",
-        "REDACTED",
-        "REDACTED",
+        "2020-10-05T21:09:15.7596363",
+        "2020-10-05T21:09:25.9086121",
+        "2020-10-05T21:09:36.0353914",
+        "2020-10-05T21:09:46.1623049",
     ]
 
 
@@ -287,18 +288,18 @@ def test_other_channels_for_the_same_zip_on_the_same_run_conflict(
     )
 
 
-def test_our_simple_keeps_its_catalog_unit_verbatim_and_stays_unmapped(
+def test_total_o2_flow_keeps_its_catalog_unit_verbatim_and_stays_unmapped(
     ingest_env, client, ambr_station_zip
 ):
-    run_id = create_run("ambr-our")
-    token = _token(OUR, OUR_KEY)
+    run_id = create_run("ambr-o2-flow")
+    token = _token(O2_FLOW, O2_FLOW_KEY)
 
     detail = _import(
         client,
         ingest_env,
         ambr_station_zip(),
         run_id,
-        options={"channels": [OUR_KEY, TEMPERATURE_KEY]},
+        options={"channels": [O2_FLOW_KEY, TEMPERATURE_KEY]},
     )
 
     mapping = mapping_for(run_id, token)
@@ -306,19 +307,19 @@ def test_our_simple_keeps_its_catalog_unit_verbatim_and_stays_unmapped(
         mapping.measurement_type_id,
         mapping.unit_symbol_raw,
         mapping.unit_resolution,
-    ) == (None, "mmol/L/h", "explicit_unresolved")
+    ) == (None, "mL/min", "explicit_unresolved")
     assert curated_codes(run_id) == {"temperature"}
     rows = _raw_rows(detail["data_source_id"], token)
     assert len(rows) == 300
-    assert {row.unit_raw for row in rows} == {"mmol/L/h"}
+    assert {row.unit_raw for row in rows} == {"mL/min"}
 
 
 def test_a_channel_matching_no_metric_is_named_by_its_variable_key_in_the_failure(
     ingest_env, client, ambr_station_zip
 ):
-    run_id = create_run("ambr-our-only")
+    run_id = create_run("ambr-o2-flow-only")
     response = _upload(
-        client, ingest_env, ambr_station_zip(), run_id, options={"channels": [OUR_KEY]}
+        client, ingest_env, ambr_station_zip(), run_id, options={"channels": [O2_FLOW_KEY]}
     )
     assert response.status_code == 202, response.text
 
@@ -331,14 +332,14 @@ def test_a_channel_matching_no_metric_is_named_by_its_variable_key_in_the_failur
         job = db.get(IngestionJob, UUID(response.json()["job_id"]))
         assert job.error_message == (
             "No ambr250 channels matched the metric catalog; 0 of 300 rows normalized. "
-            "Unmatched channels: OUR (simple) (mmol/L/h)"
+            "Unmatched channels: Total O₂ flow (mL/min)"
         )
 
 
 def test_a_nan_between_readings_breaks_the_plotted_line(ingest_env, client, ambr_station_zip):
     run_id = create_run("ambr-nan-break")
     temperature = _member(TEMPERATURE).replace(
-        b"REDACTED,REDACTED\r\n", b"REDACTED,NaN\r\n", 1
+        TEMPERATURE_ROW_5, b"2020-10-05T21:09:25.9086121,NaN\r\n", 1
     )
 
     detail = _import(
@@ -391,7 +392,7 @@ def test_a_value_token_that_is_not_a_number_fails_once_without_a_retry(
 ):
     run_id = create_run("ambr-bad-value")
     temperature = _member(TEMPERATURE).replace(
-        b"REDACTED,REDACTED\r\n", b"REDACTED,2x2\r\n", 1
+        TEMPERATURE_ROW_5, b"2020-10-05T21:09:25.9086121,2x2\r\n", 1
     )
     response = _upload(
         client,
@@ -422,7 +423,7 @@ def test_a_history_line_that_is_not_utf8_fails_the_job_naming_the_member(
     ingest_env, client, ambr_station_zip
 ):
     run_id = create_run("ambr-not-utf8")
-    line = b"REDACTED,REDACTED\r\n"
+    line = TEMPERATURE_ROW_5
     temperature = _member(TEMPERATURE)
     offset = temperature.index(line) + len(line) - 3
     response = _upload(

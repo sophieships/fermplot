@@ -19,7 +19,7 @@ describe('RunsTable grouping', () => {
   it('names each group, keeps its selected rows, and expands from the keyboard', async () => {
     const user = userEvent.setup();
     const onSelectionChange = vi.fn();
-    renderWithProviders(
+    await renderWithProviders(
       <RunsTable
         runs={runs}
         selectedRunIds={new Set([runs[0].id])}
@@ -51,8 +51,8 @@ describe('RunsTable grouping', () => {
     expect(onSelectionChange).toHaveBeenLastCalledWith(new Set([runs[0].id, runs[1].id]));
   });
 
-  it('switches between flat and grouped rows without dropping data', () => {
-    const { rerender } = renderWithProviders(
+  it('switches between flat and grouped rows without dropping data', async () => {
+    const { rerender } = await renderWithProviders(
       <RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />
     );
     expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);

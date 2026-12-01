@@ -33,7 +33,7 @@ services:
       - DEBUG=1
       - ENV=development
       - AUTH_MODE=disabled
-      - DEV_DATA_PROFILE=minimal
+      - DEV_DATA_PROFILE=${DEV_DATA_PROFILE:-demo}
       - DEV_CANONICAL_UNIT_PLANS=/opt/fermplot-ops/canonical-unit-plan-20260905.json /opt/fermplot-ops/canonical-unit-plan-20261027.json
       - REPAIR_APP_DB_ROLE=1
       - SYNC_DEV_VENV=1
@@ -41,16 +41,20 @@ services:
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
       - MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
     healthcheck:
-      # Cold-start sandbox ingestion can take several minutes.
-      start_period: 5m
+      # A first start loads the demo corpus before the API listens, which takes several
+      # minutes; past start_period the frontend and worker would never start.
+      start_period: 20m
+      start_interval: 5s
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     # Docker Desktop OOM exits can report status 0.
     restart: unless-stopped
 
   worker:
     image: fermplot-backend:dev
-    build:
-      target: development
+    # The backend builds this image. Two services building one tag race on a fresh
+    # builder, and the second fails with "image already exists".
+    build: !reset null
+    pull_policy: never
     depends_on:
       backend:
         condition: service_healthy

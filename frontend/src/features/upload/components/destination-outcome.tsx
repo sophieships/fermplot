@@ -1,9 +1,9 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { SHARED_REFUSALS } from '@/lib/api/problem';
-import { Link } from '@/lib/navigation';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
 import type { DestinationUploadFailure } from '../lib/upload-destination';
@@ -69,7 +69,7 @@ export function DestinationUploadFailureAlert({
             <a href="#recent-uploads" className="text-sm font-medium underline underline-offset-4">
               Check Recent uploads
             </a>
-            <Link href="/data-library" className="text-sm font-medium underline underline-offset-4">
+            <Link to="/data-library" className="text-sm font-medium underline underline-offset-4">
               Open data library
             </Link>
           </div>
@@ -113,11 +113,12 @@ export function DestinationBoundAlert({
         </p>
         {children}
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-          <Link href={`/runs/${job.run_id}`} className="font-medium underline">
+          <Link to="/runs/$id" params={{ id: job.run_id }} className="font-medium underline">
             View run
           </Link>
           <Link
-            href={`/experiments/${destination.experiment_id}`}
+            to="/experiments/$id"
+            params={{ id: destination.experiment_id }}
             className="font-medium underline"
           >
             Open experiment

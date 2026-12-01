@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { openRun, renderPage } from '@/__tests__/run-detail-page';
+import { renderPage } from '@/__tests__/run-detail-page';
 import { toast } from '@/__tests__/toast-mock';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { apiClient } from '@/lib/api/client';
@@ -20,8 +20,6 @@ const state = vi.hoisted(() => ({
   downloadBlob: vi.fn(),
   role: 'admin' as string | undefined,
 }));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -88,13 +86,12 @@ function run(): RunDetail {
 
 async function openDialog() {
   const user = userEvent.setup();
-  renderPage();
+  await renderPage(`/runs/${runId}`);
   await user.click(await screen.findByTestId('export-bundle-button'));
   return user;
 }
 
 beforeEach(() => {
-  openRun(runId);
   state.role = 'admin';
   state.getBlob.mockReset();
   vi.spyOn(apiClient, 'getBlob').mockImplementation(state.getBlob);

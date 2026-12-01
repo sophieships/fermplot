@@ -101,7 +101,7 @@ function compareHandoff(alignment: CompareAlignment) {
 
 async function openDialog(alignment: CompareAlignment = 'inoculation', edited = false) {
   const user = userEvent.setup();
-  renderWithProviders(
+  await renderWithProviders(
     <SaveEvidenceDialog
       build={() => {
         const handoff = compareHandoff(alignment);

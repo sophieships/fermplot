@@ -1,5 +1,5 @@
+import { Link } from '@tanstack/react-router';
 import { formatCount } from '@/lib/format-number';
-import { Link } from '@/lib/navigation';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 
 /** Job-owned outcomes remain meaningful after a newer generation supersedes them. */
@@ -22,7 +22,9 @@ export function JobOutput({ job }: { job: IngestionJobListItem }): React.ReactEl
   if (job.row_count === 0 && job.status === 'completed') {
     return (
       <Link
-        href={`/runs/${job.run_id}?tab=mappings`}
+        to="/runs/$id"
+        params={{ id: job.run_id }}
+        search={{ tab: 'mappings' }}
         className="text-primary underline underline-offset-4"
       >
         0 — review mappings

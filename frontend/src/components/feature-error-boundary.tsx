@@ -1,10 +1,10 @@
 'use client';
 
 import { IconAlertTriangle, IconHome, IconRefresh } from '@tabler/icons-react';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { isChunkLoadError } from '@/lib/error-utils';
-import { usePathname, useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './error-boundary';
 
@@ -43,10 +43,10 @@ interface FeatureErrorFallbackProps {
 }
 
 export function FeatureErrorFallback(props: FeatureErrorFallbackProps): React.ReactElement {
-  const router = useRouter();
-  const pathname = usePathname();
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   // A soft navigation to the current route leaves the boundary in its error state.
-  const onLeave = pathname !== '/' ? () => router.push('/') : undefined;
+  const onLeave = pathname !== '/' ? () => void navigate({ to: '/' }) : undefined;
   return <ErrorFallbackCard {...props} onLeave={onLeave} />;
 }
 
