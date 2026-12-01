@@ -1,7 +1,6 @@
 import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, type RenderOptions, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -11,6 +10,7 @@ import {
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { ThemeProvider } from '@/components/theme-provider';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureDescriptor,
@@ -172,9 +172,7 @@ function renderView(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) 
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>
-        <ThemeProvider attribute="class" defaultTheme="light">
-          {children}
-        </ThemeProvider>
+        <ThemeProvider defaultTheme="light">{children}</ThemeProvider>
       </QueryClientProvider>
     );
   }

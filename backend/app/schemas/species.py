@@ -122,6 +122,8 @@ class SpeciesUpdate(BaseModel):
             raise ValueError("at least one species field must be provided")
         if ("formula" in self.model_fields_set) != ("formula_kind" in self.model_fields_set):
             raise ValueError("formula and formula_kind are changed together")
+        if (self.formula is None) != (self.formula_kind is None):
+            raise ValueError("formula and formula_kind are given together")
         return self
 
 

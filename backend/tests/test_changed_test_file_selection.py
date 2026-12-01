@@ -146,7 +146,7 @@ def test_unit_fallback_preserves_integration_scope(monkeypatch, capsys, path, gr
 def test_the_diffs_own_frontend_test_files_run_when_the_selection_falls_back(paths, graph):
     paths = [
         *paths,
-        "frontend/src/__tests__/proxy.test.ts",
+        "frontend/src/__tests__/route-guard.test.tsx",
         "frontend/eslint-rules/no-swallowed-errors.test.mjs",
         "frontend/src/__tests__/removed-by-this-diff.test.ts",
     ]
@@ -155,7 +155,7 @@ def test_the_diffs_own_frontend_test_files_run_when_the_selection_falls_back(pat
 
     assert frontend_tests == [
         "frontend/eslint-rules/no-swallowed-errors.test.mjs",
-        "frontend/src/__tests__/proxy.test.ts",
+        "frontend/src/__tests__/route-guard.test.tsx",
     ]
     assert {"ci-frontend-static", "test-frontend"} <= set(lanes)
 
@@ -174,7 +174,7 @@ def test_a_changed_test_file_runs_in_full_beside_core_when_the_selection_falls_b
             "backend/tests/conftest.py\n"
             "backend/tests/test_workspace_invariants.py\n"
             "frontend/package.json\n"
-            "frontend/src/__tests__/proxy.test.ts\n"
+            "frontend/src/__tests__/route-guard.test.tsx\n"
         ),
     )
     monkeypatch.setattr(sys, "stderr", io.StringIO())
@@ -185,4 +185,4 @@ def test_a_changed_test_file_runs_in_full_beside_core_when_the_selection_falls_b
     assert {"test-unit", "test-integration", "test-frontend"} <= set(command)
     assert "tests/test_workspace_invariants.py" in kwargs["env"]["TEST_PATHS"].split()
     assert "tests/test_workspace_invariants.py" not in kwargs["env"]["CORE_ONLY_TEST_PATHS"].split()
-    assert kwargs["env"]["FRONTEND_TEST_PATHS"] == "src/__tests__/proxy.test.ts"
+    assert kwargs["env"]["FRONTEND_TEST_PATHS"] == "src/__tests__/route-guard.test.tsx"

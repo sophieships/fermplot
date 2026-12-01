@@ -11,7 +11,7 @@ from tests.upload_fixtures import previewing as previewing
 pytestmark = pytest.mark.integration
 
 PH, TEMPERATURE, DO = "pH (pH)", "Temperature (°C)", "DO (% air sat.)"
-OUR = "OUR (simple) (mmol/L/h)"
+O2_FLOW = "Total O₂ flow (mL/min)"
 
 
 def _channels(client, headers, staged_id):
@@ -39,7 +39,7 @@ def test_the_default_channels_are_the_ones_an_upload_without_channels_takes(
         "ambr_channel_setpoint",
         False,
     )
-    assert (rows[OUR]["code"], rows[OUR]["default"]) == (None, False)
+    assert (rows[O2_FLOW]["code"], rows[O2_FLOW]["default"]) == (None, False)
     assert rows["Stir speed (rpm)"]["code"] == "ambr_channel_not_in_package"
 
 

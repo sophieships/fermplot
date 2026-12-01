@@ -76,10 +76,10 @@ needs fixing.
   Resolve overlapping edits against current main and rerun affected tests; keep
   independent work moving. When only CI or the train is running, end the turn; a
   comment from the train or a red `CI success` is yours to fix.
-- Dependabot and fork pull-request CI and train batches containing Dependabot changes
-  run on GitHub-hosted runners. Same-repository agent pull requests, pushes, train
-  batches of agent changes, and scheduled jobs default to self-hosted runners on
-  the runner host. See [CI runner selection](docs/verification-commands.md#ci-runner-selection)
+- Fork pull-request CI runs on GitHub-hosted runners. Same-repository pull requests,
+  Dependabot's included, pushes, train batches and scheduled jobs default to
+  self-hosted runners on the runner host, which run as a user with no sudo, no Docker
+  group and no credentials. See [CI runner selection](docs/verification-commands.md#ci-runner-selection)
   for train routing.
   Only Sophie sets or deletes the `CI_HOSTED` repository variable.
 - To check a change to a workflow that PR CI does not run, an agent starts that workflow
@@ -179,7 +179,7 @@ study and revision names, and timestamp column defaults.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
   assert constants, enum values, model field lists or generated SQL text. Put shared
   doubles and factories in `backend/tests/conftest.py` or an existing helper module.
-- TypeScript: no `any`, Server Components by default. Zod validates user input and data
+- TypeScript: no `any`. Zod validates user input and data
   that does not come from the project's own API. API responses take their types from
   `frontend/src/lib/api/generated/openapi.d.ts`; a feature not yet moved still parses its
   responses with Zod (ADR-0008). Name files the way their neighbours are named.

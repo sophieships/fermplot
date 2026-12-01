@@ -19,7 +19,7 @@ vi.mock(
   () => import('@/__tests__/keyboard-shortcuts-mock')
 );
 
-vi.mock('next-themes', () => ({
+vi.mock('@/components/theme-provider', () => ({
   useTheme: () => ({ theme: 'system', resolvedTheme: 'light', setTheme: vi.fn() }),
 }));
 
