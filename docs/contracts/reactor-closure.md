@@ -159,7 +159,7 @@ in opposite directions: with 20 g of evaporation left out of a run whose calcula
 mass is 1,403.2 g, mass closure reads 1.014253 and the other ratio 0.987013.
 
 **Inputs.**
-`mass_closure(record, start, end, *, delivered_g, gas_exchange_g, absent, removed_g, density, scale_reads, max_bracket_gap_hours)`
+`mass_closure(record, start, end, *, delivered_g, gas_exchange_g, absent, removed_g, density, max_bracket_gap_hours)`
 takes the run's `ReactorRecord` for its volume and sampling, one cumulative mass delivered
 per solution (feed, base, antifoam), the net exchange of `oxygen` and `carbon_dioxide` in
 grams, the gases declared absent, and the cumulative other mass removed, which is where a
@@ -170,15 +170,16 @@ on any segment that overlaps the interval.
 **Independent masses.** The start and end masses come from one source that does not
 depend on the ledger being checked:
 
-- a `weight_over_density` volume whose scale reads the broth (`scale_reads` `broth`): the
-  broth mass is the series, its tare already taken off by the caller;
+- a `weight_over_density` volume: the broth mass is the series, its tare already taken
+  off by the caller;
 - a `measured` ungassed volume times a density the caller gives in one of the three forms
   of `reactor-balance.md`.
 
 A `controller` or `reconstructed` volume is calculated from the same additions and
 withdrawals, so it closes by construction; it is refused with `end_mass_not_independent`.
-A scale that reads the vessel and the broth (`vessel_and_broth`) is refused with the same
-code until a tare can be declared. A gassed level is `gassed_level`.
+How a tare is declared is decided with the `mass_closure:v1` method; until then the
+method refuses a vessel-mass channel that includes the vessel. A gassed level is
+`gassed_level`.
 
 **Sampled mass** is sampled volume times broth density: each listed sample at the density
 at its time, or a sampled-volume channel weighed through the interval, every segment of it

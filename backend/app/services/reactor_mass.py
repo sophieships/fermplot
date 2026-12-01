@@ -9,7 +9,6 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 from itertools import pairwise
 
 from app.services.reactor_balance import (
@@ -35,13 +34,6 @@ from app.services.reactor_record import (
 )
 
 _GAS_CHANNELS = {OXYGEN: Channel.DELIVERED, CARBON_DIOXIDE: Channel.REMOVED}
-
-
-class ScaleReading(StrEnum):
-    """What the scale under a weight-over-density volume reads."""
-
-    BROTH = "broth"
-    VESSEL_AND_BROTH = "vessel_and_broth"
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,7 +149,6 @@ def mass_closure(
     absent: Collection[str],
     removed_g: Series | None = None,
     density: Density | None = None,
-    scale_reads: ScaleReading | None = None,
     max_bracket_gap_hours: float,
 ) -> MassClosure | Refusal:
     """Return calculated over measured end broth mass, and their signed difference in grams.
@@ -167,17 +158,17 @@ def mass_closure(
     ``removed_g``. ``gas_exchange_g`` holds the signed cumulative net exchange of ``oxygen``
     and ``carbon_dioxide`` in grams, as ``reactor_gas`` gives it. A gas declared in
     ``absent`` counts 0; one neither given nor absent is missing and makes the result
-    partial. The start and end masses come from a weight-over-density scale that reads the
-    broth, or from an ungassed measured volume times ``density``; sampled volume is
+    partial. The start and end masses come from a weight-over-density broth mass, its tare
+    already taken off by the caller, or from an ungassed measured volume times ``density``;
+    sampled volume is
     weighed at the same density. Any other volume is refused with
     ``end_mass_not_independent``.
 
     Raises:
         ValueError: a bound or the gap is not a number or the bounds are reversed; a gas
             other than oxygen or carbon dioxide is given, or one is given and declared
-            absent; a measured volume has no ``density`` or a weight-over-density volume
-            has one; or ``scale_reads`` is missing for a weight-over-density volume or
-            given for any other.
+            absent; or a measured volume has no ``density`` or a weight-over-density
+            volume has one.
     """
     check_call(start_hours, end_hours, max_bracket_gap_hours)
     _check(gas_exchange_g, absent)
@@ -185,7 +176,7 @@ def mass_closure(
         volume = record.volume
         if volume is None:
             raise _Refused(Refusal(RefusalReason.NO_VOLUME_CHANNEL))
-        independent, density = _independent(volume, density, scale_reads)
+        independent, density = _independent(volume, density)
         reader = _Reader(max_bracket_gap_hours)
         start_mass, measured_end_mass = (
             _mass(independent, density, time, reader) for time in (start_hours, end_hours)
@@ -242,24 +233,21 @@ def _check(gas_exchange_g: Mapping[str, Series], absent: Collection[str]) -> Non
 
 
 def _independent(
-    volume: WorkingVolume, density: Density | None, scale_reads: ScaleReading | None
+    volume: WorkingVolume, density: Density | None
 ) -> tuple[MeasuredVolume | WeightOverDensity, Density]:
     """Return the volume and the density the masses and samples are read with, or refuse.
 
     A controller or reconstructed volume is calculated from the ledger the closure checks,
-    and a scale that reads the vessel too has no tare to take off, so neither end mass is
-    independent broth mass.
+    so its end mass is not independent of it.
     """
     if isinstance(volume, WeightOverDensity):
-        if scale_reads is None or density is not None:
-            raise ValueError("a weight-over-density volume states its scale and uses its density")
-        if ScaleReading(scale_reads) is ScaleReading.VESSEL_AND_BROTH:
-            raise _Refused(Refusal(RefusalReason.END_MASS_NOT_INDEPENDENT, Channel.VOLUME))
+        if density is not None:
+            raise ValueError("a weight-over-density volume uses its own density")
         return volume, volume.density
     if not isinstance(volume, MeasuredVolume):
         raise _Refused(Refusal(RefusalReason.END_MASS_NOT_INDEPENDENT, Channel.VOLUME))
-    if scale_reads is not None or density is None:
-        raise ValueError("a measured volume is weighed with a density and has no scale")
+    if density is None:
+        raise ValueError("a measured volume is weighed with a density")
     if volume.reading is VolumeReading.GASSED_LEVEL:
         raise _Refused(Refusal(RefusalReason.GASSED_LEVEL, Channel.VOLUME))
     return volume, density

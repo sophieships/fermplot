@@ -9,7 +9,7 @@ import pytest
 
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import Coverage
-from app.services.reactor_mass import MassClosure, ScaleReading, mass_closure
+from app.services.reactor_mass import MassClosure, mass_closure
 from app.services.reactor_record import (
     ControllerVolume,
     DensityConstant,
@@ -42,7 +42,6 @@ def _close(
     gas=("oxygen", "carbon_dioxide"),
     absent=(),
     density=None,
-    scale=ScaleReading.BROTH,
     withdrawals=((5, 0.06),),
     sampled=None,
 ):
@@ -63,7 +62,6 @@ def _close(
         absent=set(absent),
         removed_g=_ramp(0.0, 20.0) if water else None,
         density=density,
-        scale_reads=scale,
         max_bracket_gap_hours=10,
     )
 
@@ -112,13 +110,7 @@ def test_a_feed_total_two_percent_low_reads_low_with_its_missing_grams():
     ],
 )
 def test_a_volume_calculated_from_the_ledger_is_refused(volume):
-    assert _close(volume=volume, scale=None, density=DENSITY) == Refusal(
-        RefusalReason.END_MASS_NOT_INDEPENDENT, Channel.VOLUME
-    )
-
-
-def test_a_scale_that_also_reads_the_vessel_is_refused():
-    assert _close(scale=ScaleReading.VESSEL_AND_BROTH) == Refusal(
+    assert _close(volume=volume, density=DENSITY) == Refusal(
         RefusalReason.END_MASS_NOT_INDEPENDENT, Channel.VOLUME
     )
 
@@ -127,7 +119,7 @@ def test_an_ungassed_measured_volume_times_its_density_closes_at_one():
     litres = MeasuredVolume(
         Series([0, 10], [1000 / 1030, 1403.2 / 1030]), VolumeReading.UNGASSED_VOLUME
     )
-    result = _value(_close(volume=litres, scale=None, density=DENSITY))
+    result = _value(_close(volume=litres, density=DENSITY))
     assert (result.start_mass_g, result.measured_end_mass_g) == pytest.approx((1000, 1403.2))
     assert result.closure == pytest.approx(1.0)
     assert result.volume_source is VolumeSource.MEASURED
@@ -135,7 +127,7 @@ def test_an_ungassed_measured_volume_times_its_density_closes_at_one():
 
 def test_a_gassed_level_is_refused():
     level = MeasuredVolume(Series([0, 10], [1.0, 1.4]), VolumeReading.GASSED_LEVEL)
-    assert _close(volume=level, scale=None, density=DENSITY) == Refusal(
+    assert _close(volume=level, density=DENSITY) == Refusal(
         RefusalReason.GASSED_LEVEL, Channel.VOLUME
     )
 
