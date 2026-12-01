@@ -23,6 +23,7 @@ from app.api.refusals import TEXT, coded_refusal, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
+from app.core.quantity_kinds import SPECIES_KINDS
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
@@ -36,7 +37,6 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
-    SPECIES_KINDS,
     MetricCreate,
     MetricResponse,
     MetricUpdate,

@@ -41,8 +41,6 @@ def _legacy_matrix(matrix, run_ids):
 
 @pytest.fixture
 def frozen_evidence(study, guarded_database):
-    downgrade = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
-    assert downgrade.returncode == 0, downgrade.stderr
     artifact, head = _artifact(study, _table_spec(study))
     pins = [_pin("table", artifact, head)]
     _place(study, pins)
@@ -61,6 +59,8 @@ def frozen_evidence(study, guarded_database):
         study.client.get(f"{study_path}/completion-snapshots").json()["snapshots"][0]["id"]
     )
 
+    downgrade = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
+    assert downgrade.returncode == 0, downgrade.stderr
     # Seed retained JSON from the old writer while keeping the real pin relationships.
     owner = create_engine(guarded_database.migration_database_url)
     triggers = (

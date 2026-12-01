@@ -10,14 +10,15 @@ import {
   resolvePreset,
 } from '../lib/metric-presets';
 
-// Read out of the seed (`backend/app/db/seeds/metrics.py`), not copied into a fixture: a
-// hand-kept list of codes would go stale silently.
+const seedDirectory = path.resolve(__dirname, '../../../../../backend/app/db/seeds');
 const REFERENCE_CODES: ReadonlySet<string> = new Set(
   [
-    ...readFileSync(
-      path.resolve(__dirname, '../../../../../backend/app/db/seeds/metrics.py'),
-      'utf8'
-    ).matchAll(/"code":\s*"([a-z0-9_]+)"/g),
+    ...readFileSync(path.join(seedDirectory, 'metrics.py'), 'utf8').matchAll(
+      /"code":\s*"([a-z0-9_]+)"/g
+    ),
+    ...readFileSync(path.join(seedDirectory, 'balance_metrics.py'), 'utf8').matchAll(
+      /^\s+_(?:metric|fraction)\(\s*"([a-z0-9_]+)"/gm
+    ),
   ].map((match) => match[1])
 );
 

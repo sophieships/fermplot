@@ -10,6 +10,7 @@ from tests.migration_fixtures import DIGEST, _alembic
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.preview_fixtures import _consume_on_first_poll, _post
 from tests.preview_fixtures import previewable as previewable
+from tests.response_fixtures import _activate_plan
 from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
@@ -85,6 +86,7 @@ def test_old_previews_go_their_admissions_finish_and_downgrade_restores_an_empty
     with migrated_engine.begin() as connection:
         connection.execute(text("DELETE FROM scientific_preparation_admissions"))
 
+    _activate_plan(previewable.engine, previewable.catalogue)
     _consume_on_first_poll(monkeypatch, previewable, tmp_path)
     delivered = _post(previewable)
     assert delivered.status_code == 200, delivered.text

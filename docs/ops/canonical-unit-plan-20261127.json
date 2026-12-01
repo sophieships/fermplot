@@ -1,0 +1,19 @@
+{
+  "workspace_scope": "all",
+  "units": {
+    "acid_bottle_mass": "kg",
+    "ar_percent": "%",
+    "base_bottle_mass": "kg",
+    "broth_density": "g/L",
+    "co2_release_total": "kg",
+    "feed_bottle_mass": "kg",
+    "h2o_percent": "%",
+    "inlet_ar_percent": "%",
+    "inlet_co2_percent": "%",
+    "inlet_h2o_percent": "%",
+    "inlet_n2_percent": "%",
+    "inlet_o2_percent": "%",
+    "n2_percent": "%",
+    "o2_uptake_total": "kg"
+  }
+}
