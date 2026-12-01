@@ -64,6 +64,7 @@ class RefusalReason(StrEnum):
     GAS_BASIS_UNRESOLVED = "gas_basis_unresolved"
     NON_POSITIVE_OUTLET_INERT = "non_positive_outlet_inert"
     NON_POSITIVE_INPUT = "non_positive_input"
+    END_MASS_NOT_INDEPENDENT = "end_mass_not_independent"
 
 
 class Channel(StrEnum):
