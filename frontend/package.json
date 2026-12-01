@@ -72,7 +72,7 @@
     "@typescript-eslint/parser": "8.73.0",
     "@vitejs/plugin-react": "6.3.0",
     "@vitest/ui": "^5.1.1",
-    "dependency-cruiser": "16.10.4",
+    "dependency-cruiser": "18.9.0",
     "eslint": "^9",
     "eslint-plugin-import": "2.32.0",
     "eslint-plugin-jsx-a11y": "6.10.2",
