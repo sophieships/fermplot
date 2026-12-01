@@ -12,7 +12,8 @@ workspace.
 ## Try it
 
 A read-only demo with simulated data runs at https://alpha.fermplot.com/demo. It needs no
-sign-in, and a demo session lasts four hours.
+sign-in, and a demo session lasts four hours. Besides runs, it shows studies, saved
+results, boards and a published report.
 
 To run it on your own machine, you need Docker with Compose and Git. No secrets and no
 `.env` file are needed.
@@ -35,7 +36,16 @@ file; `DEV_DATA_PROFILE` is `demo` when it is empty. [`docker/README.md`](docker
 has the other modes, and `backend/README.md` and `frontend/README.md` run one service
 natively.
 
-The demo data is synthetic. It does not represent a real organism or process.
+The demo data is synthetic. It does not represent a real organism or process. It comes
+from a mechanistic reactor simulator that writes the true values for every run, so the
+analysis can be scored against them ([`docs/synthetic-corpus-simulators.md`](docs/synthetic-corpus-simulators.md)).
+
+A local start has the run features below. Studies, study results, saved results, reports
+and agent access are five capabilities that a local start keeps off, and its demo data holds no studies,
+boards or reports. Turning them on needs workspace enforcement, and study results also
+need a retained-storage plan and an active catalogue plan
+([`docs/ops/workbench-capabilities.md`](docs/ops/workbench-capabilities.md)). Use the
+hosted demo to see them.
 
 ## Files it reads
 
@@ -69,6 +79,41 @@ The upload rules and refusal codes are in [`backend/docs/UPLOAD.md`](backend/doc
 
 Rates and other values that fermPlot calculates today do not correct for feed additions or
 sample withdrawals.
+
+## Studies, results and reports
+
+- **Plan a study.** Declare the factors, their levels and the replicates, attach runs, and
+  calculate one result per run for each response
+  ([`docs/contracts/study-planning.md`](docs/contracts/study-planning.md)).
+- **Estimate effects.** A study's Effects tab fits one model to one response and estimates
+  the effect of each factor against its reference level. When the design cannot support
+  an answer, it gives a named refusal and no number: for example no residual degrees of
+  freedom, a rank-deficient design or undeclared replicates
+  ([`docs/contracts/study-effects.md`](docs/contracts/study-effects.md)).
+- **Save a result.** A saved result is a fixed snapshot of its definition and evidence. A
+  refresh saves new evidence beside the old one
+  ([`docs/contracts/artifacts.md`](docs/contracts/artifacts.md)).
+- **Arrange a board.** A board holds saved results and written notes. Each note pins the
+  exact versions of the results it was written against
+  ([`docs/contracts/boards.md`](docs/contracts/boards.md)).
+- **Publish a report.** Publishing a document board makes a frozen report edition. Each
+  figure in it is pinned to the exact data behind it, and each written note cites the
+  results it relies on. Only a person can publish ([`docs/contracts/report-publication.md`](docs/contracts/report-publication.md)).
+
+## AI assistants through MCP
+
+`make mcp-serve` starts a local MCP server that a scientist's AI assistant runs on the
+scientist's own machine. Each tool call is one request to the fermPlot API under a
+delegated key that the scientist creates in fermPlot and can revoke. The key has a set of
+scopes and expires after at most 90 days. It never reaches beyond what the scientist can
+see.
+
+The assistant can find studies and runs, query data, preview results, and draft studies,
+saved results and boards. It cannot publish, export, start a study, assign runs, change
+data or manage keys, so what it drafts waits for a person.
+[`docs/contracts/local-mcp.md`](docs/contracts/local-mcp.md) has the rules and the three
+environment variables the server needs, and [`docs/contracts/mcp/`](docs/contracts/mcp/)
+has the tool reference, which `make mcp-guide` regenerates.
 
 ## Engineering
 
@@ -139,6 +184,7 @@ holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain term
 | `backend/` | FastAPI service; `backend/README.md`, `backend/docs/API.md`, `backend/docs/DATABASE.md` |
 | `docker/` | Dockerfiles, nginx; `docker/README.md` for local Compose operation |
 | `docs/` | Index in `docs/README.md`: contracts, ops runbooks, performance evidence, design |
+| `docs/design/` | The interface's visual language; `docs/design/README.md` |
 | `AGENTS.md` | Rules for coding agents; `CLAUDE.md` is a one-line import of it |
 
 ## Contributing
