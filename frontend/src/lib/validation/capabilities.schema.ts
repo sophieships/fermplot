@@ -1,45 +1,5 @@
-import { z } from 'zod';
-import { CountSchema, UuidSchema } from './common.schema';
-import {
-  DelegatedResourceModeSchema,
-  DelegatedRoleCeilingSchema,
-  DelegatedScopeSchema,
-} from './delegated-credentials.schema';
-
 export type CapabilityName = 'planning' | 'responses' | 'artifacts' | 'reports' | 'agent_access';
 
-const CapabilityStateSchema = z.object({
-  enabled: z.boolean(),
-  operations: z.array(z.string().min(1)),
-});
-
-const DelegatedAuthoritySchema = z.object({
-  fingerprint: z.string().regex(/^[0-9a-f]{16}$/),
-  resource_mode: DelegatedResourceModeSchema,
-  role_ceiling: DelegatedRoleCeilingSchema,
-  scopes: z.array(DelegatedScopeSchema),
-  run_count: CountSchema,
-  expires_at: z.string().datetime({ offset: true }),
-  operations: z.array(z.string().min(1)),
-});
-
-export const SessionCapabilitiesSchema = z.object({
-  schema_version: z.literal(1),
-  schema_digest: z.string().regex(/^[0-9a-f]{64}$/),
-  workspace_id: UuidSchema.nullable(),
-  context_required: z.boolean(),
-  capabilities: z.object({
-    planning: CapabilityStateSchema,
-    responses: CapabilityStateSchema,
-    artifacts: CapabilityStateSchema,
-    reports: CapabilityStateSchema,
-    agent_access: CapabilityStateSchema,
-  }),
-  limits: z.record(z.string(), CountSchema),
-  delegated: DelegatedAuthoritySchema.nullable(),
-});
-
-export type SessionCapabilities = z.infer<typeof SessionCapabilitiesSchema>;
 type ResponseOperation =
   | 'responses.read'
   | 'responses.write'

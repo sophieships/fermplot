@@ -19,8 +19,8 @@ import { IconGripVertical, IconPlus, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import type { SubMetric } from '@/lib/api/endpoints/metrics';
 import { cn } from '@/lib/utils';
-import type { SubMetric } from '@/lib/validation/metrics.schema';
 import { useChipListEditor } from '../hooks/use-chip-list-editor';
 
 interface SubMetricsEditorProps {

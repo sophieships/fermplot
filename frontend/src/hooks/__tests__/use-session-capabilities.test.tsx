@@ -7,9 +7,8 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { CapabilityGate } from '@/components/capability-gate';
-import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
+import { capabilitiesAPI, type SessionCapabilities } from '@/lib/api/endpoints/capabilities';
 import { APIError } from '@/lib/api/errors';
-import type { SessionCapabilities } from '@/lib/validation/capabilities.schema';
 import { useSessionCapabilities } from '../use-session-capabilities';
 
 const auth = vi.hoisted(() => ({

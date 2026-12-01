@@ -2,6 +2,7 @@ import type {
   MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
 } from '@/components/charts/metric-panel-option';
+import type { MeasurementCategory } from '@/lib/api/endpoints/metrics';
 import type {
   ProcessPhase,
   RunAssayResult,
@@ -23,7 +24,6 @@ import {
 } from '@/lib/series-identity';
 import { temporalToleranceHours } from '@/lib/temporal-nearest';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
-import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
 import type { MetricPanelSpec } from '../components/metric-panel-grid';
 import type { PlottableMetric } from './plottable-metrics';
 

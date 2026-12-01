@@ -30,6 +30,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import type { Censoring } from '@/lib/api/endpoints/samples';
 import {
   type AssayResultRead,
   assayResultsAPI,
@@ -40,8 +41,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatAssayValue } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
-import type { DataRevision, Quality } from '@/lib/validation/common.schema';
-import type { Censoring } from '@/lib/validation/samples.schema';
+import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
@@ -87,7 +87,7 @@ interface AssayRow {
   canonicalUnit: string | null;
   method: string | null;
   dilution: number | null;
-  quality: Quality;
+  quality: AssayResultRead['quality'];
   createdAt: string;
 }
 

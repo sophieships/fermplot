@@ -3,6 +3,7 @@ import type { ToolboxComponentOption } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeSample } from '@/__tests__/fixtures/run';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import {
   FIXTURE_ACQUISITION_ID,
@@ -501,15 +502,16 @@ describe('buildRunTimeSeriesOption flagged points', () => {
 
   function assayOverlay(points: readonly [number, number, Quality][]): RunAssayOverlay {
     return {
-      samples: points.map(([hours], index) => ({
-        id: `sample-${index}`,
-        run_id: fourUnitRun.run_id,
-        sample_code: `S-${index}`,
-        sample_time_hours: hours,
-        time_source: 'manual' as const,
-        created_at: '2026-01-01T00:00:00Z',
-        updated_at: '2026-01-01T00:00:00Z',
-      })),
+      samples: points.map(([hours], index) =>
+        makeSample({
+          id: `sample-${index}`,
+          run_id: fourUnitRun.run_id,
+          sample_code: `S-${index}`,
+          sample_time_hours: hours,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        })
+      ),
       results: points.map(([, value, quality], index) => ({
         ...fixtureAssayReadFields,
         acquisition_id: FIXTURE_ACQUISITION_ID,

@@ -1,12 +1,10 @@
 export type {
-  MetricCreateDTO,
-  MetricsListParams,
-  MetricUpdateDTO,
-} from '@/lib/api/endpoints/metrics';
-export type {
   MeasurementCategory,
   Metric,
+  MetricCreateDTO,
   MetricListItem,
   MetricListResponse,
+  MetricsListParams,
+  MetricUpdateDTO,
   SubMetric,
-} from '@/lib/validation/metrics.schema';
+} from '@/lib/api/endpoints/metrics';

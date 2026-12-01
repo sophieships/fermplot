@@ -1,7 +1,7 @@
 import type { ScatterSeriesOption } from 'echarts/charts';
+import type { Censoring } from '@/lib/api/endpoints/samples';
 import { CHART_ANIMATION } from '@/lib/chart-rules';
 import type { Quality } from '@/lib/validation/common.schema';
-import type { Censoring } from '@/lib/validation/samples.schema';
 
 /** A plotted point whose stored quality is not `good`. */
 export interface FlaggedPoint {

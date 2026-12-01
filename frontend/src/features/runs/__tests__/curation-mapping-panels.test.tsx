@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { curationMutationFixture } from '@/lib/api/endpoints/__tests__/curation-fixtures';
 import { APIError } from '@/lib/api/errors';
 import { CurationPanel } from '../components/curation-panel';
 import { renderWithProviders as render } from './test-utils';
@@ -68,25 +69,7 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture = vi.fn();
 });
 
-const curationAction = {
-  id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-  action_type: 'mark_suspect',
-  status: 'applied',
-  replay_outcomes: [],
-  actor: 'curator',
-  reason: 'Review point',
-  note: null,
-  affected_count: 1,
-  selection_query: null,
-  before_state: { measurements: [] },
-  after_state: { measurements: [] },
-  audit_target_metadata: { run_ids: [runId] },
-  reversed_action_id: null,
-  reversed_by_action_id: null,
-  created_at: '2026-05-10T00:00:00Z',
-  updated_at: '2026-05-10T00:00:00Z',
-  run_data_revisions: [{ run_id: runId, data_revision: '7' }],
-};
+const curationAction = curationMutationFixture(runId);
 
 async function choose(user: UserEvent, label: string, option: string) {
   await user.click(screen.getByRole('combobox', { name: label }));
@@ -115,7 +98,7 @@ describe('CurationPanel', () => {
       limit: 50,
       offset: 0,
       actions: [],
-    } as never);
+    });
     vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({
       metrics: [
         { id: odTypeId, label: 'OD 600 (AU)', count: 2 },
@@ -123,39 +106,38 @@ describe('CurationPanel', () => {
       ],
     });
     vi.mocked(curationAPI.listMetricMeasurements).mockImplementation(
-      async (_runId, { measurementTypeId, startHours, endHours }) =>
-        ({
-          measurements: runMeasurements.filter(
-            (row) =>
-              row.measurement_type_id === measurementTypeId &&
-              (startHours === null || row.time_hours >= startHours) &&
-              (endHours === null || row.time_hours <= endHours)
-          ),
-        }) as never
+      async (_runId, { measurementTypeId, startHours, endHours }) => ({
+        measurements: runMeasurements.filter(
+          (row) =>
+            row.measurement_type_id === measurementTypeId &&
+            (startHours === null || row.time_hours >= startHours) &&
+            (endHours === null || row.time_hours <= endHours)
+        ),
+      })
     );
     vi.mocked(curationAPI.markInvalid).mockResolvedValue({
       ...curationAction,
       action_type: 'mark_invalid',
-    } as never);
-    vi.mocked(curationAPI.markSuspect).mockResolvedValue(curationAction as never);
+    });
+    vi.mocked(curationAPI.markSuspect).mockResolvedValue(curationAction);
     vi.mocked(curationAPI.restoreQuality).mockResolvedValue({
       ...curationAction,
       action_type: 'restore_quality',
-    } as never);
+    });
     vi.mocked(curationAPI.addDeviationNote).mockResolvedValue({
       ...curationAction,
       action_type: 'add_deviation_note',
       note: 'Fed-batch deviation observed',
-    } as never);
+    });
     vi.mocked(curationAPI.editValue).mockResolvedValue({
       ...curationAction,
       action_type: 'edit_value',
-    } as never);
+    });
     vi.mocked(curationAPI.reverseAction).mockResolvedValue({
       ...curationAction,
       action_type: 'reverse_action',
       status: 'reversed',
-    } as never);
+    });
   });
 
   it('applies a quality action to the chosen metric and time range and refreshes run data', async () => {

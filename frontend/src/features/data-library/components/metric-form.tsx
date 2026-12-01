@@ -18,9 +18,10 @@ import type {
   Metric,
   QuantityKind,
   SubMetric,
-} from '@/lib/validation/metrics.schema';
+} from '@/lib/api/endpoints/metrics';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
-import { QUANTITY_KIND_LABELS, takesSpecies } from '../lib/quantity-kinds';
+import { isMeasurementCategory } from '../lib/category-helpers';
+import { isQuantityKind, QUANTITY_KIND_LABELS, takesSpecies } from '../lib/quantity-kinds';
 import { AlternativeNamesEditor } from './alternative-names-editor';
 import { SubMetricsEditor } from './sub-metrics-editor';
 
@@ -177,9 +178,15 @@ function MetricFormFields({
     const data = {
       display_name: displayName.trim(),
       description: description.trim() || null,
-      measurement_category: category || null,
-      quantity_kind: quantityKind || null,
-      species: takesSpecies(quantityKind) ? species.trim() : null,
+      ...(category === '' || isMeasurementCategory(category)
+        ? { measurement_category: category || null }
+        : {}),
+      ...(quantityKind === '' || isQuantityKind(quantityKind)
+        ? {
+            quantity_kind: quantityKind || null,
+            species: takesSpecies(quantityKind) ? species.trim() : null,
+          }
+        : {}),
       is_timeseries: isTimeseries,
       alternative_names: alternativeNames,
       sub_metrics: subMetrics,
@@ -234,7 +241,9 @@ function MetricFormFields({
           onValueChange={(value) => change('category', value as MeasurementCategory)}
         >
           <SelectTrigger id="category">
-            <SelectValue placeholder="Select category..." />
+            <SelectValue placeholder="Select category...">
+              {category && !isMeasurementCategory(category) ? 'Unknown category' : undefined}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {CATEGORY_OPTIONS.map((option) => (
@@ -256,7 +265,11 @@ function MetricFormFields({
             }
           >
             <SelectTrigger id="quantityKind">
-              <SelectValue />
+              <SelectValue>
+                {quantityKind && !isQuantityKind(quantityKind)
+                  ? 'Unknown quantity kind'
+                  : undefined}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={UNCLASSIFIED}>Unclassified</SelectItem>
