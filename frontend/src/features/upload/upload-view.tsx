@@ -40,7 +40,8 @@ function AcceptedFormats(): React.ReactElement | null {
   if (!data) return null;
   return (
     <p className="text-muted-foreground text-sm">
-      {data.accepted_extensions.join(', ')} up to {formatFileSize(data.max_file_size_bytes)}.
+      {[...data.accepted_extensions, ...data.station_extensions].join(', ')} up to{' '}
+      {formatFileSize(data.max_file_size_bytes)}.
     </p>
   );
 }

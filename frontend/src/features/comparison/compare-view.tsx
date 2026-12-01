@@ -400,7 +400,10 @@ export default function CompareView() {
                   No metrics selected.
                 </p>
               ) : emptyResult ? (
-                <ComparisonEmptyResult state={emptyResult} />
+                <ComparisonEmptyResult
+                  state={emptyResult}
+                  onUseElapsed={() => params.setAlignment('elapsed')}
+                />
               ) : (
                 <p className="py-16 text-center text-sm text-muted-foreground">
                   These runs hold no plottable measurements for the selected metrics.

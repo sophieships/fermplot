@@ -1,5 +1,7 @@
 """Common bioprocess metrics with alternative names for CSV matching."""
 
+from app.db.seeds.balance_metrics import BALANCE_METRICS
+
 # A non-empty quality_rules list replaces the implicit range check, so lists name it.
 _RANGE_RULE = {"rule": "range", "params": {}, "severity": "warn"}
 
@@ -108,6 +110,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["OD", "OD600", "OD 600", "Optical Density"],
         "analysis_role": "biomass",
+        "quantity_kind": "optical_density",
+        "species": "biomass",
     },
     {
         # Sole owner of the resolver term "glucose".
@@ -163,6 +167,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Base Weight", "Base Weight (kg)"],
         "valid_range_min": 0,
+        "quantity_kind": "cumulative_mass_delivered",
     },
     {
         "code": "vessel_weight",
@@ -172,6 +177,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Vessel Weight", "Vessel Weight (kg)"],
         "valid_range_min": 0,
+        "quantity_kind": "vessel_mass",
     },
     {
         "code": "sampled_volume",
@@ -203,27 +209,6 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Air Flow", "Airflow", "Air (L/min)", "Air Flow (LPM)"],
         "valid_range_min": 0,
-    },
-    {
-        "code": "co2_percent",
-        "name": "CO2 off-gas",
-        "description": "Carbon dioxide percentage in off-gas",
-        "measurement_category": "process_variable",
-        "is_timeseries": True,
-        "alternative_names": ["CO2", "CO2 (%)", "Carbon Dioxide", "Off-gas CO2"],
-        "valid_range_min": 0,
-        "valid_range_max": 100,
-        "analysis_role": "peak",
-    },
-    {
-        "code": "o2_percent",
-        "name": "O2 off-gas",
-        "description": "Oxygen percentage in off-gas",
-        "measurement_category": "process_variable",
-        "is_timeseries": True,
-        "alternative_names": ["O2", "O2 (%)", "Oxygen", "Off-gas O2"],
-        "valid_range_min": 0,
-        "valid_range_max": 100,
     },
     {
         "code": "viable_cell_density",
@@ -394,6 +379,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "process_variable",
         "is_timeseries": True,
         "alternative_names": ["Feed Delivered", "Feed Delivered (kg)", "Substrate Feed Mass"],
+        "quantity_kind": "cumulative_mass_delivered",
     },
     {
         "code": "glycerol_delivered",
@@ -414,24 +400,6 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["Methanol Delivered", "Methanol Delivered (kg)"],
         "quantity_kind": "cumulative_amount_delivered",
         "species": "methanol",
-    },
-    {
-        "code": "our",
-        "name": "Oxygen uptake rate",
-        "description": "Oxygen uptake rate in mmol/L/hr",
-        "measurement_category": "process_variable",
-        "is_timeseries": True,
-        "alternative_names": ["OUR", "OUR (mmol/L*hr)", "Oxygen Uptake Rate"],
-        "analysis_role": "peak",
-    },
-    {
-        "code": "cer",
-        "name": "Carbon evolution rate",
-        "description": "Carbon evolution rate in mmol/L/hr",
-        "measurement_category": "process_variable",
-        "is_timeseries": True,
-        "alternative_names": ["CER", "CER (mmol/L*hr)", "Carbon Evolution Rate"],
-        "analysis_role": "peak",
     },
     {
         "code": "foam_proxy",
@@ -514,6 +482,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "quantity_kind": "concentration",
         "species": "lactose",
     },
+    *BALANCE_METRICS,
 ]
 
 

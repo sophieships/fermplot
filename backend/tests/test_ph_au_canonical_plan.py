@@ -20,6 +20,7 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 
 PLAN = Path(__file__).resolve().parents[2] / "docs/ops/canonical-unit-plan-20261027.json"
 PREVIOUS_PLAN = PLAN.with_name("canonical-unit-plan-20260905.json")
+QUANTITY_PLAN = PLAN.with_name("canonical-unit-plan-20261127.json")
 
 
 def _adopt(plan: CanonicalUnitPlan) -> dict:
@@ -100,13 +101,43 @@ def test_filling_the_plans_on_every_start_changes_the_catalogue_once(
         seed_metrics(db)
     starts = []
     for _ in range(2):
-        _start(monkeypatch, PREVIOUS_PLAN, PLAN)
+        _start(monkeypatch, PREVIOUS_PLAN, PLAN, QUANTITY_PLAN)
         starts.append(_catalogue())
 
     assert starts[0] == starts[1]
     assert [code for code, (unit, _) in starts[0].items() if unit is None] == ["foam_proxy"]
     with pytest.raises(ValueError, match="airflow_lpm already has another canonical unit"):
         _adopt(_file(PREVIOUS_PLAN))
+
+
+@pytest.mark.integration
+def test_bootstrap_applies_quantity_defaults_using_existing_units(requires_postgres, monkeypatch):
+    with SessionLocal() as db:
+        seed_metrics(db)
+
+    _start(monkeypatch, PREVIOUS_PLAN, PLAN, QUANTITY_PLAN)
+
+    assert _defaults(
+        "airflow_lpm",
+        "inlet_ar_percent",
+        "ar_percent",
+        "broth_density",
+        "o2_uptake_total",
+        "co2_release_total",
+        "acid_bottle_mass",
+        "base_bottle_mass",
+        "feed_bottle_mass",
+    ) == {
+        "airflow_lpm": "L/min",
+        "inlet_ar_percent": "%",
+        "ar_percent": "%",
+        "broth_density": "g/L",
+        "o2_uptake_total": "kg",
+        "co2_release_total": "kg",
+        "acid_bottle_mass": "kg",
+        "base_bottle_mass": "kg",
+        "feed_bottle_mass": "kg",
+    }
 
 
 @pytest.mark.integration

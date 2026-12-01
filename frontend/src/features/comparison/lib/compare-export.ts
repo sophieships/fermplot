@@ -14,17 +14,17 @@ interface CsvTimeColumn {
 
 /**
  * The time column. Clock mode carries hours since the Unix epoch, so it prints an ISO
- * timestamp; an aligned mode prints elapsed hours and names the anchor in the header.
+ * timestamp; a relative mode prints elapsed hours and names the anchor, or the run start, in the header.
  */
 function csvTimeColumn(alignment: CompareAlignment): CsvTimeColumn {
-  const anchor = compareAlignmentOption(alignment).eventAnchor;
-  if (anchor === null) {
+  const option = compareAlignmentOption(alignment);
+  if (option.axis === 'clock') {
     return {
       header: 'timestamp_utc',
       format: (hours) => new Date(hours * MS_PER_HOUR).toISOString(),
     };
   }
-  return { header: `t_hours_from_${anchor}`, format: String };
+  return { header: `t_hours_from_${option.eventAnchor ?? 'start'}`, format: String };
 }
 
 interface CsvColumn {

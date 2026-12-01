@@ -91,17 +91,29 @@ its columns with `allow_metric_creation=False` (`core/csv_processor.py`).
 
 ## Quantity kind and species
 
-A metric states what kind of quantity it reports. For an amount, it also states the
-species that the amount is of. Both are nullable columns of `measurement_types`. A
+A metric states what kind of quantity it reports. A species-specific kind also names
+the species it describes. Both are nullable columns of `measurement_types`. A
 platform admin edits them as any other metric field, with a revision and a new version.
 
-`quantity_kind` is one of:
+These kinds require a species:
 
-- `concentration`: amount of a species per volume of broth;
-- `amount_in_vessel`: amount of a species in the vessel at that time;
-- `cumulative_amount_delivered`: amount of a species fed since the start of the record;
-- `volume`: working volume of broth;
+- `concentration`: amount per volume of broth.
+- `amount_in_vessel`: amount in the vessel at that time.
+- `cumulative_amount_delivered`: amount fed since the start of the record.
+- `cumulative_amount_removed`: amount withdrawn since the start of the record.
+- `cumulative_net_gas_exchange`: net amount taken up or released since the start of the record.
+- `inlet_gas_fraction` and `outlet_gas_fraction`: fraction of the inlet or outlet gas.
+- `volumetric_consumption_rate` and `volumetric_evolution_rate`: rate per volume of broth.
+- `optical_density`: optical density of the culture as a proxy for the named species.
+
+These kinds carry no species:
+
+- `volume`: working volume of broth.
 - `cumulative_volume_withdrawn`: broth removed by sampling since the start of the record.
+- `vessel_mass` and `bottle_mass`: mass measured at the vessel or at a supply bottle.
+- `density`: density of the broth.
+- `cumulative_mass_delivered` and `cumulative_volume_delivered`: mass or volume of a
+  solution fed since the start of the record.
 
 `species` names a row of the [species catalog](#species-catalog), such as `glucose`,
 `ethanol` or `biomass`. Its lower-case code matches `^[a-z][a-z0-9_]*$` and has at most
@@ -112,8 +124,8 @@ Both fields reference `species.code` with restricted deletion. An unknown code g
 `422 metric_species_unknown` with the `field` and `species` in its detail. A reporting
 basis without a different species gets `422 metric_reported_as_not_allowed`.
 
-- Database checks keep the pair: each amount kind has a species, and each volume kind
-  and a metric with no kind have none.
+- Database checks enforce the kind and species pairing. An unclassified metric has
+  neither a kind nor a species.
 - The metrics API refuses a write that breaks the pair with `422 metric_species_required`
   or `422 metric_species_not_allowed`. The detail carries `field: "species"` and the
   `quantity_kind` of the check.
@@ -122,9 +134,10 @@ basis without a different species gets `422 metric_reported_as_not_allowed`.
 - A kind outside the list, or a species in the wrong form, gets the FastAPI validation
   error of that field.
 
-A metric with no kind has no classification. That is the default. A reader that
-needs a classification skips such a metric. Examples include the optical density proxy
-`od_600` and the mass of feed solution `feed_delivered`.
+A reader that needs a classification skips unclassified metrics. The seed classifies
+`od_600` as `optical_density` for `biomass` and classifies both `base_weight` and
+`feed_delivered` as `cumulative_mass_delivered`. A supply bottle that gets lighter
+belongs to a `bottle_mass` metric.
 
 Two metrics can share a species and a kind, such as glucose by HPLC and by enzymatic
 assay. The catalog does not rank them. Dry cell weight and viable cell density can both
@@ -601,6 +614,16 @@ The review panel (`mapping-review-panel.tsx`) shows these facts:
 - that an edit or a confirmation changes existing data and plots only after a reprocess.
 
 The panel never presents an absent unit as proof that a metric has no dimension.
+
+The mapping stores the unit's origin alongside its unit ID. Selecting a unit records an
+operator choice, even when it names the same unit as the header or metric default. A
+curation remap records the origin in its audit snapshot and restores it on reversal.
+For older snapshots, a pre-remap mapping or curation audit can establish an operator's
+unit choice. If an earlier reversal lacks an origin, recovery follows its audit link to
+the reversed remap and looks for the choice that remap replaced. Matching generation
+evidence or a header that still resolves to the saved unit can establish a header
+origin. A saved default or profile declaration keeps its origin. Recovery clears any
+remaining ambiguous unit and returns it to unit review.
 
 `source_profile` names the profile and revision whose rule gives a `profile` mapping its
 binding. It names the revision that the source pins, under one condition. The rule of

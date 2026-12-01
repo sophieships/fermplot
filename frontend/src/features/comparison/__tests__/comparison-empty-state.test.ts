@@ -108,7 +108,30 @@ describe('comparisonEmptyState', () => {
 
     expect(state?.kind).toBe('filtered');
     expect(state?.causes[0].label).toBe('Phase not found');
-    expect(state?.causes[0].hint).toContain('Clear the phase filter in Context');
+    expect(state?.causes[0].hint).toBe('Define that phase on these runs.');
+    expect(state?.offerElapsed).toBe(false);
+  });
+
+  it('offers elapsed time when the event anchor dropped every point', () => {
+    const state = comparisonEmptyState(
+      buildComparison({
+        request: comparisonRequestFixture({
+          run_ids: [runAId, runBId],
+          event_anchor: 'inoculation',
+        }),
+        warnings: [
+          warning('missing_anchor', { run_id: runAId, event_anchor: 'inoculation' }),
+          warning('missing_anchor', { run_id: runBId, event_anchor: 'inoculation' }),
+        ],
+      })
+    );
+
+    expect(state?.kind).toBe('filtered');
+    expect(state?.offerElapsed).toBe(true);
+    expect(state?.causes.map((cause) => cause.hint)).toEqual([
+      'Switch the alignment to Elapsed time.',
+      'Switch the alignment to Elapsed time.',
+    ]);
   });
 
   it('explains that no alignment can place a point with no timestamp', () => {
@@ -127,6 +150,7 @@ describe('comparisonEmptyState', () => {
     expect(state?.kind).toBe('filtered');
     expect(state?.causes[0].hint).toContain('no absolute timestamp');
     expect(state?.causes[0].hint).toContain('Declaring an origin');
+    expect(state?.offerElapsed).toBe(true);
   });
 
   it('offers no anchor hint on an absolute read, where the anchor drops nothing', () => {
@@ -140,7 +164,8 @@ describe('comparisonEmptyState', () => {
     const relative = comparisonEmptyState(buildComparison({ warnings: comparison.warnings }));
 
     expect(state?.causes[0].hint).toBeNull();
-    expect(relative?.causes[0].hint).toContain('Clear the event anchor');
+    expect(state?.offerElapsed).toBe(false);
+    expect(relative?.causes[0].hint).toBe('Switch the alignment to Elapsed time.');
   });
 
   it('prefers the filter explanation when both kinds of warning are present', () => {

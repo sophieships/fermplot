@@ -16,6 +16,7 @@ from tests.migration_fixtures import _alembic, legacy_execution, stored_response
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.migration_fixtures import version_1_chunks as version_1_chunks
 from tests.response_fixtures import (
+    _activate_plan,
     _put_responses,
     _queued_jobs,
     _recompute,
@@ -268,6 +269,12 @@ def test_each_stored_job_moves_onto_the_job_its_state_maps_to(
             connection.execute(_REPOINT, {"job": seeded["older"], "run": scalar_fixture.run_id})
         connection.rollback()
 
+    approval = scalar_fixture.plan.metrics[0]
+    _activate_plan(
+        scalar_fixture.engine,
+        {"metric_id": approval.metric_id, "unit_id": approval.canonical_unit_id},
+        source_unit_ids=approval.source_unit_ids,
+    )
     admitted = _recompute(
         client,
         experiment_id,

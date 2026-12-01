@@ -1,16 +1,21 @@
 'use client';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import type { FileKind } from '@/lib/validation/file-upload.schema';
+import type { AssayReaderName } from '@/lib/api/endpoints/source-files';
+import type { UploadFileKind } from '@/lib/api/endpoints/upload';
 
 /** `layout`: staged and reviewed under a layout profile instead of the plain parser. */
-export type ReadAs = FileKind | 'layout';
+export type ReadAs = UploadFileKind | AssayReaderName | 'layout';
 export type TimezoneStatus = 'loading' | 'ready' | 'error';
 
-const READ_AS: { value: ReadAs; label: string }[] = [
-  { value: 'timeseries', label: 'Time-series measurements' },
-  { value: 'assay', label: 'Sample and assay results' },
-  { value: 'layout', label: 'Another layout, reviewed' },
+const READ_AS: { value: ReadAs; label: string; always?: true }[] = [
+  { value: 'timeseries', label: 'Time-series measurements', always: true },
+  { value: 'assay', label: 'Sample and assay results', always: true },
+  { value: 'ambr250_station', label: 'ambr 250 station' },
+  { value: 'cedex_bio_ht', label: 'Cedex Bio HT export' },
+  { value: 'vi_cell_xr', label: 'Vi-CELL XR report' },
+  { value: 'nucleoview', label: 'NucleoView NC-200 report' },
+  { value: 'layout', label: 'Another layout, reviewed', always: true },
 ];
 
 export const COMMON_TIMEZONES = [
@@ -31,13 +36,8 @@ export const COMMON_TIMEZONES = [
 const SELECT_CLASS =
   'w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
-/** The plain parsers read only `.csv`; any other name is read under a reviewed layout. */
-export function readsPlain(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.csv');
-}
-
 export function UploadReadOptions({
-  file,
+  choices,
   readAs,
   onReadAsChange,
   inferring,
@@ -46,7 +46,7 @@ export function UploadReadOptions({
   onTimezoneChange,
   timezoneStatus,
 }: {
-  file: File;
+  choices: readonly ReadAs[];
   readAs: ReadAs | null;
   onReadAsChange: (readAs: ReadAs) => void;
   inferring: boolean;
@@ -55,7 +55,6 @@ export function UploadReadOptions({
   onTimezoneChange: (timezone: string) => void;
   timezoneStatus: TimezoneStatus;
 }) {
-  const plain = readsPlain(file);
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div>
@@ -77,12 +76,8 @@ export function UploadReadOptions({
               {inferring ? 'Reading the header…' : 'Choose how to read this file'}
             </option>
           )}
-          {READ_AS.map((kind) => (
-            <option
-              key={kind.value}
-              value={kind.value}
-              disabled={!plain && kind.value !== 'layout'}
-            >
+          {READ_AS.filter((kind) => kind.always || choices.includes(kind.value)).map((kind) => (
+            <option key={kind.value} value={kind.value} disabled={!choices.includes(kind.value)}>
               {kind.label}
             </option>
           ))}

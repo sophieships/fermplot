@@ -21,7 +21,9 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
+from app.core.quantity_kinds import PLAIN_KINDS, SPECIES_KINDS
 from app.models.base import Base
+from app.models.core import vocabulary_check
 
 
 class MeasurementType(Base):
@@ -51,7 +53,7 @@ class MeasurementType(Base):
         is_reviewed: Whether metric has been reviewed/validated (default True).
         analysis_role: Role in analysis calculations ('biomass', 'product', 'substrate', 'peak').
         quantity_kind: Kind of quantity the metric reports; NULL when unclassified.
-        species: Code of the species an amount kind is a quantity of.
+        species: Code of the species a species kind is a quantity of.
         reported_as: Code of the species the value is stated as, such as ammonia as nitrogen.
         current_version: Mutable definition version counter for revision history.
     """
@@ -63,16 +65,15 @@ class MeasurementType(Base):
             name="chk_measurement_types_data_type",
         ),
         CheckConstraint(
-            "quantity_kind IN ('concentration','amount_in_vessel',"
-            "'cumulative_amount_delivered','volume','cumulative_volume_withdrawn')",
+            vocabulary_check("quantity_kind", SPECIES_KINDS + PLAIN_KINDS),
             name="chk_measurement_types_quantity_kind",
         ),
         CheckConstraint(
             "species ~ '^[a-z][a-z0-9_]*$'", name="chk_measurement_types_species_format"
         ),
         CheckConstraint(
-            "(species IS NOT NULL) = (quantity_kind IS NOT NULL AND quantity_kind IN "
-            "('concentration','amount_in_vessel','cumulative_amount_delivered'))",
+            "(species IS NOT NULL) = (quantity_kind IS NOT NULL AND "
+            f"{vocabulary_check('quantity_kind', SPECIES_KINDS)})",
             name="chk_measurement_types_species_pairing",
         ),
         CheckConstraint(

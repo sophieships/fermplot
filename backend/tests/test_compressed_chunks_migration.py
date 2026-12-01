@@ -3,8 +3,10 @@
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.services import retained_input_files
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from tests.migration_fixtures import _alembic
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.retained_execution_fixtures import prepare, publish
@@ -73,6 +75,11 @@ def test_version_1_chunks_survive_the_upgrade_and_version_2_chunks_block_the_dow
 
     assert _formats(migrated_engine, uncompressed) == {1}
     assert _replayed(fixture, uncompressed) == before.context.result
+    with Session(fixture.engine) as db:
+        catalog = catalogue_snapshot(*load_bounded_catalogue(db))
+    fixture.plan = fixture.plan.model_copy(
+        update={"expected_catalogue_digest": catalog["catalogue_digest"]}
+    )
     prepared, guard = prepare(fixture)
     compressed = publish(fixture, prepared, guard)
     assert _formats(migrated_engine, compressed) == {2}

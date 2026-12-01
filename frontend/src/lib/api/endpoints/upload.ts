@@ -16,6 +16,9 @@ export type FileUploadAcceptedResponse = Schemas['FileUploadAcceptedResponse'];
 export type FileUploadResponse = Schemas['FileUploadResponse'];
 export type UploadDestinationAccepted = Schemas['UploadDestinationAccepted'];
 export type BoundUploadDestination = Schemas['BoundUploadDestination'];
+export type UploadLimits = Schemas['UploadLimits'];
+export type AmbrUploadOptions = Schemas['AmbrUploadOptions'];
+export type UploadFileKind = NonNullable<Schemas['Body_upload_file_api_upload_post']['file_kind']>;
 
 const FILE_KIND_SAMPLE_BYTES = 64 * 1024;
 

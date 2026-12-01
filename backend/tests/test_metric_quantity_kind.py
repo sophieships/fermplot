@@ -143,6 +143,8 @@ def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_ren
     "quantity_kind, species",
     [
         ("rate", None),
+        ("vessel_consumption_rate", "oxygen"),
+        ("vessel_evolution_rate", "carbon_dioxide"),
         ("volume", "glucose"),
         ("concentration", None),
         (None, "glucose"),
@@ -151,6 +153,8 @@ def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_ren
     ],
     ids=[
         "unknown_kind",
+        "unsupported_vessel_consumption_rate",
+        "unsupported_vessel_evolution_rate",
         "species_on_volume",
         "amount_without_species",
         "species_without_kind",
@@ -182,7 +186,30 @@ def _served_classification(client) -> dict[str, tuple[str | None, str]]:
 
 
 def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified(seeded, client):
-    assert _served_classification(client) == CLASSIFIED
+    assert _served_classification(client) == CLASSIFIED | {
+        "od_600": ("biomass", "optical_density"),
+        "base_weight": (None, "cumulative_mass_delivered"),
+        "feed_delivered": (None, "cumulative_mass_delivered"),
+        "vessel_weight": (None, "vessel_mass"),
+        "inlet_o2_percent": ("oxygen", "inlet_gas_fraction"),
+        "inlet_co2_percent": ("carbon_dioxide", "inlet_gas_fraction"),
+        "inlet_n2_percent": ("dinitrogen", "inlet_gas_fraction"),
+        "inlet_ar_percent": ("argon", "inlet_gas_fraction"),
+        "inlet_h2o_percent": ("water", "inlet_gas_fraction"),
+        "o2_percent": ("oxygen", "outlet_gas_fraction"),
+        "co2_percent": ("carbon_dioxide", "outlet_gas_fraction"),
+        "n2_percent": ("dinitrogen", "outlet_gas_fraction"),
+        "ar_percent": ("argon", "outlet_gas_fraction"),
+        "h2o_percent": ("water", "outlet_gas_fraction"),
+        "our": ("oxygen", "volumetric_consumption_rate"),
+        "cer": ("carbon_dioxide", "volumetric_evolution_rate"),
+        "o2_uptake_total": ("oxygen", "cumulative_net_gas_exchange"),
+        "co2_release_total": ("carbon_dioxide", "cumulative_net_gas_exchange"),
+        "broth_density": (None, "density"),
+        "feed_bottle_mass": (None, "bottle_mass"),
+        "base_bottle_mass": (None, "bottle_mass"),
+        "acid_bottle_mass": (None, "bottle_mass"),
+    }
 
     product = client.get("/api/metrics/product").json()
     assert product["display_name"] == "Product mass in vessel"
@@ -215,6 +242,12 @@ SPECIES_WITHOUT_KIND = {
     "classification, field, refusal",
     [
         ({"quantity_kind": "rate"}, "quantity_kind", None),
+        ({"quantity_kind": "vessel_consumption_rate", "species": "oxygen"}, "quantity_kind", None),
+        (
+            {"quantity_kind": "vessel_evolution_rate", "species": "carbon_dioxide"},
+            "quantity_kind",
+            None,
+        ),
         ({"quantity_kind": "concentration", "species": "Glucose"}, "species", None),
         ({"quantity_kind": "concentration", "species": "g" * 51}, "species", None),
         ({"quantity_kind": "volume", "species": "glucose"}, "species", SPECIES_ON_VOLUME),
@@ -223,6 +256,8 @@ SPECIES_WITHOUT_KIND = {
     ],
     ids=[
         "unknown_kind",
+        "unsupported_vessel_consumption_rate",
+        "unsupported_vessel_evolution_rate",
         "malformed_species",
         "long_species",
         "species_on_volume",
@@ -245,6 +280,37 @@ def test_an_invalid_classification_is_refused_naming_the_field_and_writes_nothin
     else:
         assert detail == refusal
     assert catalog_state() == before
+
+
+def test_new_species_and_plain_kinds_enforce_pairing_on_writes(client):
+    created = client.post(
+        "/api/metrics",
+        json={
+            "display_name": "Qk Argon Fraction",
+            "quantity_kind": "outlet_gas_fraction",
+            "species": "argon",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    path = "/api/metrics/qk_argon_fraction"
+    required = client.put(path, json={"species": None})
+    forbidden = client.put(path, json={"quantity_kind": "bottle_mass"})
+
+    assert (required.status_code, required.json()["detail"]) == (
+        422,
+        {
+            "code": "metric_species_required",
+            "field": "species",
+            "quantity_kind": "outlet_gas_fraction",
+        },
+    )
+    assert (forbidden.status_code, forbidden.json()["detail"]) == (
+        422,
+        {"code": "metric_species_not_allowed", "field": "species", "quantity_kind": "bottle_mass"},
+    )
+    stored = client.get(path).json()
+    assert (stored["quantity_kind"], stored["species"]) == ("outlet_gas_fraction", "argon")
 
 
 def test_an_edit_is_checked_against_the_stored_half_of_the_pair(client):

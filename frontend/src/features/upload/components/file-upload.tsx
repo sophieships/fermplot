@@ -6,7 +6,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
-import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
@@ -15,9 +14,12 @@ import {
   useDestinationUploadSection,
 } from '../hooks/use-destination-upload-section';
 import { usePlainUpload } from '../hooks/use-plain-upload';
+import { isAssayReader, useReadChoices } from '../hooks/use-read-choices';
 import { useStageFiles } from '../hooks/use-stage-files';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { fileIdentity } from '../lib/upload-destination';
+import { AmbrStationOptions } from './ambr-station-options';
+import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { LayoutReview } from './layout-review';
@@ -34,12 +36,7 @@ import {
   UploadIngestionFailureAlert,
   UploadQueuedAlert,
 } from './upload-ingestion-outcome';
-import {
-  type ReadAs,
-  readsPlain,
-  type TimezoneStatus,
-  UploadReadOptions,
-} from './upload-read-options';
+import { type TimezoneStatus, UploadReadOptions } from './upload-read-options';
 
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
 
@@ -84,9 +81,6 @@ export default function FileUpload({
   const [isDragOver, setIsDragOver] = useState(false);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
   const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>('loading');
-  // Null until the header is read or the person picks: a kind picks the parser, `layout` the review.
-  const [readAs, setReadAs] = useState<ReadAs | null>(null);
-  const [fileKindInferring, setFileKindInferring] = useState(false);
   const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
   const plainUpload = usePlainUpload();
   const staging = useStageFiles();
@@ -163,26 +157,7 @@ export default function FileUpload({
   }, []);
 
   const firstFile = selectedFiles[0] ?? null;
-  useEffect(() => {
-    setReadAs(null);
-    if (!firstFile) return;
-    if (!readsPlain(firstFile)) {
-      setReadAs('layout');
-      return;
-    }
-    const controller = new AbortController();
-    setFileKindInferring(true);
-    uploadAPI
-      .inferFileKind(firstFile, { signal: controller.signal })
-      .then((inference) => setReadAs((chosen) => chosen ?? inference.file_kind ?? 'layout'))
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) logError(error, { operation: 'inferFileKind' });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setFileKindInferring(false);
-      });
-    return () => controller.abort();
-  }, [firstFile]);
+  const { choices: readChoices, readAs, setReadAs, inferring } = useReadChoices(firstFile);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>): void {
     if (!event.target.files) return;
@@ -275,7 +250,7 @@ export default function FileUpload({
       setUploadMessage('Select a data timezone before uploading.');
       return;
     }
-    if (!readAs || readAs === 'layout') {
+    if (readAs !== 'timeseries' && readAs !== 'assay') {
       setUploadMessage('Choose how to read the file before uploading.');
       return;
     }
@@ -379,16 +354,16 @@ export default function FileUpload({
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 space-y-4">
           <UploadReadOptions
-            file={selectedFiles[0]}
+            choices={readChoices}
             readAs={readAs}
             onReadAsChange={setReadAs}
-            inferring={fileKindInferring}
+            inferring={inferring}
             locked={destinationLocked}
             timezone={selectedTimezone}
             onTimezoneChange={setSelectedTimezone}
             timezoneStatus={timezoneStatus}
           />
-          {readAs !== 'layout' && (
+          {(!readAs || readAs === 'timeseries' || readAs === 'assay') && (
             <div className="text-center">
               <Button
                 type="button"
@@ -418,6 +393,41 @@ export default function FileUpload({
             </div>
           )}
         </div>
+      )}
+
+      {firstFile && readAs === 'ambr250_station' && (
+        <AmbrStationOptions
+          key={`${scopeKey}:${fileIdentity(firstFile)}`}
+          file={firstFile}
+          timezone={selectedTimezone}
+          timezoneStatus={timezoneStatus}
+          onTimezoneChange={setSelectedTimezone}
+          busy={isUploading}
+          blocked={destinationActive}
+          onUpload={(stagedId, options) =>
+            void sendPlain(firstFile.name, () =>
+              plainUpload.uploadStaged(firstFile, stagedId, 'ambr250_station', selectedTimezone, {
+                ambr_options: options,
+              })
+            )
+          }
+        />
+      )}
+
+      {firstFile && isAssayReader(readAs) && (
+        <AssayReaderMap
+          key={`${scopeKey}:${fileIdentity(firstFile)}`}
+          file={firstFile}
+          reader={readAs}
+          ready={timezoneStatus !== 'loading' && !!selectedTimezone}
+          busy={isUploading}
+          blocked={destinationActive}
+          onUpload={(stagedId, fields) =>
+            void sendPlain(firstFile.name, () =>
+              plainUpload.uploadStaged(firstFile, stagedId, 'assay', selectedTimezone, fields)
+            )
+          }
+        />
       )}
 
       {firstFile && readAs === 'layout' && (

@@ -3,12 +3,14 @@
 import { useCallback, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
-import { uploadAPI } from '@/lib/api/endpoints/upload';
+import type { AssayReaderOptions } from '@/lib/api/endpoints/source-files';
+import { type AmbrUploadOptions, type UploadFileKind, uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import type { FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
+import { ambrRefusalText } from '../lib/ambr-refusals';
 import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';
 
 const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
@@ -27,6 +29,11 @@ const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
 
 const MESSAGES: Readonly<Record<string, string>> = { ...REJECTION_MESSAGES, ...PROFILE_REFUSALS };
 
+type StagedUploadFields =
+  | { source_profile_revision_id: string }
+  | { ambr_options: AmbrUploadOptions }
+  | { assay_reader: AssayReaderOptions; run_id?: string };
+
 /** How a refused upload or profile command reads, logged under `operation`. */
 export function uploadRefusal(operation: string) {
   return (failure: unknown): CommandRefusal | null => {
@@ -35,7 +42,8 @@ export function uploadRefusal(operation: string) {
     if (!isAPIError(failure) || failure.status >= 500) return null;
     const code = problemCode(failure.body);
     const message =
-      code && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : getApiErrorMessage(failure);
+      ambrRefusalText(failure.body) ??
+      (code && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : getApiErrorMessage(failure));
     return { error: message, retain: code === 'command_busy' || failure.status === 429 };
   };
 }
@@ -50,7 +58,7 @@ export function usePlainUpload() {
     refusal: plainUploadRefusal,
   });
 
-  function upload(file: File, fileKind: FileKind, timezone: string) {
+  function upload(file: File, fileKind: UploadFileKind, timezone: string) {
     setFailedFile(file.name);
     const signature = commandSignature('uploads.create', [fileIdentity(file), fileKind, timezone]);
     return run(signature, (key) => {
@@ -62,29 +70,34 @@ export function usePlainUpload() {
     });
   }
 
-  function promote(
+  function uploadStaged(
+    file: File,
+    stagedId: string,
+    fileKind: UploadFileKind,
+    timezone: string,
+    fields: StagedUploadFields
+  ) {
+    setFailedFile(file.name);
+    const signature = commandSignature('uploads.promote', [stagedId, fileKind, timezone, fields]);
+    return run(signature, (key) => {
+      const formData = new FormData();
+      formData.append('staged_file_id', stagedId);
+      if (timezone) formData.append('timezone', timezone);
+      formData.append('file_kind', fileKind);
+      for (const [name, value] of Object.entries(fields)) {
+        formData.append(name, typeof value === 'string' ? value : JSON.stringify(value));
+      }
+      return uploadAPI.plain(formData, key);
+    });
+  }
+
+  const promote = (
     file: File,
     stagedId: string,
     revisionId: string,
     fileKind: FileKind,
     timezone: string
-  ) {
-    setFailedFile(file.name);
-    const signature = commandSignature('uploads.promote', [
-      stagedId,
-      revisionId,
-      fileKind,
-      timezone,
-    ]);
-    return run(signature, (key) => {
-      const formData = new FormData();
-      formData.append('staged_file_id', stagedId);
-      formData.append('source_profile_revision_id', revisionId);
-      if (timezone) formData.append('timezone', timezone);
-      formData.append('file_kind', fileKind);
-      return uploadAPI.plain(formData, key);
-    });
-  }
+  ) => uploadStaged(file, stagedId, fileKind, timezone, { source_profile_revision_id: revisionId });
 
   const dismiss = useCallback(() => setFailedFile(null), []);
 
@@ -92,6 +105,7 @@ export function usePlainUpload() {
     error: error && failedFile ? `Failed to upload ${failedFile}: ${error}` : null,
     dismiss,
     upload,
+    uploadStaged,
     promote,
   };
 }
