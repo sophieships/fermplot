@@ -201,6 +201,38 @@ def test_parse_assay_csv_non_positive_dilution(write_csv):
         parse_assay_csv(path)
 
 
+def test_parse_assay_csv_reads_a_sample_volume_once_per_sample(write_csv):
+    path = write_csv(
+        "sample_code,sample_time_hours,sample_volume_ml,analyte,value,unit\n"
+        "S-1,8,100,glucose,4.2,g/L\n"
+        "S-1,8,,lactate,1.1,g/L\n"
+        "S-2,24,,glucose,3.0,g/L\n"
+    )
+
+    resolved = assay_csv.resolve_sample_metadata(parse_assay_csv(path).rows)
+
+    assert (resolved["S-1"].volume_ml, resolved["S-2"].volume_ml) == (100.0, None)
+
+
+@pytest.mark.parametrize(
+    ("cells", "message"),
+    [
+        ("S-1,8,0,glucose,4.2,g/L\n", "Row 2: sample_volume_ml must be greater than 0"),
+        (
+            "S-1,8,100,glucose,4.2,g/L\nS-1,8,120,lactate,1.1,g/L\n",
+            "Sample 'S-1' has conflicting sample_volume_ml values 100.0 (row 2) and 120.0 (row 3)",
+        ),
+    ],
+)
+def test_parse_assay_csv_refuses_a_bad_sample_volume(cells, message, write_csv):
+    path = write_csv("sample_code,sample_time_hours,sample_volume_ml,analyte,value,unit\n" + cells)
+
+    with pytest.raises(AssayCSVError) as caught:
+        parse_assay_csv(path)
+
+    assert str(caught.value) == message
+
+
 def test_parse_assay_csv_invalid_quality(write_csv):
     path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,quality\n"

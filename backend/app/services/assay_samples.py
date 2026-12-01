@@ -11,7 +11,13 @@ from app.models.domain import Sample, SampleImport
 from app.services.assay_csv import ResolvedSampleMetadata
 from app.services.run_frame_hours import ElapsedHoursDisagree, hours_on_origin
 
-ASSAY_SAMPLE_FIELDS = ("sample_name", "sample_time_hours", "sample_ts_utc", "phase_label")
+ASSAY_SAMPLE_FIELDS = (
+    "sample_name",
+    "sample_time_hours",
+    "sample_ts_utc",
+    "phase_label",
+    "volume_ml",
+)
 
 
 class AssaySampleRefused(CodedError, ValueError):

@@ -26,6 +26,7 @@ class ParsedAssayRow:
     timestamp_timezone: str | None = None
     source_offset: str | None = None
     phase_label: str | None = None
+    volume_ml: float | None = None
     method: str | None = None
     preparation: str | None = None
     dilution_factor: float | None = None
