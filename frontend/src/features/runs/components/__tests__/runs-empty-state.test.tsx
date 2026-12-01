@@ -9,7 +9,7 @@ describe('RunsOnboarding', () => {
   it('offers exactly one way out: the upload page', async () => {
     await renderAt('/', <RunsOnboarding />);
 
-    expect(screen.getByRole('link', { name: /Upload a CSV/ })).toHaveAttribute('href', '/upload');
+    expect(screen.getByRole('link', { name: /Upload a file/ })).toHaveAttribute('href', '/upload');
     expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 
@@ -17,7 +17,7 @@ describe('RunsOnboarding', () => {
     await renderAt('/', <RunsOnboarding />);
 
     expect(screen.getAllByRole('listitem').map((item) => item.textContent?.slice(0, 20))).toEqual([
-      '1Upload a CSVBioreac',
+      '1Upload a fileBiorea',
       '2Review mappingsConf',
       '3Plot, compare, anal',
     ]);
@@ -26,7 +26,9 @@ describe('RunsOnboarding', () => {
   it('names the upload size cap in IEC units', async () => {
     await renderAt('/', <RunsOnboarding />);
 
-    expect(screen.getByText('Bioreactor or AMBR export, up to 50 MiB.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Bioreactor, ambr 250 or analyser export, up to 50 MiB.')
+    ).toBeInTheDocument();
   });
 
   it('does not offer a clear-filters action', async () => {
@@ -41,7 +43,7 @@ describe('RunsNoMatches', () => {
     const onClearFilters = vi.fn();
     await renderAt('/', <RunsNoMatches onClearFilters={onClearFilters} />);
 
-    expect(screen.queryByRole('link', { name: /Upload a CSV/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Upload a file/ })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(onClearFilters).toHaveBeenCalledTimes(1);

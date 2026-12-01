@@ -8,8 +8,8 @@ import { formatFileSize } from '@/lib/format-number';
 
 const STEPS = [
   {
-    title: 'Upload a CSV',
-    detail: `Bioreactor or AMBR export, up to ${formatFileSize(50 * 1024 * 1024)}.`,
+    title: 'Upload a file',
+    detail: `Bioreactor, ambr 250 or analyser export, up to ${formatFileSize(50 * 1024 * 1024)}.`,
   },
   {
     title: 'Review mappings',
@@ -31,7 +31,7 @@ export function RunsOnboarding() {
         <Button variant="cta" asChild>
           <Link to="/upload">
             <IconUpload aria-hidden="true" className="size-4" />
-            Upload a CSV
+            Upload a file
           </Link>
         </Button>
       }
