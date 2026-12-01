@@ -1,6 +1,6 @@
 'use client';
 
-import { IconBook, IconExternalLink, IconKeyboard } from '@tabler/icons-react';
+import { IconKeyboard } from '@tabler/icons-react';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,32 +13,8 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { ONBOARDING_STEPS } from '@/lib/onboarding';
 
-interface HelpLinkProps {
-  href: string;
-  icon: typeof IconBook;
-  title: string;
-}
-
-function HelpLink({ href, icon: Icon, title }: HelpLinkProps): React.ReactElement {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="flex items-center gap-3 rounded-md p-2 hover:bg-accent hover:text-accent-foreground"
-    >
-      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-      <span className="flex flex-1 items-center gap-1 text-sm font-medium">
-        {title}
-        <IconExternalLink className="h-3 w-3 text-muted-foreground" />
-      </span>
-    </a>
-  );
-}
-
 export function HelpModal() {
   const { isModalOpen, closeModal, openModal } = useKeyboardShortcuts();
-  const docsUrl = process.env.NEXT_PUBLIC_DOCS_URL?.trim();
 
   return (
     <Dialog open={isModalOpen('help')} onOpenChange={(open) => !open && closeModal('help')}>
@@ -72,17 +48,6 @@ export function HelpModal() {
               Show keyboard shortcuts
             </Button>
           </div>
-          {docsUrl && (
-            <>
-              <Separator />
-              <div>
-                <h3 className="mb-2 text-sm font-medium text-muted-foreground">Reference</h3>
-                <div className="-mx-2">
-                  <HelpLink href={docsUrl} icon={IconBook} title="Documentation" />
-                </div>
-              </div>
-            </>
-          )}
         </div>
       </DialogContent>
     </Dialog>

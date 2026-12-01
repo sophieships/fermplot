@@ -1,5 +1,6 @@
 'use client';
 
+import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -14,7 +15,6 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { useRouter } from '@/lib/navigation';
 import type { ArtifactKindName, PreparationMode } from '@/lib/validation/artifacts.schema';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
@@ -246,7 +246,7 @@ export function ArtifactEditor({
 }
 
 export function ArtifactAuthoring() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -264,7 +264,7 @@ export function ArtifactAuthoring() {
           initial={emptyDraft('timeseries:v1')}
           onSaved={({ artifactId }) => {
             setOpen(false);
-            router.push(`/artifacts/${artifactId}`);
+            void navigate({ to: '/artifacts/$id', params: { id: artifactId } });
           }}
           onCancel={() => setOpen(false)}
         />

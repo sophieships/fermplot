@@ -1,0 +1,30 @@
+The files in this directory come from vessel B01 of the public FCIC_AMBR_05
+run, recorded by ABPDU on an ambr 250 HT station and published as
+FCIC_AMBR_05.zip:
+
+  https://drive.google.com/file/d/1RIcJgbCbgpI_l3BLhA0vihqQze97N32S/view
+
+No line is edited, reordered or added; each history file is a byte-for-byte
+prefix of the export member of the same name.
+
+  ambr250 Experiment.txt
+    ambr250 Experiment.txt, whole file
+  VariableIdentifiers.txt
+    Data/00001/B/VariableIdentifiers.txt: the header line, then every block of
+    the keys below, in the export's order (20 of 890 blocks):
+    Temperature_Property (°C), Base flow rate_Property (mL/h), Reference times,
+    Export enabled_SP, Temperature (°C), Temperature_SP (°C), Stir speed (rpm),
+    Total O₂ flow (mL/min), OUR (simple) (mmol/L/h), RQ, pH (pH),
+    pH offset (pH), pH before offset (pH), DO (% air sat.), Volume (mL),
+    Pump A commanded flow rate (mL/h), Pump B automatic pumping enabled
+  *.all.csv
+    Data/00001/B/01/<same name>: the three header lines and the first 300
+    data rows, or the whole file when it is shorter. pH keeps the first 1,145
+    data rows so that it holds the export's one annotated row
+    (row 1,135, "Offset changed") and ten rows from there on.
+
+    DO (% air sat.)          300 of 75,711 rows
+    pH (pH)                1,145 of 28,602 rows
+    Temperature (°C)         300 of 4,707 rows
+    Temperature_SP (°C)        3 of 3 rows
+    Total O₂ flow (mL/min)   300 of 77,443 rows

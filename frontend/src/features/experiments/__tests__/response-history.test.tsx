@@ -18,7 +18,7 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
 }));
 
-function renderHistory(entry: ResponseHistoryEntry) {
+async function renderHistory(entry: ResponseHistoryEntry) {
   vi.mocked(experimentResponsesAPI.history).mockResolvedValue({
     experiment_id: ids.experiment,
     response_id: ids.response,
@@ -28,7 +28,7 @@ function renderHistory(entry: ResponseHistoryEntry) {
     limit: 20,
     offset: 0,
   });
-  renderWithProviders(
+  await renderWithProviders(
     <ResponseHistory
       experimentId={ids.experiment}
       target={{
@@ -43,7 +43,7 @@ function renderHistory(entry: ResponseHistoryEntry) {
 }
 
 async function executionLabelFor(overrides: Partial<ResponseHistoryEntry>) {
-  renderHistory(historyEntry({ created_at: '2025-02-19T12:00:00Z', ...overrides }));
+  await renderHistory(historyEntry({ created_at: '2025-02-19T12:00:00Z', ...overrides }));
   return (await screen.findByText(/^13\.5 frozen g\/L · /, { selector: 'li > p' })).textContent;
 }
 
@@ -81,7 +81,7 @@ describe('Response history execution label', () => {
   it('gives future scalar and freshness codes neutral history labels', async () => {
     const entry = historyEntry();
     const scalar = entry.science.scalar;
-    renderHistory({
+    await renderHistory({
       ...entry,
       created_at: 'not-a-date',
       publication: {
@@ -115,12 +115,12 @@ describe('Response history execution label', () => {
 describe('Response history release', () => {
   it('names the release that computed an execution', async () => {
     const entry = historyEntry();
-    renderHistory({ ...entry, metadata: { ...entry.metadata, release: 'sha-test' } });
+    await renderHistory({ ...entry, metadata: { ...entry.metadata, release: 'sha-test' } });
     expect(await screen.findByText('Release sha-test')).toBeInTheDocument();
   });
 
   it('names no release for an execution computed outside a deployment', async () => {
-    renderHistory(historyEntry());
+    await renderHistory(historyEntry());
     await screen.findByText(/^13\.5 frozen g\/L · /, { selector: 'li > p' });
     expect(screen.queryByText(/^Release /)).not.toBeInTheDocument();
   });

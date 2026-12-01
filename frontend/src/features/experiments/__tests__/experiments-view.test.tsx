@@ -1,9 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { type ExperimentsListParams, experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -17,8 +16,6 @@ vi.mock(
       experimentsAPI: { list: vi.fn(), get: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
 );
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -102,9 +99,14 @@ function RefreshQueries() {
   );
 }
 
+function renderLibrary(search = '') {
+  return renderWithProviders(<ExperimentsView />, {
+    url: search ? `/experiments?${search}` : '/experiments',
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  navigation.pathname = '/experiments';
 });
 
 describe('Experiment library', () => {
@@ -123,7 +125,7 @@ describe('Experiment library', () => {
       }),
     ]);
 
-    renderWithProviders(<ExperimentsView />);
+    await renderLibrary();
 
     const link = await screen.findByRole('link', {
       name: 'Glucose feed screen',
@@ -140,10 +142,9 @@ describe('Experiment library', () => {
 
   it('searches on the server after a pause and starts again from the first page', async () => {
     const user = userEvent.setup();
-    navigation.search = 'page=2';
     serveExperiments(Array.from({ length: 120 }, (_, index) => experiment(index + 1)));
 
-    renderWithProviders(<ExperimentsView />);
+    const { router } = await renderLibrary('page=2');
 
     await screen.findByRole('link', { name: 'Experiment 51' });
     expect(lastListParams()).toEqual({ limit: 50, offset: 50 });
@@ -157,10 +158,8 @@ describe('Experiment library', () => {
         search: 'glucose',
       })
     );
-    await waitFor(() =>
-      expect(navigation.replace).toHaveBeenLastCalledWith('/experiments?search=glucose')
-    );
-    expect(navigation.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(router.state.location.href).toBe('/experiments?search=glucose'));
+    expect(router.history.length).toBe(1);
 
     await user.clear(screen.getByRole('searchbox', { name: 'Search experiments' }));
 
@@ -171,7 +170,7 @@ describe('Experiment library', () => {
     const user = userEvent.setup();
     serveExperiments([experiment(1), experiment(2, { status: 'archived' })]);
 
-    renderWithProviders(<ExperimentsView />);
+    const { router } = await renderLibrary();
 
     await screen.findByRole('link', { name: 'Experiment 1' });
     await user.click(screen.getByRole('radio', { name: 'Archived' }));
@@ -183,19 +182,20 @@ describe('Experiment library', () => {
         status: ['archived'],
       })
     );
-    expect(navigation.replace).toHaveBeenLastCalledWith('/experiments?status=archived');
+    expect(router.state.location.href).toBe('/experiments?status=archived');
 
     await user.click(screen.getByRole('radio', { name: 'All' }));
 
     await waitFor(() => expect(lastListParams()).toEqual({ limit: 50, offset: 0 }));
-    expect(navigation.replace).toHaveBeenLastCalledWith('/experiments');
+    expect(router.state.location.href).toBe('/experiments');
+    expect(router.history.length).toBe(1);
   });
 
   it('pages through the workspace with Next and Previous', async () => {
     const user = userEvent.setup();
     serveExperiments(Array.from({ length: 120 }, (_, index) => experiment(index + 1)));
 
-    renderWithProviders(<ExperimentsView />);
+    const { router } = await renderLibrary();
 
     await screen.findByRole('link', { name: 'Experiment 1' });
     const pages = screen.getByRole('navigation', {
@@ -208,25 +208,25 @@ describe('Experiment library', () => {
 
     await screen.findByRole('link', { name: 'Experiment 51' });
     expect(lastListParams()).toEqual({ limit: 50, offset: 50 });
-    expect(navigation.push).toHaveBeenLastCalledWith('/experiments?page=2');
+    expect(router.state.location.href).toBe('/experiments?page=2');
+    expect(router.history.length).toBe(2);
     expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 51–100 of 120 experiments');
   });
 
   it('moves a page past the end back to the last one without a history entry', async () => {
-    navigation.search = 'page=9';
     serveExperiments(Array.from({ length: 120 }, (_, index) => experiment(index + 1)));
 
-    renderWithProviders(<ExperimentsView />);
+    const { router } = await renderLibrary('page=9');
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenLastCalledWith('/experiments?page=3'));
+    await waitFor(() => expect(router.state.location.href).toBe('/experiments?page=3'));
     await screen.findByRole('link', { name: 'Experiment 101' });
-    expect(navigation.push).not.toHaveBeenCalled();
+    expect(router.history.length).toBe(1);
   });
 
   it('shows the workspace has no experiments when nothing is filtered', async () => {
     serveExperiments([]);
 
-    renderWithProviders(<ExperimentsView />);
+    await renderLibrary();
 
     const card = await screen.findByTestId('experiments-onboarding');
     expect(within(card).getByRole('heading', { name: 'No experiments yet' })).toBeInTheDocument();
@@ -238,7 +238,7 @@ describe('Experiment library', () => {
   it('offers the only New experiment action inside the empty card', async () => {
     serveExperiments([]);
 
-    renderWithProviders(<ExperimentsView />);
+    await renderLibrary();
 
     const card = await screen.findByTestId('experiments-onboarding');
     expect(screen.getAllByRole('button', { name: 'New experiment' })).toHaveLength(1);
@@ -248,7 +248,7 @@ describe('Experiment library', () => {
   it('keeps New experiment in the header once the workspace holds experiments', async () => {
     serveExperiments([experiment(1)]);
 
-    renderWithProviders(<ExperimentsView />);
+    await renderLibrary();
 
     await screen.findByRole('link', { name: 'Experiment 1' });
     const create = screen.getByRole('button', { name: 'New experiment' });
@@ -257,10 +257,9 @@ describe('Experiment library', () => {
 
   it('offers to clear the filters when nothing matches them', async () => {
     const user = userEvent.setup();
-    navigation.search = 'search=zzz&status=archived';
     serveExperiments([experiment(1)]);
 
-    renderWithProviders(<ExperimentsView />);
+    const { router } = await renderLibrary('search=zzz&status=archived');
 
     expect(await screen.findByTestId('experiments-no-matches')).toBeInTheDocument();
     expect(lastListParams()).toEqual({
@@ -274,7 +273,7 @@ describe('Experiment library', () => {
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
 
     await waitFor(() => expect(lastListParams()).toEqual({ limit: 50, offset: 0 }));
-    expect(navigation.replace).toHaveBeenLastCalledWith('/experiments');
+    expect(router.state.location.href).toBe('/experiments');
     expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Search experiments' })).toHaveValue('');
   });
@@ -283,7 +282,7 @@ describe('Experiment library', () => {
     const user = userEvent.setup();
     listExperiments.mockRejectedValue(new Error('connection reset'));
 
-    renderWithProviders(<ExperimentsView />);
+    await renderLibrary();
 
     expect(await screen.findByText('Could not load experiments: connection reset')).toBeVisible();
     serveExperiments([experiment(1)]);
@@ -298,11 +297,12 @@ describe('Experiment library', () => {
 it('hides loaded rows when a refetch denies access', async () => {
   const user = userEvent.setup();
   serveExperiments([experiment(1)]);
-  renderWithProviders(
+  await renderWithProviders(
     <>
       <ExperimentsView />
       <RefreshQueries />
-    </>
+    </>,
+    { url: '/experiments' }
   );
   await screen.findByRole('link', { name: 'Experiment 1' });
   listExperiments.mockRejectedValue(new APIError(404, 'Not Found'));
@@ -318,7 +318,7 @@ it('hides loaded rows when a refetch denies access', async () => {
 it('keeps search usable after a failed filter request', async () => {
   const user = userEvent.setup();
   serveExperiments([experiment(1)]);
-  renderWithProviders(<ExperimentsView />);
+  await renderLibrary();
   await screen.findByRole('link', { name: 'Experiment 1' });
   listExperiments.mockRejectedValue(new Error('offline'));
   await user.type(screen.getByRole('searchbox'), 'new query');
@@ -331,12 +331,11 @@ it('keeps search usable after a failed filter request', async () => {
 it('follows external URL changes while a search write is pending', async () => {
   const user = userEvent.setup();
   serveExperiments(Array.from({ length: 120 }, (_, index) => experiment(index + 1)));
-  const { rerender } = renderWithProviders(<ExperimentsView />);
+  const { router } = await renderLibrary();
   await screen.findByRole('link', { name: 'Experiment 1' });
   await user.click(screen.getByRole('searchbox'));
   await user.paste('abandoned');
-  navigation.search = 'search=Experiment&page=2';
-  rerender(<ExperimentsView />);
+  await act(() => router.navigate({ href: '/experiments?search=Experiment&page=2' }));
   await screen.findByRole('link', { name: 'Experiment 51' });
   expect(screen.getByRole('searchbox')).toHaveValue('Experiment');
   await waitFor(() =>
@@ -346,5 +345,5 @@ it('follows external URL changes while a search write is pending', async () => {
       offset: 50,
     })
   );
-  expect(navigation.replace).not.toHaveBeenCalledWith('/experiments?search=abandoned');
+  expect(router.state.location.href).toBe('/experiments?search=Experiment&page=2');
 });

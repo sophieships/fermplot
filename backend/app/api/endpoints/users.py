@@ -82,6 +82,13 @@ _REFUSALS: dict[type[UserServiceError], tuple[int, str]] = {
 _EXPLAINED = (UnknownRoleError, LastPlatformAdminError)
 
 
+def _missing(description: str, *codes: str) -> dict[int | str, dict[str, object]]:
+    return refusal_responses(404, description, *(coded_refusal(code) for code in codes))
+
+
+_USER_MISSING = _missing("No such account", "user_not_found")
+
+
 @contextmanager
 def user_admin_errors() -> Generator[None]:
     """Translate a users write's domain refusals after the command rolled back."""
@@ -189,7 +196,7 @@ def create_user_account(
     return created
 
 
-@router.patch("/users/{user_id}", response_model=UserRead)
+@router.patch("/users/{user_id}", response_model=UserRead, responses=_USER_MISSING)
 @limiter.limit(WRITE_LIMIT)
 def update_user_account(
     request: Request,
@@ -249,7 +256,7 @@ def update_user_account(
     return updated
 
 
-@router.post("/users/{user_id}/invite", response_model=InviteIssued)
+@router.post("/users/{user_id}/invite", response_model=InviteIssued, responses=_USER_MISSING)
 @limiter.limit(WRITE_LIMIT)
 def invite_user(
     request: Request,
@@ -288,7 +295,11 @@ def invite_user(
     return issued
 
 
-@router.post("/users/{user_id}/memberships", response_model=UserRead)
+@router.post(
+    "/users/{user_id}/memberships",
+    response_model=UserRead,
+    responses=_missing("No such account or workspace", "user_not_found", "workspace_not_found"),
+)
 @limiter.limit(WRITE_LIMIT)
 def assign_user_membership(
     request: Request,
@@ -321,7 +332,11 @@ def assign_user_membership(
     return granted
 
 
-@router.delete("/users/{user_id}/memberships/{workspace_id}", response_model=UserRead)
+@router.delete(
+    "/users/{user_id}/memberships/{workspace_id}",
+    response_model=UserRead,
+    responses=_missing("No such account or membership", "user_not_found", "membership_not_found"),
+)
 @limiter.limit(WRITE_LIMIT)
 def revoke_user_membership(
     request: Request,

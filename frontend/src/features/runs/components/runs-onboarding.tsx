@@ -1,10 +1,10 @@
 'use client';
 
 import { IconUpload, IconWaveSine } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { formatFileSize } from '@/lib/format-number';
-import { Link } from '@/lib/navigation';
 
 const STEPS = [
   {
@@ -29,7 +29,7 @@ export function RunsOnboarding() {
       title="No runs yet"
       action={
         <Button variant="cta" asChild>
-          <Link href="/upload">
+          <Link to="/upload">
             <IconUpload aria-hidden="true" className="size-4" />
             Upload a file
           </Link>

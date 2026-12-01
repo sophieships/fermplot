@@ -41,7 +41,7 @@ an area does not enable its [capability gate](../ops/workbench-capabilities.md).
 | ID | Decision |
 | --- | --- |
 | D01 | Bench/process-development study review is the core pilot. |
-| D02 | Preserve the modular monolith, PostgreSQL, Next.js, ECharts, TanStack and workspace ownership. No replacement platform or generic expression engine. |
+| D02 | Preserve the modular monolith, PostgreSQL, React, ECharts, TanStack and workspace ownership. No replacement platform or generic expression engine. |
 | D03 | A Run has at most one home experiment. References do not move it. A planned unit has zero or one current execution; moves and rebindings preserve earlier plan/context history. |
 | D04 | Typed relational factors and conditions are authoritative. Planned and recorded assignments coexist; missing recorded values never inherit planned values. JSONB holds validated metadata/layout and immutable specifications/snapshots. |
 | D05 | Stable acquisition identity precedes series grouping. Select explicitly per run or by `unique_eligible_acquisition:v1`; multiple eligible acquisitions are ambiguous. UUID, filename, metric ordering and absence of duplicate timestamps do not establish equivalence. |

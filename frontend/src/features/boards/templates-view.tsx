@@ -1,5 +1,6 @@
 'use client';
 
+import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useId, useMemo, useState } from 'react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { PageContainer } from '@/components/page-container';
@@ -30,7 +31,6 @@ import type {
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { useChartTheme } from '@/lib/chart-theme';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { useRouter } from '@/lib/navigation';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   type EvidenceRenderOptions,
@@ -218,7 +218,7 @@ function PreviewItem({
 }
 
 function TemplateBinder({ template }: { template: TemplateRead }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { principal } = useCurrentUser();
   const canCreate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const command = useBoardCommand(null);
@@ -270,8 +270,10 @@ function TemplateBinder({ template }: { template: TemplateRead }) {
     setErrors([]);
     if (failure) discard();
     const receipt = await command.instantiate(template.key, built.bindings);
-    if (receipt?.result.kind === 'board') router.push(`/boards/${receipt.result.id}`);
-  }, [built, command, discard, failure, router, template.key]);
+    if (receipt?.result.kind === 'board') {
+      void navigate({ to: '/boards/$id', params: { id: receipt.result.id } });
+    }
+  }, [built, command, discard, failure, navigate, template.key]);
 
   const receiptResult = command.receipt?.result;
   const linkUnavailable = receiptResult && receiptResult.kind !== 'board';

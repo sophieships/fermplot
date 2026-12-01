@@ -1,6 +1,7 @@
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { PLATE, splitOutcome } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import type { SourceFileSplit } from '@/lib/api/endpoints/source-files';
@@ -20,7 +21,8 @@ it('shows each of 96 series with its run and outcome, failures grouped by reason
     C07: 'layout_cell_invalid',
     H12: 'layout_no_records',
   };
-  render(
+  await renderAt(
+    '/',
     <QueryClientProvider client={createTestQueryClient()}>
       <Outcome read={splitOutcome(PLATE, failed)} />
     </QueryClientProvider>

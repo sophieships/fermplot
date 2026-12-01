@@ -30,14 +30,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd --system appgroup \
-  && useradd --system --create-home --no-log-init -g appgroup appuser \
+# uid 999 is what --system assigned; it is pinned so the cache mount below can name its
+# owner. A fresh builder otherwise creates that mount root-owned and uv cannot lock it.
+RUN groupadd --system --gid 999 appgroup \
+  && useradd --system --uid 999 --create-home --no-log-init -g appgroup appuser \
   && install -d -o appuser -g appgroup /app /app/uploads /app/storage /app/storage/uploads /opt/fermplot-venv
 
 COPY --chown=appuser:appgroup pyproject.toml uv.lock ./
 ENV UV_PROJECT_ENVIRONMENT=/opt/fermplot-venv
 USER appuser
-RUN --mount=type=cache,target=/home/appuser/.cache/uv,mode=0777 \
+RUN --mount=type=cache,target=/home/appuser/.cache/uv,uid=999,gid=999 \
     uv sync --frozen
 ENV PATH="/opt/fermplot-venv/bin:$PATH"
 

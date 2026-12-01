@@ -4,9 +4,8 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Next.js
-.next/
-out/
+# Build output
+dist/
 
 # IDE
 .vscode/
@@ -36,8 +35,7 @@ README*
 .dockerignore
 Dockerfile
 
-# Performance scripts and development tools
-scripts/performance/
+# Development tools
 vitest.config.ts
 
 # Prefer bun.lock in Docker builds

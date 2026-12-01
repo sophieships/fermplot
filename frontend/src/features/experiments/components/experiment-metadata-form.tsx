@@ -1,6 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,7 +11,6 @@ import { type ExperimentUpdate, experimentsAPI } from '@/lib/api/endpoints/exper
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
-import { useRouter } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import {
   type ExperimentCreate,
@@ -80,7 +80,7 @@ export function ExperimentMetadataForm({
   writeUnavailableReason: string | null;
 }) {
   const { scopeKey } = useCurrentUser();
-  const router = useRouter();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Draft>(() => recovery.current?.draft ?? draftFrom(experiment));
   const [baseline, setBaseline] = useState(recovery.current?.baseline ?? experiment);
@@ -203,7 +203,7 @@ export function ExperimentMetadataForm({
       ]);
       if (!alive.current || request.signal.aborted) return;
       onClose();
-      if (!experiment) router.push(`/experiments/${current.id}`);
+      if (!experiment) void navigate({ to: '/experiments/$id', params: { id: current.id } });
     } catch (failure) {
       if (!alive.current || request.signal.aborted) return;
       const code = isAPIError(failure) ? problemCode(failure.body) : null;

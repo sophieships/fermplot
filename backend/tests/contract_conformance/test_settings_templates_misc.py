@@ -116,17 +116,9 @@ def test_pin_invalid_workspace_capabilities(series_study, authed_client):
 @pytest.mark.parametrize(
     "operation",
     [
-        registered(
-            schema["/api/settings/{key}"][method],
-            marks=pytest.mark.xfail(strict=True, reason="#1556: undeclared missing setting404"),
-        )
-        for method in ("get", "put")
-    ]
-    + [
-        registered(
-            schema["/api/templates/{key}"]["get"],
-            marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404"),
-        ),
+        registered(schema["/api/settings/{key}"]["get"]),
+        registered(schema["/api/settings/{key}"]["put"]),
+        registered(schema["/api/templates/{key}"]["get"]),
         registered(schema["/api/templates/{key}/preview"]["post"]),
         registered(schema["/api/templates/{key}/instantiate"]["post"]),
     ],
@@ -142,7 +134,8 @@ def test_pin_missing_key(operation, series_study, authed_client):
     elif operation.method == "post":
         kwargs.update(body={"bindings": {}}, media_type="application/json")
     response = check_case(operation.Case(**kwargs), authed_client(series_study, actor))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
+    code = "setting_not_found" if operation.path.startswith("/api/settings/") else "not_found"
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": code}})
 
 
 @pytest.mark.parametrize("operation", AUDIT_OPERATIONS)

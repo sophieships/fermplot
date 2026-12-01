@@ -1,13 +1,12 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import {
   createContext,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,7 +23,6 @@ import {
   setDevPersonaCookie,
 } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
-import { usePathname, useRouter, useSearchParams } from '@/lib/navigation';
 import { removeSignedInStorage } from '@/lib/storage';
 import type { UserRole } from '@/lib/validation/user.schema';
 import { workspaceSafeHref } from '@/lib/workspace-safe-href';
@@ -35,6 +33,7 @@ import {
   readRememberedSession,
   rememberPrincipal,
 } from './remembered-workspace';
+import { type ObservedRoute, RouteObserver } from './route-observer';
 
 interface CurrentUser {
   principal: Principal | null;
@@ -64,30 +63,6 @@ interface PendingScopeTransition {
   reject: (error: Error) => void;
 }
 
-interface ObservedRoute {
-  pathname: string;
-  href: string;
-}
-
-function RouteObserver({
-  onChange,
-  routeRef,
-}: {
-  onChange: (href: string) => void;
-  routeRef: { current: ObservedRoute };
-}) {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const href = searchParams.size > 0 ? `${pathname}?${searchParams.toString()}` : pathname;
-
-  useLayoutEffect(() => {
-    routeRef.current = { pathname, href };
-    onChange(href);
-  }, [href, onChange, pathname, routeRef]);
-
-  return null;
-}
-
 function throwIfTransitionAborted(signal: AbortSignal): void {
   if (!signal.aborted) return;
   throw signal.reason instanceof Error
@@ -111,8 +86,8 @@ function isValidatedWorkspace(
 const retryTransition = {};
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const router = useRouter();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [principal, setPrincipal] = useState<Principal | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -130,10 +105,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const scopeTransitionControllerRef = useRef<AbortController | null>(null);
   const currentRouteRef = useRef<ObservedRoute>({ pathname, href: pathname });
   const pendingScopeTransitionRef = useRef<PendingScopeTransition | null>(null);
-  // Read through a ref so the identity-load effect keeps its dependency list: a router
-  // whose identity changes per render (some test doubles) must not re-run the load.
-  const routerRef = useRef(router);
-  routerRef.current = router;
   // Lets signIn cancel the mount-time load: on /login it 401s, and its rejection must
   // not land after sign-in and wipe the principal back out.
   const identityLoadControllerRef = useRef<AbortController | null>(null);
@@ -189,7 +160,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         pendingScopeTransitionRef.current = transition;
         setPendingScopeTransition(transition);
         try {
-          router.replace(targetHref);
+          void navigate({ to: targetHref, replace: true });
         } catch (navigationError) {
           pendingScopeTransitionRef.current = null;
           setPendingScopeTransition(null);
@@ -201,7 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       });
     },
-    [applyPrincipal, router]
+    [applyPrincipal, navigate]
   );
 
   useEffect(() => {
@@ -296,7 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           removeSignedInStorage();
           const route = currentRouteRef.current;
           if (sessionAuthEnabled() && !isAuthRoute(route.pathname)) {
-            routerRef.current.replace(loginHref(route.href));
+            void navigate({ href: loginHref(route.href), replace: true });
           }
           return;
         }
@@ -326,7 +297,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         identityLoadControllerRef.current = null;
       }
     };
-  }, [applyPrincipal, releaseTransition, reloadToken, resolvePrincipal]);
+  }, [applyPrincipal, navigate, releaseTransition, reloadToken, resolvePrincipal]);
 
   const signIn = useCallback(
     (nextPrincipal: Principal) => {
@@ -363,8 +334,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     queryClient.removeQueries();
     setPrincipal(null);
     setError(null);
-    router.replace('/login');
-  }, [principal, queryClient, router]);
+    void navigate({ to: '/login', replace: true });
+  }, [navigate, principal, queryClient]);
 
   const recoverLostWorkspace = useCallback(async () => {
     if (!principal || transitionOwnerRef.current) return;
@@ -389,7 +360,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (controller.signal.aborted) return;
       if (isAPIError(recoveryError) && recoveryError.status === 401) {
         setPrincipal(null);
-        if (sessionAuthEnabled()) router.replace('/login');
+        if (sessionAuthEnabled()) void navigate({ to: '/login', replace: true });
         return;
       }
       setError(
@@ -406,9 +377,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     activatePrincipal,
     applyPrincipal,
     clearWorkspaceState,
+    navigate,
     principal,
     releaseTransition,
-    router,
     signOut,
   ]);
 
@@ -453,7 +424,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const selectDevPersona = useCallback(
     async (personaKey: DevPersonaKey) => {
-      if (!devPersonaSelectionEnabled) {
+      if (!devPersonaSelectionEnabled()) {
         throw new Error('Development persona selection is disabled');
       }
       if (
@@ -517,8 +488,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated: Boolean(principal),
       isWorkspaceReady: Boolean(principal?.active_workspace),
       activeDevPersona:
-        devPersonaSelectionEnabled && principal ? devPersonaKeyForPrincipal(principal.id) : null,
-      devPersonaSelectionEnabled,
+        devPersonaSelectionEnabled() && principal ? devPersonaKeyForPrincipal(principal.id) : null,
+      devPersonaSelectionEnabled: devPersonaSelectionEnabled(),
       scopeKey: principal
         ? `${principal.id}:${principal.active_workspace?.id ?? 'context-required'}`
         : 'anonymous',
@@ -552,9 +523,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={value}>
-      <Suspense fallback={null}>
-        <RouteObserver onChange={setObservedHref} routeRef={currentRouteRef} />
-      </Suspense>
+      <RouteObserver onChange={setObservedHref} routeRef={currentRouteRef} />
       {children}
     </AuthContext.Provider>
   );

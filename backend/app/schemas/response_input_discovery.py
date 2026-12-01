@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from app.core.listing import OffsetPage
+from app.core.listing import OffsetPaging
 from app.core.measurement_category import MeasurementCategoryType
 from app.core.run_event_limits import EVENT_TYPE_MAX
 from app.core.run_status import RunStatusValue
@@ -60,7 +60,7 @@ class ResponseInputContext(ClosedStrict):
     run: ResponseInputRun
 
 
-class _Page(OffsetPage, ClosedStrict):
+class _Page(OffsetPaging, ClosedStrict):
     total: int = Field(ge=0)
     limit: int = Field(ge=1, le=200)
     offset: int = Field(ge=0)

@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
@@ -9,9 +10,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useSourceProfile } from '@/features/source-profiles/hooks/use-source-profiles';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
-import { batchHref } from '@/lib/batch-href';
+import { batchLink } from '@/lib/batch-link';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { useRouter } from '@/lib/navigation';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { BatchOutcome } from './components/batch-outcome';
@@ -27,7 +27,7 @@ export default function BatchView({
   revisionId: string;
   batchId: string | null;
 }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { scopeKey } = useCurrentUser();
   const [planned, setPlanned] = useState<string | null>(null);
   const profile = useSourceProfile(profileId);
@@ -50,7 +50,7 @@ export default function BatchView({
           : 'Unknown revision state';
   const onPlanned = (id: string) => {
     setPlanned(id);
-    router.replace(batchHref(profileId, revisionId, id));
+    void navigate({ ...batchLink(profileId, revisionId, id), replace: true });
   };
   let body: React.ReactNode;
   if (shown) body = <BatchOutcome batchId={shown} />;

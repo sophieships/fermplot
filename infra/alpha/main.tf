@@ -78,9 +78,8 @@ variable "ses_configuration_set" {
   default = "fermplot-beta"
 }
 
-variable "backup_bucket" {
-  type    = string
-  default = "fermplot-backups-695259538164"
+locals {
+  backup_bucket = "fermplot-backups-${data.aws_caller_identity.current.account_id}"
 }
 
 data "aws_subnet" "alpha" {
@@ -155,13 +154,13 @@ resource "aws_iam_role_policy" "backups" {
         Sid      = "ListBucket"
         Effect   = "Allow"
         Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
-        Resource = "arn:aws:s3:::${var.backup_bucket}"
+        Resource = "arn:aws:s3:::${local.backup_bucket}"
       },
       {
         Sid      = "PutObjects"
         Effect   = "Allow"
         Action   = ["s3:PutObject", "s3:AbortMultipartUpload"]
-        Resource = "arn:aws:s3:::${var.backup_bucket}/alpha/*"
+        Resource = "arn:aws:s3:::${local.backup_bucket}/alpha/*"
       },
     ]
   })

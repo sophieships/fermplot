@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -13,7 +14,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatTimestampIn } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { SourceStatus } from './components/source-status';
 import { useReportPages } from './hooks/use-reports';
 
@@ -42,7 +42,7 @@ export default function ReportsView() {
           <div className="space-y-3">
             <p>No report has been published in this workspace yet.</p>
             <p className="text-muted-foreground text-sm">Publish a document board to create one.</p>
-            <Link className="text-primary underline" href="/boards">
+            <Link className="text-primary underline" to="/boards">
               Open boards
             </Link>
           </div>
@@ -65,13 +65,18 @@ export default function ReportsView() {
                     <TableCell>
                       <Link
                         className="text-primary font-medium underline"
-                        href={`/reports/${item.id}`}
+                        to="/reports/$publication_id"
+                        params={{ publication_id: item.id }}
                       >
                         {item.title} · edition {item.edition_number}
                       </Link>
                     </TableCell>
                     <TableCell>
-                      <Link className="text-primary underline" href={`/boards/${item.board_id}`}>
+                      <Link
+                        className="text-primary underline"
+                        to="/boards/$id"
+                        params={{ id: item.board_id }}
+                      >
                         {item.title}
                       </Link>
                       <p className="text-muted-foreground text-xs">

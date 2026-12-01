@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,7 +20,6 @@ import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import {
   type ReferenceRunAdd,
   ReferenceRunAddSchema,
@@ -291,8 +291,8 @@ function ReferenceSession({
                     </p>
                     <Link
                       className="text-primary break-words text-sm underline underline-offset-4"
-                      prefetch={false}
-                      href={`/runs/${reference.run_id}`}
+                      to="/runs/$id"
+                      params={{ id: reference.run_id }}
                     >
                       {reference.run_name}
                     </Link>

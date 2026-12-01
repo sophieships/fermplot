@@ -565,9 +565,10 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_fact
     data_source_id = str(uuid4())
     stored = _stored(f"{data_source_id}/run.csv")
     run = _run()
+    data_source = _data_source()
     db = FakeExportDB(
         data_source_uploads=[
-            (_data_source(), _upload("run.csv", f"{data_source_id}/run.csv")),
+            (data_source, _upload("run.csv", f"{data_source_id}/run.csv")),
         ]
     )
 
@@ -580,6 +581,7 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_fact
             {
                 "member": "sources/run.csv",
                 "filename": "run.csv",
+                "data_source_id": str(data_source.id),
                 "checksum_sha256": None,
                 "integrity": "unverified_source",
             }

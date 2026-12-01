@@ -25,12 +25,12 @@ const ActiveWorkspaceIdSchema = z.looseObject({
 });
 
 // `workspaceId: null`: a sign-in or refresh must not carry a stale `X-Workspace-ID`.
-// If `NEXT_PUBLIC_API_URL` ever points at another origin these calls need
-// `credentials: 'include'` and the backend's ALLOWED_ORIGINS must list this origin.
 const noWorkspace = { workspaceId: null } as const;
 const principalConfig = { ...noWorkspace, schema: ActiveWorkspaceIdSchema };
 
 export const authAPI = {
+  mode: () => openapiRequest('get', '/api/auth/mode', {}, noWorkspace),
+
   me: (workspaceId: string | null = null, config: RequestConfig = {}) =>
     openapiRequest(
       'get',

@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { OptionSelect, type SelectOption } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
@@ -19,7 +20,6 @@ import {
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { ArtifactRead, ArtifactState, DataState } from '@/lib/api/endpoints/artifacts';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import type { ArtifactKindName } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ArtifactAuthoring } from './components/artifact-authoring';
@@ -86,7 +86,8 @@ function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
     <TableRow>
       <TableCell className="min-w-32 align-top break-words whitespace-normal">
         <Link
-          href={`/artifacts/${artifact.id}`}
+          to="/artifacts/$id"
+          params={{ id: artifact.id }}
           className="hover:underline focus-visible:underline"
         >
           {artifact.title}
