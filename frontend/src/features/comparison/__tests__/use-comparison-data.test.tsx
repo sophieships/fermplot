@@ -146,6 +146,51 @@ describe('the first load', () => {
     });
   });
 
+  it('asks for elapsed time with no anchor and keeps runs that have neither events nor clock time', async () => {
+    const onFallback = vi.fn();
+    vi.mocked(runsAPI.compare).mockResolvedValue(
+      response({
+        series: [RUN_A, RUN_B].map((runId) => ({
+          acquisition_id: FIXTURE_ACQUISITION_ID,
+          descriptor: fixtureDescriptor(runId, { unit_symbol: null }),
+          series_id: 'ph',
+          run_id: runId,
+          variable_name: 'ph',
+          variable_display_name: 'Acidity',
+          unit: null,
+          observation_origins: [fixtureOrigin(), fixtureOrigin()],
+          times: [0, 24],
+          timestamps: [null, null],
+          values: [7, 6],
+          qualities: ['good', 'good'],
+          original_point_count: 2,
+          downsampled: false,
+          frame: 'run_relative',
+          anchor_event_type: null,
+          median_interval_hours: 24,
+          gap_after: [false, false],
+        })),
+      })
+    );
+
+    const { result } = renderHook(() =>
+      useComparisonData(
+        { runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'elapsed' },
+        onFallback
+      )
+    );
+
+    await waitFor(() => expect(result.current.comparison).not.toBeNull());
+    const [request] = vi.mocked(runsAPI.compare).mock.calls[0];
+    expect(request).toMatchObject({ alignment: 'relative' });
+    expect(request).not.toHaveProperty('event_anchor');
+    expect(result.current.comparison?.series.map((series) => series.run_id)).toEqual([
+      RUN_A,
+      RUN_B,
+    ]);
+    expect(onFallback).not.toHaveBeenCalled();
+  });
+
   it('asks for nothing at all while the metric catalog is still settling', async () => {
     renderHook(() =>
       useComparisonData(

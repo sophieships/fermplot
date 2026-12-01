@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { countLabel } from '@/lib/count-label';
 import { readStoredJson, signedInStorageKey, writeStoredJson } from '@/lib/storage';
 import { CountSchema } from '@/lib/validation/common.schema';
+import { COMPARE_ALIGNMENT_IDS } from './compare-alignment';
 
 export const MAX_RECENT_COHORTS = 5;
 
@@ -9,7 +10,7 @@ const RecentCohortSchema = z.object({
   runIds: z.array(z.string().min(1)).min(1),
   metrics: z.array(z.string().min(1)).nullable(),
   preset: z.string().min(1),
-  alignment: z.enum(['inoculation', 'induction', 'clock']),
+  alignment: z.enum(COMPARE_ALIGNMENT_IDS),
   openedAt: CountSchema,
   label: z.string().min(1),
   // Optional: rows stored before run names were kept still parse.

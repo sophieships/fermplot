@@ -370,6 +370,13 @@ describe('the CSV time column', () => {
     );
   });
 
+  it('writes elapsed time as hours from each run’s start', () => {
+    const rows = cohortPanelCsv(TITER_PANEL, 'elapsed').split('\n');
+
+    expect(rows[1]).toMatch(/^coordinate_group,t_hours_from_start,occurrence_at_time,/);
+    expect(rows[2].split(',')[1]).toBe(String(TITER_PANEL.series[0].samples[0].hours));
+  });
+
   it('writes clock time as an ISO timestamp, not as hours since the epoch', () => {
     const rows = cohortPanelCsv(CLOCK_PANEL, 'clock').split('\n');
     expect(rows[1]).toMatch(/^coordinate_group,timestamp_utc,occurrence_at_time,/);

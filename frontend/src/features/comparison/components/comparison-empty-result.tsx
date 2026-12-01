@@ -11,7 +11,13 @@ const ICONS = {
   'no-match': IconChartLine,
 } as const;
 
-export function ComparisonEmptyResult({ state }: { state: ComparisonEmptyState }) {
+export function ComparisonEmptyResult({
+  state,
+  onUseElapsed,
+}: {
+  state: ComparisonEmptyState;
+  onUseElapsed: () => void;
+}) {
   const Icon = ICONS[state.kind];
 
   return (
@@ -45,6 +51,12 @@ export function ComparisonEmptyResult({ state }: { state: ComparisonEmptyState }
             </li>
           ))}
         </ul>
+      )}
+
+      {state.offerElapsed && (
+        <Button variant="outline" size="sm" onClick={onUseElapsed}>
+          Use elapsed time
+        </Button>
       )}
 
       {state.kind === 'no-data' && (
