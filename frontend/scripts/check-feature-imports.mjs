@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const baselineFile = 'scripts/fixtures/dependency-cruiser-known-violations.json';
 const edgesFile = 'scripts/fixtures/dependency-cruiser-known-edges.txt';
@@ -10,7 +11,7 @@ const violations = JSON.parse(
     'depcruise',
     [
       '--config',
-      '.dependency-cruiser-features.cjs',
+      fileURLToPath(import.meta.resolve('../.dependency-cruiser-features.cjs')),
       '--ignore-known',
       baselineFile,
       '--output-type',
