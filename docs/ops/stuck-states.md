@@ -69,7 +69,8 @@ Root's crontab (`sudo crontab -e`) carries:
 
 From the Mac, run the topic-policy command in
 [Backups and restore](deploy-production.md#i-backups-and-restore) first (it names both
-alarms), then create or replace them:
+alarms), then create or replace them. `<aws-account-id>` is the output of
+`aws sts get-caller-identity --query Account --output text`.
 
 ```bash
 aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-stuck-states \
@@ -78,16 +79,16 @@ aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-stuck-s
   --dimensions Name=InstanceId,Value=i-0529101d9d28d56be \
   --statistic Maximum --period 900 --evaluation-periods 2 --datapoints-to-alarm 2 \
   --threshold 0 --comparison-operator GreaterThanThreshold --treat-missing-data missing \
-  --alarm-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
-  --ok-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events
+  --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events \
+  --ok-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
 aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-stuck-states-missed \
   --alarm-description "No alpha stuck-state report in 1 hour (scripts/ops/stuck-states-to-cloudwatch.sh)" \
   --namespace fermplot/capacity --metric-name stuck_states_reported \
   --dimensions Name=InstanceId,Value=i-0529101d9d28d56be \
   --statistic Sum --period 900 --evaluation-periods 4 --datapoints-to-alarm 4 \
   --threshold 1 --comparison-operator LessThanThreshold --treat-missing-data breaching \
-  --alarm-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
-  --ok-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events
+  --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events \
+  --ok-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
 aws cloudwatch describe-alarms --region us-east-1 \
   --alarm-names fermplot-stuck-states fermplot-stuck-states-missed \
   --query 'MetricAlarms[].{name:AlarmName,state:StateValue}'
