@@ -4,11 +4,11 @@ import { useMemo } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ArtifactEvidence } from '@/features/artifacts/components/artifact-evidence';
+import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
 import { useChartTheme } from '@/lib/chart-theme';
 import type { EvidenceRenderOptions } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
-import type { ArtifactMaterializationRead } from '@/lib/validation/artifacts.schema';
 
 export interface MaterializationResult {
   data: ArtifactMaterializationRead | undefined;

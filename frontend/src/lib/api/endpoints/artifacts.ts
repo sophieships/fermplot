@@ -1,34 +1,46 @@
+import { z } from 'zod';
 import {
   ARTIFACT_PAGE_DEFAULT,
-  type ArtifactDetail,
-  ArtifactDetailSchema,
   type ArtifactKindName,
-  type ArtifactKindsRead,
-  ArtifactKindsReadSchema,
-  type ArtifactMaterializationRead,
-  ArtifactMaterializationReadSchema,
-  type ArtifactPage,
-  ArtifactPageSchema,
-  type ArtifactPreviewRead,
-  ArtifactPreviewReadSchema,
-  type ArtifactReceipt,
-  ArtifactReceiptSchema,
-  type ArtifactRequestPage,
-  ArtifactRequestPageSchema,
-  type ArtifactRequestRead,
-  ArtifactRequestReadSchema,
   type ArtifactRequestState,
   type ArtifactSpec,
   ArtifactSpecSchema,
-  type ArtifactState,
-  type ArtifactVersionPage,
-  ArtifactVersionPageSchema,
-  type DataState,
   type PreparationMode,
 } from '@/lib/validation/artifacts.schema';
-import { apiClient } from '../client';
+import { DigestSchema } from '@/lib/validation/prepared-study.schema';
 import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
+import { openapiConditional, openapiRequest } from '../openapi-client';
+import { type StoredWarnings, StoredWarningsSchema } from '../stored-warnings';
 import type { RequestConfig } from '../types';
+
+type Schemas = components['schemas'];
+
+export type ArtifactState = ArtifactRead['state'];
+export type DataState = ArtifactFreshness['data_state'];
+export type ArtifactAttribution = Schemas['ArtifactAttribution'];
+export type ArtifactDependencyRead = Schemas['ArtifactDependencyRead'];
+export type ArtifactDetail = Omit<Schemas['ArtifactDetail'], 'head_materialization'> & {
+  head_materialization: ArtifactMaterializationRead | null;
+};
+export type ArtifactFreshness = Schemas['ArtifactFreshness'];
+export type ArtifactKindsRead = Schemas['ArtifactKindsRead'];
+export type ArtifactMaterializationRead = Omit<
+  Schemas['ArtifactMaterializationRead'],
+  'warnings'
+> & {
+  warnings: StoredWarnings;
+};
+export type ArtifactPage = Schemas['ArtifactPage'];
+export type ArtifactPreviewRead = Omit<Schemas['ArtifactPreviewRead'], 'warnings'> & {
+  warnings: StoredWarnings;
+};
+export type ArtifactRead = Schemas['ArtifactRead'];
+export type ArtifactRequestPage = Schemas['ArtifactRequestPage'];
+export type ArtifactRequestRead = Schemas['ArtifactRequestRead'];
+export type ArtifactScope = Schemas['ArtifactScope'];
+export type ArtifactVersionRead = Schemas['ArtifactVersionRead'];
+export type ArtifactReceipt = Schemas['ArtifactReceiptRead'];
 
 type ArtifactPageParams = {
   limit?: number;
@@ -54,63 +66,83 @@ type VersionedArtifact = { data: ArtifactDetail; etag: string };
 
 const ETAG = /^"artifact:[0-9a-f-]{36}:(0|[1-9][0-9]*)"$/;
 
-function command(key: string, etag?: string): RequestConfig {
-  return {
-    headers:
-      etag === undefined
-        ? { 'Idempotency-Key': key }
-        : { 'Idempotency-Key': key, 'If-Match': etag },
-    schema: ArtifactReceiptSchema,
-  };
+function command(key: string, etag?: string) {
+  return { 'Idempotency-Key': key, 'If-Match': etag };
 }
+
+const MaterializationChecks = z.looseObject({
+  warnings: StoredWarningsSchema,
+  input_manifest: z
+    .looseObject({
+      catalog_fingerprint: DigestSchema.nullish(),
+      dependencies: z.array(z.looseObject({ source_sha256: DigestSchema.nullish() })).optional(),
+    })
+    .optional(),
+});
+const DetailChecks = z.looseObject({ head_materialization: MaterializationChecks.nullish() });
+const PreviewChecks = z.looseObject({ warnings: StoredWarningsSchema });
 
 export const artifactsAPI = {
   kinds: (config: RequestConfig = {}) =>
-    apiClient.get<ArtifactKindsRead>('/artifact-kinds', {
-      ...config,
-      cache: 'no-store',
-      schema: ArtifactKindsReadSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/artifact-kinds',
+      { cache: 'no-store' },
+      { ...config, schema: undefined }
+    ),
 
   list: (params: ArtifactListParams = {}, config: RequestConfig = {}) =>
-    apiClient.get<ArtifactPage>('/artifacts', {
-      ...config,
-      cache: 'no-store',
-      params: { limit: params.limit ?? ARTIFACT_PAGE_DEFAULT, ...params },
-      schema: ArtifactPageSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/artifacts',
+      {
+        cache: 'no-store',
+        params: { query: { limit: params.limit ?? ARTIFACT_PAGE_DEFAULT, ...params } },
+      },
+      { ...config, params: undefined, schema: undefined }
+    ),
 
   get: async (id: string, config: RequestConfig = {}): Promise<VersionedArtifact> => {
-    const response = await apiClient.getConditional<ArtifactDetail>(
-      `/artifacts/${encodeURIComponent(id)}`,
-      { ...config, cache: 'no-store', schema: ArtifactDetailSchema }
+    const response = await openapiConditional(
+      '/api/artifacts/{artifact_id}',
+      { cache: 'no-store', params: { path: { artifact_id: id } } },
+      { ...config, schema: DetailChecks }
     );
     if (response.notModified || !response.etag || !ETAG.test(response.etag)) {
       throw new ValidationError('The artifact response carried no current revision.', null);
     }
-    return { data: response.data, etag: response.etag };
+    return { data: response.data as ArtifactDetail, etag: response.etag };
   },
 
   versions: (id: string, params: ArtifactPageParams = {}, config: RequestConfig = {}) =>
-    apiClient.get<ArtifactVersionPage>(`/artifacts/${encodeURIComponent(id)}/versions`, {
-      ...config,
-      cache: 'no-store',
-      params: { limit: params.limit ?? ARTIFACT_PAGE_DEFAULT, ...params },
-      schema: ArtifactVersionPageSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/artifacts/{artifact_id}/versions',
+      {
+        cache: 'no-store',
+        params: {
+          path: { artifact_id: id },
+          query: { limit: params.limit ?? ARTIFACT_PAGE_DEFAULT, ...params },
+        },
+      },
+      { ...config, params: undefined, schema: undefined }
+    ),
 
   materialization: (id: string, config: RequestConfig = {}) =>
-    apiClient.get<ArtifactMaterializationRead>(
-      `/artifact-materializations/${encodeURIComponent(id)}`,
-      { ...config, cache: 'no-store', schema: ArtifactMaterializationReadSchema }
-    ),
+    openapiRequest(
+      'get',
+      '/api/artifact-materializations/{materialization_id}',
+      { cache: 'no-store', params: { path: { materialization_id: id } } },
+      { ...config, schema: MaterializationChecks }
+    ) as Promise<ArtifactMaterializationRead>,
 
   preview: (spec: ArtifactSpec, config: RequestConfig = {}) =>
-    apiClient.post<ArtifactPreviewRead>(
-      '/artifacts/preview',
-      { spec: ArtifactSpecSchema.parse(spec) },
-      { ...config, cache: 'no-store', schema: ArtifactPreviewReadSchema }
-    ),
+    openapiRequest(
+      'post',
+      '/api/artifacts/preview',
+      { cache: 'no-store', body: { spec: ArtifactSpecSchema.parse(spec) } },
+      { ...config, schema: PreviewChecks }
+    ) as Promise<ArtifactPreviewRead>,
 
   create: (
     spec: ArtifactSpec,
@@ -118,10 +150,14 @@ export const artifactsAPI = {
     key: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.post<ArtifactReceipt>(
-      '/artifacts',
-      { spec: ArtifactSpecSchema.parse(spec), preparation },
-      { ...config, ...command(key) }
+    openapiRequest(
+      'post',
+      '/api/artifacts',
+      {
+        params: { header: command(key) },
+        body: { spec: ArtifactSpecSchema.parse(spec), preparation },
+      },
+      { ...config, headers: undefined, schema: undefined }
     ),
 
   addVersion: (
@@ -132,10 +168,14 @@ export const artifactsAPI = {
     etag: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.post<ArtifactReceipt>(
-      `/artifacts/${encodeURIComponent(id)}/versions`,
-      { spec: ArtifactSpecSchema.parse(spec), preparation },
-      { ...config, ...command(key, etag) }
+    openapiRequest(
+      'post',
+      '/api/artifacts/{artifact_id}/versions',
+      {
+        params: { path: { artifact_id: id }, header: command(key, etag) },
+        body: { spec: ArtifactSpecSchema.parse(spec), preparation },
+      },
+      { ...config, headers: undefined, schema: undefined }
     ),
 
   refresh: (
@@ -145,36 +185,45 @@ export const artifactsAPI = {
     etag: string,
     config: RequestConfig = {}
   ) =>
-    apiClient.post<ArtifactReceipt>(
-      `/artifacts/${encodeURIComponent(id)}/refresh`,
-      { preparation },
-      { ...config, ...command(key, etag) }
+    openapiRequest(
+      'post',
+      '/api/artifacts/{artifact_id}/refresh',
+      { params: { path: { artifact_id: id }, header: command(key, etag) }, body: { preparation } },
+      { ...config, headers: undefined, schema: undefined }
     ),
 
   archive: (id: string, key: string, etag: string, config: RequestConfig = {}) =>
-    apiClient.post<ArtifactReceipt>(`/artifacts/${encodeURIComponent(id)}/archive`, undefined, {
-      ...config,
-      ...command(key, etag),
-    }),
+    openapiRequest(
+      'post',
+      '/api/artifacts/{artifact_id}/archive',
+      { params: { path: { artifact_id: id }, header: command(key, etag) } },
+      { ...config, headers: undefined, body: undefined, schema: undefined }
+    ),
 
   requests: (params: ArtifactRequestListParams = {}, config: RequestConfig = {}) =>
-    apiClient.get<ArtifactRequestPage>('/artifact-materialization-requests', {
-      ...config,
-      cache: 'no-store',
-      params: { limit: params.limit ?? ARTIFACT_PAGE_DEFAULT, ...params },
-      schema: ArtifactRequestPageSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/artifact-materialization-requests',
+      {
+        cache: 'no-store',
+        params: { query: { limit: params.limit ?? ARTIFACT_PAGE_DEFAULT, ...params } },
+      },
+      { ...config, params: undefined, schema: undefined }
+    ),
 
   request: (id: string, config: RequestConfig = {}) =>
-    apiClient.get<ArtifactRequestRead>(
-      `/artifact-materialization-requests/${encodeURIComponent(id)}`,
-      { ...config, cache: 'no-store', schema: ArtifactRequestReadSchema }
+    openapiRequest(
+      'get',
+      '/api/artifact-materialization-requests/{request_id}',
+      { cache: 'no-store', params: { path: { request_id: id } } },
+      { ...config, schema: undefined }
     ),
 
   cancelRequest: (id: string, key: string, config: RequestConfig = {}) =>
-    apiClient.post<ArtifactReceipt>(
-      `/artifact-materialization-requests/${encodeURIComponent(id)}/cancel`,
-      undefined,
-      { ...config, ...command(key) }
+    openapiRequest(
+      'post',
+      '/api/artifact-materialization-requests/{request_id}/cancel',
+      { params: { path: { request_id: id }, header: command(key) } },
+      { ...config, headers: undefined, body: undefined, schema: undefined }
     ),
 };

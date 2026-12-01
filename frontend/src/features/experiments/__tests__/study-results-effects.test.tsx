@@ -5,13 +5,10 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import type { StudyEffectsRead } from '@/lib/api/endpoints/study-results';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
-import { effectsPayload } from '@/lib/validation/__tests__/study-effects-fixtures';
-import {
-  type StudyEffectsRead,
-  StudyEffectsReadSchema,
-} from '@/lib/validation/study-effects.schema';
 import { StudyResults } from '../components/study-results';
+import { effectsPayload } from './study-effects-fixtures';
 import { experiment, ids, study } from './study-results-fixtures';
 
 vi.mock(
@@ -61,7 +58,7 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-const read = () => StudyEffectsReadSchema.parse(effectsPayload);
+const read = () => structuredClone(effectsPayload);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -90,6 +87,14 @@ const row = (region: HTMLElement, name: string) =>
   within(region).getByRole('row', { name: new RegExp(`^${name}\\b`) });
 
 describe('Study effects', () => {
+  it('shows an unavailable result when the server adds an outcome', async () => {
+    const effects = read();
+    Reflect.set(effects.responses[0], 'outcome', 'deferred');
+    const panel = await openEffects(effects);
+    expect(within(panel).getByText('Effect estimates unavailable.')).toBeInTheDocument();
+    expect(within(panel).queryByRole('region', { name: 'Terms for Titer' })).toBeNull();
+  });
+
   it('places the tab between Summary and Jobs', async () => {
     await openEffects();
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
@@ -135,7 +140,7 @@ describe('Study effects', () => {
     async (valueCount, expected) => {
       const effects = read();
       const responses = effects.responses.map((response) => {
-        if (response.outcome !== 'fitted' || response.fit.scale !== 'raw') return response;
+        if (response.outcome !== 'fitted' || response.fit?.scale !== 'raw') return response;
         const [first, second, ...rest] = response.fit.units;
         const grouped = {
           ...first,
@@ -165,7 +170,8 @@ describe('Study effects', () => {
         ? {
             ...response,
             refusal: {
-              ...response.refusal,
+              replicate_group: null,
+              levels: [],
               reason: 'undeclared_replicates' as const,
               unit_id: 'U09',
               unit_name: 'Flask 9',
@@ -190,10 +196,31 @@ describe('Study effects', () => {
     );
   });
 
+  it('shows neutral text for an unfamiliar scale, refusal and withheld reason', async () => {
+    const effects = read();
+    const [fitted, , refused, withheld] = effects.responses;
+    Reflect.set(fitted, 'scale', '__proto__');
+    Reflect.set(fitted.fit!, 'scale', '__proto__');
+    Reflect.set(refused.refusal!, 'reason', 'constructor');
+    Reflect.set(withheld, 'withheld', 'constructor');
+
+    const panel = await openEffects(effects);
+
+    expect(within(panel).getByText('Unknown scale')).toBeInTheDocument();
+    expect(within(panel).getByText('Effect estimates unavailable.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
+      'The fit was refused.'
+    );
+    expect(screen.getByRole('region', { name: 'Effects of Biomass' })).toHaveTextContent(
+      'Effect estimates withheld.'
+    );
+  });
+
   it('shows a dash for F when the residual is exactly zero', async () => {
     const effects = read();
     const [fitted, ...rest] = effects.responses;
-    if (fitted.outcome !== 'fitted') throw new Error('the fixture starts with a fit');
+    if (fitted.outcome !== 'fitted' || !fitted.fit)
+      throw new Error('the fixture starts with a fit');
     const exact = {
       ...fitted,
       fit: {

@@ -1,14 +1,6 @@
 import { z } from 'zod';
-import {
-  ArtifactAttributionSchema,
-  ArtifactFreshnessSchema,
-  ArtifactKindNameSchema,
-  CAPTION_MAX,
-  TITLE_MAX,
-} from './artifacts.schema';
-import { DatetimeSchema, UuidSchema } from './common.schema';
-import { RevisionSchema } from './experiments.schema';
-import { DigestSchema } from './prepared-study.schema';
+import { CAPTION_MAX, TITLE_MAX } from './artifacts.schema';
+import { UuidSchema } from './common.schema';
 
 /**
  * A board holds arrangement, never evidence: every payload, hash and scientific value on this page comes from the artifact graph.
@@ -18,11 +10,7 @@ export const BOARD_PAGE_DEFAULT = 25;
 const ITEM_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export const BoardModeSchema = z.enum(['grid', 'document']);
-const BoardStateSchema = z.enum(['active', 'archived']);
 const BoardItemBindingSchema = z.enum(['current', 'pinned']);
-const BoardItemOriginSchema = z.enum(['manual', 'template', 'detached']);
-const CitationStateSchema = z.enum(['current', 'older']);
-const AuthorshipSchema = z.enum(['human', 'agent']);
 
 const ItemKeySchema = z.string().regex(ITEM_KEY);
 
@@ -85,89 +73,7 @@ export const BoardDocumentSchema = z
     }
   });
 
-const BoardTemplateProvenanceSchema = z.object({
-  key: z.string(),
-  version: z.number().int().positive(),
-  hash: DigestSchema,
-  slot: z.string().nullable().default(null),
-});
-
-const BoardCitationReadSchema = z.object({
-  evidence_item_key: z.string(),
-  artifact_id: UuidSchema,
-  version_id: UuidSchema,
-  materialization_id: UuidSchema,
-  payload_hash: DigestSchema,
-  state: CitationStateSchema,
-});
-
-const BoardItemReadSchema = z.object({
-  id: UuidSchema,
-  item_key: z.string(),
-  position: z.number().int().min(1).max(BOARD_ITEM_LIMIT),
-  artifact_id: UuidSchema,
-  kind: ArtifactKindNameSchema,
-  title: z.string(),
-  binding: BoardItemBindingSchema,
-  materialization_id: UuidSchema,
-  pinned_version_id: UuidSchema.nullable(),
-  caption: z.string().nullable(),
-  layout: BoardItemLayoutSchema,
-  origin: BoardItemOriginSchema,
-  template: BoardTemplateProvenanceSchema.nullable(),
-  author: ArtifactAttributionSchema,
-  authorship: AuthorshipSchema,
-  freshness: ArtifactFreshnessSchema,
-  citations: z.array(BoardCitationReadSchema),
-  created_at: DatetimeSchema,
-});
-
-export const BoardReadSchema = z.object({
-  id: UuidSchema,
-  title: z.string(),
-  mode: BoardModeSchema,
-  state: BoardStateSchema,
-  record_revision: z.number().int().positive(),
-  item_count: z.number().int().min(0).max(BOARD_ITEM_LIMIT),
-  template: BoardTemplateProvenanceSchema.nullable(),
-  template_bindings: z.record(z.string(), z.unknown()).nullable(),
-  creator: ArtifactAttributionSchema,
-  authorship: AuthorshipSchema,
-  created_at: DatetimeSchema,
-  archived_at: DatetimeSchema.nullable(),
-});
-
-export const BoardDetailSchema = z.object({
-  schema_version: z.literal(1),
-  board: BoardReadSchema,
-  items: z.array(BoardItemReadSchema),
-});
-
-export const BoardPageSchema = z.object({
-  schema_version: z.literal(1),
-  items: z.array(BoardReadSchema),
-  next_cursor: z.string().nullable(),
-});
-
-export const BoardReceiptSchema = z.object({
-  receipt_id: UuidSchema,
-  operation: z.string().min(1),
-  idempotency_key: z.string().min(1),
-  status_code: z.number().int(),
-  committed_at: DatetimeSchema,
-  result: z.object({ kind: z.literal('board'), id: UuidSchema, record_revision: RevisionSchema }),
-});
-
 export type BoardMode = z.infer<typeof BoardModeSchema>;
-export type BoardState = z.infer<typeof BoardStateSchema>;
 export type BoardItemBinding = z.infer<typeof BoardItemBindingSchema>;
-export type BoardItemOrigin = z.infer<typeof BoardItemOriginSchema>;
-export type CitationState = z.infer<typeof CitationStateSchema>;
-export type Authorship = z.infer<typeof AuthorshipSchema>;
 export type BoardCitationWrite = z.infer<typeof BoardCitationWriteSchema>;
 export type BoardDocument = z.infer<typeof BoardDocumentSchema>;
-export type BoardItemRead = z.infer<typeof BoardItemReadSchema>;
-export type BoardRead = z.infer<typeof BoardReadSchema>;
-export type BoardDetail = z.infer<typeof BoardDetailSchema>;
-export type BoardPage = z.infer<typeof BoardPageSchema>;
-export type BoardReceipt = z.infer<typeof BoardReceiptSchema>;

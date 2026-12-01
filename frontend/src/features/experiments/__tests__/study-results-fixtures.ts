@@ -4,13 +4,13 @@ import type {
   ResponseHistoryEntry,
   ResponseJob,
 } from '@/lib/api/endpoints/experiment-responses';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type {
   PreparedCell,
   PreparedRun,
   PreparedStudy,
-} from '@/lib/validation/prepared-study.schema';
-import type { PreparedSummary } from '@/lib/validation/study-summary.schema';
+  PreparedSummary,
+} from '@/lib/api/endpoints/study-results';
+import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 
 const uuid = (seed: string) => `${seed.padEnd(8, '0')}-1111-4222-8333-444444444444`;
 

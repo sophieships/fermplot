@@ -3,10 +3,21 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import {
+  artifactRead,
+  createReceipt,
+  ids,
+  kindsRead,
+  page,
+  previewRead,
+  requestRead,
+  saveInBackground,
+} from '@/__tests__/fixtures/artifact-test-fixtures';
 import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -16,14 +27,6 @@ import { type RunAcquisitionPage, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { ArtifactAuthoring, ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
-import {
-  createReceipt,
-  ids,
-  kindsRead,
-  previewRead,
-  requestRead,
-  saveInBackground,
-} from './artifact-test-fixtures';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',
@@ -141,24 +144,23 @@ beforeEach(() => {
       ],
     })
   );
-  vi.mocked(artifactsAPI.list).mockResolvedValue({
-    schema_version: 1,
-    items: [
-      { id: ids.artifact, title: 'Growth curve', head_materialization_id: CITED_MATERIALIZATION },
-      { id: ids.version, title: 'Never prepared', head_materialization_id: null },
-    ],
-    next_cursor: null,
-  } as never);
+  vi.mocked(artifactsAPI.list).mockResolvedValue(
+    page([
+      artifactRead({ title: 'Growth curve', head_materialization_id: CITED_MATERIALIZATION }),
+      artifactRead({ id: ids.version, title: 'Never prepared', head_materialization_id: null }),
+    ])
+  );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
     metrics: [selectedMetricFixture({ id: METRIC_ID })],
     catalogue_epoch: '1',
   });
   vi.mocked(metricsAPI.list).mockResolvedValue({
-    metrics: [{ id: METRIC_ID, display_name: 'Titer' }],
-  } as never);
-  vi.mocked(experimentsAPI.list).mockResolvedValue({
+    metrics: [metricFixture('titer', 'Titer', { id: METRIC_ID })],
+    total: 1,
+  });
+  vi.mocked(experimentsAPI.list, { partial: true, deep: true }).mockResolvedValue({
     experiments: [{ id: ids.experiment, name: 'Titer study' }],
-  } as never);
+  });
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
     data: {
       responses: [responseDefinition({ id: ids.response, label: 'Final titer' })],
@@ -346,6 +348,22 @@ describe('artifact authoring', () => {
     expect(save).toBeDisabled();
     await user.click(save);
     expect(create).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('keeps Save closed when the server commits a new kind of receipt', async () => {
+    const receipt = createReceipt('artifact');
+    Reflect.set(receipt.result, 'kind', 'scheduled_artifact');
+    create.mockResolvedValue(receipt);
+    const user = userEvent.setup();
+    const onSaved = await editor();
+    await titleRun(user);
+
+    const save = screen.getByRole('button', { name: 'Save artifact' });
+    await user.click(save);
+
+    expect(await screen.findByText(/link could not be loaded/)).toBeInTheDocument();
+    expect(save).toBeDisabled();
     expect(onSaved).not.toHaveBeenCalled();
   });
 

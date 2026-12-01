@@ -24,7 +24,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { isAPIError } from '@/lib/api/errors';
 import { cn } from '@/lib/utils';
-import { BOARD_ITEM_LIMIT, BoardDocumentSchema } from '@/lib/validation/boards.schema';
+import {
+  BOARD_ITEM_LIMIT,
+  BoardDocumentSchema,
+  BoardModeSchema,
+} from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
@@ -48,8 +52,13 @@ import {
 export default function BoardEditorView({ boardId }: { boardId: string }) {
   const notesId = useId();
   const { principal } = useCurrentUser();
-  const canEdit = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const query = useBoard(boardId);
+  const boardState = query.data?.data.board.state;
+  const knownMode = BoardModeSchema.safeParse(query.data?.data.board.mode).success;
+  const canEdit =
+    knownMode &&
+    (boardState === 'active' || boardState === 'archived') &&
+    permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const command = useBoardCommand(boardId);
   const templateTitle = useTemplateTitle(Boolean(query.data?.data.board.template));
   const [draft, setDraft] = useState<BoardDraft | null>(null);
@@ -122,7 +131,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
     revision !== ownRevision;
 
   const save = async () => {
-    if (!draft || !etag || moveOutOfDate) return;
+    if (!canEdit || boardState !== 'active' || !draft || !etag || moveOutOfDate) return;
     const document = toDocument(draft);
     const parsed = BoardDocumentSchema.safeParse(document);
     if (!parsed.success) {
@@ -143,7 +152,9 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   };
 
   const archive = async () => {
-    if (etag && (await command.archive(boardId, etag))) toast.success('Board archived');
+    if (canEdit && boardState === 'active' && etag && (await command.archive(boardId, etag))) {
+      toast.success('Board archived');
+    }
   };
 
   if (query.isPending || !draft || !detail) {
@@ -172,9 +183,10 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const template = board.template ? templateTitle(board.template.key) : null;
   const archived = board.state === 'archived';
   const dirty = saved !== null && draftChanged(saved, draft);
-  const composing = writing && !archived;
+  const composing = writing && canEdit && !archived;
   const pending = dirty || composing;
   const full = items.length >= BOARD_ITEM_LIMIT;
+  const layoutMode = draft.mode === 'grid' ? 'grid' : 'document';
   const publishable = draft.mode === 'document';
   const notes = [
     ...(publishable ? [] : ['Only document boards can be published.']),
@@ -288,7 +300,12 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           }
         >
           <div className="mt-2 flex flex-wrap gap-1">
-            {archived ? <Badge variant="outline">Archived</Badge> : null}
+            {archived ? (
+              <Badge variant="outline">Archived</Badge>
+            ) : board.state !== 'active' ? (
+              <Badge variant="outline">Unknown status</Badge>
+            ) : null}
+            {!knownMode ? <Badge variant="outline">Unknown mode</Badge> : null}
             {agentAuthored ? (
               <Badge variant="outline" title={authorshipNote(board.creator)}>
                 {authorshipLabel(board.authorship, board.creator)}
@@ -385,7 +402,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
         ) : (
           <div
             className={cn(
-              draft.mode === 'grid'
+              layoutMode === 'grid'
                 ? 'grid gap-4 lg:grid-cols-12'
                 : 'mx-auto flex w-full max-w-3xl flex-col gap-10'
             )}
@@ -396,7 +413,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 item={item}
                 items={items}
                 index={index}
-                mode={draft.mode}
+                mode={layoutMode}
                 disabled={archived}
                 editable={canEdit}
                 result={{
@@ -426,7 +443,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               />
             ))}
             {composing ? (
-              <div className={draft.mode === 'grid' ? 'lg:col-span-12' : undefined}>
+              <div className={layoutMode === 'grid' ? 'lg:col-span-12' : undefined}>
                 <BoardTextCell
                   items={items}
                   held={command.busy}

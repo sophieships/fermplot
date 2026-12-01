@@ -22,9 +22,10 @@ import {
   KIND_LABELS,
   NOT_PREPARED_LABEL,
 } from '@/features/artifacts/lib/artifact-display';
+import type { ArtifactRead } from '@/lib/api/endpoints/artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { formatDate } from '@/lib/format-timestamp';
-import { ArtifactPayloadSchema, type ArtifactRead } from '@/lib/validation/artifacts.schema';
+import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
 import type { BoardCitationWrite } from '@/lib/validation/boards.schema';
 import { refusalMessage } from '../lib/board-display';
 import { type DraftItem, NARRATIVE_KIND, rebindCitations } from '../lib/board-document';
@@ -69,6 +70,10 @@ export function BoardAddItem({
 
   const place = async (artifact: ArtifactRead) => {
     setFailure(null);
+    if (!Object.hasOwn(KIND_LABELS, artifact.kind)) {
+      setFailure('Unknown artifact kind');
+      return;
+    }
     if (artifact.head_materialization_id === null) return;
     if (artifact.kind !== NARRATIVE_KIND) {
       setOpen(false);
@@ -165,6 +170,7 @@ export function BoardAddItem({
 
         <ul className="space-y-2">
           {shown.map((artifact) => {
+            const knownKind = Object.hasOwn(KIND_LABELS, artifact.kind);
             const already = placed.has(artifact.id);
             const noEvidence = artifact.head_materialization_id === null;
             return (
@@ -181,7 +187,7 @@ export function BoardAddItem({
                 </Link>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-muted-foreground text-xs">
-                    {KIND_LABELS[artifact.kind]} ·{' '}
+                    {knownKind ? KIND_LABELS[artifact.kind] : 'Unknown artifact kind'} ·{' '}
                     <time dateTime={artifact.created_at}>
                       {formatDate(artifact.created_at, artifact.created_at)}
                     </time>{' '}
@@ -202,7 +208,7 @@ export function BoardAddItem({
                     size="sm"
                     variant="outline"
                     className="ml-auto"
-                    disabled={already || noEvidence || busy !== null}
+                    disabled={!knownKind || already || noEvidence || busy !== null}
                     onClick={() => void place(artifact)}
                   >
                     {busy === artifact.id ? 'Reading…' : 'Add'}

@@ -31,9 +31,11 @@ function preparationLine(
   if (!request || isOpenRequest(request)) {
     return 'Saved. Preparation is still running.';
   }
-  return request.state === 'succeeded'
-    ? 'Saved and prepared.'
-    : 'Saved, but preparation did not finish. Open the artifact to prepare it again.';
+  if (request.state === 'succeeded') return 'Saved and prepared.';
+  if (request.state === 'failed' || request.state === 'cancelled') {
+    return 'Saved, but preparation did not finish. Open the artifact to prepare it again.';
+  }
+  return 'Saved. Preparation status unknown.';
 }
 
 function SavedNotice({ saved }: { saved: SavedArtifact }) {

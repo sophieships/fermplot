@@ -2,11 +2,7 @@ import { screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { flaggedSeriesFixture } from '@/__tests__/artifact-fixtures';
-import { freshness } from '@/features/artifacts/__tests__/artifact-test-fixtures';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { boardsAPI } from '@/lib/api/endpoints/boards';
-import BoardEditorView from '../board-editor-view';
+import { freshness } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
   boardIds,
@@ -17,7 +13,11 @@ import {
   narrativeItem,
   narrativeMaterialization,
   versionedBoard,
-} from './board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { boardsAPI } from '@/lib/api/endpoints/boards';
+import BoardEditorView from '../board-editor-view';
 
 vi.mock(
   '@/lib/api/endpoints/boards',

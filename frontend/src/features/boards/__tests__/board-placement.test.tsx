@@ -2,15 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { chooseOption } from '@/__tests__/select-option';
-import { artifactRead } from '@/features/artifacts/__tests__/artifact-test-fixtures';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { boardsAPI } from '@/lib/api/endpoints/boards';
-import { APIError, UnsentRequestError } from '@/lib/api/errors';
-import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
-import BoardEditorView from '../board-editor-view';
-import { AddToBoard } from '../components/add-to-board';
+import { artifactRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
   boardIds,
@@ -21,7 +13,15 @@ import {
   chartMaterialization,
   narrativeMaterialization,
   versionedBoard,
-} from './board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
+import { chooseOption } from '@/__tests__/select-option';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { boardsAPI } from '@/lib/api/endpoints/boards';
+import { APIError, UnsentRequestError } from '@/lib/api/errors';
+import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
+import BoardEditorView from '../board-editor-view';
+import { AddToBoard } from '../components/add-to-board';
 
 vi.mock(
   '@/lib/api/endpoints/boards',

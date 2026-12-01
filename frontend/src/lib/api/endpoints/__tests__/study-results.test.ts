@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse as json } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
+import { run, study, summary } from '@/features/experiments/__tests__/study-results-fixtures';
 import { studyResultsAPI } from '../study-results';
 
 const id = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -14,17 +15,15 @@ beforeEach(() => {
 
 describe('prepared study reads', () => {
   it('reads the matrix with a repeated selection', async () => {
-    mockFetch.mockResolvedValue(json({}));
-    await studyResultsAPI
-      .matrix(id, {
-        response_ids: [id, other],
-        reference_run_ids: [other],
-        limit: 200,
-        offset: 50,
-        sort_response_id: id,
-        direction: 'desc',
-      })
-      .catch(() => undefined);
+    mockFetch.mockResolvedValue(json(study()));
+    await studyResultsAPI.matrix(id, {
+      response_ids: [id, other],
+      reference_run_ids: [other],
+      limit: 200,
+      offset: 50,
+      sort_response_id: id,
+      direction: 'desc',
+    });
     expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
       path: `/api/experiments/${id}/matrix`,
       params: {
@@ -53,8 +52,8 @@ describe('prepared study reads', () => {
       }),
       group_by: 'treatment' as const,
     };
-    mockFetch.mockResolvedValue(json({}));
-    await studyResultsAPI.matrix(id, params).catch(() => undefined);
+    mockFetch.mockResolvedValue(json(study()));
+    await studyResultsAPI.matrix(id, params);
     const matrixRequest = requestUrl(mockFetch.mock.lastCall![0]).params;
     expect(matrixRequest.factor_version_ids).toBe(JSON.stringify([id, other]));
     expect(matrixRequest.value_filter).toBe(params.value_filter);
@@ -67,16 +66,29 @@ describe('prepared study reads', () => {
     });
   });
 
-  it('rejects a matrix payload the server could not have produced', async () => {
-    mockFetch.mockResolvedValue(json({ schema_version: 1, experiment_id: id }));
-    await expect(studyResultsAPI.matrix(id, { limit: 50, offset: 0 })).rejects.toThrow();
+  it('normalizes historical replicate names in the matrix', async () => {
+    const biological = run();
+    const technical = run();
+    if (!biological.unit || !technical.unit) throw new Error('The rows need planned units.');
+    biological.unit.replicate_kind = 'biological';
+    technical.unit.replicate_kind = 'technical';
+    mockFetch.mockResolvedValue(json(study({ rows: [biological, technical] })));
+
+    const matrix = await studyResultsAPI.matrix(id, { limit: 50, offset: 0 });
+
+    expect(matrix.rows.map((row) => row.unit?.replicate_kind)).toEqual(['independent', 'grouped']);
   });
 
   it('sends the factor and its condition source together on the summary', async () => {
-    mockFetch.mockResolvedValue(json({}));
-    await studyResultsAPI
-      .summary(id, { limit: 50, offset: 0, factor_id: other, condition_kind: 'recorded' })
-      .catch(() => undefined);
+    mockFetch.mockResolvedValue(json(summary()));
+    const result = await studyResultsAPI.summary(id, {
+      limit: 50,
+      offset: 0,
+      factor_id: other,
+      condition_kind: 'recorded',
+    });
+    expect(result.options).not.toHaveProperty('second_factor_id');
+    expect(result.responses[0]).not.toHaveProperty('plot');
     expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
       path: `/api/experiments/${id}/summary`,
       params: { limit: '50', offset: '0', factor_id: other, condition_kind: 'recorded' },
@@ -84,8 +96,12 @@ describe('prepared study reads', () => {
   });
 
   it('exports the matrix representation with the current matrix selection', async () => {
-    mockFetch.mockResolvedValue(new Response('run,value\n', { status: 200 }));
-    await studyResultsAPI.exportMatrix(id, {
+    mockFetch.mockResolvedValue(
+      new Response('run,value\n', {
+        headers: { 'Content-Disposition': 'attachment; filename=matrix.csv' },
+      })
+    );
+    const download = await studyResultsAPI.exportMatrix(id, {
       response_ids: [id],
       reference_run_ids: [other],
       limit: 50,
@@ -94,6 +110,8 @@ describe('prepared study reads', () => {
       direction: 'asc',
       format: 'csv',
     });
+    expect(download.filename).toBe('matrix.csv');
+    expect(await download.blob.text()).toBe('run,value\n');
     expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
       path: `/api/experiments/${id}/export`,
       params: {

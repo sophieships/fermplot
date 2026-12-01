@@ -1,16 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AccessRequestStatusFilterSchema } from '../access-request.schema';
-import { AnalysisRunReadSchema } from '../analysis.schema';
 import {
-  ArtifactFreshnessSchema,
-  ArtifactReadSchema,
-  ArtifactReceiptSchema,
-  ArtifactRequestReadSchema,
   OpenArtifactRequestStateSchema,
   TerminalArtifactRequestStateSchema,
 } from '../artifacts.schema';
-import { BoardDetailSchema, BoardReadSchema } from '../boards.schema';
 import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import {
   OpenResponseJobStateSchema,
@@ -41,21 +35,14 @@ import {
   PreparedCellSchema,
   TerminalPreparedRefreshStatusSchema,
 } from '../prepared-study.schema';
-import { ReportPublicationDetailSchema } from '../reports.schema';
 import { RunSortFieldSchema, RunStatusSchema, RunUpdateSchema } from '../runs.schema';
 import { SourceFileBatchSchema, StagedSourceFilePageSchema } from '../source-file-batches.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
 
 const field = (schema: string, property: string): SnapshotLocation => ({ schema, property });
-const source = ['publication', 'source_status'];
 
 const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
   ['run PATCH status', fieldSchema(RunUpdateSchema, 'status'), field('RunUpdate', 'status')],
-  [
-    'analysis run status',
-    fieldSchema(AnalysisRunReadSchema, 'status'),
-    field('AnalysisRunRead', 'status'),
-  ],
   ['run sort field', RunSortFieldSchema, { path: '/api/runs', method: 'get', parameter: 'sort' }],
   ['run status filter', RunStatusSchema, { path: '/api/runs', method: 'get', parameter: 'status' }],
   [
@@ -94,22 +81,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     field('ClassifyLegacyExperiment', 'target_status'),
   ],
   [
-    'publication source state',
-    fieldSchema(ReportPublicationDetailSchema, ...source, 'source_state'),
-    field('PublicationSourceStatus', 'source_state'),
-  ],
-  [
-    'publication definition state',
-    fieldSchema(ReportPublicationDetailSchema, ...source, 'definition_state'),
-    field('PublicationSourceStatus', 'definition_state'),
-  ],
-  [
-    'publication evidence state',
-    fieldSchema(ReportPublicationDetailSchema, ...source, 'evidence_state'),
-    field('PublicationSourceStatus', 'evidence_state'),
-  ],
-  ['board state', fieldSchema(BoardReadSchema, 'state'), field('BoardRead', 'state')],
-  [
     'batch file status',
     fieldSchema(SourceFileBatchSchema, 'files', 'status'),
     field('BatchFileRead', 'status'),
@@ -123,11 +94,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'staged source file duplicate',
     fieldSchema(StagedSourceFilePageSchema, 'items', 'duplicate'),
     field('SourceFileRead', 'duplicate'),
-  ],
-  [
-    'board citation state',
-    fieldSchema(BoardDetailSchema, 'items', 'citations', 'state'),
-    field('BoardCitationRead', 'state'),
   ],
   [
     'prepared job state',
@@ -163,37 +129,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'prepared cell freshness reasons',
     fieldSchema(PreparedCellSchema, 'freshness_reasons'),
     field('PreparedCell', 'freshness_reasons'),
-  ],
-  ['artifact state', fieldSchema(ArtifactReadSchema, 'state'), field('ArtifactRead', 'state')],
-  [
-    'artifact save result kind',
-    fieldSchema(ArtifactReceiptSchema, 'result', 'kind'),
-    field('ArtifactResultRead', 'kind'),
-  ],
-  [
-    'artifact freshness filter',
-    fieldSchema(ArtifactFreshnessSchema, 'data_state'),
-    { path: '/api/artifacts', method: 'get', parameter: 'freshness' },
-  ],
-  [
-    'artifact request state',
-    fieldSchema(ArtifactRequestReadSchema, 'state'),
-    field('ArtifactRequestRead', 'state'),
-  ],
-  [
-    'artifact data state',
-    fieldSchema(ArtifactFreshnessSchema, 'data_state'),
-    field('ArtifactFreshness', 'data_state'),
-  ],
-  [
-    'artifact definition state',
-    fieldSchema(ArtifactFreshnessSchema, 'definition_state'),
-    field('ArtifactFreshness', 'definition_state'),
-  ],
-  [
-    'artifact render state',
-    fieldSchema(ArtifactFreshnessSchema, 'render_state'),
-    field('ArtifactFreshness', 'render_state'),
   ],
   [
     'ingestion job kind',

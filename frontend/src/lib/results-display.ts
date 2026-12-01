@@ -9,7 +9,6 @@ import type {
   ReasonCode,
   RetainedScalarResult,
 } from '@/lib/validation/prepared-study.schema';
-import type { ExclusionReason } from '@/lib/validation/study-summary.schema';
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
   current: 'Current',
@@ -58,8 +57,8 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   tied_winning_candidate: 'two observations tie as the selected candidate',
 };
 
-export function reasonLabel(reason: ReasonCode): string {
-  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : 'Unknown reason';
+export function reasonLabel(reason: ReasonCode, unknownReason = 'Unknown reason'): string {
+  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : unknownReason;
 }
 
 const JOB_FAILURE_TEXT: Readonly<Partial<Record<ResponseFailureCode, string>>> = {
@@ -72,7 +71,7 @@ export function jobFailureText(code: ResponseFailureCode): string {
   return Object.hasOwn(JOB_FAILURE_TEXT, code) ? (JOB_FAILURE_TEXT[code] ?? code) : code;
 }
 
-export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
+export const EXCLUSION_LABELS = {
   reference: 'Reference runs',
   archived: 'Archived runs',
   unplanned: 'Runs with no planned unit',
@@ -85,6 +84,8 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
   incompatible: 'Incompatible',
   ambiguous: 'Ambiguous',
 };
+
+type ExclusionReason = keyof typeof EXCLUSION_LABELS;
 
 export const SAMPLE_ROLE_LABELS: Record<PreparedSampleRole, string> = {
   treatment: 'Treatment',
@@ -107,9 +108,9 @@ export type CellDisplay = {
  */
 export function scalarDisplay(
   scalar: Pick<RetainedScalarResult, 'reason' | 'outcome' | 'value'>,
-  output: { symbol: string | null; dimensionless: boolean }
+  output: { symbol: string | null; dimensionless: boolean; unknownReason?: string }
 ): CellDisplay {
-  const detail = scalar.reason === null ? null : reasonLabel(scalar.reason);
+  const detail = scalar.reason === null ? null : reasonLabel(scalar.reason, output.unknownReason);
   if (!Object.hasOwn(OUTCOME_LABELS, scalar.outcome))
     return { outcome: null, text: 'Unknown outcome', detail };
   if (scalar.outcome !== 'value')
@@ -121,7 +122,14 @@ export function scalarDisplay(
   };
 }
 
-export function cellDisplay(cell: PreparedCell): CellDisplay {
+export function cellDisplay(cell: {
+  freshness: PreparedCell['freshness'];
+  scalar: Pick<RetainedScalarResult, 'outcome' | 'reason' | 'value'> | null;
+  evidence: {
+    output_unit: { symbol: string } | null;
+    output: { dimensionless: boolean };
+  } | null;
+}): CellDisplay {
   if (cell.freshness === 'unavailable')
     return {
       outcome: null,
@@ -133,13 +141,18 @@ export function cellDisplay(cell: PreparedCell): CellDisplay {
   return scalarDisplay(cell.scalar, {
     symbol: cell.evidence?.output_unit?.symbol ?? null,
     dimensionless: Boolean(cell.evidence?.output.dimensionless),
+    unknownReason: 'Reason unknown',
   });
 }
 
-export function freshnessDetail(cell: PreparedCell): string {
-  const label = FRESHNESS_LABELS[cell.freshness];
+export function freshnessDetail(
+  cell: Pick<PreparedCell, 'freshness' | 'freshness_reasons'>
+): string {
+  const label = Object.hasOwn(FRESHNESS_LABELS, cell.freshness)
+    ? FRESHNESS_LABELS[cell.freshness]
+    : 'Unknown freshness';
   if (!cell.freshness_reasons.length) return label;
-  return `${label}: ${cell.freshness_reasons.map((code) => FRESHNESS_REASON_LABELS[code]).join(', ')}`;
+  return `${label}: ${cell.freshness_reasons.map((code) => (Object.hasOwn(FRESHNESS_REASON_LABELS, code) ? FRESHNESS_REASON_LABELS[code] : 'an input changed')).join(', ')}`;
 }
 
 export function blockLabel(label: string | null): string {

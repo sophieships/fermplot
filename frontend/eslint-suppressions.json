@@ -104,26 +104,6 @@
       "count": 1
     }
   },
-  "src/lib/api/endpoints/activity.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 1
-    }
-  },
-  "src/lib/api/endpoints/analysis.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 1
-    }
-  },
-  "src/lib/api/endpoints/artifacts.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 9
-    }
-  },
-  "src/lib/api/endpoints/boards.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 5
-    }
-  },
   "src/lib/api/endpoints/data-sources.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 2
@@ -154,11 +134,6 @@
       "count": 5
     }
   },
-  "src/lib/api/endpoints/reports.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 3
-    }
-  },
   "src/lib/api/endpoints/source-files.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 11
@@ -167,11 +142,6 @@
   "src/lib/api/endpoints/source-profiles.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 4
-    }
-  },
-  "src/lib/api/endpoints/study-results.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 3
     }
   },
   "src/lib/api/endpoints/upload.ts": {

@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
-import type { ActivityEvent } from '@/lib/validation/activity.schema';
+import type { ActivityEvent } from '@/lib/api/endpoints/activity';
 import { RecentActivity } from '../recent-activity';
 
 function event(overrides: Partial<ActivityEvent>): ActivityEvent {
@@ -71,6 +71,16 @@ describe('RecentActivity', () => {
       '/runs/r1',
       '/runs',
     ]);
+  });
+
+  it('shows a neutral activity row for an unfamiliar event kind', async () => {
+    const unfamiliar = event({ label: 'Workspace update' });
+    Reflect.set(unfamiliar, 'kind', 'workspace_update');
+    mocks.activity.events = [unfamiliar];
+
+    await renderAt('/', <RecentActivity />);
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Workspace activity · Workspace update');
   });
 
   it('prints times without a zone and names the local zone once in the heading', async () => {

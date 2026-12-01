@@ -126,6 +126,30 @@ async function openSummary() {
 }
 
 describe('Descriptive study summary', () => {
+  it('shows an unfamiliar objective and roles without assigning them known labels', async () => {
+    const result = summary();
+    const [entry] = result.responses;
+    entry.response = { ...entry.response };
+    Reflect.set(entry.response, 'objective', '__proto__');
+    Reflect.set(entry.blocks[0].roles[0], 'sample_role', 'constructor');
+    Reflect.set(result.runs[0], 'sample_role', '__proto__');
+    summaryRead.mockResolvedValue(result);
+
+    await openSummary();
+
+    expect(screen.getByRole('region', { name: 'Summary of Peak titer' })).toHaveTextContent(
+      'Unknown objective · frozen g/L · 2 eligible of 5 candidates'
+    );
+    expect(
+      within(screen.getByRole('region', { name: 'Block Block A' })).getByText('Unknown role')
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Eligible runs for Peak titer' })).getByText(
+        /Unknown role/
+      )
+    ).toBeInTheDocument();
+  });
+
   it('reads the same selection without a sort and reports every denominator', async () => {
     await openSummary();
     expect(lastParams()).toEqual({ limit: 50, offset: 0 });

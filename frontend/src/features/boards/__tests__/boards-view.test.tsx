@@ -2,19 +2,19 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { jsonResponse } from '@/__tests__/json-response';
-import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
-import { APIError } from '@/lib/api/errors';
-import BoardsView from '../boards-view';
 import {
   boardIds,
   boardPage,
   boardRead,
   boardReceipt,
   runComparisonTemplate,
-} from './board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
+import { jsonResponse } from '@/__tests__/json-response';
+import { chooseOption } from '@/__tests__/select-option';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
+import { APIError } from '@/lib/api/errors';
+import BoardsView from '../boards-view';
 
 vi.mock(
   '@/lib/api/endpoints/boards',
@@ -198,6 +198,20 @@ describe('boards list', () => {
     expect(within(row).getByText('Written by a person')).not.toHaveAttribute('title');
   });
 
+  it('shows neutral labels for unfamiliar board state, mode and authorship', async () => {
+    const board = boardRead();
+    Reflect.set(board, 'state', 'pending');
+    Reflect.set(board, 'mode', '__proto__');
+    Reflect.set(board, 'authorship', 'constructor');
+    list.mockResolvedValue(boardPage([board]));
+
+    await renderWithProviders(<BoardsView />);
+
+    expect(await screen.findByText('Unknown mode')).toBeInTheDocument();
+    expect(screen.getByText('Unknown status')).toBeInTheDocument();
+    expect(screen.getByText('Authorship unknown')).toBeInTheDocument();
+  });
+
   it('marks an archived board and keeps it reachable', async () => {
     list.mockResolvedValue(boardPage([boardRead({ state: 'archived' })]));
     await renderWithProviders(<BoardsView />);
@@ -269,6 +283,27 @@ describe('boards list', () => {
     );
     await waitFor(() => expect(router.state.location.href).toBe(`/boards/${boardIds.board}`));
     expect(router.history.length).toBe(2);
+  });
+
+  it('keeps Create closed when the committed receipt has an unfamiliar result kind', async () => {
+    list.mockResolvedValue(boardPage([]));
+    const receipt = boardReceipt();
+    Reflect.set(receipt.result, 'kind', 'scheduled_board');
+    vi.mocked(boardsAPI.create).mockResolvedValue(receipt);
+    const { router } = await renderWithProviders(<BoardsView />, { url: '/boards' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'New board' }));
+    await userEvent.type(screen.getByRole('textbox'), 'Aeration review');
+    const create = screen.getByRole('button', { name: 'Create board' });
+    await userEvent.click(create);
+
+    expect(
+      await screen.findByText('Board created. The board link is unavailable.')
+    ).toBeInTheDocument();
+    expect(create).toBeDisabled();
+    await userEvent.click(create);
+    expect(boardsAPI.create).toHaveBeenCalledTimes(1);
+    expect(router.state.location.href).toBe('/boards');
   });
 
   it('refuses to create a board with no title without sending a request', async () => {

@@ -2,11 +2,6 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { boardsAPI } from '@/lib/api/endpoints/boards';
-import type { BoardDocument } from '@/lib/validation/boards.schema';
-import BoardEditorView from '../board-editor-view';
 import {
   boardDetail,
   boardIds,
@@ -16,7 +11,12 @@ import {
   narrativeItem,
   narrativeMaterialization,
   versionedBoard,
-} from './board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { boardsAPI } from '@/lib/api/endpoints/boards';
+import type { BoardDocument } from '@/lib/validation/boards.schema';
+import BoardEditorView from '../board-editor-view';
 
 vi.mock(
   '@/lib/api/endpoints/boards',
@@ -103,6 +103,22 @@ describe('narrative citation pins', () => {
     expect(within(citations).getByText('Cites current evidence')).toBeInTheDocument();
     expect(within(citations).getByText('Synthetic titer')).toBeInTheDocument();
     expect(within(citations).getByText(`materialization ${boardIds.chart}`)).toBeInTheDocument();
+  });
+
+  it('shows neutral item labels for unfamiliar binding, origin and citation status', async () => {
+    const item = narrativeItem();
+    Reflect.set(item, 'binding', 'constructor');
+    Reflect.set(item, 'origin', '__proto__');
+    Reflect.set(item.citations[0], 'state', '__proto__');
+    get.mockResolvedValue(versionedBoard(boardDetail([chartItem(), item])));
+    serve(boardIds.chart, boardIds.narrative, boardIds.chart);
+
+    await open();
+
+    const narrative = screen.getByRole('article', { name: 'Board item 2: Interpretation' });
+    expect(within(narrative).getByText('Binding unknown')).toBeInTheDocument();
+    expect(within(narrative).getByText('Origin unknown')).toBeInTheDocument();
+    expect(within(narrative).getByText('Citation status unknown')).toBeInTheDocument();
   });
 
   it('says an uncited narrative is the author’s own text', async () => {

@@ -157,7 +157,7 @@ export const RetainedScalarResultSchema = z
     'Rate fit evidence must match its evaluator version.'
   );
 
-export const RetainedUnitSchema = z.object({
+const RetainedUnitSchema = z.object({
   id: UuidSchema,
   symbol: z.string(),
   base_unit_id: UuidSchema.nullable(),
@@ -187,7 +187,7 @@ const FreshnessReasonSchema = z.enum([
   'catalogue_changed',
   'plan_changed',
 ]);
-export const MembershipSchema = z.enum(['home', 'reference']);
+const MembershipSchema = z.enum(['home', 'reference']);
 const SortDirectionSchema = z.enum(['asc', 'desc']);
 
 const MatrixSortSchema = z.discriminatedUnion('kind', [
@@ -277,7 +277,7 @@ const MATRIX_MAX_RUNS = 512;
 export const MATRIX_PAGE_SIZE = 50;
 export const MATRIX_MAX_PAGE_SIZE = 200;
 
-export const PreparedSelectionSchema = z
+const PreparedSelectionSchema = z
   .object({
     ...matrixControlFields,
     run_ids: z.array(UuidSchema).min(1).max(MATRIX_MAX_RUNS).nullable(),
@@ -290,7 +290,7 @@ export const PreparedSelectionSchema = z
   })
   .superRefine(refineMatrixControls);
 
-export const PreparedSpecSchema = z.object({
+const PreparedSpecSchema = z.object({
   id: UuidSchema,
   response_id: UuidSchema,
   version: z.number().int().positive(),
@@ -298,7 +298,7 @@ export const PreparedSpecSchema = z.object({
   spec: ScientificSpecV1Schema,
 });
 
-export const PreparedResponseSchema = z.object({
+const PreparedResponseSchema = z.object({
   id: UuidSchema,
   label: z.string(),
   position: z.number().int().positive(),
@@ -324,6 +324,10 @@ const PreparedConditionSchema = z.object({
   reason: z.string().nullable(),
 });
 
+export const PreparedReplicateKindSchema = ReplicateKindSchema.or(
+  z.literal('biological').transform(() => 'independent' as const)
+).or(z.literal('technical').transform(() => 'grouped' as const));
+
 const PreparedUnitSchema = z.object({
   id: UuidSchema,
   label: z.string().nullable(),
@@ -332,9 +336,7 @@ const PreparedUnitSchema = z.object({
   design_role: DesignRoleSchema,
   block_label: z.string().nullable(),
   replicate_group: z.string().nullable(),
-  replicate_kind: ReplicateKindSchema.or(
-    z.literal('biological').transform(() => 'independent' as const)
-  ).or(z.literal('technical').transform(() => 'grouped' as const)),
+  replicate_kind: PreparedReplicateKindSchema,
   placement: z.string().nullable(),
   conditions: z.array(PreparedConditionSchema),
 });
@@ -438,7 +440,7 @@ const PreparedGroupCountSchema = z.object({
   count: CountSchema,
 });
 
-export const PreparedTotalsSchema = z.object({
+const PreparedTotalsSchema = z.object({
   home_runs: CountSchema,
   references: CountSchema,
   runs: CountSchema,
@@ -464,7 +466,6 @@ const PreparedTreatmentGroupSchema = z.object({
   continued_before: z.boolean(),
   continued_after: z.boolean(),
 });
-export type PreparedFactorColumn = z.infer<typeof PreparedFactorColumnSchema>;
 
 export const PreparedStudySchema = z.object({
   schema_version: z.literal(1),

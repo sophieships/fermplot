@@ -2,14 +2,14 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
-import { principalFixture } from '@/__tests__/fixtures/principal';
-import { renderAt } from '@/__tests__/memory-router';
 import {
   artifactRead,
   page,
   versionedDetail,
   versionRead,
-} from '@/features/artifacts/__tests__/artifact-test-fixtures';
+} from '@/__tests__/fixtures/artifact-test-fixtures';
+import { principalFixture } from '@/__tests__/fixtures/principal';
+import { renderAt } from '@/__tests__/memory-router';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { authAPI, type Principal } from '@/lib/api/endpoints/auth';

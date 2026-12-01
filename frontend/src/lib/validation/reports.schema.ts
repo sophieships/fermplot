@@ -1,10 +1,5 @@
 import { z } from 'zod';
-import {
-  ArtifactAttributionSchema,
-  ArtifactKindNameSchema,
-  CAPTION_MAX,
-  DataStateReasonSchema,
-} from './artifacts.schema';
+import { ArtifactAttributionSchema, ArtifactKindNameSchema, CAPTION_MAX } from './artifacts.schema';
 import { CountSchema, DatetimeSchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 import { DigestSchema, PreparedSampleRoleSchema } from './prepared-study.schema';
@@ -35,8 +30,6 @@ const MANIFEST_ITEM_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const ACKNOWLEDGEMENT_SUBJECTS = ['narrative', 'sources_and_quality', 'warnings', 'pins'] as const;
 
 const AcknowledgementSubjectSchema = z.enum(ACKNOWLEDGEMENT_SUBJECTS);
-const SourceStateSchema = z.enum(['current', 'newer', 'unavailable']);
-const PinStateSchema = z.enum(['current', 'newer']);
 
 const PublicationLayoutSchema = z
   .object({
@@ -240,61 +233,6 @@ export const PublicationManifestSchema = z.object({
   renderer_profile: z.literal(PUBLICATION_RENDERER_PROFILE),
 });
 
-const PublicationSourceStatusSchema = z.object({
-  source_state: SourceStateSchema,
-  definition_state: PinStateSchema,
-  evidence_state: PinStateSchema,
-  reasons: z.array(DataStateReasonSchema).default([]),
-});
-
-const ReportPublicationReadSchema = z.object({
-  id: UuidSchema,
-  board_id: UuidSchema,
-  board_revision: z.number().int().positive(),
-  edition_number: z.number().int().positive(),
-  title: z.string(),
-  mode: z.literal('document'),
-  item_count: z.number().int().min(1).max(PUBLICATION_ITEM_MAX),
-  chart_panel_count: CountSchema,
-  retained_point_count: CountSchema,
-  catalogue_epoch: CountSchema,
-  manifest_bytes: z.number().int().positive(),
-  manifest_hash: DigestSchema,
-  renderer_profile: z.string().min(1),
-  publisher: ArtifactAttributionSchema,
-  published_at: DatetimeSchema,
-  source_status: PublicationSourceStatusSchema,
-});
-
-export const ReportPublicationDetailSchema = z.object({
-  schema_version: z.literal(1),
-  publication: ReportPublicationReadSchema,
-  manifest: PublicationManifestSchema,
-});
-
-export const ReportPublicationPageSchema = z.object({
-  schema_version: z.literal(1),
-  items: z.array(ReportPublicationReadSchema),
-  next_cursor: z.string().nullable(),
-});
-
-export const ReportPublicationReceiptSchema = z.object({
-  receipt_id: UuidSchema,
-  operation: z.string().min(1),
-  idempotency_key: z.string().min(1),
-  status_code: z.number().int(),
-  committed_at: DatetimeSchema,
-  result: z.object({
-    kind: z.literal('report_publication'),
-    id: UuidSchema,
-    record_revision: RevisionSchema,
-  }),
-});
-
 export type ReportPublishRequest = z.infer<typeof ReportPublishRequestSchema>;
 export type PublicationItem = z.infer<typeof PublicationItemSchema>;
 export type PublicationManifest = z.infer<typeof PublicationManifestSchema>;
-export type PublicationSourceStatus = z.infer<typeof PublicationSourceStatusSchema>;
-export type ReportPublicationDetail = z.infer<typeof ReportPublicationDetailSchema>;
-export type ReportPublicationPage = z.infer<typeof ReportPublicationPageSchema>;
-export type ReportPublicationReceipt = z.infer<typeof ReportPublicationReceiptSchema>;
