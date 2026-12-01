@@ -3,13 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
-import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
-import { APIError } from '@/lib/api/errors';
 import type {
   CompletionScalarPin,
   CompletionSnapshotDetail,
-} from '@/lib/validation/experiment-actions.schema';
+} from '@/lib/api/endpoints/experiment-actions';
+import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
+import { APIError } from '@/lib/api/errors';
 import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
 import { ExperimentCompletions } from '../components/experiment-completions';
 import { ids, run, study } from './study-results-fixtures';

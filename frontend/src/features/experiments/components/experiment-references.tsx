@@ -14,16 +14,17 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import {
-  type ReferenceRun,
   type ReferenceRunAdd,
   ReferenceRunAddSchema,
 } from '@/lib/validation/experiment-actions.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { designReadOnlyReason, REFERENCE_CAPACITY } from '../lib/design-utils';
@@ -176,13 +177,16 @@ function ReferenceEditor({
             <ExperimentActionFeedback
               command={command}
               parentIds={[experiment.id]}
-              canAccept={!reason && Boolean(latest?.editable)}
+              canAccept={!reason && isExperimentEditable(latest)}
             />
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={dismiss}>
                 {command.pending ? 'Close and recover later' : 'Cancel'}
               </Button>
-              <Button type="submit" disabled={Boolean(reason) || command.busy || command.conflict}>
+              <Button
+                type="submit"
+                disabled={Boolean(reason) || command.busy || command.conflict || command.terminal}
+              >
                 {command.busy
                   ? 'Saving…'
                   : command.pending

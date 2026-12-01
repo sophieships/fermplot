@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import type { Mock } from 'vitest';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import type { DestinationAccess } from '../components/file-upload';
 
 interface StudyMocks {

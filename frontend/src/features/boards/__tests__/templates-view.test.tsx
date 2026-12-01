@@ -11,6 +11,7 @@ import {
   studyResponseTemplate,
   templatePreview,
 } from '@/__tests__/fixtures/board-test-fixtures';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { chooseOption } from '@/__tests__/select-option';
@@ -120,8 +121,11 @@ beforeEach(() => {
     metrics: [metricFixture('titer', 'Titer', { id: METRIC })],
     total: 1,
   });
-  vi.mocked(experimentsAPI.list, { partial: true, deep: true }).mockResolvedValue({
-    experiments: [{ id: EXPERIMENT, name: 'Titer study' }],
+  vi.mocked(experimentsAPI.list).mockResolvedValue({
+    experiments: [experimentFixture({ id: EXPERIMENT, name: 'Titer study' })],
+    total: 1,
+    limit: 50,
+    offset: 0,
   });
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
     data: {
@@ -295,11 +299,14 @@ describe('binding, preview and instantiation', () => {
   it('picks a response from the chosen experiment and clears it when the experiment changes', async () => {
     list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
     preview.mockResolvedValue(templatePreview());
-    vi.mocked(experimentsAPI.list, { partial: true, deep: true }).mockResolvedValue({
+    vi.mocked(experimentsAPI.list).mockResolvedValue({
       experiments: [
-        { id: EXPERIMENT, name: 'Titer study' },
-        { id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' },
+        experimentFixture({ id: EXPERIMENT, name: 'Titer study' }),
+        experimentFixture({ id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' }),
       ],
+      total: 2,
+      limit: 50,
+      offset: 0,
     });
     await bind();
     const experiment = screen.getByRole('combobox', { name: /^Experiment/ });

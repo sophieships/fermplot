@@ -18,6 +18,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { textareaClass } from '@/lib/textarea-class';
 import {
   CompletionAcknowledgmentDetailSchema,
@@ -26,7 +27,7 @@ import {
   ExperimentTransitionSchema,
   type TransitionAction,
 } from '@/lib/validation/experiment-actions.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { ArchivedFromStatusSchema } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { INCOMPLETE_REASON_LABELS } from '../lib/completion-display';
@@ -107,7 +108,7 @@ function TransitionDialog({
               ? {
                   action,
                   reason,
-                  ...(!editable.archived_from_status && restoreAs ? { restore_as: restoreAs } : {}),
+                  ...(!archivedFrom && restoreAs ? { restore_as: restoreAs } : {}),
                 }
               : { action, reason };
     const parsed = ExperimentTransitionSchema.safeParse(body);
@@ -120,6 +121,7 @@ function TransitionDialog({
   }
   const latest = command.latest?.find((row) => row.id === experiment.id);
   const editable = latest ?? experiment;
+  const archivedFrom = ArchivedFromStatusSchema.safeParse(editable.archived_from_status).data;
   const needsReason = action === 'complete' ? incomplete !== null : action !== 'start';
   return (
     <>
@@ -236,13 +238,15 @@ function TransitionDialog({
                 </div>
               )}
               {action === 'restore' &&
-                (editable.archived_from_status ? (
-                  <p className="text-sm">Restores to {editable.archived_from_status}.</p>
+                (archivedFrom ? (
+                  <p className="text-sm">Restores to {archivedFrom}.</p>
                 ) : (
                   <div className="space-y-1">
                     <Label htmlFor="study-restore-state">Restore as</Label>
                     <p className="text-muted-foreground text-xs">
-                      The original archive has no recorded prior state.
+                      {editable.archived_from_status === null
+                        ? 'The original archive has no recorded prior state.'
+                        : 'The prior state is unknown.'}
                     </p>
                     <select
                       id="study-restore-state"
@@ -292,6 +296,7 @@ function TransitionDialog({
                   !allowed ||
                   command.busy ||
                   command.conflict ||
+                  command.terminal ||
                   (!command.pending && !transitionAvailable(editable, action))
                 }
               >

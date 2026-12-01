@@ -4,12 +4,13 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { activityAPI } from '@/lib/api/endpoints/activity';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { Experiment } from '@/lib/validation/experiments.schema';
 import {
   useDashboardActivity,
   useDashboardExperiments,
@@ -92,7 +93,7 @@ describe('windowStart', () => {
 });
 
 function experiment(id: string, status: Experiment['status']): Experiment {
-  return { id, status } as Experiment;
+  return experimentFixture({ id, status });
 }
 
 describe('useDashboardExperiments', () => {

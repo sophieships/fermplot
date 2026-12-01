@@ -91,6 +91,8 @@ src/features/experiments/__tests__/experiment-detail-view.test.tsx -> src/featur
 src/features/experiments/__tests__/experiment-membership.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/experiment-responses.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/experiment-results-gate.test.tsx -> src/features/runs/__tests__/test-utils.tsx
+src/features/experiments/__tests__/experiment-wire.test.tsx -> src/features/runs/__tests__/test-utils.tsx
+src/features/experiments/__tests__/experiment-wire.test.tsx -> src/features/runs/lib/export.ts
 src/features/experiments/__tests__/experiments-view.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/response-history.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/response-input-pickers.test.tsx -> src/features/runs/__tests__/test-utils.tsx

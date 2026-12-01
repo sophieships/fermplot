@@ -10,11 +10,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { formatFieldValue } from '@/lib/format-field';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { CompletionResponseEvidence } from './completion-evidence';
 import { DesignPageNav, DesignUnavailable } from './design-controls';

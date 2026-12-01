@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
+import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
-import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import {
   type EventSelection,
   EventSelectionSchema,

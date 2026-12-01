@@ -10,11 +10,11 @@ import {
   experimentResponsesAPI,
   type ResponseDefinition,
 } from '@/lib/api/endpoints/experiment-responses';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { ExperimentResponses } from '../components/experiment-responses';
 
 const access = vi.hoisted(() => ({ write: true }));

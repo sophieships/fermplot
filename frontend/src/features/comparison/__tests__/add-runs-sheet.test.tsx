@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 
@@ -107,13 +108,13 @@ beforeEach(() => {
   });
   vi.mocked(experimentsAPI.list).mockResolvedValue({
     experiments: [
-      { id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 },
-      { id: DOE, name: 'Feed DOE 08', run_count: 2 },
+      experimentFixture({ id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 }),
+      experimentFixture({ id: DOE, name: 'Feed DOE 08', run_count: 2 }),
     ],
     total: 2,
     limit: 200,
     offset: 0,
-  } as never);
+  });
 });
 
 afterEach(() => {
@@ -271,13 +272,13 @@ describe('the experiment filter', () => {
     const user = userEvent.setup();
     vi.mocked(experimentsAPI.list).mockResolvedValue({
       experiments: [
-        { id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 },
-        { id: DOE, name: 'Feed DOE 08', run_count: 0 },
+        experimentFixture({ id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 }),
+        experimentFixture({ id: DOE, name: 'Feed DOE 08', run_count: 0 }),
       ],
       total: 2,
       limit: 200,
       offset: 0,
-    } as never);
+    });
     renderSheet(cohortOf(0));
     await rows();
 

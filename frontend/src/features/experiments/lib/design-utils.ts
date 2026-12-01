@@ -1,10 +1,13 @@
-import { humanizeCode } from '@/lib/status';
 import type {
   DesignCatalogUnit,
+  Factor,
   FactorVersion,
   PlannedUnit,
-} from '@/lib/validation/experiment-design.schema';
-import type { Experiment } from '@/lib/validation/experiments.schema';
+} from '@/lib/api/endpoints/experiment-design';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
+import { humanizeCode } from '@/lib/status';
+import { FactorKindSchema, SampleRoleSchema } from '@/lib/validation/experiment-design.schema';
+import { isExperimentEditable, isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 
 export const DESIGN_PAGE_SIZE = 20;
 export const FACTOR_CAPACITY = 20;
@@ -35,11 +38,24 @@ export const designFieldLabels: Record<string, string> = {
 export function plannedUnitLabel(unit: Pick<PlannedUnit, 'label' | 'position'>): string {
   return unit.label || `Unit at position ${unit.position}`;
 }
+/** True for a sample role this client can name, including the inherited `unclassified`. */
+export function hasKnownSampleRole(unit: Pick<PlannedUnit, 'sample_role'>): boolean {
+  return (
+    unit.sample_role === 'unclassified' || SampleRoleSchema.safeParse(unit.sample_role).success
+  );
+}
+export function hasKnownFactorKind(factor: Factor): boolean {
+  return (
+    FactorKindSchema.safeParse(factor.kind).success &&
+    FactorKindSchema.safeParse(factor.active_version.kind).success
+  );
+}
 export function factorUnitLabel(
   version: FactorVersion,
   units: readonly DesignCatalogUnit[]
 ): string {
   if (version.kind === 'categorical') return 'Declared levels';
+  if (version.kind !== 'numeric') return 'Unknown factor type';
   if (version.dimensionless) return 'Dimensionless';
   const unit = units.find((item) => item.id === version.unit_id);
   return unit ? unit.symbol : 'Unit unavailable';
@@ -50,7 +66,9 @@ export function designReadOnlyReason(
 ): string | null {
   if (experiment.status === 'legacy')
     return 'An administrator must classify this legacy experiment before its design can be edited.';
-  if (!experiment.editable)
+  if (!isKnownExperimentStatus(experiment.status))
+    return 'Unknown experiment status. This experiment is read-only.';
+  if (!isExperimentEditable(experiment))
     return `${humanizeCode(experiment.status)} experiment designs are read-only.`;
   return role === 'scientist' || role === 'admin'
     ? null

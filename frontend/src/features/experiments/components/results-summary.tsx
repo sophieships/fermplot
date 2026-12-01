@@ -1,6 +1,7 @@
 'use client';
 
 import { Label } from '@/components/ui/label';
+import type { Factor } from '@/lib/api/endpoints/experiment-design';
 import type {
   BlockSummary,
   FactorValueSummary,
@@ -18,7 +19,7 @@ import {
   exclusionEntries,
   SAMPLE_ROLE_LABELS,
 } from '@/lib/results-display';
-import type { ConditionKind, Factor } from '@/lib/validation/experiment-design.schema';
+import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import { designSelectClass } from '../lib/design-utils';
 import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import { OBJECTIVE_LABELS } from '../lib/response-drafts';

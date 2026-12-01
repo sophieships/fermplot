@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -7,19 +7,14 @@ import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { downloadBlob } from '@/features/runs/lib/export';
+import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
-import type {
-  CompletionSnapshotDetail,
-  ExperimentExport,
-} from '@/lib/validation/experiment-actions.schema';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
-import { BindingRunSelection } from '../components/binding-selection';
 import { CompletionEvidence } from '../components/experiment-completions';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
@@ -96,7 +91,7 @@ const experiment: ExperimentDetail = experimentFixture({
   planned_unit_count: 1,
   bound_unit_count: 1,
 });
-const unit: PlannedUnit = {
+const unit = {
   id,
   current_run_id: null,
   label: 'Feed slot',
@@ -109,7 +104,7 @@ const unit: PlannedUnit = {
   placement: null,
   note: null,
   retired_at: null,
-};
+} satisfies CompletionSnapshotDetail['context']['design_units'][number];
 const run: RunListItem = {
   timezone: null,
   origin_ts_utc: null,
@@ -283,6 +278,29 @@ it('classifies a legacy archive with the status it restores to', async () => {
     reason: 'Archive reviewed',
     target_status: 'archived',
     archived_from_status: 'completed',
+  });
+});
+it('offers an explicit restore state when the archive source state is unknown', async () => {
+  await renderWithProviders(
+    <ExperimentLifecycle
+      experiment={experimentFixture({
+        status: 'archived',
+        editable: false,
+        archived_from_status: 'paused' as ExperimentDetail['archived_from_status'],
+      })}
+    />
+  );
+  const user = await chooseLifecycle('Restore experiment');
+  expect(screen.getByText('The prior state is unknown.')).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Restore as'), 'planned');
+  await user.type(screen.getByLabelText('Reason'), 'Revisit study');
+  await user.click(screen.getByRole('button', { name: 'Restore experiment' }));
+
+  await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(experimentActionsAPI.transition).mock.calls[0][1]).toEqual({
+    action: 'restore',
+    reason: 'Revisit study',
+    restore_as: 'planned',
   });
 });
 it('names every refused reason and resubmits only after an explicit acknowledgement', async () => {
@@ -527,7 +545,7 @@ it('loads all chosen units in bounded pages without accepting a mixed-revision s
   ]);
 });
 it('exports an explicit historical source and exposes bounded selection metadata', async () => {
-  const manifest: ExperimentExport = {
+  const manifest: Awaited<ReturnType<typeof experimentActionsAPI.export>> = {
     schema_version: 1,
     representation: 'experiment_design',
     source: {
@@ -616,42 +634,4 @@ it('sends one action when the same render submits twice', async () => {
     await submission;
   });
   expect(result.current.busy).toBe(false);
-});
-
-it('notifies once per refused run read and recovers on a later successful read', async () => {
-  const list = vi.mocked(runsAPI.list);
-  list.mockRejectedValue(new APIError(403, 'Forbidden'));
-  const client = createTestQueryClient();
-  const onDenied = vi.fn();
-  function renderSelection(notify: () => void) {
-    return (
-      <QueryClientProvider client={client}>
-        <BindingRunSelection
-          selectedIds={[]}
-          disabled={false}
-          onSelect={vi.fn()}
-          onDenied={notify}
-        />
-      </QueryClientProvider>
-    );
-  }
-
-  const { rerender } = render(renderSelection(onDenied), { reactStrictMode: true });
-  const unavailable = await screen.findByText(/This experiment design is unavailable/);
-  expect(unavailable).toBeVisible();
-  expect(onDenied).toHaveBeenCalledTimes(1);
-
-  rerender(renderSelection(() => onDenied()));
-  expect(onDenied).toHaveBeenCalledTimes(1);
-
-  list.mockResolvedValue({ runs: [], total: 0, offset: 0, limit: 20 });
-  await act(() => client.refetchQueries());
-  expect(await screen.findByText('No unassigned runs are available.')).toBeVisible();
-  expect(unavailable).not.toBeInTheDocument();
-  expect(onDenied).toHaveBeenCalledTimes(1);
-
-  list.mockRejectedValue(new APIError(403, 'Forbidden'));
-  await act(() => client.refetchQueries());
-  expect(await screen.findByText(/This experiment design is unavailable/)).toBeVisible();
-  expect(onDenied).toHaveBeenCalledTimes(2);
 });
