@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import run_platform_command
 from app.api.endpoints.users import _serialize as serialize_user
 from app.api.invites import invite_response, queue_invite_email
-from app.api.refusals import TEXT, coded_refusal, validation_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import require_platform_admin
 from app.core.commands import optional_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -72,6 +72,9 @@ from app.services.users import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(dependencies=[Depends(require_platform_admin)])
+_REQUEST_MISSING = refusal_responses(
+    404, "No such access request", coded_refusal("access_request_not_found")
+)
 
 
 def serialize_request(request: AccessRequest) -> AccessRequestRead:
@@ -150,9 +153,10 @@ def list_requests(
 @router.post(
     "/access-requests/{request_id}/approve",
     response_model=AccessRequestApproved,
-    responses=validation_responses(
-        coded_refusal("unknown_role", message=TEXT),
-    ),
+    responses={
+        **validation_responses(coded_refusal("unknown_role", message=TEXT)),
+        **_REQUEST_MISSING,
+    },
 )
 @limiter.limit(WRITE_LIMIT)
 def approve_request(
@@ -268,7 +272,11 @@ def approve_request(
     )
 
 
-@router.post("/access-requests/{request_id}/decline", response_model=AccessRequestDecided)
+@router.post(
+    "/access-requests/{request_id}/decline",
+    response_model=AccessRequestDecided,
+    responses=_REQUEST_MISSING,
+)
 @limiter.limit(WRITE_LIMIT)
 def decline_request(
     request: Request,

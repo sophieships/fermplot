@@ -43,8 +43,7 @@ jobs:
       ${{ (vars.CI_HOSTED == 'true' ||
            (github.event_name == 'workflow_dispatch' && inputs.use_hosted) ||
            (github.event_name == 'pull_request' &&
-            (github.event.pull_request.user.login == 'dependabot[bot]' ||
-             github.event.pull_request.head.repo.full_name != github.repository)))
+            github.event.pull_request.head.repo.full_name != github.repository))
           && 'ubuntu-24.04' || fromJSON('["self-hosted"]') }}
     timeout-minutes: 5
     permissions:
