@@ -1,0 +1,25 @@
+# Coverage comes from .github/workflows/coverage.yml. Pull requests run only the tests
+# their diff selects, so a pull request has no complete report to compare: no pull-request
+# comment, patch status or annotations, and the project status never fails.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch: false
+
+comment: false
+
+github_checks:
+  annotations: false
+
+flag_management:
+  default_rules:
+    carryforward: true
+  individual_flags:
+    - name: backend
+      paths:
+        - backend/
+    - name: frontend
+      paths:
+        - frontend/

@@ -268,12 +268,18 @@ def _stdout_line(process: subprocess.Popen, timeout: float) -> bytes:
 
 def test_make_mcp_serve_speaks_json_rpc_from_the_first_stdout_byte(workbench):
     """A host launches the documented target; make and the dependency sync stay off stdout."""
+    # A host is not a sub-make: GNU make prints directory lines to stdout when MAKELEVEL is set.
+    host_environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in {"MAKELEVEL", "MAKEFLAGS", "MFLAGS"}
+    }
     with live_api(app) as origin:
         settings = settings_for(origin, DEVELOPMENT_SANDBOX_ID)
         process = subprocess.Popen(
             ["make", "mcp-serve"],
             cwd=BACKEND.parent,
-            env={**os.environ, **adapter_environment(settings, workbench.secret)},
+            env={**host_environment, **adapter_environment(settings, workbench.secret)},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

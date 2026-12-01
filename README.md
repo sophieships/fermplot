@@ -2,6 +2,7 @@
 
 [![Checks on main](https://img.shields.io/github/checks-status/sophieships/fermplot/main?label=checks%20on%20main)](https://github.com/sophieships/fermplot/commits/main)
 [![Release](https://img.shields.io/github/v/release/sophieships/fermplot)](https://github.com/sophieships/fermplot/releases/latest)
+[![Coverage](https://codecov.io/gh/sophieships/fermplot/graph/badge.svg?branch=main)](https://app.codecov.io/gh/sophieships/fermplot)
 [![License](https://img.shields.io/github/license/sophieships/fermplot)](LICENSE)
 [![Python](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsophieships%2Ffermplot%2Fmain%2Fbackend%2Fpyproject.toml&query=%24.project%5B%27requires-python%27%5D&label=python)](backend/pyproject.toml)
 
@@ -167,7 +168,10 @@ holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain term
 - Clean clone: a pull request that changes the setup starts a fresh clone with the command
   above and draws a demo run in a browser.
 - Coverage: `make coverage` runs the backend unit and integration tests with coverage.py
-  and writes an HTML report. CI does not run it.
+  and writes HTML and XML reports; `make coverage-frontend` runs the frontend unit tests
+  with V8 coverage. A nightly workflow runs both and uploads the reports to
+  [Codecov](https://app.codecov.io/gh/sophieships/fermplot) under the `backend` and
+  `frontend` flags.
 
 ### Measured results
 

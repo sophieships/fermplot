@@ -136,6 +136,10 @@ over the last 60 completed pull-request runs. It reports budget overruns in the
 `CI over budget` issue. The metrics report (`.github/workflows/metrics-report.yml`)
 checks progress against configured due dates on Mondays at 15:00 UTC and on manual
 dispatch. It reports metrics behind pace or overdue in the `Weekly metrics report` issue.
+The coverage workflow (`.github/workflows/coverage.yml`) runs `make coverage` and
+`make coverage-frontend` nightly, on manual dispatch and on pull requests that change it
+or `.github/codecov.yml`. Its upload job sends both reports to Codecov with GitHub's
+OIDC token, so the repository stores no Codecov secret.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every dispatch outside a merge-train batch runs every lane. The
