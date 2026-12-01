@@ -2,10 +2,10 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
+import { setAuthMode } from '@/lib/auth-mode';
 import {
   admin,
   cleanUpAuthHarness,
@@ -35,14 +35,10 @@ let personaSelection = true;
 
 vi.mock('@/lib/dev-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
-  get devPersonaSelectionEnabled() {
-    return personaSelection;
-  },
+  devPersonaSelectionEnabled: () => personaSelection,
 }));
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 describe('AuthProvider transitions', () => {
   beforeEach(() => {
@@ -58,7 +54,7 @@ describe('AuthProvider transitions', () => {
         .mockResolvedValueOnce(admin())
         .mockResolvedValueOnce(admin({ active_workspace: sandbox }));
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
 
       await user.click(screen.getByRole('button', { name: 'Select company' }));
@@ -71,10 +67,9 @@ describe('AuthProvider transitions', () => {
     });
 
     it('ignores a selection without a session', async () => {
-      navigation.pathname = '/login';
       vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider({ url: '/login' });
       await waitFor(() => expect(text('workspace')).toBe('none'));
 
       await user.click(screen.getByRole('button', { name: 'Select company' }));
@@ -88,7 +83,7 @@ describe('AuthProvider transitions', () => {
         .mockResolvedValueOnce(admin())
         .mockImplementation(pendingUntilAborted());
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
       await user.click(screen.getByRole('button', { name: 'Select company' }));
       await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
@@ -107,7 +102,7 @@ describe('AuthProvider transitions', () => {
         .mockResolvedValueOnce(admin())
         .mockImplementation(pendingUntilAborted());
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
       await user.click(screen.getByRole('button', { name: 'Select company' }));
       await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
@@ -133,7 +128,7 @@ describe('AuthProvider transitions', () => {
         .mockResolvedValueOnce(admin())
         .mockResolvedValueOnce(admin({ active_workspace: company }));
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
       let oldRequest = 'pending';
       void apiClient.get('/runs').then(
@@ -154,10 +149,9 @@ describe('AuthProvider transitions', () => {
 
   describe('lost workspace recovery', () => {
     it('ignores recovery without a session', async () => {
-      navigation.pathname = '/login';
       vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider({ url: '/login' });
       await waitFor(() => expect(text('workspace')).toBe('none'));
 
       await user.click(screen.getByRole('button', { name: 'Recover' }));
@@ -171,30 +165,31 @@ describe('AuthProvider transitions', () => {
         .mockResolvedValueOnce(admin())
         .mockRejectedValueOnce(new APIError(401, 'Unauthorized'));
       const user = userEvent.setup();
-      renderProvider();
+      const { router } = await renderProvider({ url: '/runs' });
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
 
       await user.click(screen.getByRole('button', { name: 'Recover' }));
 
       await waitFor(() => expect(text('name')).toBe('anonymous'));
-      expect(navigation.replace).toHaveBeenCalledWith('/login');
+      await waitFor(() => expect(router.state.location.href).toBe('/login'));
+      expect(router.history.length).toBe(1);
       expect(text('error')).toBe('no error');
       expect(text('switching')).toBe('idle');
     });
 
     it('clears the session without navigating outside jwt mode', async () => {
-      vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+      setAuthMode('disabled');
       vi.mocked(authAPI.me)
         .mockResolvedValueOnce(admin())
         .mockRejectedValueOnce(new APIError(401, 'Unauthorized'));
       const user = userEvent.setup();
-      renderProvider();
+      const { router } = await renderProvider({ url: '/runs' });
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
 
       await user.click(screen.getByRole('button', { name: 'Recover' }));
 
       await waitFor(() => expect(text('name')).toBe('anonymous'));
-      expect(navigation.replace).not.toHaveBeenCalled();
+      expect(router.state.location.href).toBe('/runs');
     });
 
     it('keeps the session and shows a server failure during recovery', async () => {
@@ -203,7 +198,7 @@ describe('AuthProvider transitions', () => {
         .mockRejectedValueOnce(new APIError(503, 'Service unavailable'));
       vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       const user = userEvent.setup();
-      renderProvider();
+      const { router } = await renderProvider({ url: '/runs' });
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
 
       await user.click(screen.getByRole('button', { name: 'Recover' }));
@@ -211,7 +206,7 @@ describe('AuthProvider transitions', () => {
       await waitFor(() => expect(text('error')).toBe('API Error: 503 Service unavailable'));
       expect(text('name')).toBe('Administrator');
       expect(text('switching')).toBe('idle');
-      expect(navigation.replace).not.toHaveBeenCalled();
+      expect(router.state.location.href).toBe('/runs');
     });
 
     it('allows a new selection after a failed recovery', async () => {
@@ -221,7 +216,7 @@ describe('AuthProvider transitions', () => {
         .mockResolvedValueOnce(admin({ active_workspace: company }));
       vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
       await user.click(screen.getByRole('button', { name: 'Recover' }));
       await waitFor(() => expect(text('error')).toBe('Identity unavailable'));
@@ -234,17 +229,17 @@ describe('AuthProvider transitions', () => {
 
   describe('sign-out', () => {
     it('navigates to sign-in when signing out without a session', async () => {
-      navigation.pathname = '/login';
       vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
       vi.mocked(authAPI.logout).mockResolvedValue(null);
       const user = userEvent.setup();
-      renderProvider();
-      await waitFor(() => expect(text('workspace')).toBe('none'));
+      const { router } = await renderProvider({ url: '/runs' });
+      await waitFor(() => expect(router.state.location.href).toBe('/login?next=%2Fruns'));
 
       await user.click(screen.getByRole('button', { name: 'Sign out' }));
 
       await waitFor(() => expect(text('outcome')).toBe('done'));
-      expect(navigation.replace).toHaveBeenCalledWith('/login');
+      await waitFor(() => expect(router.state.location.href).toBe('/login'));
+      expect(router.history.length).toBe(1);
     });
   });
 
@@ -253,7 +248,7 @@ describe('AuthProvider transitions', () => {
       personaSelection = false;
       vi.mocked(authAPI.me).mockResolvedValue(admin());
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
 
       await user.click(screen.getByRole('button', { name: 'Select scientist' }));
@@ -268,7 +263,7 @@ describe('AuthProvider transitions', () => {
     it('does nothing when the selected persona is already active', async () => {
       vi.mocked(authAPI.me).mockResolvedValue(scientist());
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Company'));
 
       await user.click(screen.getByRole('button', { name: 'Select scientist' }));
@@ -283,7 +278,7 @@ describe('AuthProvider transitions', () => {
         .mockResolvedValueOnce(admin({ id: outsiderId, display_name: 'Outsider' }))
         .mockResolvedValueOnce(admin());
       const user = userEvent.setup();
-      renderProvider();
+      await renderProvider();
       await waitFor(() => expect(text('name')).toBe('Outsider'));
 
       await user.click(screen.getByRole('button', { name: 'Select scientist' }));

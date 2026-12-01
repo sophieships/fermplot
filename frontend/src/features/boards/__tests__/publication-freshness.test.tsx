@@ -27,7 +27,9 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ enabled: () => true, can: () => true, isLoading: false }),
 }));
 
-vi.mock('next/dynamic', () => ({ default: () => () => <div>Chart</div> }));
+vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
+  default: () => <div>Chart</div>,
+}));
 
 it.each([
   ['data_state', '__proto__'],
@@ -45,7 +47,7 @@ it.each([
   });
 
   const user = userEvent.setup();
-  renderWithProviders(
+  await renderWithProviders(
     <PublicationDialog boardId={boardIds.board} title="Strain review" disabled={false} />
   );
   await user.click(screen.getByRole('button', { name: 'Publish' }));

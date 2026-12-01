@@ -8,7 +8,6 @@ from hypothesis import given
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
-from app.core.emails import normalize_email
 from app.models.domain import Run, User
 from app.services.access_requests import submit_access_request
 from app.services.users import assign_membership
@@ -160,24 +159,6 @@ def test_users_access(operation, access_world):
             and bool(set(map(str, case.body.get("run_ids", []))) & missing_run_ids)
         )
 
-    def duplicate_email(case, response):
-        if (
-            case.method.upper() != "POST"
-            or case.operation.path != "/api/users"
-            or not isinstance(case.body, dict)
-            or not isinstance(case.body.get("email"), str)
-            or response.status_code != 409
-            or response.json() != {"detail": {"code": "email_already_exists"}}
-        ):
-            return False
-        with Session(series_study_engine) as db:
-            return (
-                db.query(User.id).filter(User.email == normalize_email(case.body["email"])).first()
-                is not None
-            )
-
-    known = (*KNOWN, ("undeclared-status", duplicate_email))
-
     def not_found(case, response):
         return token_missing(case, response) or _known_missing(case, response, identifiers)
 
@@ -207,7 +188,7 @@ def test_users_access(operation, access_world):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known, not_found=not_found)
+        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
@@ -218,7 +199,7 @@ def test_users_access(operation, access_world):
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
         check_case(
-            case, client, invalid_body=True, prepare=prepare, known=known, not_found=not_found
+            case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found
         )
 
     valid()
@@ -241,23 +222,9 @@ MISSING_KEYS = (
 )
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        pytest.param(
-            key,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=f"#{1662 if index < 4 else 1663} "
-                "contract-conformance undeclared-status: missing resource",
-            ),
-        )
-        for index, key in enumerate(MISSING_KEYS[:6])
-    ]
-    + list(MISSING_KEYS[6:]),
-)
+@pytest.mark.parametrize("key", MISSING_KEYS)
 def test_pin_missing_resource(key, access_world):
-    """A missing user, access request or credential answers 404."""
+    """A missing user, access request or credential answers its declared 404."""
     operation = next(op for op in OPERATIONS if f"{op.method.upper()} {op.path}" == key)
     paths = {p.name: str(uuid4()) for p in operation.path_parameters}
     body = {"display_name": "Changed"} if operation.method.upper() == "PATCH" else None
@@ -267,7 +234,14 @@ def test_pin_missing_resource(key, access_world):
     if body is not None:
         kwargs.update(body=body, media_type="application/json")
     response = check_case(operation.Case(**kwargs), access_world.client)
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
+    code = (
+        "not_found"
+        if "{token_id}" in key
+        else "access_request_not_found"
+        if "{request_id}" in key
+        else "user_not_found"
+    )
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": code}})
 
 
 def test_pin_token_validation(access_world):
@@ -347,24 +321,25 @@ def test_pin_update_user_nul_display_name(access_world):
     assert_nul_refused(response, "body", "display_name")
 
 
-@pytest.mark.xfail(
-    strict=True, reason="#1697 contract-conformance undeclared-status: duplicate email"
-)
 def test_pin_duplicate_email(access_world):
-    """Pin the undocumented conflict for an account email already stored in the database."""
+    """An account email already stored answers the declared 409."""
     user_id = access_world.target_user()
     with Session(access_world.engine) as db:
         email = db.get(User, user_id).email
     operation = next(
         op for op in OPERATIONS if op.path == "/api/users" and op.method.upper() == "POST"
     )
-    check_case(
+    response = check_case(
         operation.Case(
             headers=access_world.headers,
             body={"display_name": "0", "email": email, "password": "PublicContractPassword-123!"},
             media_type="application/json",
         ),
         access_world.client,
+    )
+    assert (response.status_code, response.json()) == (
+        409,
+        {"detail": {"code": "email_already_exists"}},
     )
 
 

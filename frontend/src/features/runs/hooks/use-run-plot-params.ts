@@ -1,5 +1,6 @@
 'use client';
 
+import { getRouteApi } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import type { RunTimeAxisMode, YAxisScale } from '@/components/charts/metric-panel-option';
 import {
@@ -11,7 +12,8 @@ import {
   SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { useQueryWriter } from '@/hooks/use-query-writer';
-import { useSearchParams } from '@/lib/navigation';
+
+const runRoute = getRouteApi('/_dashboard/runs/$id');
 
 export type RunPlotLayoutMode = 'panels' | 'overlay';
 
@@ -35,20 +37,20 @@ const X_PARAM = 'x';
 const LAYOUT_PARAM = 'layout';
 const LOG_PARAM = 'log';
 
-function parseXMode(value: string | null): RunTimeAxisMode {
+function parseXMode(value: string | undefined): RunTimeAxisMode {
   return value === 'clock' ? 'clock' : 'relative';
 }
 
-function parseLayoutMode(value: string | null): RunPlotLayoutMode {
+function parseLayoutMode(value: string | undefined): RunPlotLayoutMode {
   return value === 'overlay' ? 'overlay' : 'panels';
 }
 
 // `replace`, not `push`: flicking between Elapsed h and Clock time is not a history to walk back.
-export function useRunPlotParams(runId: string): RunPlotParams {
-  const searchParams = useSearchParams();
-  const write = useQueryWriter(`/runs/${runId}`);
+export function useRunPlotParams(): RunPlotParams {
+  const search = runRoute.useSearch();
+  const write = useQueryWriter();
 
-  const metricsParam = searchParams.get(METRICS_PARAM);
+  const metricsParam = search[METRICS_PARAM] ?? null;
   // Memoised on the raw string: a fresh array reaches the panels as a fresh `chart` prop and
   // `echarts-for-react` disposes and re-creates every instance on the page.
   const metrics = useMemo(
@@ -56,7 +58,7 @@ export function useRunPlotParams(runId: string): RunPlotParams {
     [metricsParam]
   );
 
-  const logParam = searchParams.get(LOG_PARAM);
+  const logParam = search[LOG_PARAM] ?? null;
   // Memoised on the raw string for the same reason `metrics` is: the grid's chart memo
   // depends on this Set, and a fresh one per render re-creates every ECharts instance.
   const logMetrics = useMemo(
@@ -65,11 +67,11 @@ export function useRunPlotParams(runId: string): RunPlotParams {
   );
 
   return {
-    preset: parseMetricPreset(searchParams.get(PRESET_PARAM)),
+    preset: parseMetricPreset(search[PRESET_PARAM] ?? null),
     metrics,
-    xMode: parseXMode(searchParams.get(X_PARAM)),
-    layoutMode: parseLayoutMode(searchParams.get(LAYOUT_PARAM)),
-    showAll: searchParams.get(SHOW_ALL_PARAM) === '1',
+    xMode: parseXMode(search[X_PARAM]),
+    layoutMode: parseLayoutMode(search[LAYOUT_PARAM]),
+    showAll: search[SHOW_ALL_PARAM] === '1',
     logMetrics,
     setPreset: (preset) =>
       write({

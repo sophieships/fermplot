@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { withTabStorage } from '@/__tests__/session-storage';
+import { setAuthMode } from '@/lib/auth-mode';
 import {
   isAuthRoute,
   loginHref,
@@ -31,7 +33,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 function unauthorized(): Response {
-  return json({ detail: { code: 'missing_session_token' } }, 401);
+  return json({ detail: 'Invalid session token' }, 401);
 }
 
 function calledUrls(): string[] {
@@ -39,16 +41,12 @@ function calledUrls(): string[] {
 }
 
 beforeEach(() => {
-  vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+  setAuthMode('jwt');
   fetchMock.mockReset();
   assign.mockReset();
   location.pathname = '/runs/abc';
   location.search = '?tab=data';
   resetSessionRefreshForTests();
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
 });
 
 describe('refresh-once-on-401', () => {
@@ -76,6 +74,15 @@ describe('refresh-once-on-401', () => {
 
     await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
 
+    expect(assign).toHaveBeenCalledWith('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
+  });
+
+  it('goes to /login without a refresh when the request carried no session', async () => {
+    fetchMock.mockResolvedValueOnce(json({ detail: 'Missing session token' }, 401));
+
+    await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
+
+    expect(calledUrls()).toEqual(['http://localhost:3100/api/runs']);
     expect(assign).toHaveBeenCalledWith('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
   });
 
@@ -241,7 +248,7 @@ describe('refresh-once-on-401', () => {
   });
 
   it('leaves 401s alone outside jwt mode', async () => {
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+    setAuthMode('disabled');
     fetchMock.mockResolvedValueOnce(unauthorized());
 
     await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
@@ -292,7 +299,15 @@ describe('auth-session helpers', () => {
     expect(safeNextPath('https://evil.example')).toBe('/runs');
     expect(safeNextPath('//evil.example')).toBe('/runs');
     expect(safeNextPath('/\\evil.example')).toBe('/runs');
+    expect(safeNextPath('/\t/evil.example')).toBe('/runs');
+    expect(safeNextPath('/\n/evil.example')).toBe('/runs');
+    expect(safeNextPath('/\\\t\\evil.example')).toBe('/runs');
+    expect(safeNextPath('/.//evil.example')).toBe('/runs');
+    expect(safeNextPath('/..//evil.example')).toBe('/runs');
+    expect(safeNextPath('/%2e//evil.example')).toBe('/runs');
+    expect(safeNextPath('/runs/./abc/../def')).toBe('/runs/def');
     expect(safeNextPath('/login')).toBe('/runs');
+    expect(safeNextPath('/login?next=%2Fruns')).toBe('/runs');
     expect(safeNextPath(null)).toBe('/runs');
     expect(safeNextPath('')).toBe('/runs');
   });

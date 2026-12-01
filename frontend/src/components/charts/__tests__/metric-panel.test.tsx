@@ -39,7 +39,7 @@ vi.mock('echarts-for-react/lib/core', async () => {
   };
 });
 
-import { MetricPanel, type MetricPanelProps } from '../metric-panel';
+import { MetricPanel, type MetricPanelProps } from '../metric-panel-chart';
 
 function chart(overrides: Partial<MetricPanelProps['chart']> = {}): MetricPanelProps['chart'] {
   return {

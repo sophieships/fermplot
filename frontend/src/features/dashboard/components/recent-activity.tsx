@@ -1,6 +1,7 @@
 'use client';
 
 import { IconActivity, IconChartLine, IconRoute2 } from '@tabler/icons-react';
+import { Link, linkOptions } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -9,7 +10,6 @@ import type { ActivityEvent } from '@/lib/api/endpoints/activity';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatZonelessTimestamp, localZoneName } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 
 const KIND_ICONS = {
@@ -31,15 +31,15 @@ function describe(event: ActivityEvent): { title: string; detail: string | null 
   return { title: 'Workspace activity', detail: event.label };
 }
 
-function eventHref(event: ActivityEvent): string | null {
-  if (event.run_id) return `/runs/${event.run_id}`;
-  return event.kind === 'runs' ? '/runs' : null;
+function eventLink(event: ActivityEvent) {
+  if (event.run_id) return linkOptions({ to: '/runs/$id', params: { id: event.run_id } });
+  return event.kind === 'runs' ? linkOptions({ to: '/runs' }) : null;
 }
 
 function ActivityRow({ event }: { event: ActivityEvent }): React.ReactElement {
   const Icon = Object.hasOwn(KIND_ICONS, event.kind) ? KIND_ICONS[event.kind] : IconActivity;
   const { title, detail } = describe(event);
-  const href = eventHref(event);
+  const link = eventLink(event);
   const row = (
     <div className="flex items-center gap-3 px-2 py-1.5">
       <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -56,8 +56,8 @@ function ActivityRow({ event }: { event: ActivityEvent }): React.ReactElement {
     </div>
   );
 
-  return href ? (
-    <Link href={href} className="block rounded-md hover:bg-accent focus-visible:bg-accent">
+  return link ? (
+    <Link {...link} className="block rounded-md hover:bg-accent focus-visible:bg-accent">
       {row}
     </Link>
   ) : (

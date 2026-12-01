@@ -1,10 +1,10 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import type React from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
 import type { FileUploadResponse } from '@/lib/api/endpoints/upload';
-import { Link } from '@/lib/navigation';
 import {
   type QueuedUpload,
   type UploadCompletion,
@@ -126,7 +126,7 @@ export function UploadCompleteAlert({
         )}
         <SourceProfileLine profile={profile} />
         <div className="mt-3">
-          <Link href={`/runs/${response.run_id}`} className="font-medium underline">
+          <Link to="/runs/$id" params={{ id: response.run_id }} className="font-medium underline">
             View run
           </Link>
         </div>

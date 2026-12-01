@@ -116,7 +116,8 @@ test('redirects a signed-out run visit to sign-in', async ({ page, expectRespons
         (url) => url.pathname === '/login' && url.searchParams.get('next') === `/runs/${run.id}`
       );
       await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-    }
+    },
+    2
   );
 });
 

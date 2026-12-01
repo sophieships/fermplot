@@ -9,7 +9,7 @@ vi.mock('echarts/core', async () => {
   return echartsCore;
 });
 
-import { MetricPanel, type MetricPanelProps } from '../metric-panel';
+import { MetricPanel, type MetricPanelProps } from '../metric-panel-chart';
 import { twoRunTiterChart as chart } from './fixtures/metric-panel-chart';
 
 function panel(props: Partial<MetricPanelProps> = {}) {

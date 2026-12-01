@@ -1,11 +1,11 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { StatusBadge } from '@/components/ui/badge';
-import { compareHref } from '@/features/experiments/lib/experiment-utils';
+import { compareLink } from '@/features/experiments/lib/experiment-utils';
 import { formatDuration } from '@/features/runs/lib/run-utils';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
 interface Column {
@@ -94,11 +94,8 @@ export function ExperimentRunsTable({
                   <tr key={run.id} className="group/row h-[38px]">
                     <td className={CELL_CLASS}>
                       <Link
-                        href={`/runs/${run.id}`}
-                        // prefetch={false}: there is no loading.tsx above /runs/[id], so Next would
-                        // fetch the whole RSC payload for every visible row and the origin sheds
-                        // them with 503s.
-                        prefetch={false}
+                        to="/runs/$id"
+                        params={{ id: run.id }}
                         className="block truncate leading-tight font-medium outline-none hover:underline focus-visible:underline"
                       >
                         {run.name}
@@ -127,11 +124,11 @@ export function ExperimentRunsTable({
                       {/* hover *and* focus-within, never hover-only: keyboard focus must reveal the
                           actions too. */}
                       <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
-                        <Link href={`/runs/${run.id}`} prefetch={false} className={ROW_LINK_CLASS}>
+                        <Link to="/runs/$id" params={{ id: run.id }} className={ROW_LINK_CLASS}>
                           Open
                         </Link>
                         <Link
-                          href={compareHref([run.id])}
+                          {...compareLink([run.id])}
                           className={ROW_LINK_CLASS}
                           aria-label={`Compare ${run.name}`}
                         >

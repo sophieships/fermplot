@@ -1,12 +1,12 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type { CitationState } from '@/lib/api/endpoints/boards';
-import { Link } from '@/lib/navigation';
 import { ArtifactPayloadSchema, type ResolvedCitation } from '@/lib/validation/artifacts.schema';
 import type { BoardCitationWrite } from '@/lib/validation/boards.schema';
 import { citationStateMeta } from '../lib/board-display';
@@ -90,7 +90,7 @@ export function BoardItemCitations({
             {older.length === 1 ? 'One citation names' : `${older.length} citations name`} evidence
             that is no longer what its item shows. The pin stays where its author put it. Rebinding
             is two explicit steps: publish a new version of{' '}
-            <Link className="underline" href={`/artifacts/${item.artifactId}`}>
+            <Link className="underline" to="/artifacts/$id" params={{ id: item.artifactId }}>
               this narrative
             </Link>{' '}
             citing the current evidence, then rebind the pins here and save.

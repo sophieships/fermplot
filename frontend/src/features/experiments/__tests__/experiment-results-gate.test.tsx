@@ -2,7 +2,6 @@ import { screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
@@ -39,7 +38,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/runs')
     >
 );
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: (operation: string) =>
@@ -63,7 +61,6 @@ const experiment: ExperimentDetail = experimentFixture({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  navigation.pathname = '/experiments/x';
   access.responses = false;
   access.temporaryError = false;
   vi.mocked(experimentsAPI.get).mockResolvedValue(experiment);
@@ -75,7 +72,7 @@ beforeEach(() => {
 });
 
 it('leaves no Results tab and reads nothing while the session lacks response reads', async () => {
-  renderWithProviders(<ExperimentDetailView experimentId={id} />);
+  await renderWithProviders(<ExperimentDetailView experimentId={id} />);
   await screen.findByRole('tab', { name: 'Design' });
   expect(screen.queryByRole('tab', { name: 'Results' })).toBeNull();
   expect(experimentResponsesAPI.list).not.toHaveBeenCalled();
@@ -83,7 +80,7 @@ it('leaves no Results tab and reads nothing while the session lacks response rea
 
 it('keeps Results mounted through a temporary discovery failure and removes it on revocation', async () => {
   access.responses = true;
-  const view = renderWithProviders(<ExperimentDetailView experimentId={id} />);
+  const view = await renderWithProviders(<ExperimentDetailView experimentId={id} />);
   await screen.findByRole('tab', { name: 'Results' });
   access.temporaryError = true;
   view.rerender(<ExperimentDetailView experimentId={id} />);

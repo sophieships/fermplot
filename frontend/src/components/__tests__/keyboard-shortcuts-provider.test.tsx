@@ -1,9 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
 
 import { KeyboardShortcutsProvider, useKeyboardShortcuts } from '../keyboard-shortcuts-provider';
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/components/ui/sidebar', () => ({ useSidebar: () => ({ toggleSidebar: vi.fn() }) }));
 
@@ -17,8 +16,9 @@ function Probe(): React.ReactElement {
   );
 }
 
-function renderProvider(): void {
-  render(
+async function renderProvider(): Promise<void> {
+  await renderAt(
+    '/',
     <KeyboardShortcutsProvider>
       <Probe />
     </KeyboardShortcutsProvider>
@@ -26,8 +26,8 @@ function renderProvider(): void {
 }
 
 describe('KeyboardShortcutsProvider', () => {
-  it('toggles the search palette on ⌘K pressed outside an input', () => {
-    renderProvider();
+  it('toggles the search palette on ⌘K pressed outside an input', async () => {
+    await renderProvider();
     expect(screen.getByText('palette closed')).toBeInTheDocument();
 
     fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
@@ -37,15 +37,15 @@ describe('KeyboardShortcutsProvider', () => {
     expect(screen.getByText('palette closed')).toBeInTheDocument();
   });
 
-  it('ignores shortcuts typed inside an input', () => {
-    renderProvider();
+  it('ignores shortcuts typed inside an input', async () => {
+    await renderProvider();
 
     fireEvent.keyDown(screen.getByLabelText('palette input'), { key: 'k', metaKey: true });
     expect(screen.getByText('palette closed')).toBeInTheDocument();
   });
 
-  it('requires the platform modifier', () => {
-    renderProvider();
+  it('requires the platform modifier', async () => {
+    await renderProvider();
 
     fireEvent.keyDown(document.body, { key: 'k' });
     expect(screen.getByText('palette closed')).toBeInTheDocument();

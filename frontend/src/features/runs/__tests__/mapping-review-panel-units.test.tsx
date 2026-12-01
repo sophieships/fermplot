@@ -121,7 +121,7 @@ describe('MappingReviewPanel unit choice', () => {
       offset: 0,
       has_more: false,
     });
-    render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />);
 
     const method = await screen.findByRole('cell', { name: 'Unknown resolution method' });
     const row = within(method.closest('tr')!);
@@ -143,7 +143,7 @@ describe('MappingReviewPanel unit choice', () => {
       },
       resolution_method: 'manual',
     });
-    render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />);
 
     await user.click(await screen.findByRole('combobox', { name: `Unit for ${COLUMN}` }));
     expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([

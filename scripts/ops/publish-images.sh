@@ -3,15 +3,13 @@
 # after its checks (docs/ops/deploy-production.md (c)):
 #   PUBLISH_TAG=<tag> PUBLISH_REVISION=<commit> PUBLISH_DIRTY=[dirty|unknown] \
 #   PUBLISH_BUILDER=<buildx builder> PUBLISH_SOURCE=<repository URL> \
-#   publish-images.sh <backend image> <frontend image> [--build-arg NAME ...]
+#   publish-images.sh <backend image> <frontend image>
 # A published tag never moves: an image whose tag the registry has is kept, a missing one
 # is built and pushed, and each prints its digest. It refuses when the registry gives any
-# other answer, and when the tag of a tree that is not clean already exists. The frontend's
-# bare --build-arg NAME flags read NAME from the environment, which the caller sets from
-# .env.publish alone.
-# Add a --build-arg here for every new ARG in docker/{backend,frontend}/Dockerfile that is
-# not a NEXT_PUBLIC_* name. A registry cache export failure is only a buildx WARNING: a
-# twenty-minute publish means write access to :buildcache is gone.
+# other answer, and when the tag of a tree that is not clean already exists.
+# Add a --build-arg here for every new ARG in docker/{backend,frontend}/Dockerfile.
+# A registry cache export failure is only a buildx WARNING: a twenty-minute publish means
+# write access to :buildcache is gone.
 
 set -euo pipefail
 
@@ -23,10 +21,9 @@ die() {
     exit 1
 }
 
-[ "$#" -ge 2 ] || die "usage: publish-images.sh <backend image> <frontend image> [--build-arg NAME ...]"
+[ "$#" -eq 2 ] || die "usage: publish-images.sh <backend image> <frontend image>"
 backend="$1"
 frontend="$2"
-shift 2
 cd "$(dirname "$0")/../.."
 
 # imagetools reports a tag the registry lacks as "<ref>: not found". Any other failure
@@ -70,4 +67,5 @@ publish() {
 
 publish "$backend" --file docker/backend/Dockerfile ./backend
 publish "$frontend" --file docker/frontend/Dockerfile \
-    --build-context golden=docs/contracts/fixtures/golden "$@" ./frontend
+    --build-context golden=docs/contracts/fixtures/golden \
+    --build-context nginx-config=docker/frontend ./frontend

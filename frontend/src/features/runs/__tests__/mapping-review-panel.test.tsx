@@ -135,7 +135,7 @@ describe('MappingReviewPanel', () => {
 
   it('loads mappings and confirms an unconfirmed mapping', async () => {
     const user = userEvent.setup();
-    render(<MappingReviewPanel runId={runId} />);
+    await render(<MappingReviewPanel runId={runId} />);
 
     await waitFor(() => expect(screen.getByText('OD 600 (AU)')).toBeInTheDocument());
     expect(screen.getByText('Auto created')).toBeInTheDocument();
@@ -157,7 +157,7 @@ describe('MappingReviewPanel', () => {
         new APIError(422, 'Unprocessable Content', { detail: { code: 'mapping_unresolved' } })
       )
       .mockResolvedValueOnce({ ...mapping, is_confirmed: true });
-    render(<MappingReviewPanel runId={runId} />);
+    await render(<MappingReviewPanel runId={runId} />);
 
     await user.click(await screen.findByRole('button', { name: 'Confirm' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -196,7 +196,7 @@ describe('MappingReviewPanel', () => {
       resolution_method: 'manual',
     });
 
-    render(<MappingReviewPanel runId={runId} />);
+    await render(<MappingReviewPanel runId={runId} />);
 
     await waitFor(() => expect(screen.getByText('Needs mapping')).toBeInTheDocument());
     expect(screen.getByRole('cell', { name: '—' })).toBeInTheDocument();
@@ -223,7 +223,7 @@ describe('MappingReviewPanel', () => {
       has_more: false,
     });
 
-    render(<MappingReviewPanel runId={runId} />);
+    await render(<MappingReviewPanel runId={runId} />);
 
     expect(await screen.findByText('Unknown unit resolution')).toBeInTheDocument();
   });
@@ -232,7 +232,7 @@ describe('MappingReviewPanel', () => {
     const user = userEvent.setup();
     vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 });
 
-    render(<MappingReviewPanel runId={runId} />);
+    await render(<MappingReviewPanel runId={runId} />);
 
     await user.click(await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' }));
     expect(await screen.findByText('No metrics in the catalog.')).toBeInTheDocument();
@@ -261,7 +261,7 @@ describe('MappingReviewPanel', () => {
       is_confirmed: true,
     });
 
-    render(<MappingReviewPanel runId={runId} />);
+    await render(<MappingReviewPanel runId={runId} />);
 
     expect(await screen.findByText('Column 100')).toBeInTheDocument();
     expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
@@ -298,7 +298,7 @@ describe('MappingReviewPanel', () => {
         : Promise.resolve(page(0))
     );
 
-    render(<MappingReviewPanel runId={runId} />);
+    await render(<MappingReviewPanel runId={runId} />);
 
     expect(await screen.findByText('Column 100')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Next/ }));
@@ -352,7 +352,7 @@ describe('MappingReviewPanel', () => {
       has_more: false,
     });
 
-    render(<MappingReviewPanel runId={runId} />);
+    await render(<MappingReviewPanel runId={runId} />);
 
     expect(await screen.findByText('No unit assigned')).toBeInTheDocument();
     expect(screen.getByText('Resolved')).toBeInTheDocument();
@@ -414,7 +414,7 @@ describe('MappingReviewPanel', () => {
 
     it('lists only the units that convert to the metric unit', async () => {
       const user = userEvent.setup();
-      render(<MappingReviewPanel runId={runId} />);
+      await render(<MappingReviewPanel runId={runId} />);
 
       await user.click(await screen.findByRole('combobox', { name: 'Unit for GLC' }));
 
@@ -426,7 +426,7 @@ describe('MappingReviewPanel', () => {
 
     it('confirms the unit, then reprocesses the source with its own key', async () => {
       const user = userEvent.setup();
-      render(<MappingReviewPanel runId={runId} />);
+      await render(<MappingReviewPanel runId={runId} />);
 
       await chooseMilligrams(user);
       await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
@@ -454,7 +454,7 @@ describe('MappingReviewPanel', () => {
       vi.mocked(metricMappingsAPI.update).mockRejectedValueOnce(
         new APIError(422, 'Unprocessable Content', { detail: { code: 'unit_not_found' } })
       );
-      render(<MappingReviewPanel runId={runId} />);
+      await render(<MappingReviewPanel runId={runId} />);
 
       await chooseMilligrams(user);
       await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
@@ -473,7 +473,7 @@ describe('MappingReviewPanel', () => {
           new APIError(409, 'Conflict', { detail: { code: 'ingestion_already_active' } })
         )
         .mockResolvedValueOnce(job);
-      render(<MappingReviewPanel runId={runId} />);
+      await render(<MappingReviewPanel runId={runId} />);
 
       await chooseMilligrams(user);
       await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
@@ -514,7 +514,7 @@ describe('MappingReviewPanel', () => {
             answerReprocess = resolve;
           })
       );
-      render(<MappingReviewPanel runId={runId} />);
+      await render(<MappingReviewPanel runId={runId} />);
 
       await chooseMilligrams(user);
       const action = screen.getByRole('button', { name: 'Confirm and reprocess' });
@@ -532,7 +532,7 @@ describe('MappingReviewPanel', () => {
 
     it('offers no unit picker below the technician role', async () => {
       auth.role = 'viewer';
-      render(<MappingReviewPanel runId={runId} />);
+      await render(<MappingReviewPanel runId={runId} />);
 
       expect(await screen.findByText('GLC')).toBeInTheDocument();
       expect(screen.queryByRole('combobox', { name: 'Unit for GLC' })).not.toBeInTheDocument();

@@ -5,9 +5,9 @@ import { RunsTable } from '../components/runs-table';
 import { dataRows, generateTestRun, generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('RunsTable pages', () => {
-  it('renders the supplied page with plain headers when sorting is unavailable', () => {
+  it('renders the supplied page with plain headers when sorting is unavailable', async () => {
     const runs = generateTestRuns(51).slice(0, 50);
-    renderWithProviders(<RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />);
+    await renderWithProviders(<RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />);
 
     expect(dataRows()).toHaveLength(50);
     expect(screen.getByRole('link', { name: 'BPR-2024-001' })).toBeInTheDocument();
@@ -17,8 +17,8 @@ describe('RunsTable pages', () => {
     expect(screen.getByRole('columnheader', { name: 'Started' })).not.toHaveAttribute('aria-sort');
   });
 
-  it('retains its headers and disables selection when the page is empty', () => {
-    renderWithProviders(
+  it('retains its headers and disables selection when the page is empty', async () => {
+    await renderWithProviders(
       <RunsTable
         runs={[]}
         onSelectionChange={vi.fn()}
@@ -32,7 +32,7 @@ describe('RunsTable pages', () => {
     expect(screen.getByRole('checkbox', { name: 'Select all runs on this page' })).toBeDisabled();
   });
 
-  it('renders run details, missing values and compact density', () => {
+  it('renders run details, missing values and compact density', async () => {
     const runs = [
       generateTestRun({
         id: 'populated',
@@ -51,7 +51,7 @@ describe('RunsTable pages', () => {
         durationHours: undefined,
       }),
     ];
-    const { rerender } = renderWithProviders(
+    const { rerender } = await renderWithProviders(
       <RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />
     );
     const [populated, missing] = dataRows();
