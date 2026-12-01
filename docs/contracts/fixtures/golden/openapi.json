@@ -7274,6 +7274,86 @@
         "title": "DemoAvailability",
         "type": "object"
       },
+      "DensityFromConstant": {
+        "additionalProperties": false,
+        "description": "A declared density in g/L, with ``source`` saying where the number comes from.",
+        "properties": {
+          "form": {
+            "const": "constant",
+            "title": "Form",
+            "type": "string"
+          },
+          "g_per_l": {
+            "title": "G Per L",
+            "type": "number"
+          },
+          "source": {
+            "maxLength": 500,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "g_per_l",
+          "source"
+        ],
+        "title": "DensityFromConstant",
+        "type": "object"
+      },
+      "DensityFromSeries": {
+        "additionalProperties": false,
+        "description": "A measured density: the channel of a density metric on the run, read in g/L.",
+        "properties": {
+          "form": {
+            "const": "series",
+            "title": "Form",
+            "type": "string"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "metric_id"
+        ],
+        "title": "DensityFromSeries",
+        "type": "object"
+      },
+      "DensityFromValue": {
+        "additionalProperties": false,
+        "description": "One measured density in g/L, holding from ``start_hours`` to ``end_hours`` inclusive.",
+        "properties": {
+          "end_hours": {
+            "title": "End Hours",
+            "type": "number"
+          },
+          "form": {
+            "const": "value",
+            "title": "Form",
+            "type": "string"
+          },
+          "g_per_l": {
+            "title": "G Per L",
+            "type": "number"
+          },
+          "start_hours": {
+            "title": "Start Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "form",
+          "g_per_l",
+          "start_hours",
+          "end_hours"
+        ],
+        "title": "DensityFromValue",
+        "type": "object"
+      },
       "DeviationNoteRequest": {
         "description": "Request body for ledger-only deviation notes.",
         "properties": {
@@ -13334,6 +13414,31 @@
           "name"
         ],
         "title": "MetricRef",
+        "type": "object"
+      },
+      "MetricReference": {
+        "description": "A metric named by a declaration, with the code and name a person reads.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "MetricReference",
         "type": "object"
       },
       "MetricRemapRequest": {
@@ -25517,6 +25622,205 @@
         "title": "RunUpdate",
         "type": "object"
       },
+      "RunVolumeSourceDeclare": {
+        "additionalProperties": false,
+        "description": "The declared source of a run's working volume.\n\nAttributes:\n    metric_id: Metric whose channel on the run holds the volume, or for\n        ``weight_over_density`` the broth mass.\n    reading: What a ``measured`` probe reads; only a ``measured`` source has one.\n    broth_mass_tared: The statement that the broth-mass channel has the empty vessel\n        and what hangs on it taken off; ``weight_over_density`` requires it.\n    density: The density of ``weight_over_density``; no other source has one.",
+        "properties": {
+          "broth_mass_tared": {
+            "default": false,
+            "title": "Broth Mass Tared",
+            "type": "boolean"
+          },
+          "density": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "constant": "#/components/schemas/DensityFromConstant",
+                    "series": "#/components/schemas/DensityFromSeries",
+                    "value": "#/components/schemas/DensityFromValue"
+                  },
+                  "propertyName": "form"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DensityFromSeries"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DensityFromValue"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DensityFromConstant"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Density"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ungassed_volume",
+                  "gassed_level"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading"
+          },
+          "source": {
+            "enum": [
+              "measured",
+              "weight_over_density",
+              "controller",
+              "reconstructed"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "metric_id"
+        ],
+        "title": "RunVolumeSourceDeclare",
+        "type": "object"
+      },
+      "RunVolumeSourceRead": {
+        "description": "A run's declared volume source, who declared it and when.",
+        "properties": {
+          "actor_name": {
+            "title": "Actor Name",
+            "type": "string"
+          },
+          "broth_mass_tared": {
+            "title": "Broth Mass Tared",
+            "type": "boolean"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "density": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "constant": "#/components/schemas/DensityFromConstant",
+                    "series": "#/components/schemas/DensityFromSeries",
+                    "value": "#/components/schemas/DensityFromValue"
+                  },
+                  "propertyName": "form"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DensityFromSeries"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DensityFromValue"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DensityFromConstant"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Density"
+          },
+          "density_metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metric": {
+            "$ref": "#/components/schemas/MetricReference"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ungassed_volume",
+                  "gassed_level"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading"
+          },
+          "source": {
+            "enum": [
+              "measured",
+              "weight_over_density",
+              "controller",
+              "reconstructed"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "metric",
+          "reading",
+          "broth_mass_tared",
+          "density",
+          "density_metric",
+          "actor_name",
+          "declared_at"
+        ],
+        "title": "RunVolumeSourceRead",
+        "type": "object"
+      },
+      "RunVolumeSourceResponse": {
+        "description": "The run's volume-source declaration, null when it declares none.",
+        "properties": {
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "volume_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunVolumeSourceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "volume_source"
+        ],
+        "title": "RunVolumeSourceResponse",
+        "type": "object"
+      },
       "SampleCreateRequest": {
         "description": "Request body for one run-scoped sample; needs ``sample_time_hours`` or ``sample_ts_utc``.\n\n``volume_ml`` is the broth the sample removed from the vessel, not the volume assayed.",
         "properties": {
@@ -32131,6 +32435,7 @@
           "retained_storage",
           "run",
           "run_event",
+          "run_volume_source",
           "sample",
           "scientific_rate_unit",
           "source_profile",
@@ -58845,6 +59150,503 @@
         "summary": "Create Run Sample",
         "tags": [
           "samples"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/volume-source": {
+      "delete": {
+        "description": "Remove the run's declared working-volume source, so the run has no volume.",
+        "operationId": "remove_run_volume_source_api_runs__run_id__volume_source_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Run Volume Source",
+        "tags": [
+          "runs"
+        ]
+      },
+      "get": {
+        "description": "Return the run's declared working-volume source, null when it declares none.",
+        "operationId": "get_run_volume_source_api_runs__run_id__volume_source_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunVolumeSourceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Volume Source",
+        "tags": [
+          "runs"
+        ]
+      },
+      "put": {
+        "description": "Declare where the run's working volume comes from, replacing its declaration.",
+        "operationId": "declare_run_volume_source_api_runs__run_id__volume_source_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunVolumeSourceDeclare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "volume_source_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "volume_source_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Declare Run Volume Source",
+        "tags": [
+          "runs"
         ]
       }
     },
