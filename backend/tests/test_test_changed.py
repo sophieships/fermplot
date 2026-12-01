@@ -504,6 +504,7 @@ def test_a_generator_change_selects_the_analysis_scoring_with_the_other_syntheti
     } <= set(tests)
 
 
+@pytest.mark.core
 @pytest.mark.parametrize(
     "component, guard",
     [
