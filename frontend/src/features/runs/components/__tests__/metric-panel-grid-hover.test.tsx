@@ -70,7 +70,7 @@ afterEach(() => {
   plotBox.mockRestore();
 });
 
-function renderGridAndHoverGlucose(
+async function renderGridAndHoverGlucose(
   phPoints: MetricPanelAssayPoint[] = [
     { hours: 6, value: 6.8, quality: 'good', observation: 'S-06' },
   ]
@@ -105,7 +105,7 @@ function renderGridAndHoverGlucose(
       onExportPanel={vi.fn()}
     />
   );
-  const plot = screen.getByRole('img', { name: 'Glucose against elapsed hours' });
+  const plot = await screen.findByRole('img', { name: 'Glucose against elapsed hours' });
 
   fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 114, clientY: 40 });
   fireEvent.pointerMove(plot, { clientX: 114, clientY: 40 });
@@ -121,8 +121,8 @@ function lastCursorHours(panel: number): number | null {
 }
 
 describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
-  it('keeps the card at the hovered curve’s hours', () => {
-    renderGridAndHoverGlucose();
+  it('keeps the card at the hovered curve’s hours', async () => {
+    await renderGridAndHoverGlucose();
 
     const card = screen.getByTestId('metric-hover-card');
     expect(card).toHaveTextContent('6.0 h');
@@ -130,7 +130,7 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
     expect(within(card).getByTestId('hover-row-value-ph')).toHaveTextContent('6.8');
   });
 
-  it('draws the hovered panel’s time on every panel and names each row’s nearest observation (#1267)', () => {
+  it('draws the hovered panel’s time on every panel and names each row’s nearest observation (#1267)', async () => {
     render(
       <MetricPanelGrid
         panels={[
@@ -156,7 +156,7 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
         onExportPanel={vi.fn()}
       />
     );
-    const plot = screen.getByRole('img', { name: 'pH against elapsed hours' });
+    const plot = await screen.findByRole('img', { name: 'pH against elapsed hours' });
 
     fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 134, clientY: 40 });
     fireEvent.pointerMove(plot, { clientX: 134, clientY: 40 });
@@ -170,8 +170,8 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
     expect(within(card).queryByTestId('hover-row-detail-ph')).not.toBeInTheDocument();
   });
 
-  it('names the sample of the matched assay point and colours rows by series slot (#1265, #1266)', () => {
-    renderGridAndHoverGlucose();
+  it('names the sample of the matched assay point and colours rows by series slot (#1265, #1266)', async () => {
+    await renderGridAndHoverGlucose();
 
     const card = screen.getByTestId('metric-hover-card');
     expect(within(card).getByTestId('hover-row-detail-ph')).toHaveTextContent(/^S-06$/);
@@ -182,8 +182,8 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
     ]);
   });
 
-  it('counts the observations at the hovered time that the row does not show', () => {
-    renderGridAndHoverGlucose([
+  it('counts the observations at the hovered time that the row does not show', async () => {
+    await renderGridAndHoverGlucose([
       { hours: 6, value: 6.8, quality: 'good', observation: 'S-06 · HPLC' },
       { hours: 6, value: 7.1, quality: 'good', observation: 'S-07 · YSI' },
     ]);
@@ -194,8 +194,8 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
     );
   });
 
-  it('hides the card when the pointer leaves the hovered panel', () => {
-    const plot = renderGridAndHoverGlucose();
+  it('hides the card when the pointer leaves the hovered panel', async () => {
+    const plot = await renderGridAndHoverGlucose();
 
     fireEvent.pointerLeave(plot);
 

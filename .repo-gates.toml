@@ -101,7 +101,7 @@ version = "7ceb41bbf8cabd3d606589fc3b3681da8bb18857"
 "docs/performance/bounded-run-data.md" = 34032
 "docs/performance/same-dataset-baseline.md" = 24001
 "docs/synthetic-corpus-sources.md" = 64174
-"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36357
+"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 34903
 "frontend/src/components/charts/__tests__/run-time-series-option.test.tsx" = 39764
 "frontend/src/components/charts/metric-panel-option.ts" = 26818
 "frontend/src/components/ui/sidebar.tsx" = 24662
@@ -200,6 +200,10 @@ tool = "recorded"
 target = 0
 
 [metrics.metric."backend.test_type_errors"]
+tool = "recorded"
+target = 0
+
+[metrics.metric."frontend.route_js_budget_bytes"]
 tool = "recorded"
 target = 0
 

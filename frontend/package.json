@@ -8,6 +8,7 @@
     "dev": "node scripts/generate-api-types.mjs && vite",
     "build": "node scripts/generate-api-types.mjs && vite build",
     "preview": "vite preview",
+    "check:bundle-budget": "node scripts/check-bundle-budget.mjs",
     "lint": "node scripts/generate-api-types.mjs && eslint src --max-warnings=0 && node scripts/check-eslint-suppressions.mjs && bun run lint:feature-imports",
     "lint:feature-imports": "node scripts/check-feature-imports.mjs",
     "lint:prune-suppressions": "node scripts/generate-api-types.mjs && eslint src --max-warnings=0 --prune-suppressions && node scripts/check-eslint-suppressions.mjs --prune",

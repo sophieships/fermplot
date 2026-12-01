@@ -1,4 +1,4 @@
-import type { MetricPanelProps } from '../../metric-panel';
+import type { MetricPanelProps } from '../../metric-panel-chart';
 
 export function twoRunTiterChart(
   overrides: Partial<MetricPanelProps['chart']> = {}
