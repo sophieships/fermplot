@@ -40,7 +40,6 @@ export type ComparisonEmptyState = {
   title: string;
   description?: string;
   causes: ComparisonEmptyCause[];
-  /** True when the alignment dropped the points and elapsed time from each run's start would keep them. */
   offerElapsed: boolean;
 };
 
