@@ -470,9 +470,9 @@ def test_a_preview_claim_that_lost_its_lease_publishes_nothing(
     refusals, successors = [], []
     beating, stalled = threading.Lock(), threading.Event()
 
-    def beat_until_stalled(db, claim):
+    def beat_until_stalled(db, claim, **options):
         with beating:
-            return None if stalled.is_set() else beat(db, claim)
+            return None if stalled.is_set() else beat(db, claim, **options)
 
     def lose_lease_first(db, claim, preview):
         # A heartbeat holding the job row deadlocks the backdate's trigger lift or hides
