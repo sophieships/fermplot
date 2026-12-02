@@ -39,6 +39,7 @@ the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 | `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
 | `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | `balance.element_closure.carbon.expected.closure` | every run whose truth has that field |
 | `electron_closure` | `closure:v1` of electrons, oxygen on the output side | `element_closure.electrons.expected.closure` | every run whose truth has that field |
+| `mass_closure` | `mass_closure:v1` over an `all` window, on the mass spec below | `balance.mass_closure.ratio` | every run whose truth has that field |
 | `biomass_yield_ceiling` | the biomass yield | at most `yield_ceiling_g_per_g` of CH1.8O0.5N0.2 on C6H12O6 = 0.7811 g/g | runs with dry cell weight and glucose columns |
 | `ethanol_yield_ceiling` | the ethanol yield | at most `yield_ceiling_g_per_g` of C2H6O on C6H12O6 = 0.5114 g/g (glucose to two ethanol and two CO2) | runs with ethanol and glucose columns |
 
@@ -56,6 +57,19 @@ truth's `expected` closure, the one a perfect reading of the exported columns gi
 Their limits come from `docs/evidence/2026-12-01-closure-scoring-holdout.md`. Nitrogen
 closure is not scored yet: the columns the spec reads miss most of each model's nitrogen
 (#244).
+
+The mass closure's spec reads `Vessel Weight (kg)` as `vessel_mass` in grams, with
+`volume_source` `weight_over_density` and `tare_g` 0, because the column holds broth mass
+with no vessel. Its density is the truth's `mass_closure.density_g_per_l`, declared as a
+constant with the source `generator`. `Feed Delivered (kg)` and `Base Weight (kg)` are two
+solutions' delivered grams, and `Sampled Volume (L)` is `sampled_volume`. The corpus has no
+evaporation column, so `mass_removed` is the truth's `removed_g`: zero at the first scale
+reading and the whole amount at the last. The gas form is the closures' rates form, and a
+run without both rate columns has none, so its mass closure is `partial_coverage`. The
+truth's `ratio` is calculated over measured end mass for a perfect reading of those columns.
+The generator weighs its volume at one broth density while each solution enters at its own,
+so the ratio is not 1 (#246). The limits come from
+`docs/evidence/2026-12-02-mass-closure-holdout.md`.
 
 A ceiling is the most product a gram of glucose gives when every electron of the
 glucose ends in the product (`core/composition.py`, `yield_ceiling_g_per_g`). The biomass

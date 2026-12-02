@@ -402,13 +402,15 @@ def broth_mass_closure(run: CorpusRun) -> RunScore:
                 )
                 for name, column in (("feed", FEED_DELIVERED), ("base", BASE_DELIVERED))
             },
-            "gas": {
+            "gas": None
+            if OUR not in run.channels or CER not in run.channels
+            else {
                 "form": "rates",
                 "oxygen_uptake": metrics.rate(
-                    "volumetric_consumption_rate", "oxygen", run.channels.get(OUR), volume
+                    "volumetric_consumption_rate", "oxygen", run.channels[OUR], volume
                 ),
                 "carbon_dioxide_release": metrics.rate(
-                    "volumetric_evolution_rate", "carbon_dioxide", run.channels.get(CER), volume
+                    "volumetric_evolution_rate", "carbon_dioxide", run.channels[CER], volume
                 ),
             },
             "calculation": {
