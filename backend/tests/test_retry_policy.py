@@ -2,25 +2,29 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from datetime import timedelta
+from typing import cast
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
-from app.core import attempt_policies
 from app.core.attempt_policies import (
     DEFAULT_POLICY,
     UNCLASSIFIED_FAILURE_CODE,
-    RetryPolicy,
+    capped_backoff,
     policy_for,
 )
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+from app.models.domain import DataSource, IngestionJob, Job, Run
 from app.services.ingestion_failure_messages import (
     GENERIC_FAILURE_MESSAGE,
     safe_failure_message,
 )
+from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.initiating_authority import host_operator
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
-from tests.db_doubles import OwnedSourceLeaseDB
+from tests.ingestion_job_fixtures import make_ingestion_job_due
 
 
 @pytest.mark.parametrize(
@@ -55,19 +59,10 @@ def test_an_unclassified_failure_takes_the_declared_default():
     assert DEFAULT_POLICY.automatic_retry is True
 
 
-@pytest.mark.parametrize(
-    ("bounds", "message"),
-    [({"max_attempts": 0}, "max_attempts"), ({"max_backoff_seconds": 0}, "max_backoff_seconds")],
-)
-def test_a_policy_that_would_never_attempt_or_never_wait_is_refused(bounds, message):
-    with pytest.raises(ValueError, match=message):
-        RetryPolicy(True, True, **bounds)
-
-
-def test_backoff_is_exponential_and_capped():
-    policy = DEFAULT_POLICY
-    assert [policy.backoff_seconds(attempt) for attempt in (1, 2, 3, 4)] == [1, 2, 4, 8]
-    assert policy.backoff_seconds(64) == 300
+def test_backoff_doubles_from_its_base_and_stops_at_its_cap():
+    delays = [capped_backoff(attempt, base=1, factor=2, cap=300) for attempt in (1, 2, 3, 4)]
+    assert delays == [1, 2, 4, 8]
+    assert capped_backoff(64, base=1, factor=2, cap=300) == 300
 
 
 def test_a_dimension_refusal_names_the_row_it_came_from():
@@ -124,81 +119,58 @@ def test_a_dimension_refusal_missing_one_field_still_says_what_happened(missing:
     assert message != GENERIC_FAILURE_MESSAGE
 
 
-def test_ingestion_runs_five_attempts_on_a_minute_lease_doubling_its_backoff():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    now = datetime(2026, 10, 22, 12, tzinfo=timezone.utc)
+@pytest.mark.integration
+def test_ingestion_runs_five_attempts_on_a_minute_lease_doubling_its_backoff(guarded_database):
+    engine = create_engine(guarded_database.database_url)
     leases = []
 
     class _LeaseRecordingBug:
         def __init__(self, db, **kwargs):
-            pass
+            self.db = db
 
         def reprocess(self, **kwargs):
-            leases.append(kwargs["job"].lease_expires_at - kwargs["job"].claimed_at)
+            claimed = self.db.get(Job, kwargs["job"].id)
+            leases.append(claimed.lease_expires_at - claimed.claimed_at)
             raise KeyError("variables")
 
-    db.database_clock = now
-    worker = IngestionWorker(db, pipeline_cls=_LeaseRecordingBug)
-    delays = []
-    while job.status == "pending":
-        with pytest.raises(KeyError):
-            worker.run_once(actor="worker")
-        if job.status == "pending":
-            delays.append(job.available_at - now)
+    try:
+        with Session(engine) as db:
+            run = Run(workspace_id=LEGACY_QUARANTINE_ID, name="retry policy", status="draft")
+            db.add(run)
+            db.flush()
+            source = DataSource(
+                workspace_id=LEGACY_QUARANTINE_ID, run_id=run.id, source_type="csv_upload"
+            )
+            db.add(source)
+            db.flush()
+            job_id = enqueue_reprocess_job(
+                db,
+                host_operator("curator", LEGACY_QUARANTINE_ID),
+                data_source_id=str(source.id),
+                actor="curator",
+            ).id
+            db.commit()
+        delays = []
+        for _ in range(5):
+            with Session(engine) as db:
+                with pytest.raises(KeyError):
+                    IngestionWorker(
+                        db, pipeline_cls=cast(type[IngestionPipeline], _LeaseRecordingBug)
+                    ).run_once(actor="worker")
+            with Session(engine) as db:
+                generation, job = db.get_one(IngestionJob, job_id), db.get_one(Job, job_id)
+                if job.state == "queued":
+                    assert generation.last_error_at is not None
+                    delays.append(job.run_after - generation.last_error_at)
+            make_ingestion_job_due(engine, job_id)
+    finally:
+        engine.dispose()
 
     assert leases == [timedelta(seconds=60)] * 5
-    assert delays == [timedelta(seconds=seconds) for seconds in (1, 2, 4, 8)]
-    assert (job.status, job.failure_kind, job.job_attempt) == ("dead_letter", "exhausted", 5)
-
-
-def test_a_looser_policy_ceiling_dead_letters_where_the_claim_stops(monkeypatch):
-    monkeypatch.setattr(
-        attempt_policies,
-        "FAILURE_POLICIES",
-        {UNCLASSIFIED_FAILURE_CODE: RetryPolicy(True, True, max_attempts=12)},
+    assert [int(delay.total_seconds()) for delay in delays] == [1, 2, 4, 8]
+    assert (generation.status, generation.failure_kind, generation.job_attempt) == (
+        "dead_letter",
+        "exhausted",
+        5,
     )
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    job.max_attempts = 12
-
-    class _Bug:
-        def __init__(self, db, **kwargs):
-            pass
-
-        def reprocess(self, **kwargs):
-            raise KeyError("variables")
-
-    worker = IngestionWorker(db, pipeline_cls=_Bug)
-    while job.status == "pending":
-        with pytest.raises(KeyError):
-            worker.run_once(actor="worker")
-
-    assert (job.status, job.failure_kind, job.job_attempt) == ("dead_letter", "exhausted", 5)
-
-
-def test_an_expired_lease_backs_off_no_longer_than_five_minutes(monkeypatch):
-    monkeypatch.setattr(
-        attempt_policies,
-        "FAILURE_POLICIES",
-        {"attempt_lease_expired": RetryPolicy(True, True, max_attempts=12)},
-    )
-    monkeypatch.setattr(
-        attempt_policies,
-        "FAMILY_POLICIES",
-        {"ingestion": replace(attempt_policies.FAMILY_POLICIES["ingestion"], max_attempts=12)},
-    )
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    now = datetime(2026, 10, 22, 12, tzinfo=timezone.utc)
-    job.max_attempts = 12
-    db.database_clock = now
-    delays = []
-    for attempt in (8, 9, 10, 11):
-        job.status = "running"
-        job.job_attempt = attempt
-        job.lease_expires_at = now - timedelta(seconds=1)
-        IngestionWorker(db).reap_expired_leases()
-        delays.append(job.available_at - now)
-
-    assert delays == [timedelta(seconds=seconds) for seconds in (128, 256, 300, 300)]
+    assert job.state == "failed"

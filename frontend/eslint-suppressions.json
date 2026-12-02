@@ -99,16 +99,6 @@
       "count": 1
     }
   },
-  "src/lib/api/endpoints/source-files.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 1
-    }
-  },
-  "src/lib/api/endpoints/upload.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 1
-    }
-  },
   "src/providers/auth-provider.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2

@@ -1,0 +1,32 @@
+name: Bug report
+description: fermPlot does something wrong, or reads a file wrongly.
+labels: [Bug, needs-triage]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what fermPlot did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: A release tag, a commit SHA, or "hosted demo".
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: File and refusal
+      description: >-
+        For a file that fermPlot reads wrongly or refuses: the instrument or software that
+        wrote it, and the refusal code, row and column that fermPlot showed. Attach the
+        file only if it holds no confidential data.

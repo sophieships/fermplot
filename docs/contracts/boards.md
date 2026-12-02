@@ -120,7 +120,7 @@ narrative), `study-response-review:v2` (the prepared response table, one approve
 statistic per block and a narrative) and `study-review-document:v1` (a chart, the response
 table and a narrative). Each has a version and a hash over its own canonical declarative
 definition: its typed slots and one spec per generated item, carrying slot placeholders.
-**A template contains no concrete run, acquisition, metric, study or response identity.**
+**A template contains no concrete run, acquisition, metric, experiment or response identity.**
 A version never changes: a changed definition ships under the next version's key and the
 earlier version leaves the catalogue. A board keeps the key, version and hash it was made
 from.
@@ -158,7 +158,7 @@ gets. Exceeding any of them refuses the whole operation with
 allowance. Every series item is first projected through the same discovery count the
 interactive estimate uses, against what the items before it leave, so a template whose
 whole set is unaffordable refuses before one observation is extracted for the items it
-could have afforded. A prepared-study item is not projected: its estimate would read the
+could have afforded. A prepared experiment item is not projected: its estimate would read the
 cohort a second time and reports nothing these ceilings charge. The whole template also
 shares one wall-clock deadline, the one an interactive read is given, checked before
 every projection and every preparation; spending it is

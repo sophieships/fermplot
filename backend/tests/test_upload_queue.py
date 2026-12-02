@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import upload
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
+from app.workers import job_queue
+from app.workers.ingestion import INGESTION_KIND
 from tests.planning_fixtures import planning as planning
 from tests.upload_fixtures import (
     NAIVE_CSV,
@@ -91,8 +93,9 @@ def test_active_duplicate_answers_202_with_the_same_job(uploads):
     first = _attached(client, run_id)
     with Session(engine) as db:
         db.get(Run, UUID(run_id)).timezone = None
-        db.get(IngestionJob, UUID(first["job_id"])).status = "running"
+        claim = job_queue.claim(db, INGESTION_KIND, owner="upload-test")
         db.commit()
+    assert claim is not None and str(claim.job_id) == first["job_id"]
 
     duplicate = _plain_upload(client, run_id=run_id)
 

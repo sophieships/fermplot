@@ -1,26 +1,30 @@
-"""Tests for ingestion worker queue execution."""
+"""The ingestion worker runs a claimed generation through the pipeline and records its outcome."""
 
-import subprocess
-import sys
-from datetime import datetime, timedelta, timezone
-from typing import ClassVar
+from datetime import datetime, timezone
+from typing import ClassVar, cast
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import create_engine, event
+from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.orm import Session
 
-from app.core import attempt_policies as attempt_policies_module
-from app.core.attempt_policies import RetryPolicy
-from app.services.attempt_lease import AttemptLease, LeaseLostError
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+from app.models.domain import DataSource, IngestionJob, Job, Run
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
-from app.workers import ingestion as ingestion_module
+from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.initiating_authority import host_operator
+from app.workers import job_queue
 from app.workers.ingestion import (
-    WORKER_FATAL_EXIT_CODE,
+    INGESTION_KIND,
     IngestionWorker,
     enqueue_ingestion_job,
     enqueue_reprocess_job,
 )
-from tests.db_doubles import OwnedSourceLeaseDB
+from tests.ingestion_job_fixtures import make_ingestion_job_due
+
+pytestmark = pytest.mark.integration
 
 
 class _RecordingPipeline:
@@ -30,133 +34,21 @@ class _RecordingPipeline:
     def __init__(self, db, **kwargs):
         self.db = db
 
-    def run(self, **kwargs):
-        self.calls.append(("run", kwargs))
+    def _complete(self, name: str, kwargs: dict) -> IngestionJob:
+        self.calls.append((name, kwargs))
         if self.fail:
-            raise RuntimeError("pipeline boom")
+            raise RuntimeError(f"{name} boom")
         job = kwargs["job"]
         job.actor = kwargs["actor"]
         job.status = "completed"
         job.completed_at = datetime.now(timezone.utc)
-        self.db.flush()
         return job
+
+    def run(self, **kwargs):
+        return self._complete("run", kwargs)
 
     def reprocess(self, **kwargs):
-        self.calls.append(("reprocess", kwargs))
-        if self.fail:
-            raise RuntimeError("reprocess boom")
-        job = kwargs["job"]
-        job.actor = kwargs["actor"]
-        job.status = "completed"
-        job.completed_at = datetime.now(timezone.utc)
-        self.db.flush()
-        return job
-
-
-@pytest.fixture(autouse=True)
-def _reset_pipeline():
-    _RecordingPipeline.calls = []
-    _RecordingPipeline.fail = False
-
-
-def test_worker_claims_and_runs_queued_ingestion_job():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_ingestion_job(
-        db,
-        file_path="/tmp/source.csv",
-        data_source_id=str(uuid4()),
-        run_id=str(uuid4()),
-        timezone_name="UTC",
-        actor="upload-user",
-    )
-
-    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
-
-    assert result is job
-    assert job.status == "completed"
-    assert job.job_attempt == 1
-    assert db.commits == 2
-    assert db.rollbacks == 0
-    assert db.query_obj.skip_locked is True
-    assert _RecordingPipeline.calls[0][0] == "run"
-    assert _RecordingPipeline.calls[0][1]["job"] is job
-    assert _RecordingPipeline.calls[0][1]["file_path"] == "/tmp/source.csv"
-
-
-def test_worker_claims_and_runs_queued_reprocess_job():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(
-        db,
-        data_source_id=str(uuid4()),
-        actor="curator",
-    )
-
-    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
-
-    assert result is job
-    assert job.status == "completed"
-    assert job.job_attempt == 1
-    assert _RecordingPipeline.calls[0][0] == "reprocess"
-
-
-def test_worker_loop_preserves_queued_actor():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(
-        db,
-        data_source_id=str(uuid4()),
-        actor="curator@example.com",
-    )
-
-    IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once()
-
-    assert job.actor == "curator@example.com"
-    assert _RecordingPipeline.calls[0][1]["actor"] == "curator@example.com"
-
-
-def test_run_job_preserves_supplied_audit_context():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    ctx = AuditContext(actor_name="curator", source="api", request_id="request-1")
-
-    IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job, ctx=ctx)
-
-    assert _RecordingPipeline.calls[0][1]["ctx"] is ctx
-
-
-def test_worker_records_structured_failure_detail():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_ingestion_job(
-        db,
-        file_path="/tmp/source.csv",
-        data_source_id=str(uuid4()),
-        run_id=str(uuid4()),
-        timezone_name="UTC",
-        actor="upload-user",
-    )
-    _RecordingPipeline.fail = True
-
-    with pytest.raises(RuntimeError, match="pipeline boom"):
-        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
-
-    assert job.status == "pending"
-    assert job.failure_kind == "transient"
-    assert job.terminal_failure is False
-    assert job.available_at > job.last_error_at
-    assert job.job_attempt == 1
-    assert job.last_error_type == "RuntimeError"
-    assert job.error_detail == {
-        "code": "ingestion_worker_failed",
-        "step": "claimed",
-        "message": "pipeline boom",
-        "worker_failure": {
-            "code": "ingestion_worker_failed",
-            "error_type": "RuntimeError",
-            "message": "pipeline boom",
-            "job_id": str(job.id),
-            "data_source_id": str(job.data_source_id),
-            "attempt": 1,
-        },
-    }
+        return self._complete("reprocess", kwargs)
 
 
 class _BuggyPipeline(_RecordingPipeline):
@@ -166,345 +58,269 @@ class _BuggyPipeline(_RecordingPipeline):
         raise KeyError("variables")
 
 
-def test_a_bug_is_retried_to_the_ceiling_then_exhausted():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_ingestion_job(
-        db,
-        file_path="/tmp/source.csv",
-        data_source_id=str(uuid4()),
-        run_id=str(uuid4()),
-        timezone_name="UTC",
-        actor="upload-user",
+@pytest.fixture(autouse=True)
+def _reset_pipeline():
+    _RecordingPipeline.calls = []
+    _RecordingPipeline.fail = False
+
+
+@pytest.fixture
+def engine(guarded_database):
+    engine = create_engine(guarded_database.database_url)
+    yield engine
+    engine.dispose()
+
+
+def _source(db: Session) -> tuple[str, str]:
+    run = Run(id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID, name="worker", status="draft")
+    db.add(run)
+    db.flush()
+    source = DataSource(
+        id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID, run_id=run.id, source_type="csv_upload"
     )
-    worker = IngestionWorker(db, pipeline_cls=_BuggyPipeline)
-
-    for attempt in range(1, 6):
-        with pytest.raises(KeyError):
-            worker.run_once(actor="worker")
-        assert job.job_attempt == attempt
-        if attempt < 5:
-            assert job.status == "pending"
-            assert job.failure_kind == "transient"
-            assert job.terminal_failure is False
-
-    assert job.status == "dead_letter"
-    assert job.failure_kind == "exhausted"
-    assert job.terminal_failure is True
-    assert job.error_detail["code"] == "ingestion_worker_failed"
+    db.add(source)
+    db.flush()
+    return str(run.id), str(source.id)
 
 
-def test_a_tighter_policy_ceiling_dead_letters_before_the_job_ceiling(monkeypatch):
-    db = OwnedSourceLeaseDB()
-    job = enqueue_ingestion_job(
-        db,
-        file_path="/tmp/source.csv",
-        data_source_id=str(uuid4()),
-        run_id=str(uuid4()),
-        timezone_name="UTC",
-        actor="upload-user",
-    )
-    monkeypatch.setattr(
-        ingestion_module,
-        "FAILURE_POLICIES",
-        {"ingestion_worker_failed": RetryPolicy(True, True, max_attempts=2)},
-    )
-    monkeypatch.setattr(
-        attempt_policies_module,
-        "FAILURE_POLICIES",
-        {"ingestion_worker_failed": RetryPolicy(True, True, max_attempts=2)},
-    )
-    worker = IngestionWorker(db, pipeline_cls=_BuggyPipeline)
-
-    with pytest.raises(KeyError):
-        worker.run_once(actor="worker")
-    assert job.status == "pending"
-
-    with pytest.raises(KeyError):
-        worker.run_once(actor="worker")
-
-    assert job.max_attempts == 5
-    assert job.job_attempt == 2
-    assert job.status == "dead_letter"
-    assert job.failure_kind == "exhausted"
+def _queue_ingest(engine) -> IngestionJob:
+    with Session(engine) as db:
+        run_id, source_id = _source(db)
+        job = enqueue_ingestion_job(
+            db,
+            host_operator("upload-user", LEGACY_QUARANTINE_ID),
+            file_path="/tmp/source.csv",
+            data_source_id=source_id,
+            run_id=run_id,
+            timezone_name="UTC",
+            actor="upload-user",
+        )
+        db.commit()
+        db.refresh(job)
+        db.expunge(job)
+        return job
 
 
-def test_worker_records_payload_parse_failure_detail():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    job.step_details = {"worker": {"kind": "nonsense"}}
+def _queue_reprocess(engine, actor: str = "curator", **generation) -> IngestionJob:
+    with Session(engine) as db:
+        _, source_id = _source(db)
+        job = enqueue_reprocess_job(
+            db,
+            host_operator(actor, LEGACY_QUARANTINE_ID),
+            data_source_id=source_id,
+            actor=actor,
+        )
+        db.flush()
+        if "kind" in generation:
+            assert job.step_details is not None
+            details = dict(job.step_details)
+            job.step_details = {
+                **details,
+                "worker": {**details["worker"], "kind": generation["kind"]},
+            }
+        if "error_detail" in generation:
+            job.error_detail = generation["error_detail"]
+        db.commit()
+        db.refresh(job)
+        db.expunge(job)
+        return job
 
-    with pytest.raises(CurationValidationError, match="unsupported worker kind"):
-        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
 
-    assert job.status == "dead_letter"
-    assert job.failure_kind == "permanent"
-    assert job.terminal_failure is True
-    assert job.job_attempt == 1
-    assert job.last_error_type == "WorkerPayloadError"
-    assert job.error_detail == {
-        "code": "invalid_worker_payload",
+def _stored(engine, job_id) -> tuple[IngestionJob, Job]:
+    with Session(engine) as db:
+        generation, job = db.get_one(IngestionJob, job_id), db.get_one(Job, job_id)
+        db.expunge_all()
+        return generation, job
+
+
+def _run(engine, pipeline=_RecordingPipeline, **kwargs):
+    with Session(engine) as db:
+        return IngestionWorker(db, pipeline_cls=cast(type[IngestionPipeline], pipeline)).run_once(
+            **kwargs
+        )
+
+
+def test_worker_claims_and_runs_queued_ingestion_job(engine):
+    queued = _queue_ingest(engine)
+
+    result = _run(engine, actor="worker")
+
+    assert result.id == queued.id
+    assert [name for name, _ in _RecordingPipeline.calls] == ["run"]
+    assert _RecordingPipeline.calls[0][1]["file_path"] == "/tmp/source.csv"
+    generation, job = _stored(engine, queued.id)
+    assert (generation.status, generation.job_attempt) == ("completed", 1)
+    assert (job.state, job.attempt_count, job.lease_token) == ("succeeded", 1, None)
+
+
+def test_worker_claims_and_runs_queued_reprocess_job(engine):
+    queued = _queue_reprocess(engine)
+
+    _run(engine, actor="worker")
+
+    assert [name for name, _ in _RecordingPipeline.calls] == ["reprocess"]
+    assert _stored(engine, queued.id)[0].status == "completed"
+
+
+def test_worker_preserves_the_queued_actor(engine):
+    queued = _queue_reprocess(engine, actor="curator@example.com")
+
+    _run(engine)
+
+    assert _RecordingPipeline.calls[0][1]["actor"] == "curator@example.com"
+    assert _stored(engine, queued.id)[0].actor == "curator@example.com"
+
+
+def test_worker_passes_a_supplied_audit_context_to_the_pipeline(engine):
+    _queue_reprocess(engine)
+    ctx = AuditContext(actor_name="curator", source="api", request_id="request-1")
+
+    _run(engine, ctx=ctx)
+
+    assert _RecordingPipeline.calls[0][1]["ctx"] is ctx
+
+
+def test_worker_records_structured_failure_detail(engine):
+    queued = _queue_ingest(engine)
+    _RecordingPipeline.fail = True
+
+    with pytest.raises(RuntimeError, match="run boom"):
+        _run(engine, actor="worker")
+
+    generation, job = _stored(engine, queued.id)
+    assert (generation.status, generation.failure_kind) == ("pending", "transient")
+    assert (generation.job_attempt, generation.last_error_type) == (1, "RuntimeError")
+    assert generation.error_detail == {
+        "code": "ingestion_worker_failed",
         "step": "claimed",
-        "message": f"Ingestion job {job.id} has unsupported worker kind 'nonsense'",
+        "message": "run boom",
         "worker_failure": {
-            "code": "invalid_worker_payload",
-            "error_type": "WorkerPayloadError",
-            "message": f"Ingestion job {job.id} has unsupported worker kind 'nonsense'",
-            "job_id": str(job.id),
-            "data_source_id": str(job.data_source_id),
+            "code": "ingestion_worker_failed",
+            "error_type": "RuntimeError",
+            "message": "run boom",
+            "job_id": str(queued.id),
+            "data_source_id": str(queued.data_source_id),
             "attempt": 1,
         },
     }
+    assert job.state == "queued"
+    assert generation.last_error_at is not None
+    assert job.run_after > generation.last_error_at
 
 
-def test_worker_refuses_a_job_whose_workspace_snapshot_names_another_workspace():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    job.step_details["worker"]["workspace_id"] = str(uuid4())
+def test_a_bug_is_retried_to_the_ceiling_then_exhausted(engine):
+    queued = _queue_ingest(engine)
 
-    with pytest.raises(CurationValidationError, match="does not match its source"):
-        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
+    for attempt in range(1, 6):
+        with pytest.raises(KeyError):
+            _run(engine, pipeline=_BuggyPipeline, actor="worker")
+        generation, job = _stored(engine, queued.id)
+        assert generation.job_attempt == attempt
+        if attempt < 5:
+            assert (generation.status, generation.failure_kind) == ("pending", "transient")
+            make_ingestion_job_due(engine, queued.id)
 
-    assert job.status == "dead_letter"
-    assert job.error_detail["code"] == "invalid_worker_payload"
-    assert _RecordingPipeline.calls == []
+    assert (generation.status, generation.failure_kind) == ("dead_letter", "exhausted")
+    assert generation.error_detail is not None
+    assert generation.error_detail["code"] == "ingestion_worker_failed"
+    assert job.state == "failed"
 
 
-def test_a_previous_attempts_code_does_not_decide_this_attempt():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    job.step_details = {"worker": {"kind": "not_a_kind"}}
-    # A transient predecessor. The claim clears it, so this attempt cannot fail
-    # before its first step and be auto-retried under that code's policy (#661).
-    job.error_detail = {
-        "code": "source_read_failed",
-        "step": "intake",
-        "message": "The retained source file could not be read.",
-    }
+def test_worker_records_payload_parse_failure_detail(engine):
+    queued = _queue_reprocess(engine, kind="nonsense")
 
     with pytest.raises(CurationValidationError, match="unsupported worker kind"):
-        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
+        _run(engine)
 
-    assert job.status == "dead_letter"
-    assert job.failure_kind == "permanent"
-    assert job.terminal_failure is True
-    assert job.error_detail["code"] == "invalid_worker_payload"
+    generation, job = _stored(engine, queued.id)
+    assert (generation.status, generation.failure_kind) == ("dead_letter", "permanent")
+    assert (generation.job_attempt, generation.last_error_type) == (1, "WorkerPayloadError")
+    message = f"Ingestion job {queued.id} has unsupported worker kind 'nonsense'"
+    assert generation.error_detail == {
+        "code": "invalid_worker_payload",
+        "step": "claimed",
+        "message": message,
+        "worker_failure": {
+            "code": "invalid_worker_payload",
+            "error_type": "WorkerPayloadError",
+            "message": message,
+            "job_id": str(queued.id),
+            "data_source_id": str(queued.data_source_id),
+            "attempt": 1,
+        },
+    }
+    assert job.state == "failed"
 
 
-def test_direct_job_execution_records_attempt():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+def test_a_job_whose_workspace_snapshot_names_another_workspace_is_refused(engine):
+    with Session(engine) as db:
+        _, source_id = _source(db)
+        db.add(
+            IngestionJob(
+                id=uuid4(),
+                data_source_id=source_id,
+                status="pending",
+                current_step="queued",
+                step_details={"worker": {"kind": "reprocess", "workspace_id": str(uuid4())}},
+                actor="curator",
+            )
+        )
 
-    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(
-        job,
-        actor="worker",
+        with pytest.raises(ProgrammingError, match="workspace snapshot does not match source"):
+            db.flush()
+
+
+def test_a_previous_attempts_code_does_not_decide_this_attempt(engine):
+    # A transient predecessor. The claim clears it, so this attempt cannot fail
+    # before its first step and be auto-retried under that code's policy (#661).
+    queued = _queue_reprocess(
+        engine,
+        kind="not_a_kind",
+        error_detail={
+            "code": "source_read_failed",
+            "step": "intake",
+            "message": "The retained source file could not be read.",
+        },
     )
 
-    assert result is job
-    assert job.status == "completed"
-    assert job.job_attempt == 1
-    assert db.commits == 0
-    assert _RecordingPipeline.calls[0][0] == "reprocess"
+    with pytest.raises(CurationValidationError, match="unsupported worker kind"):
+        _run(engine, actor="worker")
+
+    generation, _ = _stored(engine, queued.id)
+    assert (generation.status, generation.failure_kind) == ("dead_letter", "permanent")
+    assert generation.error_detail is not None
+    assert generation.error_detail["code"] == "invalid_worker_payload"
 
 
-def test_failed_job_retry_records_new_attempt():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    job.status = "failed"
-    job.job_attempt = 1
-    job.last_error_type = "RuntimeError"
+def test_a_second_worker_finds_nothing_while_a_claim_holds_the_job(engine):
+    queued = _queue_reprocess(engine)
+    with Session(engine) as db:
+        claim = job_queue.claim(db, INGESTION_KIND, owner="worker-a")
+        db.commit()
+    assert claim is not None and claim.job_id == queued.id
 
-    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
-
-    assert result is job
-    assert job.status == "completed"
-    assert job.job_attempt == 2
-    assert job.last_error_type is None
-    assert _RecordingPipeline.calls[0][0] == "reprocess"
+    assert _run(engine) is None
+    assert _stored(engine, queued.id)[1].lease_owner == "worker-a"
 
 
-def test_completed_job_retry_is_idempotent():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    job.status = "completed"
-
-    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
-
-    assert result is job
-    assert _RecordingPipeline.calls == []
-
-
-def test_a_lost_fence_stops_the_attempt_before_it_commits():
-    db = OwnedSourceLeaseDB()
-    enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    db.fence_matches = False
-    worker = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-a")
-
-    worker.claim_next()
-    committed_after_claim = db.commits
-    job = db.jobs[0]
-    lease = AttemptLease(job_id=job.id, owner="worker-a", token=job.lease_token)
-    with pytest.raises(LeaseLostError):
-        worker.run_job(job, commit_lifecycle=True, persist_failure=True, lease=lease)
-
-    assert db.commits == committed_after_claim
-
-
-def test_second_worker_cannot_claim_an_active_lease():
-    db = OwnedSourceLeaseDB()
-    enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    first = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-a")
-    second = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-b")
-
-    claimed = first.claim_next()
-
-    assert claimed is not None
-    assert claimed.status == "running"
-    assert claimed.lease_owner == "worker-a"
-    assert second.claim_next() is None
-
-
-def test_live_worker_heartbeats_through_an_independent_session():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
-    worker = IngestionWorker(
-        db,
-        pipeline_cls=_RecordingPipeline,
-        worker_id="worker-a",
-        lease_seconds=30,
-        heartbeat_session_factory=lambda: db,
+def test_publication_commits_under_the_science_transactions_timeouts(guarded_database):
+    science = create_engine(
+        guarded_database.database_url,
+        connect_args={"options": "-c statement_timeout=600000 -c lock_timeout=45000"},
     )
-    db.database_clock = now
-    worker.claim_next()
-    initial_commits = db.commits
+    committed = []
 
-    assert worker.heartbeat(job.id, job.lease_token) is True
-    assert job.heartbeat_at == now
-    assert job.lease_expires_at == now + timedelta(seconds=30)
-    assert db.commits == initial_commits + 1
-    assert db.closed is True
+    @event.listens_for(science, "commit")
+    def observe(connection):
+        state, statement, lock = connection.exec_driver_sql(
+            "SELECT (SELECT state FROM jobs),"
+            " current_setting('statement_timeout'), current_setting('lock_timeout')"
+        ).one()
+        committed.append((state, statement, lock))
 
-
-def test_expired_lease_is_requeued_with_backoff():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
-    job.status = "running"
-    job.job_attempt = 1
-    job.max_attempts = 5
-    job.lease_owner = "dead-worker"
-    job.lease_expires_at = now - timedelta(seconds=1)
-
-    db.database_clock = now
-    reaped = IngestionWorker(db).reap_expired_leases()
-
-    assert reaped == 1
-    assert job.status == "pending"
-    assert job.failure_kind == "expired_lease"
-    assert job.available_at == now + timedelta(seconds=1)
-    assert job.lease_owner is None
-
-
-def test_exhausted_lease_is_dead_lettered():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
-    job.status = "running"
-    job.job_attempt = job.max_attempts = 3
-    job.lease_expires_at = now - timedelta(seconds=1)
-
-    db.database_clock = now
-    IngestionWorker(db).reap_expired_leases()
-
-    assert job.status == "dead_letter"
-    assert job.failure_kind == "exhausted"
-    assert job.terminal_failure is True
-
-
-def test_operator_retry_resets_the_same_generation():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
-    job.status = "dead_letter"
-    job.job_attempt = 5
-    job.terminal_failure = True
-    original_id = job.id
-
-    retried = IngestionWorker(db).operator_retry(job.id)
-
-    assert retried.id == original_id
-    assert retried.status == "pending"
-    assert retried.job_attempt == 0
-    assert retried.terminal_failure is False
-
-
-def test_worker_loop_closes_its_listener_after_a_failed_attempt(monkeypatch):
-    closed = []
-
-    class _RecordingWakeup:
-        def __init__(self, dsn, *, poll_seconds):
-            self.waits = 0
-
-        def wait(self):
-            self.waits += 1
-            return False
-
-        def close(self):
-            closed.append(self)
-
-    monkeypatch.setattr(ingestion_module, "IngestionQueueWakeup", _RecordingWakeup)
-    monkeypatch.setattr(ingestion_module.time, "sleep", lambda seconds: None)
-    db = OwnedSourceLeaseDB()
-    worker = IngestionWorker(db)
-    monkeypatch.setattr(
-        worker,
-        "reap_expired_leases",
-        lambda: (_ for _ in ()).throw(RuntimeError("reaper boom")),
-    )
-    stops = iter([False, True])
-
-    worker.run_until_stopped(lambda: next(stops), poll_seconds=0.0)
-
-    assert db.rollbacks == 1
-    assert len(closed) == 1
-
-
-def test_empty_claim_ends_the_control_transaction():
-    db = OwnedSourceLeaseDB()
-
-    assert IngestionWorker(db).claim_next() is None
-    assert db.rollbacks == 1
-    assert IngestionWorker(db).reap_expired_leases() == 0
-    assert db.rollbacks == 2
-
-
-def test_worker_rollback_failure_stops_process():
-    child = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            """
-from unittest.mock import Mock
-from sqlalchemy.exc import SQLAlchemyError
-from tests.db_doubles import FakeLeaseDB
-from tests.test_worker import _reset_pipeline
-from app.workers.ingestion import IngestionWorker
-
-_reset_pipeline.__wrapped__()
-db = FakeLeaseDB()
-db.rollback = Mock(side_effect=SQLAlchemyError("rollback boom"))
-worker = IngestionWorker(db)
-def fail():
-    print("iteration", flush=True)
-    raise RuntimeError("attempt boom")
-worker.reap_expired_leases = fail
-stops = iter([False, False, True])
-worker.run_until_stopped(lambda: next(stops), poll_seconds=0)
-""",
-        ],
-        capture_output=True,
-        check=False,
-        text=True,
-        timeout=30,
-    )
-    assert child.returncode == WORKER_FATAL_EXIT_CODE, child.stderr
-    assert child.stdout.splitlines() == ["iteration"]
+    try:
+        queued = _queue_ingest(science)
+        assert _run(science).id == queued.id
+    finally:
+        science.dispose()
+    assert committed[-1] == ("succeeded", "10min", "45s")

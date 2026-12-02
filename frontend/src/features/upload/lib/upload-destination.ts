@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { commandSignature } from '@/hooks/use-command-replay';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
+import type { FileKind } from '@/lib/api/endpoints/upload';
 import {
   isAccessRefusal,
   isAPIError,
@@ -10,7 +11,6 @@ import {
   isValidationError,
 } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
-import type { FileKind } from '@/lib/validation/file-upload.schema';
 import type { UploadDestination } from '@/lib/validation/upload-destination.schema';
 
 export type UnitEligibility = 'eligible' | 'has_execution' | 'retired';

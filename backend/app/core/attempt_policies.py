@@ -2,8 +2,8 @@
 
 `FAMILY_POLICIES` holds one row per worker family: its attempt ceiling, lease,
 heartbeat, deadlines and backoff. `FAILURE_POLICIES` turns one stable ingestion
-failure code into a decision: whether the worker retries it on its own, whether an
-operator may retry it through the API, and how long an automatic retry waits.
+failure code into a decision: whether the worker retries it on its own and whether an
+operator may retry it through the API.
 Nothing classifies a failure by exception class (#661).
 """
 
@@ -15,9 +15,6 @@ from types import MappingProxyType
 from typing import Mapping
 
 from app.core.env import env_float
-
-MAX_BACKOFF_SECONDS = 300
-DEFAULT_MAX_ATTEMPTS = 5
 
 # The code an attempt carries when nothing named its failure.
 UNCLASSIFIED_FAILURE_CODE = "ingestion_worker_failed"
@@ -75,11 +72,11 @@ PREVIEW_POLICY = PreviewPolicy(
 FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType(
     {
         "ingestion": FamilyPolicy(
-            max_attempts=DEFAULT_MAX_ATTEMPTS,
+            max_attempts=5,
             lease_seconds=60,
             backoff_base_seconds=1,
             backoff_factor=2,
-            backoff_cap_seconds=MAX_BACKOFF_SECONDS,
+            backoff_cap_seconds=300,
         ),
         "response": FamilyPolicy(
             max_attempts=3,
@@ -105,40 +102,15 @@ class RetryPolicy:
     """What one stable failure code allows the worker and an operator to do.
 
     Attributes:
-        automatic_retry: Whether the worker returns the job to the queue itself.
+        automatic_retry: Whether the worker returns the job to the queue itself, while
+            the job has attempts left.
         operator_retry: Whether `POST /ingestions/{job_id}/retry` may resume the
             same generation, which is only useful when something outside the file
             can change: a catalog row, a restored file, a deployed parser.
-        max_attempts: Ceiling on automatic attempts before the job dead-letters
-            as `exhausted`. A job's own `max_attempts` can only lower it.
-        max_backoff_seconds: Cap on the exponential delay between attempts.
     """
 
     automatic_retry: bool
     operator_retry: bool
-    max_attempts: int = DEFAULT_MAX_ATTEMPTS
-    max_backoff_seconds: int = MAX_BACKOFF_SECONDS
-
-    def __post_init__(self) -> None:
-        """Reject bounds that would dead-letter on the first failure or never wait.
-
-        Raises:
-            ValueError: When either bound is below one.
-        """
-        if self.max_attempts < 1:
-            raise ValueError("max_attempts must be at least 1")
-        if self.max_backoff_seconds < 1:
-            raise ValueError("max_backoff_seconds must be at least 1")
-
-    def backoff_seconds(self, attempt: int) -> int:
-        """Return the delay before the attempt after ``attempt``."""
-        ingestion = FAMILY_POLICIES["ingestion"]
-        return capped_backoff(
-            attempt,
-            base=ingestion.backoff_base_seconds,
-            factor=ingestion.backoff_factor,
-            cap=self.max_backoff_seconds,
-        )
 
 
 # Infrastructure, or a bug: the same file may work on the next attempt.
@@ -299,12 +271,3 @@ def reaper_interval() -> float:
 def reaper_pass() -> timedelta:
     """Return the longest one reaper pass takes to reach and end one job."""
     return timedelta(seconds=reaper_interval() + TERMINATE_GRACE_SECONDS + TERMINATE_WAIT_SECONDS)
-
-
-def ingestion_attempt_ceiling(code: str | None = None) -> int:
-    """Return the attempts an ingestion job gets, lowered by the policy of failure ``code``.
-
-    A policy cannot raise the family's ceiling, because the claim stops there.
-    """
-    family = FAMILY_POLICIES["ingestion"].max_attempts
-    return family if code is None else min(family, policy_for(code).max_attempts)

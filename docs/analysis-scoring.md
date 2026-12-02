@@ -2,7 +2,7 @@
 
 One command scores the product's analysis code against generator truth and physical
 bounds on a directory of synthetic runs. It calls the analysis modules in process: no
-database, no API. The rules it applies are decision 3 of #2066.
+database, no API. The rules it applies are decision 3 of #203.
 
 ## Running it
 
@@ -112,7 +112,7 @@ once it has `minimum_runs.p95` runs, since the band, like the p95, turns on the 
 twenty outside it; below that it reads `too few runs` and does not fail. A model's row is
 shown with the result `-`, and
 is neither judged nor counted as having too few runs: the band is set for the quantity
-(#2066, decision 2), and rows of exactly calibrated intervals fall inside it on 57% of
+(#203, decision 2), and rows of exactly calibrated intervals fall inside it on 57% of
 20-run rows and 69% of 51-run rows, against 98% at 180 runs.
 
 ## Tolerance file

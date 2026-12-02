@@ -52,8 +52,9 @@ from app.services.scientific_catalog import CatalogueEpochChanged
 from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers import job_queue
 from app.workers.attempt_updates import bound_control_session, control_engine
+from app.workers.job_backends import ClaimGuard
 from app.workers.job_kinds import JobKind, register_kind
-from app.workers.job_queue import ClaimGuard, JobClaim, JobRefused, transact
+from app.workers.job_queue import JobClaim, JobRefused, transact
 
 logger = logging.getLogger(__name__)
 BACKEND_APPLICATION_PREFIX = "fermplot-response-preview"

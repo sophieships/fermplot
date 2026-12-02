@@ -1,15 +1,9 @@
-// @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { components } from '../../generated/openapi';
 import { uploadAPI } from '../upload';
 
 global.fetch = vi.fn();
-
-Object.defineProperty(window, 'location', {
-  value: { origin: 'http://localhost:3100' },
-  writable: true,
-});
 
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 const unitId = 'dddddddd-1111-4222-8333-444444444444';
@@ -22,6 +16,30 @@ const accepted: components['schemas']['UploadDestinationAccepted'] = {
   expected_record_revision: '2',
   expected_context_revision: '2',
 };
+
+it('sends only the file header sample and returns the inferred kind with added fields', async () => {
+  const mockFetch = vi.mocked(global.fetch);
+  mockFetch.mockReset();
+  mockFetch.mockResolvedValueOnce(
+    jsonResponse({ file_kind: 'assay', service_note: 'matched the header' })
+  );
+  const header = 'time,sample\n';
+  const file = new File([header, 'x'.repeat(70000)], 'results.csv', { type: 'text/csv' });
+
+  const inference = await uploadAPI.inferFileKind(file);
+
+  const [url, request] = mockFetch.mock.lastCall ?? [];
+  expect(url).toBe('http://localhost:3100/api/upload/file-kind');
+  expect(request?.method).toBe('POST');
+  expect(new Headers(request?.headers).has('Content-Type')).toBe(false);
+  const body = request?.body;
+  const sample = body instanceof FormData && body.get('file');
+  expect(sample).toBeInstanceOf(File);
+  if (!(sample instanceof File)) throw new Error('Missing header sample');
+  expect(sample.name).toBe('header.csv');
+  expect(await sample.text()).toBe(header + 'x'.repeat(65524));
+  expect(inference).toMatchObject({ file_kind: 'assay', service_note: 'matched the header' });
+});
 
 describe('uploadAPI.toDestination', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;

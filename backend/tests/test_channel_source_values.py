@@ -18,6 +18,7 @@ from app.models.domain import (
     MetricMapping,
     Unit,
 )
+from app.services.initiating_authority import host_operator
 from app.services.measurement_channels import write_generation_channels
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import (
@@ -174,9 +175,9 @@ def test_a_reprocess_names_the_mappings_of_the_new_generation(client, api_key):
     with SessionLocal() as db:
         enqueue_reprocess_job(
             db,
+            host_operator("channel-test", INGEST_WORKSPACE_ID),
             data_source_id=detail["data_source_id"],
             actor="channel-test",
-            workspace_id=INGEST_WORKSPACE_ID,
         )
         db.commit()
     with SessionLocal() as db:

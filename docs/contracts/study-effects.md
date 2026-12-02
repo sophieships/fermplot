@@ -1,10 +1,10 @@
-# Study effects
+# Experiment effects
 
-**Status:** Pure module, study read and the study's Effects tab, 2026-11-16, on the terms
+**Status:** Pure module, experiment read and the experiment's Effects tab, 2026-11-16, on the terms
 accepted in [#2107](https://github.com/sophieships/fermplot/issues/2107). The read fits on
 request and stores nothing; no job or stored result calls the model.
 
-`backend/app/services/study_effects.py` fits one model to one response of one study and
+`backend/app/services/study_effects.py` fits one model to one response of one experiment and
 returns either the fit or a named refusal with no number. It is the one inferential method
 the [scientific workbench](scientific-workbench.md) accepts.
 
@@ -15,11 +15,11 @@ the [scientific workbench](scientific-workbench.md) accepts.
   of each other. A unit has an id, a block label or none, one level per declared factor
   (text) and its values. A unit from a replicate group has one value for each run of
   the group; a missing value is `None`. Each unit says whether each of its design units
-  has a declared replicate kind. The [study read](#the-study-read) groups runs into
+  has a declared replicate kind. The [experiment read](#the-experiment-read) groups runs into
   units.
 - **Factors.** The declared factor names, in the order results report them.
 - **Scale.** `raw` or `log` (natural logarithm), declared on the response when it is
-  created (see [the study read](#the-study-read)) and reported with every result. It is
+  created (see [the experiment read](#the-experiment-read)) and reported with every result. It is
   never chosen from a fit.
 
 The designed blocks and levels are those of every unit given, including units left out.
@@ -43,7 +43,7 @@ contributed to those units. A run with no value can still appear among its group
 Ordinary least squares on the unit responses with an intercept and these terms, in this
 order:
 
-1. the block, when the study has more than one;
+1. the block, when the experiment has more than one;
 2. each factor, as a categorical term at its designed levels;
 3. each two-factor interaction of the declared factors, in factor order.
 
@@ -143,7 +143,7 @@ the residual, a term's sum of squares, an effect.
 When the residual sum of squares is zero every interval has zero width and every smallest
 resolvable effect is zero, a ratio of one on the log scale. A term with a non-zero sum of
 squares then has `F` infinite and `p` zero, a term with a zero sum of squares has `F` zero
-and `p` one, and no unit has a standardised residual. The study read reports every term's
+and `p` one, and no unit has a standardised residual. The experiment read reports every term's
 `F` as null then.
 
 ## Refusals
@@ -165,13 +165,13 @@ No column is ever dropped to make a fit possible. A call with no factor, a facto
 twice, a repeated unit id, a unit without exactly one level per factor, a value that is
 not a number or a level that is not text raises `ValueError`.
 
-## The study read
+## The experiment read
 
 `GET /api/experiments/{experiment_id}/effects` fits the model to every active response of
-the study, or to the `response_ids` given, each on its declared scale. It is a workspace
-viewer read of one snapshot, answered `no-store`; a study or response outside the active
+the experiment, or to the `response_ids` given, each on its declared scale. It is a workspace
+viewer read of one snapshot, answered `no-store`; an experiment or response outside the active
 workspace is a `404`. A cohort that cannot be read whole is a `409` and a result over the prepared
-payload bound a `413`, as for the summary. The result carries the study's
+payload bound a `413`, as for the summary. The result carries the experiment's
 `record_revision` and `context_revision`, the model version, the number of active
 responses and one entry per fitted response: `fitted` with the fit, `refused` with the
 refusal, or `withheld` with its reason.
@@ -184,16 +184,16 @@ whole as `422 design_validation_failed` with the error code `response_scale_immu
 declaring it creates no spec version and stales no retained result. The response list
 returns it, and the read fits, reports and digests each response on it.
 
-**Factors.** The study's factors that are not retired, in position order, under their
+**Factors.** The experiment's factors that are not retired, in position order, under their
 current names. A unit's level is its planned value; a numeric value is written in its
 shortest decimal form, so `0.50` and `0.5` are one level. Recorded values are not read.
 
-**Runs to units.** The read takes the study's home runs; reference runs are not in that
+**Runs to units.** The read takes the experiment's home runs; reference runs are not in that
 cohort, so none is ever a unit. A home run that is not a unit is counted under one reason:
 `archived`, `unplanned`, `blank` or `unclassified`, as in the summary, or `validation`
 when its design role is validation. fermPlot puts every other run into a unit by the
 replicate kind of its design unit. The scientist declares `independent` when the run
-shares no preparation with another run of the study. The scientist declares `grouped`
+shares no preparation with another run of the experiment. The scientist declares `grouped`
 when the run shares one, for example one seed culture, and gives the design units of
 those runs the same replicate group.
 
@@ -220,7 +220,7 @@ them is stale, not yet computed or unreadable the response is withheld as
 A current outcome without a value is a missing value, so a unit with no value is
 `missing_response`.
 
-**Order.** For each response: `no_factors` when the study has no active factor,
+**Order.** For each response: `no_factors` when the experiment has no active factor,
 `replicate_group_inconsistent`, `undeclared_replicates`, then the withheld reasons, then
 the model's refusals.
 
@@ -239,7 +239,7 @@ Wherever the read names a unit by `unit_id`, in the fit's units, left-out units,
 residual and the refusal, it also carries `unit_name`: the name of the run of the design
 unit with that id, as the results matrix names the run.
 
-**The tab.** The study's results show the read in an Effects tab: for each response its
+**The tab.** The experiment's results show the read in an Effects tab: for each response its
 scale, the runs not in the model, the terms with `F`, degrees of freedom, `p` and the
 call, the effects with interval, smallest resolvable effect and the call, the residual
 standard deviation, the units left out and the unit with the largest standardised
@@ -256,7 +256,7 @@ printed analysis-of-variance tables of three published experiments (Montgomery's
 life, two factors without blocks; Montgomery's target detection, two factors in blocks;
 Box, Hunter and Hunter's penicillin yield, one factor in blocks) and checks an unbalanced
 blocked two-factor design against an independent fit in another coding. `backend/tests/test_study_effects_pilot.py` reproduces the alpha pilot
-study's numbers in #2107 from its regenerated measurements, through the study read's unit
+experiment's numbers in #2107 from its regenerated measurements, through the experiment read's unit
 rule. `docs/evidence/2026-11-16-study-effects-calibration.md` measures how often the 95%
 intervals cover a known truth and how often a term with no true effect is called resolved,
 on regenerated campaigns of the pilot's design with and without its planted effects;

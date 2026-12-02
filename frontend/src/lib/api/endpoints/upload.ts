@@ -1,8 +1,3 @@
-import {
-  type FileKindInference,
-  FileKindInferenceSchema,
-} from '@/lib/validation/file-upload.schema';
-import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
@@ -18,6 +13,7 @@ export type UploadDestinationAccepted = Schemas['UploadDestinationAccepted'];
 export type BoundUploadDestination = Schemas['BoundUploadDestination'];
 export type UploadLimits = Schemas['UploadLimits'];
 export type AmbrUploadOptions = Schemas['AmbrUploadOptions'];
+export type FileKind = NonNullable<Schemas['FileKindInference']['file_kind']>;
 export type UploadFileKind = NonNullable<Schemas['Body_upload_file_api_upload_post']['file_kind']>;
 
 const FILE_KIND_SAMPLE_BYTES = 64 * 1024;
@@ -35,10 +31,12 @@ export const uploadAPI = {
   inferFileKind: (file: Blob, config: RequestConfig = {}) => {
     const formData = new FormData();
     formData.append('file', file.slice(0, FILE_KIND_SAMPLE_BYTES), 'header.csv');
-    return apiClient.upload<FileKindInference>('/upload/file-kind', formData, {
-      ...config,
-      schema: FileKindInferenceSchema,
-    });
+    return openapiRequest(
+      'post',
+      '/api/upload/file-kind',
+      { body: formData },
+      { ...config, schema: undefined }
+    );
   },
 
   // The caller owns the replay key and mints a new one when any multipart field changes.

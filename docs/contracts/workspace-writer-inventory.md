@@ -242,7 +242,7 @@ primitives never increment on their own; they return the affected run IDs to the
 
 Queue and job state, mapping edits without reprocessing, deviation notes, audit or
 ledger rows alone, analysis results, global catalogue, identity
-and settings changes, and study, design, membership and artifact commands never
+and settings changes, and experiment, design, membership and artifact commands never
 increment. A new run starts at the database default of zero.
 
 ## Scientific response, preview and artifact jobs

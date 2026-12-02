@@ -12,18 +12,16 @@ from types import SimpleNamespace
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
-from sqlalchemy import Update
-
 from app.models.domain import (
     CurationAction,
     DataSource,
     IngestionJob,
     MeasurementType,
     MetricMapping,
-    Run,
     Unit,
     UnitAlias,
 )
+from app.services.ingestion_pipeline import IngestionPipeline
 from tests.identity_doubles import FakeQuery as FilteringQuery
 
 _UNSET = object()
@@ -129,7 +127,7 @@ class _NoopTransaction:
         return False
 
 
-class FakePipeline:
+class FakePipeline(IngestionPipeline):
     """Ingestion pipeline double that records reprocess calls and completes the job."""
 
     calls: ClassVar[list] = []
@@ -330,136 +328,3 @@ def remap_fixture(workspace_id: UUID) -> SimpleNamespace:
         new_metric=new_metric,
         unit=unit,
     )
-
-
-class FakeLeaseQuery:
-    """Ingestion job query that hands out pending jobs and updates running ones."""
-
-    def __init__(self, jobs):
-        self.jobs = jobs
-        self.skip_locked = False
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def order_by(self, *args, **kwargs):
-        return self
-
-    def with_for_update(self, *, skip_locked=False, **kwargs):
-        self.skip_locked = skip_locked
-        return self
-
-    def first(self):
-        return next((job for job in self.jobs if job.status == "pending"), None)
-
-    def all(self):
-        return [job for job in self.jobs if job.status == "running"]
-
-    def update(self, values, *, synchronize_session=False):
-        updated = 0
-        for job in self.jobs:
-            if job.status != "running":
-                continue
-            for key, value in values.items():
-                setattr(job, key, value)
-            updated += 1
-        return updated
-
-
-class FakeLeaseResult:
-    """Statement result reporting how many rows the lease fence matched."""
-
-    def __init__(self, rowcount):
-        self.rowcount = rowcount
-
-    def one_or_none(self):
-        return SimpleNamespace(_mapping={}) if self.rowcount else None
-
-
-class FakeLeaseDB(DatabaseClockDouble):
-    """An in-memory session whose `execute` answers the lease fence.
-
-    `fence_matches` stands in for what PostgreSQL would report; the predicate
-    itself is proven in tests/test_ingestion_worker_lease.py.
-    """
-
-    def __init__(self):
-        self.jobs = []
-        self.query_obj = FakeLeaseQuery(self.jobs)
-        self.flushed = 0
-        self.commits = 0
-        self.rollbacks = 0
-        self.closed = False
-        self.fence_matches = True
-
-    def add(self, obj):
-        if isinstance(obj, IngestionJob):
-            self.jobs.append(obj)
-
-    def flush(self):
-        self.flushed += 1
-        for job in self.jobs:
-            if job.id is None:
-                job.id = uuid4()
-            if job.created_at is None:
-                job.created_at = datetime.now(timezone.utc)
-            if job.updated_at is None:
-                job.updated_at = datetime.now(timezone.utc)
-            if job.available_at is None:
-                job.available_at = datetime.now(timezone.utc)
-            if job.max_attempts is None:
-                job.max_attempts = 5
-            if job.terminal_failure is None:
-                job.terminal_failure = False
-
-    def query(self, model):
-        assert model is IngestionJob
-        return self.query_obj
-
-    def get(self, model, identifier):
-        if model is IngestionJob:
-            return next((job for job in self.jobs if job.id == identifier), None)
-        return None
-
-    def commit(self):
-        self.commits += 1
-
-    def rollback(self):
-        self.rollbacks += 1
-
-    def close(self):
-        self.closed = True
-
-    def expunge(self, obj):
-        pass
-
-    def execute(self, statement, params=None):
-        return FakeLeaseResult(1 if self.fence_matches else 0)
-
-
-class OwnedSourceLeaseDB(FakeLeaseDB):
-    """Lease double whose every data source belongs to one workspace-owned run."""
-
-    def __init__(self):
-        super().__init__()
-        self.run = Run(id=uuid4(), workspace_id=uuid4(), name="Run", data_revision=0)
-        self.sources = {}
-
-    def get(self, model, identifier):
-        if model is DataSource:
-            return self.sources.setdefault(
-                str(identifier),
-                DataSource(id=identifier, workspace_id=self.run.workspace_id, run_id=self.run.id),
-            )
-        if model is Run:
-            return self.run if identifier == self.run.id else None
-        return super().get(model, identifier)
-
-    def execute(self, statement, params=None):
-        if isinstance(statement, Update) and statement.table.name == Run.__tablename__:
-            if "status" in statement.compile().params:
-                return SimpleNamespace(one_or_none=lambda: None)
-            self.run.data_revision += 1
-            row = SimpleNamespace(id=self.run.id, data_revision=self.run.data_revision)
-            return SimpleNamespace(all=lambda: [row])
-        return super().execute(statement, params)

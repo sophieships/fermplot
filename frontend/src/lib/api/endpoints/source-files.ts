@@ -1,13 +1,13 @@
+import { z } from 'zod';
+import { DatetimeSchema } from '@/lib/validation/common.schema';
 import { type SourceFileBatchBody } from '@/lib/validation/source-file-batches.schema';
 import type { SourceFileSplitBody } from '@/lib/validation/source-file-splits.schema';
 import {
   type LayoutFields,
   LayoutFieldsSchema,
   PreviewReadChecks,
-  StagedSourceFileReceiptSchema,
 } from '@/lib/validation/source-files.schema';
 import { type ChannelRules, ChannelRulesSchema } from '@/lib/validation/source-profiles.schema';
-import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
@@ -42,6 +42,12 @@ export type AssayReaderOptions =
   | Schemas['ViCellXrOptions']
   | Schemas['NucleoViewOptions'];
 
+const StageReceiptChecks = z.looseObject({
+  operation: z.literal('source_files.stage'),
+  committed_at: DatetimeSchema,
+  result: z.looseObject({ kind: z.literal('staged_source_file') }),
+});
+
 /** The table to draft from: a workbook's sheet and a one-based header row, null for the proposer's. */
 export interface TableChoice {
   sheet: string | null;
@@ -68,14 +74,12 @@ export const sourceFilesAPI = {
   stage: (file: File, key: string, config: RequestConfig = {}) => {
     const formData = new FormData();
     formData.append('file', file);
-    return apiClient.upload<StagedSourceFileReceipt>('/source-files', formData, {
-      ...config,
-      headers: {
-        ...(config.headers as Record<string, string> | undefined),
-        'Idempotency-Key': key,
-      },
-      schema: StagedSourceFileReceiptSchema,
-    });
+    return openapiRequest(
+      'post',
+      '/api/source-files',
+      { body: formData, params: { header: { 'Idempotency-Key': key } } },
+      { ...config, schema: StageReceiptChecks }
+    );
   },
 
   inspect: async (id: string, choice: TableChoice, config: RequestConfig = {}) => {

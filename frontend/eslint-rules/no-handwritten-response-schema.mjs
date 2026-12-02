@@ -10,7 +10,6 @@ const configArguments = new Map([
   ['post', 2],
   ['put', 2],
   ['patch', 2],
-  ['upload', 2],
 ]);
 
 const responseHelpers = new Map([

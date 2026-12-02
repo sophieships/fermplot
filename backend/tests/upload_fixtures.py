@@ -11,11 +11,12 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
 from app.core.digests import sha256_hex
+from app.core.job_status import JobState
 from app.core.layout_profile.grammar import LayoutProfile, canonical_json
 from app.db.database import SessionLocal, engine
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
@@ -45,7 +46,8 @@ from app.models.domain import (
 )
 from app.services.acquisitions import ensure_source_segment
 from app.services.scientific_eligibility import EVIDENCE_KEY
-from app.workers.ingestion import IngestionWorker
+from app.workers import job_queue
+from app.workers.ingestion import INGESTION_KIND, IngestionWorker
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.password_fixtures import suite_password_hash
 from tests.unit_resolution_support import (
@@ -144,26 +146,14 @@ def _receipts(engine, operation="uploads.create"):
 
 
 def _finish_job(engine, job_id):
+    """Claim the queued ingestion job and publish its generation as completed."""
     with Session(engine) as db:
-        job = db.get(IngestionJob, UUID(str(job_id)))
-        job.status = "running"
-        db.flush()
+        claim = job_queue.claim(db, INGESTION_KIND, owner="upload-fixture")
+        assert claim is not None and claim.job_id == UUID(str(job_id))
+        job = db.get(IngestionJob, claim.job_id, populate_existing=True)
         job.status = "completed"
         job.completed_at = datetime.now(timezone.utc)
-        db.commit()
-
-
-def backdate_ingestion_job(engine, job_id, column: str) -> None:
-    """Put one deadline column of the job a second behind the database clock."""
-    assert column in {"available_at", "lease_expires_at"}
-    with Session(engine) as db:
-        db.execute(
-            text(
-                f"UPDATE ingestion_jobs SET {column} = statement_timestamp()"
-                " - interval '1 second' WHERE id = :id"
-            ),
-            {"id": job_id},
-        )
+        job_queue.finish(db, claim, JobState.SUCCEEDED)
         db.commit()
 
 

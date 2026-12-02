@@ -189,7 +189,7 @@ def _remap_command(
         mapping = load()
         refuse_active_generation(db, mapping.data_source_id)
         job = _correction_service(db, actor).queue_remap(
-            mapping, ctx=context.audit, reason=payload.reason, target=target
+            mapping, ctx=context.audit, reason=payload.reason, target=target, queued_by=context
         )
         return _queued_job(db, context, job, "remap_metric")
 
@@ -485,7 +485,9 @@ def reverse_curation_action(
         source_id = (action.audit_target_metadata or {}).get("data_source_id")
         if action.action_type == "remap_metric" and source_id:
             refuse_active_generation(db, source_id)
-        result = service.reverse_action(action_id, ctx=context.audit, reason=payload.reason)
+        result = service.reverse_action(
+            action_id, ctx=context.audit, reason=payload.reason, queued_by=context
+        )
         if isinstance(result, IngestionJob):
             return _queued_job(db, context, result, "reverse_remap")
         written.append(mutation_response(db, result))

@@ -10966,7 +10966,7 @@
         "type": "string"
       },
       "IngestionJobStatus": {
-        "description": "Lifecycle statuses of one ingestion generation.",
+        "description": "Lifecycle statuses of one ingestion generation.\n\nA queued generation is stored ``pending`` until its job ends; its job's state says\nwhether an attempt is running (``IngestionJob.live_status``). ``running`` is stored\nonly for a generation run inline, which has no job; the database refuses it for a\ngeneration that has one.",
         "enum": [
           "pending",
           "running",

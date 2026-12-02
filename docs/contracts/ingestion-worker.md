@@ -1,222 +1,135 @@
 # Ingestion worker contract
 
-The ingestion worker is the background process that ingests each uploaded file. It
-reads the file of a source, stores the observations of a new generation and publishes
-them. An ingestion job is the stored record of one generation: one row in
-`ingestion_jobs` with its status, its attempts, its progress and its result. The job ID
-is the generation ID. An attempt is one try of the worker to finish a job.
+**Related contracts:** [Jobs](jobs.md), [Source interpretation](source-interpretation.md),
+[Measurement reads and writes](measurement-rw.md), [State machine inventory](state-machine-inventory.md)
+
+An ingestion generation turns a source's retained file into observations. Its row in
+`ingestion_jobs` holds its status, steps, failure and result. Queued work has a
+`jobs` row of kind `ingestion` with the same ID. That row holds the attempts,
+due time and lease.
 
 ## Job statuses
 
-An ingestion job has one of six statuses. `INGESTION_JOB` in `core/ingestion_status.py`
-declares each move, and the worker, the pipeline and an operator retry make only these.
+- The enqueue function inserts a `pending` generation and a `queued` job in the
+  caller's transaction. A command supplies its context, and the job names its
+  receipt. A host command supplies a principal through `host_operator`.
+- A queued generation stays `pending` until its job ends. Readers and status
+  filters use `IngestionJob.live_status`, which reads `running` when the job does.
+  A generation the pipeline runs inline has no job and stores `running` itself.
+- The partial unique index `uq_ingestion_jobs_active_source` allows one `pending`
+  or `running` generation per source. The source's workspace owns the job.
+- The database checks that each ingestion job has a generation in its workspace
+  and that the job is active exactly while the generation is `pending`. It refuses
+  a job deletion that leaves its generation `pending`. Deleting the generation
+  deletes its job. A direct write can still leave a `pending` generation without
+  a job. Probe J2 reports such rows.
+- `IngestionJob.job_attempt` reads the shared job's attempt count. An inline
+  generation reports zero.
 
-| From | To | Who makes the move |
+`INGESTION_JOB` in `app/core/ingestion_status.py` declares the generation moves.
+
+| From | To | Writer |
 | --- | --- | --- |
-| `pending` | `running` | worker claim |
-| `failed` | `running` | allowed by the declaration, though queue claims only take pending jobs |
-| `running` | `completed`, `failed` | the pipeline |
-| `running` | `superseded` | the pipeline, when it skips an automatic job whose source already has a `completed` job |
-| `running`, `failed` | `pending` | the worker, for an automatic retry |
-| `running`, `failed` | `dead_letter` | the worker |
-| `failed`, `dead_letter` | `pending` | an operator retry |
-| `completed`, `failed`, `dead_letter` | `superseded` | the pipeline, at canonical replacement |
+| `pending` | `running` | pipeline, starting an inline run |
+| `pending`, `running` | `completed` | pipeline |
+| `running` | `failed` | pipeline |
+| `pending`, `running` | `superseded` | pipeline, skipping duplicate work |
+| `pending` | `dead_letter` | worker, when the shared job ends in failure |
+| `failed`, `dead_letter` | `pending` | operator retry |
+| `completed`, `failed`, `dead_letter` | `superseded` | pipeline, at canonical replacement |
 
-- `superseded` has no exit.
-- A database trigger and an ORM guard refuse other status moves.
-- The database refuses a status outside the six (`chk_ingestion_jobs_status`).
-- The lease owner, token, expiry and heartbeat must all be present or all be absent.
-  At commit, the database checks that only a `running` job carries a lease.
-- A `completed`, `failed` or `dead_letter` job carries a `completed_at`
-  (`chk_ingestion_jobs_terminal_completed_at`). Canonical replacement preserves the
-  older job's `completed_at`. When the pipeline skips a running duplicate, it
-  records the time of that decision as `completed_at`.
-- A `running` job can carry no lease. The pipeline makes such a job when a caller runs
-  it directly, as the corpus loader does. The reaper never sees it, because it has no
-  expiry.
-
-An uploaded file has its own status. `UPLOADED_FILE` declares these moves:
-
-- from `processing` to `completed` or `failed`;
-- from `failed` to `completed`, when a later attempt curates rows;
-- from `failed` to `processing`, on an operator retry.
-
-A `completed` upload keeps that status. A guard trigger on `uploaded_files` and
-the ORM refuse other moves, as they do for a job.
+The ORM and a database trigger check these moves. A `completed`, `failed` or
+`dead_letter` generation has a `completed_at`. Canonical replacement preserves the
+older generation's completion time. An uploaded file follows the moves in
+`UPLOADED_FILE` under the same checks.
 
 ## Lease and claim
 
-A lease is the right of one attempt to work on one job until a deadline.
-
-- The worker claims the oldest unlocked `pending` job that is due, has attempts
-  left and has `terminal_failure = false`.
-- The claim increases `job_attempt` and writes the owner, a new `lease_token`, the
-  claim time, the heartbeat and the expiry. It also clears the failure fields of the
-  previous attempt. The worker commits the claim before any scientific work starts.
-- A claim and a new direct pipeline job record `IMAGE_TAG` as the job's release.
-  Without that setting, the release is null. The release records provenance.
-  A worker can claim an eligible job that records another release.
-- `lease_token` names one attempt. A restarted worker can reuse its old owner name, so
-  each lease check matches the owner and the token together.
-- A lease is live while the job is `running` and `lease_expires_at` is in the future.
-  `INGESTION_WORKER_LEASE_SECONDS` sets the lease length. It defaults to 60 seconds.
-- When a renewal raises an exception, the worker process exits with
-  `WORKER_FATAL_EXIT_CODE`.
-- `LISTEN/NOTIFY` on `fermplot_ingestion_jobs` only shortens the wait for new work. The
-  worker always polls as well, so a lost notification delays a job and never loses it.
-- The worker judges every lease deadline and writes every job time, `updated_at`
-  included, by the database clock. A worker host's clock thus never decides a lease.
-- The audit entries of the pipeline carry the same times that the pipeline writes on the
-  job (`backend/tests/test_ingestion_times_clock.py`).
-
-The reaper returns the job of an expired lease to the queue:
-
-- `reap_expired_leases` takes `running` jobs whose lease expired.
-- It moves each one back to `pending` with the standard backoff and
-  `failure_kind = 'expired_lease'`, and clears the lease. When the job has used its
-  attempts, the reaper moves it to `dead_letter` with `attempt_lease_expired` instead.
-- The reaper skips a job while the scientific transaction holds a lock on its row.
-- A stuck process holds its job until its transaction sits idle for 15 minutes or one
-  statement runs for 30 minutes (`app/workers/engine.py`).
-- A process that keeps sending short statements after its heartbeat stopped keeps the job
-  until the process ends. The lease check still stops that attempt from publishing.
+- The worker uses the shared job loop. An idle ingestion thread polls every five
+  seconds by default. `INGESTION_WORKER_POLL_SECONDS` sets the interval.
+- A shared claim adds one attempt and issues a lease token. In that transaction,
+  the ingestion kind sets the generation's step to `claimed` and clears the previous
+  attempt's failure. It records `IMAGE_TAG` as provenance, as an inline run does.
+- `INGESTION_WORKER_LEASE_SECONDS` defaults to 60. The shared watch renews the lease
+  after each third of its length. It skips a renewal if another transaction holds
+  the job row during the attempt's final commit.
+- A database failure during renewal ends the process with exit code 70. A failed
+  rollback also ends the process. The process exits with 70 if the watch stays open
+  for ten seconds after the body returns.
+- A graceful stop lets active ingestion finish. Ingestion sets no SQL or wall
+  deadline in the shared loop. Its science session has a 30-minute statement timeout
+  and a 15-minute idle transaction timeout.
+- The scientific transaction holds a share lock on the job. The reaper skips that
+  job while the transaction is open. If an attempt stops renewing but keeps issuing
+  short statements, an operator must stop the process to release it.
+- Lease deadlines and retry due times use the database clock. The pipeline records
+  its start and completion times from the same clock and uses them in its audit
+  entries. After a database error, the worker records the failure after rollback.
 
 ## Progress during an attempt
 
-A person who watches an upload sees its current step change while the attempt works.
+The worker commits its steps and start time on a separate connection. An observer
+can see the current step and lease change while the scientific rows remain private.
+After a crash the last committed step remains visible.
 
-- An observer sees the step, the heartbeat and the expiry change while the scientific
-  transaction is open. The observer sees no raw, normalized or curated row of that
-  attempt until it commits.
-- Each step writes `current_step`, `step_details` and `started_at`
-  (`AttemptProgress` in `services/attempt_lease.py`).
-- After a crash the committed progress shows how far the attempt got. The process takes
-  each staged scientific row with it.
-- The worker needs a live lease to publish a completed result. It can record a
-  failed attempt after expiry while the job is still `running` under the same owner and token.
-- Heartbeat and progress writes wait at most two seconds for a lock and at most
-  five seconds for the statement. The final job write also uses the two-second lock limit.
-- If the final outcome has no declared move for its writer, the worker rolls
-  back. The job keeps its lease until the reaper can reclaim it.
-- When the lease check of a progress write or of the final write matches no row, the
-  write raises `LeaseLostError`. The whole attempt rolls back, and none of its
-  scientific rows reaches the database.
-- The database blocks deletion of a job until any transaction inserting its raw or
-  normalized measurements ends. It refuses changes to the job's source.
+Each progress or failure write checks the token on the shared job. The final write
+also needs an unexpired lease. The worker locks the job at that check and commits
+its successful outcome with the generation, scientific rows and run revision.
+Progress and final writes wait at most two seconds for locks and five seconds for
+statements. The final commit uses the scientific transaction's timeouts.
+
+A stale claim writes no result even if a new worker uses the same worker name.
+If the lease ran out, the worker rolls back the scientific transaction. It releases
+the job using the lease failure and raises `LeaseLostError`. An undeclared generation
+move also rolls back. The loop releases a claim that raises before it can end itself.
+
+Raw and normalized inserts take a share lock on the generation. A concurrent
+transaction cannot delete it until those inserts commit or roll back.
 
 ## Retry and terminal states
 
-Each failure carries a stable code. The pipeline or a coded exception can supply it.
-`app/core/attempt_policies.py` selects the retry policy by code. Automatic retry also
-depends on the attempt limit.
+A failed attempt captures its failure before rollback and records it under the
+claim's token. The shared job decides which outcome the generation reports.
 
-- An automatic retry returns the job to `pending` with `failure_kind = 'transient'`. It
-  waits `min(2^(attempt-1), 300)` seconds, through `available_at`.
-- An automatic sequence has at most five attempts. The claim and `make stuck-states`
-  use the lower of that ceiling and the job's `max_attempts`.
-- A recorded failure can lower that limit further through its code's policy. The
-  reaper uses the policy for `attempt_lease_expired`.
-  `IngestionJob.attempts_exhausted` applies those limits.
-- If the policy permits automatic retry, exhaustion ends that sequence.
-  An exhausted job moves to `dead_letter` with `failure_kind = 'exhausted'`.
-- A code without automatic retry moves the job straight to `dead_letter` with
-  `failure_kind = 'permanent'`. Each move to `dead_letter` sets `terminal_failure` and
-  clears the lease.
-
-| Codes | Automatic retry | Operator retry | Why |
-| --- | --- | --- | --- |
-| `source_read_failed`, `attempt_lease_expired`, `run_origin_changed`, `scientific_catalogue_changed`, `ingestion_worker_failed` | yes | yes | The next attempt can succeed with the same file: storage returns, another worker runs it, or it reads the current origin or catalog. |
-| `source_file_missing`, `source_checksum_mismatch` | no | yes | The stored file is gone or differs from the upload. An operator restores it. |
-| `no_columns_matched_metric_catalog`, `unknown_analyte`, `unknown_unit` | no | yes | A new metric, analyte, unit or alias lets the same file ingest. |
-| `source_interpretation_unsupported`, `source_profile_rules_stale` | no | yes | A deployment with the stored parser, or current source profile rules, lets the same job succeed. |
-| `assay_sample_metadata_conflict` | no | yes | The conflict is with a sample that another source or a person recorded. |
-| `time_inconsistent` | no | yes | The sample's hours and timestamp disagree under the declared run origin. An operator can correct the origin. |
-| `invalid_worker_payload`, `curation_failed`, `upload_destination_unavailable` | no | no | The command cannot proceed with the requested work. |
-| `remap_metric_reprocess_failed` | no | no | A failed metric remap never applies later. |
-| `assay_unit_incompatible` | no | no | A reported unit cannot convert through its unit tree or the analyte's species, or the catalog rejects the reported or canonical unit. |
-| Other registered input codes, including `no_rows_parsed`, `duplicate_timestamp`, `value_not_numeric`, `non_finite_value` and `assay_duplicate_result` | no | no | The attempt refused the input. |
-
-- `ingestion_worker_failed` is the code of a failure that no step named. The worker logs
-  a warning for it, because it marks a defect and not a refused file.
-- The worker retries such a failure, because a restart or a connection fault often
-  causes it. The ceiling ends a deterministic defect after five attempts.
-- Every failure code that a step raises has a policy in the registry.
-- `app/services/ingestion_failure_messages.py` supplies the public failure sentence.
-  The job read also includes structured failure fields.
-
-An operator retry restarts one terminal generation:
-
-- It accepts a `failed` or `dead_letter` job whose code allows operator retry. It
-  refuses a `remap_metric` or `reverse_remap` job, and any job that carries
-  `remap_metric_reprocess_failed`.
-- It sets the job to `pending`, resets `job_attempt` to 0 and sets `available_at`
-  to the database time. It clears the active failure and the lease. It keeps the
-  last-error diagnostics until the next claim. The workspace snapshot and source stay
-  the same.
-- It marks the worker payload as an operator retry. The worker then runs the job even
-  when its source already has a `completed` job.
-- In that case an ingest or assay job runs as a reprocess. It replaces the canonical
-  generation instead of adding a second one beside it.
-- In the same transaction it returns a `failed` upload to `processing` and drops the
-  recorded cause. A `completed` upload stays `completed`.
+- `app/core/attempt_policies.py` maps each failure code to its automatic and operator
+  retry policy. An unclassified failure uses `ingestion_worker_failed`, which retries
+  automatically. The worker logs that code as a defect.
+- Retryable failures return the job to `queued` and keep the generation `pending`.
+  The delay is `min(2^(attempt-1), 300)` seconds and the attempt limit is five.
+  The generation records `failure_kind = 'transient'`.
+- An exhausted or permanent failure ends the job and moves the generation to
+  `dead_letter` with `failure_kind = 'exhausted'` or `'permanent'`. A current claim
+  may record a permanent failure after its lease expires, before the reaper takes it.
+- For a lapsed lease with attempts left, the reaper applies the same backoff and
+  records `failure_kind = 'expired_lease'`. At the limit it ends the job with
+  `lease_expired` and records `attempt_lease_expired` on the generation and upload
+  if the attempt recorded no failure. The worker uses the same recovery rule when
+  it releases a claim after its lease expires.
+- Operator retry deletes the ended job and creates a fresh job with the same ID.
+  It moves the generation to `pending`, clears the active failure and completion
+  time, and marks the payload as an operator retry. A failed upload returns to
+  `processing`. If its source already has a canonical generation, the retry runs
+  as a reprocess and replaces that generation when it succeeds.
 
 ### Remap jobs
 
-A metric remap or a remap reversal runs once:
-
-- `enqueue_remap_metric_job` and `enqueue_reverse_remap_job` queue the job with
-  `max_attempts = 1`. A failed attempt moves it to `dead_letter` with
-  `remap_metric_reprocess_failed`, whatever the cause of the failure. When its only
-  lease expires, the reaper moves it to `dead_letter` with `attempt_lease_expired`. An
-  operator retry returns `409 ingestion_not_retryable` for either outcome. The job
-  reports `retry_allowed: false`.
-- A failure inside the remap handler's savepoint commits the failed curation action with
-  the job. The job records the action ID as `curation_action_id`.
-- A database error outside the savepoint rolls the attempt back. The worker then
-  attempts the audit entry with key `<job>:<attempt>:failed`.
-  If the insert fails and `AUDIT_STRICT` is false, the dead letter can still commit.
-  See [Metric remap](measurement-rw.md#metric-remap) for the admission receipt and the
-  job status that reports the failure.
-- The curation action records the person who asked for the remap (`job.actor`), not the
-  worker.
+Remaps and reversals have one attempt and refuse operator retries. When the handler
+fails inside its savepoint, it records the failed curation action and ends the job
+with `remap_metric_reprocess_failed`. The generation records the action ID. A
+database failure outside the savepoint rolls back the action. The worker attempts
+an audit entry with key `<job-id>:<attempt>:failed`.
 
 ## Failure record and the upload status
 
-Each failed attempt leaves one failure record on the job and, while the upload is
-still open, on the upload.
-
-- The job's failure record holds the code, diagnostic message, failing step, safe
-  context, job ID and attempt. The context excludes `file_path` and `checksum`.
-- After the rollback the worker writes the record, the times and the retry decision in
-  the final write of the attempt.
-- The job read exposes the failure code and the current step. The internal failure
-  record keeps the failing step, which can differ from the current step.
-
-The worker writes the upload in the same transaction as the failure:
-
-- It writes `ingestion_error` and `ingestion_error_code` into `upload_metadata` of an
-  upload still in `processing`. It builds the sentence from the code, never from the
-  exception text.
-- The upload stays `processing` while the job returns to `pending`, because the queue
-  still holds work for it.
-- A dead letter moves a `processing` upload to `failed`. The pipeline also
-  makes that move when it demotes the artifacts of an empty first ingestion.
-- The reaper writes nothing on an upload when it returns a job to the queue. On dead
-  letter, it writes the same upload failure record as an attempt, with
-  `attempt_lease_expired`.
-- A failed attempt leaves a `completed` upload alone. A successful replacement can
-  update its metadata while keeping its status.
-- A later attempt that curates rows drops the recorded cause. It moves the upload to
-  `completed`, from `failed` or from `processing`.
+- The generation keeps the code, diagnostic message, failing step, safe context,
+  job ID and attempt. The record omits the file path and checksum.
+- `app/services/ingestion_failure_messages.py` maps the code to the sentence a
+  client sees. The worker records that sentence and the code on a `processing`
+  upload. The upload remains `processing` when the worker retries automatically.
+- A dead letter moves an open upload to `failed`. Reaping a lease that requeues
+  the job leaves the upload alone. A completed upload keeps its status when a
+  reprocess fails. A later successful attempt clears the recorded cause.
 - A duplicate upload of a failed file returns the recorded cause as a warning.
-
-If a worker crashes after rolling back a missing-file attempt, the reaper returns
-the job to the queue if attempts remain. If the file is still missing on
-retry, the worker dead-letters the job with `source_file_missing` at `intake`.
-Its failure record carries the pipeline's message and omits the server path.
-The upload reads `failed` with the same code in its metadata.
-If the worker crashed on the final attempt, the reaper dead-letters the job with
-`attempt_lease_expired`.
 
 ## Replay and visibility
 
@@ -252,7 +165,7 @@ A reprocess replaces the canonical generation of a source in that transaction:
   from that source.
 - It moves each other job of the source in `completed`, `failed` or `dead_letter` to
   `superseded`. In the same statement it clears `error_message`, `error_detail`,
-  `failure_kind` and `terminal_failure`. It leaves a job already `superseded` alone.
+  and `failure_kind`. It leaves a job already `superseded` alone.
 - It deletes the prior generation's scientific rows only after the new generation is
   ready to replace it. When the attempt fails or crashes, the former generation stays
   complete and visible.
@@ -423,20 +336,19 @@ differs, the upload returns `409 source_kind_conflict`.
 
 Each command commits its writes in one transaction:
 
-- the job write and any upload update on retry;
+- the generation and shared job writes, and any upload update on retry;
 - one `command_receipts` row with `status_code` 202, `result_kind` `ingestion_job` and
   `result_id` the job;
 - one strict audit entry on the job.
 
 The audit entry of a retry is an `update` with the `status`, `current_step` and
 `job_attempt` before and after. The audit entry of a reprocess is a `create`.
-A new reprocess notifies the worker when the queue transaction commits.
 
 - A failure before commit, including a failed audit insert, rolls back all command
   writes. A failed retry leaves the existing job and upload in their pre-request state.
 - A repeat with the same key replays a committed receipt if it acquires the command
   lock within budget. It answers `202` with `Command-Replayed: true` and the same
-  `Command-Receipt-ID`. It queues nothing and sends no `NOTIFY`.
+  `Command-Receipt-ID`. It queues nothing.
 - If the wait for the lock exceeds the budget, the repeat answers `409 command_busy`
   with `Retry-After: 1`.
 - The body of a repeat is the job as it now stands, read again through the workspace
@@ -624,17 +536,34 @@ scientific steps of an upload through the same pipeline, and it does not use the
 
 The loader differs from the worker after the pipeline:
 
-- The loader creates jobs without leases. Those jobs have no worker heartbeat or
-  lease recovery.
+- The loader creates generations inline. They have no shared jobs, heartbeats or leases.
 - The loader sets the status of each uploaded file itself (`loader.py` and `assays.py`).
   An assay upload becomes `completed` once `run_assay` returns.
 - The loader does not call `_publish_terminal_result`. The job carries no `result`, and
   the upload carries no result summary in `upload_metadata`.
 - The loader increases the data revision of the run once for each entry it creates.
 
+## Crash and fault coverage
+
+`backend/tests/test_ingestion_worker_fault_injection.py` interrupts a worker
+during the real pipeline through `SIGKILL` and `pg_terminate_backend`.
+Run it with `make ci-fault-injection`.
+
+| Source kind | Barriers after production writes |
+| --- | --- |
+| Time series | intake, parse, normalize, validate, curate, completion audit, terminal result and run revision, job finish |
+| Assay | sample import, assay results, completion audit, terminal result and run revision, job finish |
+| Reprocess of either kind | canonical replacement |
+
+A separate reader checks for partial rows before and after each interruption.
+Recovery checks row counts, audit keys and a single run revision change. If the
+worker stops after committing, the reaper leaves the successful job alone. If it
+stops after a missing-file rollback, the next claim records `source_file_missing`.
+
 ## Stuck jobs and uploads
 
-See [Stuck states](../ops/stuck-states.md) for the read-only report of overdue
-jobs and uploads.
-
-A `failed` upload and a `dead_letter` job wait for a person and have no deadline.
+`make stuck-states` reports queued and running work under the shared job machine.
+It reports a `pending` or inline `running` generation with no job after a lease's
+length without a write. It also reports uploads still `processing` without an
+active generation. A failed upload and a dead-lettered generation have no deadline.
+See [Stuck states](../ops/stuck-states.md).

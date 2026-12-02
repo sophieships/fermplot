@@ -1,4 +1,4 @@
-"""Tests for the ingestion worker's engine and process wiring."""
+"""Tests for the worker's engine and process wiring."""
 
 import importlib
 import sys
@@ -7,12 +7,16 @@ from contextlib import contextmanager
 
 import pytest
 import sqlalchemy
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 from app.api.endpoints.upload import MAX_FILE_SIZE
 from app.workers import __main__ as worker_main
 from app.workers.engine import (
     WORKER_APPLICATION_NAME,
     WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+    WORKER_STATEMENT_TIMEOUT_MS,
+    create_worker_engine,
     worker_session_options,
 )
 
@@ -93,7 +97,9 @@ def test_idle_timeout_clears_a_full_size_parse():
     assert WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS >= megabytes * _PESSIMISTIC_PARSE_MS_PER_MB
 
 
-def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPatch):
+def test_main_runs_the_purge_the_sweep_and_the_job_threads_until_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+):
     class _StubEngine:
         def __init__(self):
             self.disposed = False
@@ -101,50 +107,24 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
         def dispose(self):
             self.disposed = True
 
-    fake_engine = _StubEngine()
+    fake_engine, job_engine = _StubEngine(), _StubEngine()
     built: dict[str, object] = {}
 
-    class _StubWorker:
-        def __init__(self, db, *, lease_seconds, heartbeat_session_factory):
-            built["db"] = db
-            built["lease_seconds"] = lease_seconds
-            built["heartbeat_session_factory"] = heartbeat_session_factory
-
-        def run_until_stopped(self, should_stop, *, poll_seconds, actor):
-            assert should_stop() is False
-            assert should_stop() is False
-            built["poll_seconds"] = poll_seconds
-            built["actor"] = actor
-
-    class _StubSession:
-        def __init__(self):
-            self.closed = False
-
-        def close(self):
-            self.closed = True
-
-    sessions: list[_StubSession] = []
-
     def fake_sessionmaker(*, autocommit, autoflush, bind):
-        built["bind"] = bind
-        built["autocommit"] = autocommit
-        built["autoflush"] = autoflush
+        built.update(bind=bind, autocommit=autocommit, autoflush=autoflush)
+        return "worker-sessions"
 
-        def factory():
-            session = _StubSession()
-            sessions.append(session)
-            return session
-
-        return factory
+    def fake_start_job_threads(stopping):
+        stopping.set()
+        return [], [job_engine]
 
     monkeypatch.setattr(worker_main, "create_worker_engine", lambda: fake_engine)
     monkeypatch.setattr(worker_main, "sessionmaker", fake_sessionmaker)
-    monkeypatch.setattr(worker_main, "IngestionWorker", _StubWorker)
-    monkeypatch.setattr(worker_main, "start_job_threads", lambda stopping: ([], []))
-    purges_stopped: list[bool] = []
+    monkeypatch.setattr(worker_main, "start_job_threads", fake_start_job_threads)
+    purges: list[tuple[object, bool]] = []
 
     def _stub_purge(session_factory, stopping, *, interval_seconds):
-        purges_stopped.append(stopping.wait(5))
+        purges.append((session_factory, stopping.wait(5)))
 
     monkeypatch.setattr(worker_main, "purge_sessions_until_stopped", _stub_purge)
     sweeps: list[tuple[object, bool]] = []
@@ -156,13 +136,40 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(threading, "excepthook", threading.excepthook)
 
     assert worker_main.main() == 0
-    assert fake_engine.disposed is True
-    assert built["bind"] is fake_engine
-    assert built["autocommit"] is False
-    assert built["db"] is sessions[0]
-    assert built["db"].closed is True
-    assert built["heartbeat_session_factory"]() is sessions[1]
-    assert built["actor"] == "ingestion-worker"
-    assert purges_stopped == [True]
+    assert (fake_engine.disposed, job_engine.disposed) == (True, True)
+    assert built == {"bind": fake_engine, "autocommit": False, "autoflush": False}
+    assert purges == [("worker-sessions", True)]
     assert sweeps == [(fake_engine, True)]
-    sessions[1].close()
+
+
+@pytest.mark.integration
+def test_worker_sessions_carry_the_role_timeouts(guarded_database) -> None:
+    engine = create_worker_engine(guarded_database.database_url)
+    settings = text("SELECT name, setting FROM pg_settings WHERE name = ANY(:names) ORDER BY name")
+    names = ["idle_in_transaction_session_timeout", "lock_timeout", "statement_timeout"]
+    try:
+        with Session(engine) as db:
+            worker_values = {
+                name: setting for name, setting in db.execute(settings, {"names": names})
+            }
+    finally:
+        engine.dispose()
+
+    api_engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(api_engine) as db:
+            api_values = {name: setting for name, setting in db.execute(settings, {"names": names})}
+    finally:
+        api_engine.dispose()
+
+    assert worker_values["idle_in_transaction_session_timeout"] == str(
+        WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS
+    )
+    assert worker_values["statement_timeout"] == str(WORKER_STATEMENT_TIMEOUT_MS)
+    # The heartbeat and the pipeline both wait on real locks and share this engine,
+    # so a lock_timeout here would fail those waits instead of bounding them.
+    assert worker_values["lock_timeout"] == api_values["lock_timeout"]
+    assert api_values["idle_in_transaction_session_timeout"] != str(
+        WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS
+    )
+    assert api_values["statement_timeout"] != str(WORKER_STATEMENT_TIMEOUT_MS)
