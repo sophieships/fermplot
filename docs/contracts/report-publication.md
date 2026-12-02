@@ -49,7 +49,7 @@ as specified in the live board integration amendment below.
 
 `PublicationManifest` in `app/schemas/report_publication.py` is the exact document an
 edition renders. It is closed and self-checking on read as well as on write: every item's frozen payload must
-hash to the item's `payload_hash`, every item's consumed runs, catalogue and study
+hash to the item's `payload_hash`, every item's consumed runs, catalogue and experiment
 context must agree with the shared `evidence`, the accepted `counts` must be what the
 items add up to, and the four review subjects must each be acknowledged once.
 
@@ -59,7 +59,7 @@ frozen payload, its captured warnings, the renderer profile and build it was cap
 under, its frozen input manifest identity, its author with a `human`/`agent`
 authorship, its resolved citations and, for a response table, the coverage counts
 (cells, cells with a retained result, cells missing). The shared evidence names every
-consumed run at its canonical revision, the catalogue epoch and fingerprint, every study
+consumed run at its canonical revision, the catalogue epoch and fingerprint, every experiment
 context revision, the declared condition of every planned run, every response
 specification version with its digest and method, and every retained source by
 identity and SHA-256. A response table supplies the conditions of its planned rows and a
@@ -108,11 +108,11 @@ capability gate and receipt replay:
 6. Enforce the budgets: at most 24 chart panels (one per distinct variable and unit),
    96,000 retained points and 16 MiB of frozen payload (`413 publication_too_large`
    naming the budget).
-7. Compare the frozen dependency edges across items: a run, study, response
+7. Compare the frozen dependency edges across items: a run, experiment, response
    specification or catalogue epoch consumed at two different revisions is
    `409 publication_items_incoherent`, naming the identity kinds.
 8. Read the current input vector under the shared fence's share locks — the pinned runs
-   and studies in canonical identity order, each pinned response with its newest spec
+   and experiments in canonical identity order, each pinned response with its newest spec
    version, every cited artifact, and finally the catalogue epoch. An item whose edges
    are not fresh is `409 publication_inputs_changed` with its reasons; a moved epoch is
    the same code with `catalogue_changed`.
@@ -137,8 +137,8 @@ accept `biological` and `technical` in their stored payloads. The renderer reads
 spellings.
 
 Every read reports a separate `source_status` computed from bounded indexed lookups
-only: `source_state` is `current`, `newer` (a pinned run, study, response cell
-or the catalogue moved, with reasons) or `unavailable` (a pinned run or study was
+only: `source_state` is `current`, `newer` (a pinned run, experiment, response cell
+or the catalogue moved, with reasons) or `unavailable` (a pinned run or experiment was
 archived or a response retired); `definition_state` is `newer` when any pinned version
 is no longer its artifact's head; `evidence_state` is `newer` when any pinned
 materialization is no longer its artifact's head evidence. The status describes what

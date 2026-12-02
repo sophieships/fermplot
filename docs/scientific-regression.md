@@ -151,7 +151,7 @@ not a second copy of every observation.
 ### Public-read boundaries
 
 The readback checks compare retained results with prepared scientific reads, response
-matrix values and preview results. A four-run manual study has values 2 and 6, one
+matrix values and preview results. A four-run manual experiment has values 2 and 6, one
 blank run and one uncomputed run: four candidates, two eligible, and one exclusion
 for each missing state. Its mean/median are 4, minimum 2 and maximum 6; the high run
 ranks first and the low run second. A one-row result limit preserves the denominator.
@@ -163,7 +163,7 @@ results. The wrong-dimensional edge instead asserts the public recompute admissi
 refusal and its uncomputed matrix cell. A refused request is not represented as a
 successful publication.
 
-The current prepared-study API omits window evidence. Its empty window-evidence
+The current API for prepared experiments omits window evidence. Its empty window-evidence
 projection is an explicit assertion; full evidence remains covered by standalone
 retained results and preview reads. Restoring window evidence to that API is a
 separate production follow-up, not a baseline update hidden in this test change.

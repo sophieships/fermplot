@@ -18,7 +18,7 @@ const ambrChannels = vi.hoisted(() => vi.fn());
 vi.mock(
   '@/lib/api',
   () =>
-    ({ apiClient: { get: getTimezone, post: vi.fn(), upload: vi.fn() } }) satisfies ApiModuleMock<
+    ({ apiClient: { get: getTimezone, post: vi.fn() } }) satisfies ApiModuleMock<
       typeof import('@/lib/api')
     >
 );

@@ -1,7 +1,7 @@
 """Retain credential identity for deferred work without retaining bearer credentials."""
 
 from collections.abc import Mapping
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -70,4 +70,19 @@ def initiating_actor(db: Session, job: Job) -> Principal:
         db,
         workspace_id=job.workspace_id,
         fields={name: getattr(job, name) for name in INITIATING_AUTHORITY_FIELDS},
+    )
+
+
+def host_operator(actor_name: str, workspace_id: UUID) -> Principal:
+    """Return the principal of an operator command run on the host, which has no credential.
+
+    Its identity is derived from the name, so every run by one operator records the same
+    principal on the work it queues.
+    """
+    return Principal(
+        id=uuid5(NAMESPACE_URL, f"host-operator:{actor_name}"),
+        display_name=actor_name,
+        principal_type="service",
+        roles=[],
+        active_workspace=WorkspaceAccess(id=workspace_id, slug="", name="", role="admin"),
     )

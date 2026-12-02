@@ -28,13 +28,18 @@ const controls = ['Request', 'baseUrl', 'fetch', 'middleware', 'requestInitExt']
 const codecs = ['bodySerializer', 'pathSerializer', 'querySerializer', 'parseAs'] as const;
 const ownedOptions = [...controls, ...codecs] as const;
 type OwnedOption = (typeof ownedOptions)[number] | 'method';
-type Init<M extends Method, P extends Route<M>> = Omit<FetchOptions<paths[P][M]>, OwnedOption> &
+type OperationOptions<T> = T extends {
+  requestBody?: { content: { 'multipart/form-data': unknown } };
+}
+  ? { [K in keyof FetchOptions<T>]: K extends 'body' ? FormData : FetchOptions<T>[K] }
+  : FetchOptions<T>;
+type Init<M extends Method, P extends Route<M>> = Omit<OperationOptions<paths[P][M]>, OwnedOption> &
   Partial<Record<OwnedOption, never>>;
 
 async function withClient<M extends Method, P extends Route<M>, T>(
   method: M,
   path: P,
-  options: Init<M, P>,
+  options: object,
   config: RequestConfig,
   send: (endpoint: string, config: RequestConfig) => Promise<T>
 ): Promise<T> {

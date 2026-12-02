@@ -5,7 +5,7 @@ headers using existing units. Conflicting spellings prevent upgrade. Downgrade r
 the aliases this revision inserted.
 
 Revision ID: workbook_aliases_20261130_01
-Revises: gas_flow_kinds_20261130_01
+Revises: ingestion_job_kind_20261122_01
 Create Date: 2026-11-30
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "workbook_aliases_20261130_01"
-down_revision = "gas_flow_kinds_20261130_01"
+down_revision = "ingestion_job_kind_20261122_01"
 branch_labels = None
 depends_on = None
 

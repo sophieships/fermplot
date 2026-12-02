@@ -17,11 +17,14 @@ from app.models.domain import (
     CommandReceipt,
     DataSource,
     IngestionJob,
+    Job,
     ServicePrincipal,
     UploadedFile,
 )
 from app.services import command_receipts
-from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from app.services.initiating_authority import host_operator
+from app.workers import job_queue
+from app.workers.ingestion import INGESTION_KIND, enqueue_reprocess_job
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     authorize_ingest_api_key,
@@ -54,7 +57,10 @@ def _jobs(source_id: UUID) -> list[tuple]:
 def _queue_reprocess(source_id: UUID) -> UUID:
     with SessionLocal() as db:
         job = enqueue_reprocess_job(
-            db, data_source_id=str(source_id), actor="queue", workspace_id=INGEST_WORKSPACE_ID
+            db,
+            host_operator("tester", INGEST_WORKSPACE_ID),
+            data_source_id=str(source_id),
+            actor="queue",
         )
         db.commit()
         return job.id
@@ -112,7 +118,8 @@ def test_retry_through_the_api_resets_the_same_generation(client, technician):
     assert (body["run_id"], body["data_source_id"]) == (run_id, str(source_id))
     with SessionLocal() as db:
         job = db.get(IngestionJob, job_id)
-        assert (job.job_attempt, job.error_detail, job.terminal_failure) == (0, None, False)
+        assert (job.job_attempt, job.error_detail) == (0, None)
+        assert db.get_one(Job, job_id).state == "queued"
         assert db.query(IngestionJob).filter(IngestionJob.data_source_id == source_id).count() == 1
         receipt = db.query(CommandReceipt).one()
     assert _receipts() == [("ingestion.retry", 202, "ingestion_job", job_id)]
@@ -330,10 +337,12 @@ def test_a_second_technician_cannot_reset_a_claimed_retry(requires_postgres, cli
     _run_id, source_id, [job_id] = seed_failed_source("source_file_missing")
     assert _retry(client, first, job_id).status_code == 202
     with SessionLocal() as db:
-        assert IngestionWorker(db, heartbeat_session_factory=None).claim_next().id == job_id
+        claim = job_queue.claim(db, INGESTION_KIND, owner="first-worker")
+        db.commit()
+    assert claim is not None and claim.job_id == job_id
     with SessionLocal() as db:
-        claimed = db.get(IngestionJob, job_id)
-        lease = (claimed.status, claimed.job_attempt, claimed.lease_owner, claimed.lease_token)
+        claimed, queue = db.get_one(IngestionJob, job_id), db.get_one(Job, job_id)
+        lease = (claimed.live_status, claimed.job_attempt, queue.lease_owner, queue.lease_token)
     second = _authorize(monkeypatch, "technician")
 
     response = _retry(client, second, job_id)
@@ -341,10 +350,39 @@ def test_a_second_technician_cannot_reset_a_claimed_retry(requires_postgres, cli
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "ingestion_not_retryable"
     with SessionLocal() as db:
-        job = db.get(IngestionJob, job_id)
-        assert (job.status, job.job_attempt, job.lease_owner, job.lease_token) == lease
+        job, queue = db.get_one(IngestionJob, job_id), db.get_one(Job, job_id)
+        assert (job.live_status, job.job_attempt, queue.lease_owner, queue.lease_token) == lease
     assert lease[0] == "running"
     assert len(_receipts()) == 1
+
+
+def test_a_claimed_generation_reads_and_filters_as_running(requires_postgres, client, monkeypatch):
+    technician = _authorize(monkeypatch, "technician")
+    _run_id, _source_id, [job_id] = seed_failed_source("source_file_missing")
+    assert _retry(client, technician, job_id).status_code == 202
+
+    def listed(status: str) -> list[tuple[str, str]]:
+        response = client.get(f"/api/ingestions?status={status}", headers=technician)
+        assert response.status_code == 200, response.text
+        return [(job["id"], job["status"]) for job in response.json()["jobs"]]
+
+    assert listed("pending") == [(str(job_id), "pending")]
+    assert listed("running") == []
+    with SessionLocal() as db:
+        claim = job_queue.claim(db, INGESTION_KIND, owner="first-worker")
+        db.commit()
+    assert claim is not None and claim.job_id == job_id
+
+    assert listed("running") == [(str(job_id), "running")]
+    assert listed("pending") == []
+    detail = client.get(f"/api/ingestions/{job_id}", headers=technician)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["status"] == "running"
+    with SessionLocal() as db:
+        assert (
+            db.scalar(text("SELECT status FROM ingestion_jobs WHERE id = :id"), {"id": job_id})
+            == "pending"
+        )
 
 
 @pytest.mark.parametrize("write", ["retry", "reprocess"])

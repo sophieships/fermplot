@@ -43,7 +43,7 @@ const profiles = vi.hoisted(() => ({
 vi.mock(
   '@/lib/api',
   () =>
-    ({ apiClient: { get: getTimezone, post: vi.fn(), upload: vi.fn() } }) satisfies ApiModuleMock<
+    ({ apiClient: { get: getTimezone, post: vi.fn() } }) satisfies ApiModuleMock<
       typeof import('@/lib/api')
     >
 );

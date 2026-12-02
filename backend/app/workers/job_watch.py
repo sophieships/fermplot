@@ -3,8 +3,9 @@
 The watch renews the job's lease. When the database refuses the job or the worker is
 stopping, it sets the body's ``stop``, cancels the registered backend's statement and,
 while the body runs on, terminates that backend once each grace period until its absence
-is confirmed. A timer of its own ends the process with exit code 70 when the body
-outlives its wall deadline by the grace period.
+is confirmed. When the job has a wall deadline, a timer of its own ends the process with
+exit code 70 once the body outlives it by the grace period. A job with no wall deadline
+ends the process the same way when its watch has not returned shortly after its body.
 """
 
 from __future__ import annotations
@@ -24,6 +25,9 @@ from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
 logger = logging.getLogger(__name__)
 WATCH_POLL_SECONDS = 0.2
+# One watch pass is one heartbeat or one backend stop, each a control write that its
+# statement timeout ends within the grace period; twice that is a blocked connection.
+WATCH_JOIN_SECONDS = 2 * TERMINATE_GRACE_SECONDS
 
 type ExitProcess = Callable[[int], object]
 type StopBackend = Callable[..., bool]
@@ -40,7 +44,9 @@ class _Watch:
         stopping: threading.Event,
         stopped_code: str | None,
         stop_backend: StopBackend,
+        end_on_failed_heartbeat: ExitProcess | None,
     ) -> None:
+        self._end_on_failed_heartbeat = end_on_failed_heartbeat
         self._heartbeat = heartbeat
         self._heartbeat_seconds = heartbeat_seconds
         self._stopping = stopping
@@ -73,6 +79,9 @@ class _Watch:
         try:
             return self._heartbeat()
         except (DBAPIError, CommandBusyError):
+            if self._end_on_failed_heartbeat is not None:
+                logger.critical("A heartbeat failed; ending the worker", exc_info=True)
+                self._end_on_failed_heartbeat(WORKER_FATAL_EXIT_CODE)
             logger.warning("Missed a heartbeat; the lease bounds the job", exc_info=True)
             return None
 
@@ -95,13 +104,14 @@ def _end_overrun(exit_process: ExitProcess) -> None:
 def run_watched(
     body: Callable[[threading.Event], Any],
     *,
-    deadline: float,
+    deadline: float | None,
     heartbeat: Callable[[], str | None],
     heartbeat_seconds: float,
     stopping: threading.Event,
     stopped_code: str | None,
     stop_backend: StopBackend,
     exit_process: ExitProcess = os._exit,
+    heartbeat_failure_exits: bool = False,
 ) -> tuple[Any, str | None]:
     """Call ``body(stop)`` on this thread with a watch beside it.
 
@@ -109,8 +119,11 @@ def run_watched(
     ``stop`` on a refusal, or with ``stopped_code`` once ``stopping`` is set, and calls
     ``stop_backend(terminate=False)`` at once, then ``stop_backend(terminate=True)`` once
     each grace period the body has not returned in, until that call confirms the backend
-    absent. A timer calls ``exit_process(70)`` once ``deadline`` plus the grace period
-    has passed.
+    absent. Unless ``deadline`` is None, a timer calls ``exit_process(70)`` once it plus
+    the grace period has passed. With no deadline, ``exit_process(70)`` is called when the
+    watch has not returned ``WATCH_JOIN_SECONDS`` after the body. With
+    ``heartbeat_failure_exits``, a heartbeat that raises calls ``exit_process(70)``;
+    otherwise it is a missed heartbeat.
     """
     watch = _Watch(
         heartbeat=heartbeat,
@@ -118,21 +131,35 @@ def run_watched(
         stopping=stopping,
         stopped_code=stopped_code,
         stop_backend=stop_backend,
+        end_on_failed_heartbeat=exit_process if heartbeat_failure_exits else None,
     )
     name = threading.current_thread().name
     watcher = threading.Thread(target=watch.run, name=f"{name}-watch")
     # A timer of its own, so a heartbeat blocked on a dead connection cannot hold the
     # overrun back; it stays armed until the watch has returned for the same reason.
-    backstop = threading.Timer(
-        max(deadline + TERMINATE_GRACE_SECONDS - monotonic(), 0), _end_overrun, (exit_process,)
-    )
-    backstop.name = f"{name}-backstop"
-    backstop.daemon = True
-    backstop.start()
+    backstop = None
+    if deadline is not None:
+        backstop = threading.Timer(
+            max(deadline + TERMINATE_GRACE_SECONDS - monotonic(), 0),
+            _end_overrun,
+            (exit_process,),
+        )
+        backstop.name = f"{name}-backstop"
+        backstop.daemon = True
+        backstop.start()
     watcher.start()
     try:
         return body(watch.stop), watch.refusal
     finally:
         watch.done.set()
-        watcher.join()
-        backstop.cancel()
+        if backstop is not None:
+            watcher.join()
+            backstop.cancel()
+        else:
+            watcher.join(WATCH_JOIN_SECONDS)
+            if watcher.is_alive():
+                logger.critical(
+                    "A job's watch did not return within %s s of its body; ending the worker",
+                    WATCH_JOIN_SECONDS,
+                )
+                exit_process(WORKER_FATAL_EXIT_CODE)

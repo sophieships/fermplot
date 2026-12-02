@@ -1,21 +1,19 @@
 import { act, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
+import { createAppRouter } from '@/router';
+import { createTestRouter } from './memory-router';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({ authAPI: { mode: vi.fn() } }));
 
-vi.mock('@/router', async () => {
-  const { createMemoryHistory, createRootRoute, createRouter } = await import(
-    '@tanstack/react-router'
-  );
+vi.mock('@/providers/auth-provider', async () => {
   const { authMode } = await import('@/lib/auth-mode');
-  return {
-    createAppRouter: () =>
-      createRouter({
-        routeTree: createRootRoute({ component: () => <p>{`Signed in by ${authMode()}`}</p> }),
-        history: createMemoryHistory(),
-      }),
-  };
+  return { AuthProvider: () => <p>{`Signed in by ${authMode()}`}</p> };
+});
+
+vi.mock('@/router', async (importOriginal) => {
+  const router = await importOriginal<typeof import('@/router')>();
+  return { ...router, createAppRouter: vi.fn(router.createAppRouter) };
 });
 
 async function boot() {
@@ -37,6 +35,7 @@ describe('app boot', () => {
 
   it('loads the auth mode once before the first render', async () => {
     vi.mocked(authAPI.mode).mockResolvedValue({ mode: 'jwt' });
+    vi.mocked(createAppRouter).mockReturnValueOnce(createTestRouter('/login'));
 
     await boot();
 

@@ -6,7 +6,7 @@ A status column holds one status from a fixed list, such as the status of a run.
 changes it to a different status. `docs/evidence/2026-11-06-implicit-state-machines.md`
 found 47 values of this type.
 
-- In the application code, only the study status had a list of allowed moves, and two
+- In the application code, only the experiment status had a list of allowed moves, and two
   programs did not use it.
 - One request could move a run from any status to almost any other. Four programs
   changed a run status with no audit entry.
@@ -20,7 +20,7 @@ A database check refuses a wrong move. It cannot make a missing move happen.
 ## Decision
 
 - fermPlot declares the allowed moves of five status columns: runs, ingestion jobs,
-  uploaded files, studies and jobs. A declaration names the statuses, each move, who
+  uploaded files, experiments and jobs. A declaration names the statuses, each move, who
   can make it and the other columns that the move sets.
 - A database trigger refuses each move that the declaration does not list, whichever
   program writes it. The application refuses the same move before it writes. Only the

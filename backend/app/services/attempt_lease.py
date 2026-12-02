@@ -1,4 +1,4 @@
-"""Lease-fenced writes to the ingestion job row of one worker attempt."""
+"""Writes to an ingestion generation that hold only while its job's claim does."""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ from dataclasses import dataclass
 from typing import Callable
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, text, update
+from sqlalchemy import ColumnElement, exists, text, update
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time
 from app.core.ingestion_status import INGESTION_JOB, IngestionJobStatus
 from app.core.state_machine import transition
 from app.db.results import affected_rows
-from app.models.domain import IngestionJob
+from app.models.domain import IngestionJob, Job
 
 # Seconds, not the worker engine's half hour: a fenced write that waits longer than
 # this outlives the lease it is renewing, and the row it would then write is one
@@ -24,15 +24,14 @@ LEASE_WRITE_LOCK_TIMEOUT_MS = 2_000
 
 
 class LeaseLostError(RuntimeError):
-    """Raised when a fenced write finds the attempt no longer owns its job."""
+    """Raised when a fenced write finds the attempt no longer holds its job's claim."""
 
 
 @dataclass(frozen=True)
 class AttemptLease:
-    """Identity of one worker attempt on one ingestion job."""
+    """One claim of an ingestion job: the job's id and the lease token the claim issued."""
 
     job_id: UUID
-    owner: str
     token: UUID
 
 
@@ -42,14 +41,9 @@ def bound_lease_session(db: Session) -> None:
     db.execute(text(f"SET LOCAL lock_timeout = {LEASE_WRITE_LOCK_TIMEOUT_MS}"))
 
 
-def _lease_fences(lease: AttemptLease, *, require_unexpired: bool) -> list[ColumnElement[bool]]:
-    fences = [
-        IngestionJob.lease_owner == lease.owner,
-        IngestionJob.lease_token == lease.token,
-    ]
-    if require_unexpired:
-        fences.append(IngestionJob.lease_expires_at > statement_time())
-    return fences
+def holds_lease(lease: AttemptLease) -> ColumnElement[bool]:
+    """Return the condition that the job is still held by this claim."""
+    return exists().where(Job.id == lease.job_id, Job.lease_token == lease.token)
 
 
 def fenced_job_move(
@@ -59,19 +53,14 @@ def fenced_job_move(
     target: str,
     actor: str,
     values: Mapping[str, object],
-    require_unexpired: bool = False,
 ) -> bool:
-    """Move the leased job out of ``running`` with ``values``, only while this attempt owns it.
-
-    ``require_unexpired`` also requires the lease to be live on the database clock. Publication
-    passes it; recording a failure does not, because an expired lease no other
-    worker has reclaimed is still this attempt's to close out.
+    """Move the generation out of ``pending`` with ``values``, only while the claim holds.
 
     Returns:
         Whether the fence matched.
 
     Raises:
-        MoveRefused: ``INGESTION_JOB`` gives ``actor`` no move from ``running`` to
+        MoveRefused: ``INGESTION_JOB`` gives ``actor`` no move from ``pending`` to
             ``target``.
     """
     moved = transition(
@@ -79,10 +68,10 @@ def fenced_job_move(
         INGESTION_JOB,
         IngestionJob.status,
         where=IngestionJob.id == lease.job_id,
-        source=IngestionJobStatus.RUNNING,
+        source=IngestionJobStatus.PENDING,
         target=target,
         actor=actor,
-        fences=_lease_fences(lease, require_unexpired=require_unexpired),
+        fences=[holds_lease(lease)],
         values=values,
     )
     return moved is not None
@@ -104,7 +93,7 @@ class AttemptProgress:
 
         Raises:
             LeaseLostError: When the fence matches no row, so this attempt no
-                longer owns the job and must not publish anything.
+                longer holds the job and must not publish anything.
         """
         db = self._session_factory()
         try:
@@ -112,17 +101,14 @@ class AttemptProgress:
             updated = affected_rows(
                 db.execute(
                     update(IngestionJob)
-                    .where(
-                        IngestionJob.id == self._lease.job_id,
-                        IngestionJob.status == IngestionJobStatus.RUNNING,
-                        *_lease_fences(self._lease, require_unexpired=False),
-                    )
+                    .where(IngestionJob.id == self._lease.job_id, holds_lease(self._lease))
                     .values(
                         current_step=job.current_step,
                         step_details=job.step_details,
                         started_at=job.started_at,
                         updated_at=statement_time(),
                     )
+                    .execution_options(synchronize_session=False)
                 )
             )
             db.commit()
@@ -130,6 +116,5 @@ class AttemptProgress:
             db.close()
         if updated != 1:
             raise LeaseLostError(
-                f"Ingestion job {self._lease.job_id} is no longer leased by "
-                f"{self._lease.owner} on this attempt"
+                f"Ingestion job {self._lease.job_id} is no longer held by this claim"
             )
