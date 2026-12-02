@@ -137,7 +137,7 @@ stored documents.
 `docs/contracts/` holds the rules the code keeps. Read the relevant contract before work on
 metrics, quality, curation, comparison or workspace ownership.
 `docs/contracts/conventions.md` sets the defaults for list pagination, service refusals,
-study and revision names, and timestamp column defaults.
+experiment and revision names, and timestamp column defaults.
 
 - A contract states the current rule. Change it in place, in the pull request that
   changes the behaviour; git is the history.

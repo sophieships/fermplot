@@ -15,7 +15,7 @@ command runner. The corpus loader, the script that loads synthetic runs, wrote
   database refuses any other value and any move that the contract does not list.
 - The status describes how fermPlot handles the run. It does not describe the fermentation.
 - To archive a run is to change its status. fermPlot does not delete the run. The run
-  keeps its data, its study and its planned unit. An admin archives a run.
+  keeps its data, its experiment and its planned unit. An admin archives a run.
 - A scientist can restore an archived run to `draft`. A run that holds an observation
   can return to `completed`, including one with only a manually entered assay result.
   Only ingestion moves a run between `draft` and `completed`.

@@ -19,15 +19,15 @@ releases; an unfinished capability remains unavailable rather than appearing com
 | Product area | Outcome |
 | --- | --- |
 | Input trust | Interpretable, separately identified observations, coherent reads and verified catalogue/legacy readiness. |
-| Study planning | First-class experiments, explicit roles and planned/recorded conditions, execution bindings, references, lifecycle/history and atomic upload into a planned slot. |
-| Study outcomes | Explicit scalar calculations, retained executions/manifests, prepared matrices, descriptive summaries and deliberate recomputation. |
+| Experiment planning | First-class experiments, explicit roles and planned/recorded conditions, execution bindings, references, lifecycle/history and atomic upload into a planned slot. |
+| Experiment outcomes | Explicit scalar calculations, retained executions/manifests, prepared matrices, descriptive summaries and deliberate recomputation. |
 | Saved evidence | Immutable saved comparisons, response tables and KPIs, draft boards and code-owned starter templates. |
 | Published reports | Human-reviewed frozen narrative/figures, retained HTML/PDF exports and recoverable evidence. |
 | Agent workflow | Narrow delegated local MCP discovery, queries and attributed draft evidence with a human review handoff. |
 
-Study planning includes creation/editing, roles, separate planned and recorded
-conditions, existing-run binding and preserved history, alongside the other study
-planning requirements above. Descriptive methods and the study effects model are the
+Experiment planning includes creation/editing, roles, separate planned and recorded
+conditions, existing-run binding and preserved history, alongside the other experiment
+planning requirements above. Descriptive methods and the experiment effects model are the
 pilot assumption; the actual
 study question, representative data and human scientist review must be obtained before
 scientific activation.
@@ -40,12 +40,12 @@ an area does not enable its [capability gate](../ops/workbench-capabilities.md).
 
 | ID | Decision |
 | --- | --- |
-| D01 | Bench/process-development study review is the core pilot. |
+| D01 | Bench/process-development experiment review is the core pilot. |
 | D02 | Preserve the modular monolith, PostgreSQL, React, ECharts, TanStack and workspace ownership. No replacement platform or generic expression engine. |
 | D03 | A Run has at most one home experiment. References do not move it. A planned unit has zero or one current execution; moves and rebindings preserve earlier plan/context history. |
 | D04 | Typed relational factors and conditions are authoritative. Planned and recorded assignments coexist; missing recorded values never inherit planned values. JSONB holds validated metadata/layout and immutable specifications/snapshots. |
 | D05 | Stable acquisition identity precedes series grouping. Select explicitly per run or by `unique_eligible_acquisition:v1`; multiple eligible acquisitions are ambiguous. UUID, filename, metric ordering and absence of duplicate timestamps do not establish equivalence. |
-| D06 | One versioned specification and evaluator serve admitted analyses, study responses and saved evidence. Initial methods are `min:v1`, `max:v1`, `sample_mean:v1`, `last:v1` and `event_value:v1`. No implicit source union or chart-decimated scalar inputs. |
+| D06 | One versioned specification and evaluator serve admitted analyses, experiment responses and saved evidence. Initial methods are `min:v1`, `max:v1`, `sample_mean:v1`, `last:v1` and `event_value:v1`. No implicit source union or chart-decimated scalar inputs. |
 | D07 | Plots default to good+suspect with quality glyphs; responses default to good-only with an explicit good+suspect option. Bad or uninterpretable-unit observations cannot enter new published scientific summaries. Persist the effective policy. |
 | D08 | Scientific reads capture revisions, data and consumed definitions coherently. Preserve decimal-string `runs.data_revision`, `scientific-dataset-v2`, immutable revision/catalogue-pinned datasets and existing current-data cache/error behavior. A chart snapshot is not historical input retention. |
 | D09 | Catalogue fingerprints identify content; frozen relevant definitions support replay. An epoch or equivalent bounded mechanism must fence freshness/publication against concurrent semantic changes. Experiment context revisions cover conditions, roles, bindings and membership only where consumed. Recompute is manual. |
@@ -59,7 +59,7 @@ an area does not enable its [capability gate](../ops/workbench-capabilities.md).
 | D17 | New versioned edits require `If-Match`: missing 428, stale 412. Input, binding, lifecycle and idempotency conflicts use 409. Preserve existing endpoint codes, including `comparison_revision_mismatch` and retry conflicts. |
 | D18 | New durable domain, history, result and publication writes commit with their required audit atomically. Audit failure aborts the new command regardless of existing ingestion strict/non-strict settings. |
 | D19 | Reuse fenced attempts through separate typed response/materialization/export/import jobs and actual deadlines. Do not fabricate source-bound ingestion jobs or migrate existing ingestion into a generic queue. |
-| D20 | Delegation uses hash-only expiring human-issued credentials and local stdio MCP. Agents may discover/read/query/preview and author draft evidence, never mutate science, study design, catalogue or membership, publish or mint credentials. |
+| D20 | Delegation uses hash-only expiring human-issued credentials and local stdio MCP. Agents may discover/read/query/preview and author draft evidence, never mutate science, experiment design, catalogue or membership, publish or mint credentials. |
 | D21 | The pilot catalogue is a small platform-admin-approved global set. Unknown private imports cannot create global definitions. Private metric authoring and a general dimensional expression language remain deferred. |
 | D22 | Configured row, byte, payload, concurrency and time ceilings are enforced policy limits, not capacity claims. Measure the supported envelope on identified hardware before activation and lower limits when needed; never silently truncate. |
 
@@ -160,7 +160,7 @@ restore state must be distinguished from source or local test success.
 
 Automatic refresh/subscriptions, private metrics/templates, generic ratios or
 expressions, AUC/slope/regression, inferential statistics other than the
-[study effects model](study-effects.md), DoE generation, control charts, arbitrary
+[experiment effects model](study-effects.md), DoE generation, control charts, arbitrary
 instrument dialects/multi-run time-series imports, external datasets, hosted HTTP
 MCP/OAuth and unattended principals need separately accepted contracts and
 scientific/access evidence. They are not implied by the product areas above.
@@ -229,11 +229,11 @@ database on 2026-10-14, posted on #934.
 
 | Gate input | Answer |
 | --- | --- |
-| Permitted dataset | The synthetic `alpha-studies` corpus, generated by `scripts.synth_data.generate --campaign alpha_studies` ([Designed alpha studies](../company-scale-synthetic-data.md#designed-alpha-studies)), plus CSV exports that alpha users upload into their own workspaces |
+| Permitted dataset | The synthetic `alpha-studies` corpus, generated by `scripts.synth_data.generate --campaign alpha_studies` ([Designed alpha experiments](../company-scale-synthetic-data.md#designed-alpha-experiments)), plus CSV exports that alpha users upload into their own workspaces |
 | Normal workload | One user uploading one CSV at a time. The one tester upload (2026-10-09) is 20,255 bytes: 2,021 measurements, 17 metrics, 193 time points over 48 h |
 | Largest workload | The `alpha-studies` workspace as loaded on 2026-09-20 (generator revision `v4-mechanistic-2`): 180 runs, 10.9 MB of CSV, 1,582,755 measurements, 9 experiments and 370 response jobs recomputed in 22 minutes; largest file 143,892 bytes with 20,423 measurements; database 4,357 MB |
 
-Alpha pilot question: using fermplot's study summary and effects model, which induction
+Alpha pilot question: using fermplot's experiment summary and effects model, which induction
 temperature and IPTG concentration maximise FP-101 titer at harvest without acetate
 exceeding 2 g/L, and do the two interact (FP-101 induction temperature × IPTG DoE, both
 blocks)? A real-lab pilot names its own question before its data is activated.

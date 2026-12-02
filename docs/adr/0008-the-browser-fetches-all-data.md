@@ -29,7 +29,7 @@ browser find the copy again, and discard it after a change. The names were not u
   developer writes by hand in the run and report features.
 - The shared receipt hook keeps the key while the outcome is unknown, so a retry
   sends the same key. It invalidates the cache entries the caller names. Some flows
-  own their command state, such as study authoring.
+  own their command state, such as experiment authoring.
 
 Rule: `frontend/README.md`, "Reads and writes".
 
