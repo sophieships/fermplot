@@ -1,10 +1,9 @@
-import { createMemoryHistory } from '@tanstack/react-router';
 import { describe, expect, it } from 'vitest';
-import { createAppRouter } from '@/router';
+import { createTestRouter } from '@/__tests__/memory-router';
 import { workspaceSafeHref } from '../workspace-safe-href';
 
 function dashboardPageRoutes(): string[] {
-  const router = createAppRouter(createMemoryHistory());
+  const router = createTestRouter('/');
   return Object.values(router.routesById)
     .filter((route) => route.id.startsWith('/_dashboard/'))
     .map((route) => route.fullPath);

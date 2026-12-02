@@ -1,7 +1,7 @@
-import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAppRouter, parseSearch } from '@/router';
+import { parseSearch } from '@/router';
+import { renderAppAt } from './memory-router';
 
 vi.mock('@/components/query-provider', () => ({
   QueryProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -37,19 +37,13 @@ vi.mock('@/features/upload-batch/batch-view', () => ({
   ),
 }));
 
-function renderAt(path: string) {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-  render(<RouterProvider router={router} />);
-  return router;
-}
-
 afterEach(() => {
   cleanup();
 });
 
 describe('app routes', () => {
   it('renders a workspace page inside the session boundary, inside auth', async () => {
-    renderAt('/runs');
+    renderAppAt('/runs');
 
     expect(await screen.findByText('Runs content')).toBeInTheDocument();
     expect(screen.getByTestId('auth-provider')).toContainElement(
@@ -59,14 +53,14 @@ describe('app routes', () => {
   });
 
   it('renders the / dashboard inside the workspace shell', async () => {
-    renderAt('/');
+    renderAppAt('/');
 
     expect(await screen.findByText('Dashboard content')).toBeInTheDocument();
     expect(screen.getByTestId('session-boundary')).toContainElement(screen.getByTestId('sidebar'));
   });
 
   it('renders an unknown path as not found inside the shell', async () => {
-    renderAt('/no-such-page');
+    renderAppAt('/no-such-page');
 
     expect(await screen.findByText('Page not found')).toBeInTheDocument();
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
@@ -74,7 +68,7 @@ describe('app routes', () => {
   });
 
   it('renders auth routes without the sidebar and titles the document', async () => {
-    renderAt('/login');
+    renderAppAt('/login');
 
     expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
     expect(screen.queryByTestId('sidebar')).not.toBeInTheDocument();
@@ -85,26 +79,26 @@ describe('app routes', () => {
 
   it('titles a page without its own title fermPlot', async () => {
     document.title = 'stale';
-    renderAt('/runs');
+    renderAppAt('/runs');
 
     await waitFor(() => expect(document.title).toBe('fermPlot'));
   });
 
   it('opens a batch only for exactly one revision', async () => {
-    renderAt('/data-library/source-profiles/p1/batch?revision=r1&batch=b1');
+    renderAppAt('/data-library/source-profiles/p1/batch?revision=r1&batch=b1');
     expect(await screen.findByText('Batch r1 b1')).toBeInTheDocument();
     cleanup();
 
-    renderAt('/data-library/source-profiles/p1/batch?batch=b1');
+    renderAppAt('/data-library/source-profiles/p1/batch?batch=b1');
     expect(await screen.findByText('Page not found')).toBeInTheDocument();
     cleanup();
 
-    renderAt('/data-library/source-profiles/p1/batch?revision=r1&revision=r2');
+    renderAppAt('/data-library/source-profiles/p1/batch?revision=r1&revision=r2');
     expect(await screen.findByText('Page not found')).toBeInTheDocument();
   });
 
   it('sends /dashboard to / with its query', async () => {
-    const router = renderAt('/dashboard?sample=one&sample=two');
+    const router = renderAppAt('/dashboard?sample=one&sample=two');
 
     expect(await screen.findByText('Dashboard content')).toBeInTheDocument();
     expect(router.state.location.href).toBe('/?sample=one&sample=two');
@@ -120,7 +114,7 @@ describe('search strings', () => {
   });
 
   it('keeps search values as the raw strings in the URL', async () => {
-    const router = renderAt('/?q=123&q=0042&flag=');
+    const router = renderAppAt('/?q=123&q=0042&flag=');
     await screen.findByText('Dashboard content');
 
     expect(router.state.location.search).toEqual({ q: ['123', '0042'], flag: '' });
