@@ -76,7 +76,7 @@ exact runs and the exact active spec versions that would refresh it.
 | Prepared page | default 50, maximum 200 |
 | Statement / transaction / lock timeout | 5 s / 10 s / 250 ms |
 
-Run and study visibility is resolved before any count, hint or metric binding, so a
+Run and experiment visibility is resolved before any count, hint or metric binding, so a
 hidden or mixed-workspace run, experiment or response is a generic
 `404 {"code": "not_found"}` whatever else the request asks for, and a caller who can see
 none of the requested runs learns nothing about whether a metric UUID exists.

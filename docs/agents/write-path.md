@@ -56,7 +56,7 @@ only shrinks.
   key. It requires a `2xx` receipt status. The runner commits the receipt and the handler's
   rows in one transaction. The receipt names the result's kind, ID and revision, if one
   applies. A run command's receipt carries the run's `data_revision` after the command.
-- **A deleted receipt re-arms its key.** Deleting a study deletes its commands'
+- **A deleted receipt re-arms its key.** Deleting an experiment deletes its commands'
   receipts. A workspace reset deletes the rest. The same key then runs the handler
   again because the original target is gone.
 

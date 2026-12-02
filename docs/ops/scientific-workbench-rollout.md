@@ -95,7 +95,7 @@ before starting the stack.
 6. Run the deployment health checks, verify the schema stamp and session capability
    projection, and exercise the enabled workflow through the browser. For responses,
    verify a small recompute reaches terminal success and the prepared matrix, preview,
-   summary, completion snapshot and study export agree. Commands need their documented
+   summary, completion snapshot and experiment export agree. Commands need their documented
    idempotency key and version precondition; preview and query reads do not.
 
 ## Capacity and recovery

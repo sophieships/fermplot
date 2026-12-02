@@ -166,7 +166,7 @@ legacy; transition table applied under a row lock with a revision check.
   `planned → active` outside the table and without the start receipt.
 - Read: the frontend table (`features/experiments/lifecycle.ts:21-36`) adds
   `run_count > 0` before complete; the API and MCP do not.
-- Read: classifying a legacy study as archived leaves `archived_from_status` null, so it
+- Read: classifying a legacy experiment as archived leaves `archived_from_status` null, so it
   can never be restored as completed; classifying as completed leaves no snapshot and no
   `completed_at`.
 - Read: editability is decided by bare status literals in about eight services

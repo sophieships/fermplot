@@ -25,7 +25,7 @@ readiness status) have no stored moves and are not placed.
 |---|---|---|
 | Run | `RUN_STATUS` (`core/run_status.py`) | `fermplot_guard_run_status` (0052) |
 | Ingestion job, uploaded file | `INGESTION_JOB`, `UPLOADED_FILE` (`core/ingestion_status.py`) | `fermplot_guard_ingestion_job_status`, `fermplot_guard_uploaded_file_status` (0057) |
-| Study | `EXPERIMENT_STATUS` (`core/experiment_status.py`) | `fermplot_guard_experiment_status` (0060) |
+| Experiment | `EXPERIMENT_STATUS` (`core/experiment_status.py`) | `fermplot_guard_experiment_status` (0060) |
 | Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md). A materialization request is the subject row of a job: `fermplot_guard_artifact_request` and `fermplot_check_artifact_request_outcome` (0094) keep it immutable and published exactly when its job succeeded. A response job's `response_jobs` row is too: `fermplot_guard_response_job` and `fermplot_check_response_job_outcome` (0098) keep it immutable but for its result, set once, and with a result exactly when its job succeeded |
 | Session, delegated credential | predicates only: `session_live`, `delegated_credential_live` | hand-written guards, below |
 
@@ -55,8 +55,8 @@ A run starts as `draft`. Its status changes only along these moves.
 - Ingestion is the ingestion worker, a reprocess or the corpus loader.
 - No part of fermPlot moves a run into `running`.
 - A `PATCH` of the status only restores an archived run.
-- Archive keeps observations, study membership and existing bindings. An archived run
-  cannot take a new study binding.
+- Archive keeps observations, experiment membership and existing bindings. An archived run
+  cannot take a new experiment binding.
 - A writer changes the status only if the status is still the one that it read. If
   ingestion finds that an admin archived the run in the meantime, it leaves the status.
 - Empty ingestion that moves a run from `completed` to `draft` sets its
@@ -68,7 +68,7 @@ A run starts as `draft`. Its status changes only along these moves.
 ## Enforced by a hand-written guard
 
 A machine has a `StateMachine` declaration when its catalogue entry had no move check in
-the database and several writers move it: runs, ingestion jobs, uploaded files, studies
+the database and several writers move it: runs, ingestion jobs, uploaded files, experiments
 and jobs. A machine whose rows a hand-written trigger already compared old with
 new kept that trigger, because each one also checks what literal pairs cannot (identity
 that never changes, a revision that advances, exit proof written once, a finished row

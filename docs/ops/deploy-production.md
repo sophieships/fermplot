@@ -394,7 +394,7 @@ Five values fail without naming themselves when wrong:
   `TrustedOriginMiddleware` (`backend/app/middleware/trusted_origin.py`) uses it as the
   CSRF trusted set for every `POST`, `PUT`, `PATCH` and `DELETE`, including
   `/api/auth/login`, `logout` and `refresh` and every state-changing request from the
-  study adapter ([empty-database-bootstrap.md](empty-database-bootstrap.md)), which sends `Origin: <base-url>`. A wrong origin fails
+  experiment adapter ([empty-database-bootstrap.md](empty-database-bootstrap.md)), which sends `Origin: <base-url>`. A wrong origin fails
   sign-in with `403 untrusted_origin` while everything else looks healthy.
 - **`JWT_SECRET` must be at least 32 characters** (`MIN_SECRET_LENGTH` in
   `backend/app/core/tokens.py`). It signs sessions: changing it signs everyone out.
