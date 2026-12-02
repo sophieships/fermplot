@@ -187,9 +187,10 @@ def _database_performance_metadata(cursor: psycopg.Cursor[TupleRow]) -> dict[str
     }
 
 
-# An ingestion worker's LISTEN connection is opened outside the SQLAlchemy pool, so
-# the pool ceiling alone under-counts every worker process by one.
-WORKER_LISTENER_CONNECTIONS = 1
+# A worker's job threads and reaper open their connections outside the SQLAlchemy pool,
+# so the pool ceiling alone under-counts every worker process by these. The count is
+# the one scripts/check-worker-compose.py holds.
+WORKER_JOB_CONNECTIONS = 17
 
 
 def _connection_inventory(
@@ -214,7 +215,7 @@ def _connection_inventory(
     total, active, idle, idle_in_transaction = cast(tuple[int, int, int, int], cursor.fetchone())
     per_process_ceiling = pool_size + pool_max_overflow
     projected_app_ceiling = api_processes * per_process_ceiling + worker_processes * (
-        per_process_ceiling + WORKER_LISTENER_CONNECTIONS
+        per_process_ceiling + WORKER_JOB_CONNECTIONS
     )
     return {
         "observed": {
@@ -229,7 +230,7 @@ def _connection_inventory(
             "pool_size_per_process": pool_size,
             "max_overflow_per_process": pool_max_overflow,
             "connection_ceiling_per_process": per_process_ceiling,
-            "listener_connections_per_worker": WORKER_LISTENER_CONNECTIONS,
+            "job_connections_per_worker": WORKER_JOB_CONNECTIONS,
             "projected_app_connection_ceiling": projected_app_ceiling,
             "server_max_connections": server_max_connections,
             "server_headroom_after_projection": (server_max_connections - projected_app_ceiling),

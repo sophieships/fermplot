@@ -25,6 +25,7 @@ from app.services.correction_service import CorrectionService
 from app.services.curation.points import read_points
 from app.services.curation_replay import load_replay_actions
 from app.services.curation_target_identity import SourceCell
+from app.services.initiating_authority import host_operator
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import (
@@ -140,9 +141,9 @@ def _reprocess(source_id) -> IngestionJob:
     with SessionLocal() as db:
         enqueue_reprocess_job(
             db,
+            host_operator("channel-test", INGEST_WORKSPACE_ID),
             data_source_id=str(source_id),
             actor="channel-test",
-            workspace_id=INGEST_WORKSPACE_ID,
         )
         db.commit()
     with SessionLocal() as db:

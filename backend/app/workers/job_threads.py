@@ -19,6 +19,7 @@ from app.db.database import DATABASE_URL
 
 # Importing a kind's module registers it.
 from app.workers import artifact_control as artifact_control
+from app.workers import ingestion as ingestion
 from app.workers import preview_control as preview_control
 from app.workers import response_control as response_control
 from app.workers.attempt_updates import control_engine

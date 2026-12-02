@@ -7,8 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
+import type { FileKind } from '@/lib/api/endpoints/upload';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { FileKind } from '@/lib/validation/file-upload.schema';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
 import {

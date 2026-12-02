@@ -2,24 +2,22 @@
 
 from datetime import datetime, timedelta
 from pathlib import Path
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.db.database import SessionLocal
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import AuditLog, CurationAction, DataSource, IngestionJob
+from app.models.domain import AuditLog, CurationAction, IngestionJob
 from app.services.curation_errors import RemapMetricError
 from app.services.ingestion_pipeline import IngestionPipeline
-from app.workers.ingestion import enqueue_ingestion_job
-from tests.response_fixtures import skewed_application_clock
-from tests.test_ingestion_worker_lease import (
-    _enqueue_timeseries_job,
-    _seed_source,
+from tests.ingestion_job_fixtures import (
+    _add_timeseries_source,
     _write_timeseries,
 )
+from tests.response_fixtures import skewed_application_clock
 from tests.test_queued_remap import REMAP, _accepted, _fault
 from tests.test_queued_remap import remap_env as remap_env
 from tests.unit_resolution_support import keyed, run_ingestion_worker
@@ -29,15 +27,34 @@ pytestmark = [pytest.mark.core, pytest.mark.integration]
 SKEW = timedelta(hours=1)
 
 
+def _inline_generation(db: Session, source_id: UUID, status: str) -> IngestionJob:
+    generation = IngestionJob(
+        id=uuid4(),
+        data_source_id=source_id,
+        status=status,
+        current_step="queued",
+        step_details={"workspace_id": str(LEGACY_QUARANTINE_ID)},
+        actor="clock-test",
+    )
+    db.add(generation)
+    db.flush()
+    return generation
+
+
 @pytest.fixture
 def ingestion(guarded_database, tmp_path: Path, monkeypatch):
-    """Yield an engine and a queued timeseries job whose pipeline runs on a skewed host clock."""
+    """Yield an engine and a pending generation whose pipeline runs on a skewed host clock.
+
+    The generation has no queue job, as the corpus loader's does: a queued job reaches the
+    pipeline only through a worker's claim, whose hooks, not the pipeline, move it.
+    """
     csv_path = tmp_path / "clock.csv"
     _write_timeseries(csv_path)
-    run_id, source_id, job_id = _enqueue_timeseries_job(
-        guarded_database.database_url, csv_path, "clock"
-    )
     engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        run_id, source_id = _add_timeseries_source(db, csv_path, "clock")
+        job_id = _inline_generation(db, source_id, "pending").id
+        db.commit()
     skewed_application_clock(monkeypatch, skew=SKEW)
     yield engine, csv_path, run_id, source_id, job_id
     engine.dispose()
@@ -78,11 +95,8 @@ def _assert_audited(db: Session, job: IngestionJob) -> None:
 
 def test_a_new_job_starts_and_completes_on_the_database_clock(ingestion):
     engine, csv_path, *_ = ingestion
-    source_id = _seed_source(engine)
     with Session(engine) as db:
-        source = db.get_one(DataSource, source_id)
-        source.checksum = sha256_hex(csv_path.read_bytes())
-        run_id = source.run_id
+        run_id, source_id = _add_timeseries_source(db, csv_path, "clock-new")
         before = _now(db)
         job = _run(IngestionPipeline(db), "run", csv_path, run_id, source_id)
         db.commit()
@@ -130,16 +144,7 @@ def test_a_superseded_job_completes_on_the_database_clock(ingestion):
             job=db.get_one(IngestionJob, job_id),
         )
         db.commit()
-        duplicate = enqueue_ingestion_job(
-            db,
-            file_path=str(csv_path),
-            data_source_id=str(source_id),
-            run_id=str(run_id),
-            timezone_name="UTC",
-            actor="clock-test",
-            workspace_id=LEGACY_QUARANTINE_ID,
-        )
-        duplicate.status = "running"
+        duplicate = _inline_generation(db, source_id, "running")
         db.commit()
         before = _now(db)
         _run(IngestionPipeline(db), "run", csv_path, run_id, source_id, job=duplicate)

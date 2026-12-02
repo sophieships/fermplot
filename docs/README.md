@@ -25,7 +25,7 @@ that it makes wrong.
 ## How to write a document
 
 - Write short sentences in the active voice and the present tense. Name the actor: "a
-  scientist completes the study", "fermPlot deletes the old generation".
+  scientist completes the experiment", "fermPlot deletes the old generation".
 - Say what a thing is in the lab or on the screen, and give an example. A reader who has
   not seen the code must be able to say what the thing is after one read.
 - `make ci-doc-style` checks the sentence length, the passive voice, the replaced words

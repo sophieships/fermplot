@@ -15,6 +15,7 @@ export const SUPPORTED_FIXTURES = [
   'timeseries-missing-series',
   'response-table-v1',
   'kpi-v1',
+  'kpi-v1-before-run-labels',
   'markdown-v1',
 ] as const;
 

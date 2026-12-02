@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useId } from 'react';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -17,7 +18,7 @@ export function DemoBanner(): React.ReactElement | null {
       >
         <AlertTitle id={titleId}>Demo workspace: read-only, simulated data.</AlertTitle>
         <Button variant="outline" size="sm" asChild>
-          <a href="/request-access">Request access</a>
+          <Link to="/request-access">Request access</Link>
         </Button>
       </Alert>
     </div>

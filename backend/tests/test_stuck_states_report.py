@@ -6,7 +6,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.db import stuck_states
@@ -16,6 +16,11 @@ from app.models.domain import (
     ScientificStorageReservation,
     StagedSourceFile,
 )
+from app.services.initiating_authority import host_operator
+from app.services.jobs import NewJob, enqueue_unreceipted
+from app.workers import job_queue
+from app.workers.ingestion import INGESTION_KIND
+from tests.ingestion_job_fixtures import expire_ingestion_lease
 from tests.response_fixtures import _queued_jobs, claim_response
 from tests.response_fixtures import responses as responses
 
@@ -150,58 +155,56 @@ def _source(db, workspace_id, upload_status=None):
     ).scalar_one(), upload_id
 
 
-def _ingestion_job(db, source_id, status, *, lease_age=None, available_age="0", **flags):
-    lease = (
-        "'worker', gen_random_uuid(), now() - interval '%s', now()" % lease_age
-        if lease_age is not None
-        else "NULL, NULL, NULL, NULL"
-    )
+def _generation(db, source_id, status, *, age="0"):
     return db.execute(
         text(
-            "INSERT INTO ingestion_jobs (data_source_id, status, lease_owner, lease_token, "
-            "lease_expires_at, heartbeat_at, available_at, terminal_failure, job_attempt) "
-            f"VALUES (:source, :status, {lease}, now() - interval '{available_age}', "
-            ":terminal, :attempt) RETURNING id"
+            "INSERT INTO ingestion_jobs (data_source_id, status, updated_at) "
+            "VALUES (:source, :status, now() - CAST(:age AS interval)) RETURNING id"
         ),
-        {
-            "source": source_id,
-            "status": status,
-            "terminal": flags.get("terminal_failure", False),
-            "attempt": flags.get("job_attempt", 0),
-        },
+        {"source": source_id, "status": status, "age": age},
     ).scalar_one()
 
 
-def test_report_lists_ingestion_jobs_and_uploads_that_no_owner_will_move(
+def test_report_lists_ingestion_work_and_uploads_that_no_owner_will_move(
     responses, guarded_database, monkeypatch, capsys
 ):
     _client, engine, actor, _catalogue = responses
     workspace_id = actor.active_workspace.id
+    operator = host_operator("stuck-test", workspace_id)
     with Session(engine) as db:
-        sources = [_source(db, workspace_id)[0] for _ in range(7)]
-        expired = _ingestion_job(db, sources[0], "running", lease_age="1 hour")
-        _ingestion_job(db, sources[1], "running", lease_age="-1 minute")
-        leaseless = _ingestion_job(db, sources[2], "running")
-        overdue = _ingestion_job(db, sources[3], "pending", available_age="1 hour")
-        _ingestion_job(db, sources[4], "pending")
-        unclaimable = _ingestion_job(db, sources[5], "pending", terminal_failure=True)
-        exhausted = _ingestion_job(db, sources[6], "pending", job_attempt=5)
+        sources = [_source(db, workspace_id)[0] for _ in range(4)]
+        lapsed = _generation(db, sources[0], "pending")
+        enqueue_unreceipted(db, operator, NewJob(kind="ingestion", max_attempts=5, id=lapsed))
+        unclaimed = _generation(db, sources[1], "pending")
+        enqueue_unreceipted(db, operator, NewJob(kind="ingestion", max_attempts=5, id=unclaimed))
+        abandoned = _generation(db, sources[2], "running", age="1 hour")
+        _generation(db, sources[3], "running")
         _orphan_source, orphan_upload = _source(db, workspace_id, "processing")
         owned_source, _owned_upload = _source(db, workspace_id, "processing")
-        _ingestion_job(db, owned_source, "pending")
+        _generation(db, owned_source, "pending")
         _source(db, workspace_id, "failed")
         db.commit()
+        claim = job_queue.claim(db, INGESTION_KIND, owner="stuck-test")
+        db.execute(
+            update(Job).where(Job.id == unclaimed).values(run_after=func.now() - timedelta(hours=1))
+        )
+        db.commit()
+        assert claim is not None and claim.job_id == lapsed
+    expire_ingestion_lease(guarded_database, lapsed)
     report = _report(guarded_database.database_url, monkeypatch, capsys)
 
-    jobs = {
+    generations = {
         row["job_id"]: row["stuck"] for row in report["rows"] if row["machine"] == "ingestion_job"
     }
+    assert generations == {str(abandoned): "owner_absent"}
+    jobs = {
+        (row["job_id"], row["kind"]): row["stuck"]
+        for row in report["rows"]
+        if row["machine"] == "job"
+    }
     assert jobs == {
-        str(expired): "past_deadline",
-        str(leaseless): "owner_absent",
-        str(overdue): "past_deadline",
-        str(unclaimable): "owner_absent",
-        str(exhausted): "owner_absent",
+        (str(lapsed), "ingestion"): "past_deadline",
+        (str(unclaimed), "ingestion"): "owner_absent",
     }
     uploads = [
         (row["uploaded_file_id"], row["stuck"])

@@ -10,8 +10,8 @@ import {
   sourceProfileEtag,
   sourceProfilesAPI,
 } from '@/lib/api/endpoints/source-profiles';
+import type { FileKind } from '@/lib/api/endpoints/upload';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import type { FileKind } from '@/lib/validation/file-upload.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { uploadRefusal } from './use-plain-upload';

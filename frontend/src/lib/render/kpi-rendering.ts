@@ -79,12 +79,14 @@ export function kpiContributorTable(payload: KpiPayload): RenderTable {
       key: contributor.analysis_result_id,
       cells: [
         {
-          text: contributor.run_label,
+          text: contributor.run_label ?? contributor.run_id,
           value: null,
           detail:
-            contributor.sample_role === null
-              ? 'No planned unit'
-              : `${SAMPLE_ROLE_LABELS[contributor.sample_role]} - ${blockLabel(contributor.block_label)}`,
+            contributor.sample_role === undefined
+              ? null
+              : contributor.sample_role === null
+                ? 'No planned unit'
+                : `${SAMPLE_ROLE_LABELS[contributor.sample_role]} - ${blockLabel(contributor.block_label ?? null)}`,
           status: null,
         },
         {

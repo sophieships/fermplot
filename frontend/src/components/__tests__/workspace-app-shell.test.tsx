@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
@@ -94,14 +94,12 @@ describe('WorkspaceAppShell', () => {
       ...currentUser('principal:workspace-a'),
       principal: { demo: true },
     } as never);
-    await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    const { router } = await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>);
     expect(
       screen.getByRole('status', { name: 'Demo workspace: read-only, simulated data.' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Request access' })).toHaveAttribute(
-      'href',
-      '/request-access'
-    );
+    fireEvent.click(screen.getByRole('link', { name: 'Request access' }));
+    await waitFor(() => expect(router.state.location.href).toBe('/request-access'));
   });
 
   it('shows no demo banner to an ordinary session', async () => {

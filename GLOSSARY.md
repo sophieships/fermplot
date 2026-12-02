@@ -6,7 +6,7 @@ in code, UI text and documentation. The names after _Avoid_ are synonyms to leav
 ## Workspaces and runs
 
 **Workspace**:
-One team's area for runs, studies, artifacts, boards and their evidence. A person
+One team's area for runs, experiments, artifacts, boards and their evidence. A person
 uses these records through their membership in one workspace at a time.
 _Avoid_: tenant, project
 
@@ -15,14 +15,14 @@ The actions a person can take in a workspace. Each role includes the actions abo
 
 - `viewer`: reads the data of the workspace.
 - `technician`: also uploads files, adds data to runs, and makes charts and boards.
-- `scientist`: also corrects data, plans and analyzes studies, and publishes reports.
-- `admin`: also archives runs and studies, and reads the audit trail.
+- `scientist`: also corrects data, plans and analyzes experiments, and publishes reports.
+- `admin`: also archives runs and experiments, and reads the audit trail.
 
 Editing the shared catalog requires a separate [platform admin grant](docs/agents/write-path.md#platform-and-credential-writes).
 
 **Run**:
-One fermentation in one vessel. A run belongs to one workspace. It belongs to one study
-or to no study.
+One fermentation in one vessel. A run belongs to one workspace. It belongs to one experiment
+or to no experiment.
 _Avoid_: experiment, batch, trial
 
 **Organism**:
@@ -217,7 +217,7 @@ counter increases once, even if many observations change. Examples include the f
 - aligning a source's clock with the run's or withdrawing that alignment.
 
 Renaming, editing the description, changing status or adding a deviation note leaves the
-revision alone. Archiving can change a study comparison at the same run revision.
+revision alone. Archiving can change an experiment comparison at the same run revision.
 A scientific read takes its rows and revision from one database snapshot. Live run reads
 serve the current revision.
 _Avoid_: version, updated-at, ETag
@@ -237,8 +237,8 @@ A label for the run's data and archive state.
   ingestion can complete a draft. A scientist can also restore an eligible archived run
   as completed, including a run with only manual assays. The fermentation can still
   be in progress.
-- `archived`: an admin set the run aside. It keeps its data, study and existing binding.
-  Study calculations leave it out, and it cannot take a new binding.
+- `archived`: an admin set the run aside. It keeps its data, experiment and existing binding.
+  Experiment calculations leave it out, and it cannot take a new binding.
 - `running`: a reserved status. Current writes never move a run into it.
 
 ## Species balances
@@ -300,20 +300,19 @@ over density, a controller, or a reconstruction from additions and withdrawals.
 Gas hold-up is the gas share of the aerated volume. Gas raises the measured level.
 _Avoid_ for working volume: level, fill volume
 
-## Studies
+## Experiments
 
-**Study**:
-A set of runs that a scientist plans and compares. A study has a design: its factors,
-its planned units and their factor values. The UI, the API and the code say `experiment`
-for a study, never for a run.
+**Experiment**:
+A set of runs that a scientist plans and compares. An experiment has a design: its factors,
+its planned units and their factor values. Older text may say "study".
 _Avoid_: campaign, project
 
 **Factor**:
-A process input that a study changes on purpose. A factor is numeric, such as
+A process input that an experiment changes on purpose. A factor is numeric, such as
 temperature or feed rate, or categorical, such as strain.
 
 **Planned unit**:
-One fermentation that the design of a study plans, with its factor values. At most one
+One fermentation that the design of an experiment plans, with its factor values. At most one
 run fills a planned unit at one time. Example: a design with three fermentations at
 30 °C and three at 37 °C has six planned units.
 _Avoid_: design unit, experimental unit
@@ -347,25 +346,25 @@ assigns the run to the planned unit. When a scientist removes the run, fermPlot 
 binding and keeps it as history.
 
 **Reference run**:
-A run that a study shows for comparison. The run does not belong to that study.
+A run that an experiment shows for comparison. The run does not belong to that experiment.
 
-**Study status**:
-A label on a study that tells you where the study is in its life. A scientist can change
-the design while the study is `planned` or `active`.
+**Experiment status**:
+A label on an experiment that tells you where the experiment is in its life. A scientist can change
+the design while the experiment is `planned` or `active`.
 
-- `planned`: the study has not started.
-- `active`: the study has started. A scientist starts it. The first run that a scientist
-  assigns to a planned unit, or moves into the study, also starts it.
-- `completed`: a scientist wrote a conclusion and completed the study. Nobody can change
-  the design until a scientist opens the study again. An admin can also give this status
-  to a `legacy` study.
-- `archived`: an admin set the study aside. fermPlot does not delete it. An admin can
+- `planned`: the experiment has not started.
+- `active`: the experiment has started. A scientist starts it. The first run that a scientist
+  assigns to a planned unit, or moves into the experiment, also starts it.
+- `completed`: a scientist wrote a conclusion and completed the experiment. Nobody can change
+  the design until a scientist opens the experiment again. An admin can also give this status
+  to a `legacy` experiment.
+- `archived`: an admin set the experiment aside. fermPlot does not delete it. An admin can
   restore it.
-- `legacy`: a person made the study before fermPlot had study designs. It stays `legacy`
+- `legacy`: a person made the experiment before fermPlot had experiment designs. It stays `legacy`
   until an admin gives it one of the other statuses.
 
 **Completion snapshot**:
-A fixed copy of the conclusion, design, runs and available response evidence at study
+A fixed copy of the conclusion, design, runs and available response evidence at experiment
 completion. The snapshot keeps incomplete cells when the response matrix is available.
 A scientist completing with incomplete evidence acknowledges it and gives one reason
 for the completion.
@@ -373,8 +372,8 @@ for the completion.
 ## Responses
 
 **Response**:
-A quantity a study compares across runs and the method that calculates it, such as
-maximum titer. A change to the method makes a new response version. A study with active
+A quantity an experiment compares across runs and the method that calculates it, such as
+maximum titer. A change to the method makes a new response version. An experiment with active
 responses has exactly one active primary response.
 
 **Response result**:

@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from app.api import ingestion_queue
 from app.api.endpoints import ingestion as ingestion_endpoint
 from app.models.domain import IngestionJob
-from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from app.services.initiating_authority import host_operator
+from app.workers.ingestion import enqueue_reprocess_job
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
@@ -183,9 +184,9 @@ def test_a_requeue_racing_a_retry_conflicts_instead_of_failing(
             def requeue_during_retry(sibling: Session):
                 job = enqueue_reprocess_job(
                     sibling,
+                    host_operator("tester", INGEST_WORKSPACE_ID),
                     data_source_id=str(source_id),
                     actor="sibling-operator",
-                    workspace_id=INGEST_WORKSPACE_ID,
                 )
                 sibling.commit()
                 requeued["id"] = job.id
@@ -217,14 +218,14 @@ def test_an_unrelated_integrity_error_is_not_reported_as_an_active_sibling(
     try:
         principal, _source_id, [job_id, _spare_id] = _seed_source_with_two_terminal_jobs()
 
-        def raise_unrelated(self, retried_job_id):
+        def raise_unrelated(db, retried_job_id, queued_by):
             raise IntegrityError(
                 "INSERT INTO ingestion_jobs ...",
                 {},
                 Exception("violates foreign key constraint"),
             )
 
-        monkeypatch.setattr(IngestionWorker, "operator_retry", raise_unrelated)
+        monkeypatch.setattr(ingestion_endpoint, "operator_retry", raise_unrelated)
         with Session(engine) as db:
             with pytest.raises(IntegrityError):
                 _retry(db, principal, job_id)

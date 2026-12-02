@@ -91,10 +91,10 @@ one.
 For the complete guarded acceptance, reset/rebuild, persona-review, inventory, orphan-recovery, and
 baseline-rebuild procedure, use [`workspace-demo-runbook.md`](workspace-demo-runbook.md).
 
-## Designed alpha studies
+## Designed alpha experiments
 
 The alpha demonstration corpus is the generated `alpha_studies` campaign: about 180 runs
-covering nine designed studies (an E. coli induction DoE in two blocks, a CHO feed-strategy
+covering nine designed experiments (an E. coli induction DoE in two blocks, a CHO feed-strategy
 DoE, a Pichia methanol-setpoint optimisation, a yeast clone comparison, a Bacillus medium × pH
 factorial with a control and a never-executed blank, an E. coli scale-up ladder, a completed
 24-batch CHO manufacturing campaign, a penicillin golden-batch characterisation and the
@@ -104,8 +104,8 @@ the reference runs are borrowed from. The definitions live in
 a `CampaignRun` whose planned factor values reach the simulator through the `RunRecipe`
 planned-condition fields (`production_temperature_c`, `inducer_mm`, `feed_bolus_percent_per_day`,
 `temperature_shift_h`, `methanol_setpoint_g_l`, `ph_setpoint`, `clone`, `medium`, `scale_l`).
-Run names follow a site convention (`ECP101-DOE08-U07`), seeds are fixed per study and unit,
-and inoculations fall on weekdays spread the way each study would really run. Block 2 of the
+Run names follow a site convention (`ECP101-DOE08-U07`), seeds are fixed per experiment and unit,
+and inoculations fall on weekdays spread the way each experiment would really run. Block 2 of the
 E. coli DoE runs on a second lot of the current medium (`M1-L2`, about 5 % lower titer). The
 block is each unit's `block_label`, not a factor: a factor that copies the blocks is
 confounded with them and the effects model refuses it.
@@ -118,14 +118,14 @@ uv run python -m scripts.synth_data.generate --campaign alpha_studies --out gene
 ```
 
 Besides `manifest.jsonl`, the generator writes a `studies.json` sidecar (schema in
-`backend/app/db/corpus/studies.py`, version 1). It carries every study's factors and levels,
+`backend/app/db/corpus/studies.py`, version 1). It carries every experiment's factors and levels,
 all design units with roles, replicate groups, blocks and notes, the planned values, the
 `recorded` values read back from each run's truth JSON `recorded_conditions` (null for the blank
 and unexecuted units), references, responses by metric code and unit symbol, and the lifecycle
 target. The corpus loader ignores the sidecar; load the manifest with `app.db.load_demo_corpus`
 as usual, first with `--dry-run`.
 
-Then author the studies through the authenticated command API:
+Then author the experiments through the authenticated command API:
 
 ```bash
 uv run python -m app.db.adapt_demo_studies \
@@ -140,18 +140,18 @@ The dry run resolves every `corpus_run_key` to a loaded, completed run (through 
 each run's retained metadata), every `metric_code` to a metric ID and every unit symbol to a unit
 ID, refuses anything the deployment cannot resolve, and writes the exact command bodies to
 `--output`. Review that plan, then repeat with `--apply --journal /private/operator/study-journal.json`.
-Per study the adapter creates the experiment, puts the factors, puts all design units (including
+For each design the adapter creates the experiment, puts the factors, puts all design units (including
 the blank and unexecuted ones, which bind no run), binds the executed units to their runs,
 puts planned and recorded conditions (recorded provenance names the truth file and run key),
 adds the references, previews each response against a representative run before authoring it,
-recomputes every run × response pair, awaits the batch, and finally moves the study to the
+recomputes every run × response pair, awaits the batch, and finally moves the experiment to the
 sidecar's lifecycle state — completing it with the stored conclusion where the sidecar says so.
-Binding runs already makes a planned study active, so `start` is only sent when needed.
+Binding runs already makes a planned experiment active, so `start` is only sent when needed.
 
 Journal semantics are unchanged: each command body, idempotency key, original If-Match and
 receipt is retained before the next command runs, an interrupted invocation replays from the
 same journal, and the adapter refuses a different plan, principal or deployment, a run already
-homed in another study, or an existing study of the same name without its journal. The pilot
+homed in another experiment, or an existing experiment of the same name without its journal. The pilot
 catalogue plan is not readable over HTTP; a response whose metric or unit the active plan does
 not admit fails at the preview step with the server's reason, before anything is authored.
 
@@ -185,7 +185,7 @@ artifacts, because archiving hides them from members; `--retire-user-content` ar
 with the rest. It also refuses a second replacement of the same workspace on the same day. Run it while
 no access request is being approved: an approval that read the old workspace before the
 replacement committed admits the new account to the retired one.
-After a replacement, author the studies again with a new journal file: the new
+After a replacement, author the experiments again with a new journal file: the new
 workspace has none.
 
 ## Production Load

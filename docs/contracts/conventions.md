@@ -1,7 +1,7 @@
 # Engineering conventions
 
 Defaults for new backend code where no other contract decides: pagination, service
-refusals, idempotency keys, state vocabularies, study and revision terms, and timestamp
+refusals, idempotency keys, state vocabularies, experiment and revision terms, and timestamp
 defaults. Existing code that differs converts when a change touches it.
 
 ## List pagination (2026-09-11)
@@ -223,17 +223,16 @@ integer is not covered yet and still reads `true` as `1`.
 
 ## Vocabulary (2026-09-11)
 
-**Study** and **experiment** name the same thing: one `experiments` row
-(`Experiment` in `backend/app/models/experiments.py`). The API paths and the UI say
-experiment, and new names say experiment. Existing internal names that say study, such as
-study planning, `PreparedStudy` and `ResponseInputStudy`, mean that row and keep their
-names.
+**Experiment** names one `experiments` row (`Experiment` in
+`backend/app/models/experiments.py`). Use experiment in the UI, API paths and new names.
+Existing internal names such as `PreparedStudy` and `ResponseInputStudy` use "study"
+for the same object.
 
 Each revision counter belongs to one owner and advances for its own reason:
 
 | Name | Owner | Advances when |
 | --- | --- | --- |
-| `record_revision` | an experiment, board, artifact or source profile | every change to the record, including those that advance `context_revision`; it is the `If-Match` ETag for edits ([study planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md), [source profiles](source-profiles.md)) |
+| `record_revision` | an experiment, board, artifact or source profile | every change to the record, including those that advance `context_revision`; it is the `If-Match` ETag for edits ([experiment planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md), [source profiles](source-profiles.md)) |
 | `context_revision` | an experiment | its scientific context changes: design, membership, references, responses or run bindings ([scientific response jobs](scientific-response-jobs.md)); metadata, label and lifecycle edits leave it alone |
 | `data_revision` | a run (`runs.data_revision`) | the run's scientific and plot inputs change ([run data](run-data.md)) |
 | `control_revision` | a job or control row: jobs (response jobs and artifact materializations among them), the active pilot catalogue plan | each state change of that row; heartbeats do not touch it ([jobs](jobs.md), [scientific response jobs](scientific-response-jobs.md)) |
@@ -247,7 +246,7 @@ Each revision counter belongs to one owner and advances for its own reason:
 A state field in a response schema is a `Literal` or an enum, so the golden OpenAPI
 snapshot holds its vocabulary. A list's status filter takes its machine's vocabulary,
 and an undeclared value is a `422`: the run list and facets, both ingestion lists and the
-study list. The artifact, materialization request and board `state` filters use a regex
+experiment list. The artifact, materialization request and board `state` filters use a regex
 `pattern`.
 
 The frontend parses a state vocabulary as a closed `z.enum` in

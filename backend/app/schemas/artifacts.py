@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from app.core.artifact_vocabulary import (
     ArtifactEdgeKindName,
@@ -290,17 +290,27 @@ class KpiContributor(Closed):
     """One eligible run whose retained scalar contributed to the reported value.
 
     ``run_label``, ``sample_role`` and ``block_label`` are the run's name and planned unit
-    as they stood at capture; a null role means the run had no planned unit.
+    as they stood at capture; a null role means the run had no planned unit. A KPI frozen
+    before contributors carried them leaves them out, and serializes without them so its
+    stored payload hash still holds.
     """
 
     run_id: UUID
-    run_label: str
-    sample_role: SampleRole | None
-    block_label: str | None
+    run_label: str | None = None
+    sample_role: SampleRole | None = None
+    block_label: str | None = None
     value: FiniteFloat
     analysis_run_id: UUID
     analysis_result_id: UUID
     input_manifest_id: UUID
+
+    @model_serializer(mode="wrap")
+    def _omit_uncaptured(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data: dict[str, object] = handler(self)
+        for name in ("run_label", "sample_role", "block_label"):
+            if name not in self.model_fields_set:
+                del data[name]
+        return data
 
 
 class KpiPayload(Closed):

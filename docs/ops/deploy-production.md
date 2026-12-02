@@ -309,11 +309,11 @@ re-resolves both names through Docker's DNS every 10 s, so a container that come
 new address is reached within that window. `scripts/ops/nginx-reresolve-rehearsal.sh`
 checks this on a workstation's Docker.
 
-The production stack runs one API process and one ingestion worker from the same
+The production stack runs one API process and one worker from the same
 backend image. The worker waits for the API health check, so the entrypoint has applied
 migrations and readiness checks before it claims jobs. The API and worker bind the same `/srv/fermplot/storage` parent at `/app/storage`, with
 uploads under it. Default connection ceilings are 10 for the API and 3 for the worker;
-the worker's job threads add thirteen unpooled connections. `make ci-compose` renders the production overlays and enforces the shared
+the worker's job threads add seventeen unpooled connections. `make ci-compose` renders the production overlays and enforces the shared
 image, storage mount, worker command,
 and connection budget, including the 20-connection operator and maintenance reserve.
 
@@ -394,7 +394,7 @@ Five values fail without naming themselves when wrong:
   `TrustedOriginMiddleware` (`backend/app/middleware/trusted_origin.py`) uses it as the
   CSRF trusted set for every `POST`, `PUT`, `PATCH` and `DELETE`, including
   `/api/auth/login`, `logout` and `refresh` and every state-changing request from the
-  study adapter ([empty-database-bootstrap.md](empty-database-bootstrap.md)), which sends `Origin: <base-url>`. A wrong origin fails
+  experiment adapter ([empty-database-bootstrap.md](empty-database-bootstrap.md)), which sends `Origin: <base-url>`. A wrong origin fails
   sign-in with `403 untrusted_origin` while everything else looks healthy.
 - **`JWT_SECRET` must be at least 32 characters** (`MIN_SECRET_LENGTH` in
   `backend/app/core/tokens.py`). It signs sessions: changing it signs everyone out.
