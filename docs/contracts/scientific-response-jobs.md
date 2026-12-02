@@ -74,10 +74,10 @@ until a scientist recomputes them.
 ## Response definitions
 
 `GET` and `PUT /api/experiments/{experiment_id}/responses` follow the design-batch
-protocol. The `PUT` needs a scientist, an editable study, an `Idempotency-Key` and the
-study's exact `If-Match`. It validates the whole batch and refuses with pointers to the
+protocol. The `PUT` needs a scientist, an editable experiment, an `Idempotency-Key` and the
+experiment's exact `If-Match`. It validates the whole batch and refuses with pointers to the
 items at fault. A malformed body gives `422 response_validation_failed`, and a broken
-batch rule gives `design_validation_failed`. A study has at most 12 active responses.
+batch rule gives `design_validation_failed`. An experiment has at most 12 active responses.
 
 `target` requires a target value. `within_range` requires both bounds, with the low bound
 less than or equal to the high bound. Only these objectives accept their respective values.
@@ -90,22 +90,22 @@ A response keeps a stable identity. Its numerical content is an immutable
 its digest, the method, the metric and the output identity. A changed specification
 creates the next version.
 
-A batch that changes the study advances each affected revision once:
+A batch that changes the experiment advances each affected revision once:
 
 - A label or position edit advances only `record_revision`.
 - A change of objective, target, range, primary flag or specification, a new response or
   a retirement also advances `context_revision`.
 
-If a study has any active responses, exactly one is primary. Both the batch check and
+If an experiment has any active responses, exactly one is primary. Both the batch check and
 the database enforce this rule. A scientist retires
 a response. An edit of a retired response gives `409 design_validation_failed` with the
 item code `response_retired`. A second retirement of the same response changes nothing. No route
-deletes a response; only the deletion of its study removes it. A response edit never
+deletes a response; only the deletion of its experiment removes it. A response edit never
 changes `Run.data_revision`.
 
 A response's `analysis_scale` is `raw` unless the scientist declares `log` when creating
 it. It lies outside the specification. An upsert that changes it on an existing response
-refuses with `response_scale_immutable` ([study effects](study-effects.md#the-study-read)).
+refuses with `response_scale_immutable` ([experiment effects](study-effects.md#the-experiment-read)).
 
 ## Recompute admission
 
@@ -115,19 +115,19 @@ A scientist asks fermPlot to calculate selected responses for selected runs agai
 body outside those bounds gives `422 response_validation_failed`.
 
 For a new command, send an [idempotency key](conventions.md#idempotency-keys-2026-11-22)
-in `Idempotency-Key` and the study's exact ETag in `If-Match`.
+in `Idempotency-Key` and the experiment's exact ETag in `If-Match`.
 
 Unknown or foreign runs and versions give a generic 404 before the permission check and
 before replay. Admission stops at the first other selection fault. It gives
 `409 selection_ineligible` with the pointer and the code of that item:
 
 - `run_archived`: the run is `archived`;
-- `run_not_in_study`: the run is neither a member nor a current reference run of the study;
+- `run_not_in_study`: the run is neither a member nor a current reference run of the experiment;
 - `response_retired` or `response_version_stale`: the version is not the newest version
   of an active response;
 - a plan refusal code: the active plan does not approve the selected specification.
 
-The study must be editable (`409 experiment_not_editable`). Without an active current plan
+The experiment must be editable (`409 experiment_not_editable`). Without an active current plan
 the command refuses with `pilot_plan_inactive` or `pilot_plan_stale`. A plan switch
 during admission refuses with `pilot_plan_changed`.
 If the catalog changes during admission, fermPlot gives
@@ -154,7 +154,7 @@ credential that the shared authority helper read. The database keeps all of thes
 When a scientist opens an editable analysis, the screen may ask for a bounded refresh
 through `POST /api/experiments/{experiment_id}/responses/refresh`. Reads stay read-only;
 the refresh is a separate scientist command. It keeps the command, visibility,
-capability, idempotency and study precondition rules of recompute.
+capability, idempotency and experiment precondition rules of recompute.
 
 fermPlot derives each pair's dependencies from the effective specification, the run's
 data revision, the catalog epoch, the plan, the evaluator and the resolver. Under the
@@ -216,7 +216,7 @@ A lock timeout while the worker saves the result ends the attempt with `busy_con
 
 ## Publishing a result
 
-A cell of the study's results table is one response for one run. A cell gets a pointer
+A cell of the experiment's results table is one response for one run. A cell gets a pointer
 (`experiment_response_results`) when a job first makes a result current. The pointer
 names the result that the table shows.
 
@@ -235,9 +235,9 @@ an owner that lost its claim, or whose body outlived its lease, publishes nothin
 retired response refuses with `response_retired`, a newer version with
 `spec_version_stale` and a different plan with `plan_changed`.
 
-A job creates or moves the pointer only while the study is editable. It also needs the
+A job creates or moves the pointer only while the experiment is editable. It also needs the
 newest version, the current plan, matching run and catalog generations and current
-membership. A job that finishes after the study completes can succeed and retain its
+membership. A job that finishes after the experiment completes can succeed and retain its
 result in history. The table keeps the previous pointer, if it has one.
 
 The worker sets the pointer's `published_at` from the database clock after
@@ -318,7 +318,7 @@ followed by a deactivation stays `logout`.
 
 ## Prepared matrix
 
-The results table of a study shows one row for each run and one column for each
+The results table of an experiment shows one row for each run and one column for each
 response. `GET /api/experiments/{experiment_id}/matrix` returns it to a viewer as one
 detached, coherent page, with `private, no-store`.
 
@@ -341,7 +341,7 @@ A cell is current when it consumed the active specification, version and method 
 resolver implementations. It must also have consumed the run's data revision, the
 catalog epoch and the active plan id and digest. `stale_reasons`
 (`services/response_dependencies.py`) is the one comparison. A saved table or KPI
-artifact judges its cells with it ([artifacts](artifacts.md)). A study context or name
+artifact judges its cells with it ([artifacts](artifacts.md)). An experiment context or name
 edit never makes an unchanged number stale.
 
 The immutable scalar outcome and the frozen labels of the consumed output and
@@ -374,7 +374,7 @@ before filtering or paging. The factor source is `planned` or `recorded`
 (`condition_kind`). Any factor control needs it, and the screen starts with planned. A
 missing recorded factor value stays missing and never takes the planned value. Rows keep
 all their factor values, also those of hidden columns and of the other source. Reference
-and unplanned rows keep their own state and never take factor values from the home study.
+and unplanned rows keep their own state and never take factor values from the home experiment.
 
 One sort names the run name, sample role, block, one selected factor-version column or
 one selected response column, ascending or descending. A column that the request does
@@ -462,7 +462,7 @@ adds archived members with their status. A child page needs current home members
 unless `as_reference=true` selects current reference membership. A run that moved away
 stays readable that way while it is a current reference. A removed reference run, and a
 run that moved away and is no current reference, give a generic 404. Discovery uses the
-reference membership in the selected study and leaves out the home study's factor values.
+reference membership in the selected experiment and leaves out the home experiment's factor values.
 
 Each page has `total` for the whole filtered scope, `limit` (default 50, at most 200),
 `offset` and `selection_mode`. The optional unique `ids` (1 to 200) returns the whole
@@ -474,7 +474,7 @@ generic 404, and `total` still describes the whole filtered scope.
 - Filters include a bounded literal search on run name or acquisition label and a filter
   by acquisition source kind. Event filters match the whole trimmed type, ignoring case.
   Phase filters match the exact type.
-- Each page includes the study's record and context revisions. A child page also includes
+- Each page includes the experiment's record and context revisions. A child page also includes
   the run's data revision and its home or reference identity.
 
 An acquisition row records an identity. It claims nothing about metric, quality, unit or
@@ -509,7 +509,7 @@ exclusion applies (`summary_exclusion`, `services/study_summary.py`). The order 
 reference run, `archived`, unplanned, blank or unclassified role, not current, not a
 value. The response and each declared block report these disjoint counts. An empty
 eligible block stays visible. Planned units without a run stay a separate count. An
-eligible run is a current value for a treatment or control run of the home study.
+eligible run is a current value for a treatment or control run of the home experiment.
 Replicate declarations show without a claim of independence.
 
 Each declared block, and the unblocked runs apart, reports the run count, minimum,
@@ -542,7 +542,7 @@ The answer's run context supplies names, blocks, roles and replicate labels. A p
 joins separately paged table or member answers. Without a primary factor, `plot` is null.
 
 `second_factor_id` selects a second, distinct factor. It needs `factor_id` and uses the
-same `condition_kind`. fermPlot resolves both factors in the visible study; an unknown or
+same `condition_kind`. fermPlot resolves both factors in the visible experiment; an unknown or
 hidden factor gives a generic 404. Each point keeps each selected factor's version, label,
 exact numeric string or categorical value, unit and dimensionless flag. A missing value
 is null, also for recorded values, and never takes the planned value. A point without a
@@ -566,7 +566,7 @@ fields absent from older retained data stay absent on serialization.
 
 ## Prepared completion
 
-When a scientist completes a study, the completion snapshot freezes the response results
+When a scientist completes an experiment, the completion snapshot freezes the response results
 through `prepare_study`. It covers every home run, every current reference run and every
 active response, up to twelve (`prepared_responses_over_capacity` above that). Its
 response manifest, schema version 2, keeps the complete detached table and the response
@@ -589,7 +589,7 @@ it gives `409 completion_acknowledgment_required` with `responses_unavailable` i
 
 The context and the frozen table must consume the same epoch, and a changed plan refuses
 with `completion_plan_changed`. Completion and changes to the published result serialize
-on the study. Completion runs no method, reads no observations and writes no job or
+on the experiment. Completion runs no method, reads no observations and writes no job or
 execution. The snapshot, its pins,
 the change, the audit entry and the receipt commit or roll back together.
 
@@ -606,7 +606,7 @@ manifest and a scalar-pin page. `pin_limit` defaults to 50 and accepts 1 to 200.
 
 ## Prepared and frozen scalar exports
 
-The study export takes `representation=matrix` beside its default design export. JSON
+The experiment export takes `representation=matrix` beside its default design export. JSON
 gives the same selected prepared table. CSV gives one shared row for the selection,
 definitions and specifications. Then it gives fixed-order cells for each run and
 response, with context, consumed evidence, outcome, freshness and the job state. The
@@ -651,7 +651,7 @@ job ID and holds the queued request and bounded payload.
 
 The caller needs scientist authority, the `responses` capability and visibility of every
 nested object. The route resolves each run that the request or an acquisition, phase or
-event binding names, in the study and workspace, before any role detail. Each bound object
+event binding names, in the experiment and workspace, before any role detail. Each bound object
 must belong to its bound run. The plan is the server's active registration; the request
 cannot choose one.
 

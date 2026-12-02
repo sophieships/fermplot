@@ -36,7 +36,8 @@ from app.services.experiment_responses import latest_spec_version
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.retained_execution import PublishedScalarExecution
 from app.workers import job_queue
-from app.workers.job_queue import ClaimGuard, JobClaim, JobRefused
+from app.workers.job_backends import ClaimGuard
+from app.workers.job_queue import JobClaim, JobRefused
 from app.workers.response_run import response_run_state
 
 BACKEND_APPLICATION_PREFIX = "fermplot-response"

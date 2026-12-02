@@ -4,12 +4,16 @@ import { useCallback, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
 import type { AssayReaderOptions } from '@/lib/api/endpoints/source-files';
-import { type AmbrUploadOptions, type UploadFileKind, uploadAPI } from '@/lib/api/endpoints/upload';
+import {
+  type AmbrUploadOptions,
+  type FileKind,
+  type UploadFileKind,
+  uploadAPI,
+} from '@/lib/api/endpoints/upload';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import type { FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import type { FileKind } from '@/lib/validation/file-upload.schema';
 import { ambrRefusalText } from '../lib/ambr-refusals';
 import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';
 

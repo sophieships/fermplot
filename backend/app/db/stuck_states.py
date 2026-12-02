@@ -13,16 +13,12 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 import psycopg
-from psycopg import sql
-from sqlalchemy import ColumnElement
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import make_url
 
 from app.core.attempt_policies import FAMILY_POLICIES, reaper_pass
 from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
-from app.models.domain import IngestionJob
 from app.services.reservation_sweep import reservation_deadline
 from app.services.scientific_admission import EXPIRY_SWEEP_AGE
 
@@ -35,10 +31,6 @@ CLAIM_DEADLINE = max(
 )
 
 type Finder = Callable[[psycopg.Cursor], list[dict[str, object]]]
-
-
-def _compiled(clause: ColumnElement[bool]) -> str:
-    return str(clause.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
 
 
 def _plain(value: object) -> object:
@@ -134,37 +126,30 @@ def _corpus_loads(cursor: psycopg.Cursor) -> list[dict[str, object]]:
 
 
 def _ingestion_jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
-    exhausted = sql.SQL(_compiled(IngestionJob.attempts_exhausted()))
+    """Report active generations that have no job; the job finder covers the queued rest."""
     cursor.execute(
-        sql.SQL(
-            """
-        SELECT id, data_source_id, status,
-               CASE
-                   WHEN status = 'running' AND lease_expires_at IS NULL THEN 'owner_absent'
-                   WHEN status = 'pending' AND (terminal_failure OR {exhausted})
-                       THEN 'owner_absent'
-                   ELSE 'past_deadline'
-               END AS stuck,
-               COALESCE(lease_expires_at, available_at) AS deadline
-        FROM ingestion_jobs
-        WHERE (status = 'running'
-               AND (lease_expires_at IS NULL OR lease_expires_at < now() - %(grace)s))
-           OR (status = 'pending'
-               AND (terminal_failure OR {exhausted} OR available_at < now() - %(grace)s))
-        ORDER BY created_at, id
         """
-        ).format(exhausted=exhausted),
-        {"grace": timedelta(seconds=_INGESTION.lease_seconds or 0)},
+        SELECT g.id, g.data_source_id, g.status, g.updated_at
+        FROM ingestion_jobs AS g
+        WHERE g.status = ANY(%(active)s)
+          AND g.updated_at < now() - %(grace)s
+          AND NOT EXISTS (SELECT 1 FROM jobs AS j WHERE j.id = g.id)
+        ORDER BY g.created_at, g.id
+        """,
+        {
+            "active": sorted(INGESTION_ACTIVE.states),
+            "grace": timedelta(seconds=_INGESTION.lease_seconds or 0),
+        },
     )
     return [
         {
-            "stuck": stuck,
+            "stuck": "owner_absent",
             "job_id": str(job_id),
             "data_source_id": str(data_source_id),
             "status": status,
-            "deadline": deadline.isoformat(),
+            "deadline": updated_at.isoformat(),
         }
-        for job_id, data_source_id, status, stuck, deadline in cursor.fetchall()
+        for job_id, data_source_id, status, updated_at in cursor.fetchall()
     ]
 
 

@@ -8,7 +8,7 @@ quarter of the live stack's CPU weight, a 1 GB worker and the kernel's first pic
 memory runs out. The live site serves throughout; the swap stops it for about 40 s.
 
 Measured on alpha (t4g.medium, arm64, 2 vCPU, 3.8 GB): the empty schema in 67 s, the
-180-run corpus load in 66 min, studies and clock alignment in 13.5 min. Generating the
+180-run corpus load in 66 min, experiments and clock alignment in 13.5 min. Generating the
 corpus (step 6) can happen beforehand. The slot rehearsal on 2026-11-16 measured the
 swap and the rollback at 40 to 43 s each.
 
@@ -171,7 +171,7 @@ nohup docker compose --env-file .env.next -f docker-compose.base.yml -f docker-c
 180 runs and about 1.58 million measurements; the database grows to about 4.8 GB.
 Watch `df -h /srv/fermplot` during the load: the live data and the slot share the disk.
 
-## 7. Studies
+## 7. Experiments
 
 From the Mac, with the administrator login in `~/.config/fermplot/alpha-login.json`. The
 plans and journals go beside it:
@@ -186,11 +186,11 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 ```
 
 Review the plan, then repeat with `--apply --journal ~/.config/fermplot/alpha-study-journal.json`.
-Before the first study, `--apply` declares run-zero clock alignment on every
+Before the first experiment, `--apply` declares run-zero clock alignment on every
 elapsed-time source of every corpus run in the `manifest.jsonl` beside `studies.json`
-that has none. After the last study it checks that every declared study exists with all
+that has none. After the last experiment it checks that every declared experiment exists with all
 its runs bound. `--verify` in place of `--output` runs that check alone. Alpha: nine
-studies, 124 runs bound to 125 design units (`bacillus-medium-ph` declares one unit
+experiments, 124 runs bound to 125 design units (`bacillus-medium-ph` declares one unit
 without a run), 370 response jobs.
 
 ## 8. Boards
@@ -201,7 +201,7 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
   --credentials ~/.config/fermplot/alpha-login.json --workspace alpha-studies
 ```
 
-It prints the plan from the workspace's studies. Review it, then repeat with
+It prints the plan from the workspace's experiments. Review it, then repeat with
 `--apply --journal ~/.config/fermplot/alpha-board-journal.json`. `--apply` creates the
 lead overlay first, because the demo opens the workspace's oldest `timeseries:v1`
 artifact, and ends with the check `--verify` runs alone.

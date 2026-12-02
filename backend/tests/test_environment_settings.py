@@ -227,55 +227,40 @@ def test_pool_setting_policy(monkeypatch, name, key, default, raw, expected):
     _check(read, default if raw is None else expected, name)
 
 
-@pytest.mark.parametrize(
-    "name,default,integer",
-    [
-        ("INGESTION_WORKER_POLL_SECONDS", 5.0, False),
-        ("INGESTION_WORKER_LEASE_SECONDS", 60, True),
-        ("SESSION_PURGE_INTERVAL_SECONDS", 3600.0, False),
-    ],
-)
 @pytest.mark.parametrize("raw", FLOAT_INPUTS)
-def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
-    for variable in (
-        "INGESTION_WORKER_POLL_SECONDS",
-        "INGESTION_WORKER_LEASE_SECONDS",
-        "SESSION_PURGE_INTERVAL_SECONDS",
-    ):
-        monkeypatch.delenv(variable, raising=False)
+def test_import_worker_setting_policy(monkeypatch, raw):
+    name = "SESSION_PURGE_INTERVAL_SECONDS"
+    monkeypatch.delenv(name, raising=False)
     if raw is not None:
         monkeypatch.setenv(name, raw)
-    worker = MagicMock()
     threads = MagicMock()
     monkeypatch.setattr(workers.signal, "signal", MagicMock())
     monkeypatch.setattr(workers.threading, "Thread", threads)
     monkeypatch.setattr(workers.threading, "excepthook", workers.threading.excepthook)
     monkeypatch.setattr(workers, "create_worker_engine", MagicMock())
     monkeypatch.setattr(workers, "sessionmaker", MagicMock())
-    monkeypatch.setattr(workers, "IngestionWorker", worker)
     monkeypatch.setattr(workers, "start_job_threads", MagicMock(return_value=([], [])))
+    monkeypatch.setattr(
+        workers.threading, "Event", lambda: SimpleNamespace(set=lambda: None, wait=lambda: None)
+    )
 
     def read():
         assert workers.main() == 0
-        if name == "INGESTION_WORKER_LEASE_SECONDS":
-            return worker.call_args.kwargs["lease_seconds"]
-        if name == "SESSION_PURGE_INTERVAL_SECONDS":
-            return threads.call_args_list[0].kwargs["kwargs"]["interval_seconds"]
-        return worker.return_value.run_until_stopped.call_args.kwargs["poll_seconds"]
+        return threads.call_args_list[0].kwargs["kwargs"]["interval_seconds"]
 
     expected = {
-        None: default,
-        "": "must be an integer" if integer else "must be a number",
-        " \t ": "must be an integer" if integer else "must be a number",
+        None: 3600.0,
+        "": "must be a number",
+        " \t ": "must be a number",
         " 2 ": 2,
         "0": "must be greater than zero",
         "-1": "must be greater than zero",
-        "nope": "must be an integer" if integer else "must be a number",
-        "1.5": "must be an integer" if integer else 1.5,
-        "nan": "must be an integer" if integer else "nan",
-        "inf": "must be an integer" if integer else math.inf,
-        "-inf": "must be an integer" if integer else "must be greater than zero",
-        "0.25": "must be an integer" if integer else 0.25,
+        "nope": "must be a number",
+        "1.5": 1.5,
+        "nan": "nan",
+        "inf": math.inf,
+        "-inf": "must be greater than zero",
+        "0.25": 0.25,
     }[raw]
     _check(read, expected, name)
 
@@ -298,13 +283,15 @@ _LEASE_BOUND_REFUSALS = {
         ("RESPONSE_JOB_POLL_SECONDS", "response-jobs", "poll_seconds", 5.0, False),
         ("PREVIEW_JOB_POLL_SECONDS", "preview-jobs", "poll_seconds", 0.2, False),
         ("ARTIFACT_JOB_POLL_SECONDS", "artifact-materialization-jobs", "poll_seconds", 2.0, False),
+        ("INGESTION_WORKER_POLL_SECONDS", "ingestion-jobs", "poll_seconds", 5.0, False),
+        ("INGESTION_WORKER_LEASE_SECONDS", "ingestion-jobs", "lease_seconds", 60, True),
         ("JOB_REAPER_INTERVAL_SECONDS", "job-reaper", "interval", 5.0, False),
     ],
 )
 @pytest.mark.parametrize("raw", FLOAT_INPUTS)
 def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, default, integer, raw):
     for variable in tuple(os.environ):
-        if variable.startswith(("RESPONSE_", "ARTIFACT_")):
+        if variable.startswith(("RESPONSE_", "ARTIFACT_", "INGESTION_")):
             monkeypatch.delenv(variable)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     if raw is not None:
@@ -327,10 +314,10 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
         if key == "interval":
             return thread.args[1]
         kinds = {call.args[1].name: call.args[1] for call in kind_loop.call_args_list}
-        response = kinds["response"]
+        kind = kinds["ingestion" if name.startswith("INGESTION_") else "response"]
         if key == "max_retained_bytes":
-            return response.body.keywords[key]
-        return getattr(response.policy, key)
+            return kind.body.keywords[key]
+        return getattr(kind.policy, key)
 
     refusal = _LEASE_BOUND_REFUSALS.get((name, raw))
     if refusal is not None:

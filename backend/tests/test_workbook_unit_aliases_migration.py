@@ -7,7 +7,7 @@ from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS = "gas_flow_kinds_20261130_01"
+PREVIOUS = "ingestion_job_kind_20261122_01"
 REVISION = "workbook_aliases_20261130_01"
 
 
@@ -51,7 +51,7 @@ def test_upgrade_refuses_conflicting_workbook_spellings(guarded_database, claim,
         with engine.connect() as connection:
             assert (
                 connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                == "gas_flow_kinds_20261130_01"
+                == PREVIOUS
             )
     finally:
         engine.dispose()

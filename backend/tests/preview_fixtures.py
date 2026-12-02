@@ -23,7 +23,7 @@ from app.models.domain import Job, PreviewJob, ScientificPreparationAdmission, W
 from app.schemas.response_preview import ResponsePreviewRequest
 from app.services import response_preview as service
 from app.services.response_preview import admit_preview
-from app.workers import job_queue
+from app.workers import job_backends, job_queue
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobClaim, transact
 from app.workers.preview_control import PREVIEW_KIND, run_attempt
@@ -78,7 +78,7 @@ def _register_backend(engine, claim: JobClaim) -> None:
     with engine.connect() as backend:
         assert transact(
             engine,
-            lambda db: job_queue.register_backend(
+            lambda db: job_backends.register_backend(
                 db, claim, backend, "fermplot-response-preview:test"
             ),
         )

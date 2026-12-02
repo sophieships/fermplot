@@ -1,4 +1,4 @@
-# Study planning command foundations
+# Experiment planning command foundations
 
 Decision: 2026-09-05. This contract covers planned experiment creation, metadata
 and design authoring, execution binding, detail/list reads and authored activity.
@@ -107,7 +107,7 @@ cohorts. A successful changed binding activates a planned experiment and advance
 record/context revisions once. Same-binding no-ops advance neither counter.
 
 A running unhomed execution may be bound; a new archived binding is rejected. Existing
-archived binding no-ops remain valid in editable studies. Unassign requires a reason
+archived binding no-ops remain valid in editable experiments. Unassign requires a reason
 and a non-running, non-archived run; it closes the old interval, clears home/current
 pointer, and retains the planned unit, roles, conditions, placement and all scientific
 execution data. Run.data_revision never changes. Rebinding creates a new interval
@@ -135,22 +135,22 @@ approved alpha users who joined it as viewers. Assignment of an owner is unchang
 
 ## Lifecycle moves through one table (2026-11-07)
 
-Binding or moving a run into a planned study starts it through the lifecycle transition
+Binding or moving a run into a planned experiment starts it through the lifecycle transition
 table, setting the fields `start` sets (`status`, and `started_at` when it is unset). The
 start is part of the binding's one change, audit row and receipt, so revisions still
 advance once.
 
-Completion refuses a study with no non-archived home run (409
-`completion_requires_home_execution`). The frontend offers `complete` on any active study
+Completion refuses an experiment with no non-archived home run (409
+`completion_requires_home_execution`). The frontend offers `complete` on any active experiment
 and shows that refusal.
 
-Classifying a legacy study as `archived` names `archived_from_status` (planned, active or
+Classifying a legacy experiment as `archived` names `archived_from_status` (planned, active or
 completed), and restore returns it there. The classification still invents no milestone
 time: `archived_at`, `started_at` and `completed_at` stay unset and no completion snapshot
 is taken.
 
 Planned and active are the only editable states. The experiment read carries this as
-`editable`, and every writer that refuses an edit to a closed study uses one predicate.
+`editable`, and every writer that refuses an edit to a closed experiment uses one predicate.
 
 ## A session command is decided at admission (2026-11-07)
 
@@ -160,14 +160,14 @@ from another connection waits for the commit. The signed access expiry is checke
 request is authenticated and not again at commit; a delegated credential's expiry still
 is.
 
-## Declared study status moves (2026-11-07)
+## Declared experiment status moves (2026-11-07)
 
 Decided for issue #1813 under ADR-0010. `EXPERIMENT_ACTIONS` in `core/experiment_status.py`
 lists, for each lifecycle action, the status moves it makes and the lowest role that makes
 it. `EXPERIMENT_STATUS` is their union. The transition table, the admin-only actions and
 the start that binding and move-in make are read from it. A guard trigger on `experiments`
 refuses any other pair when the status changes, and an ORM write of one fails before
-flush. Existing rows are not judged, and creating a study is an insert, not a move.
+flush. Existing rows are not judged, and creating an experiment is an insert, not a move.
 
 | Action | From | To | Role |
 | --- | --- | --- | --- |
@@ -178,14 +178,14 @@ flush. Existing rows are not judged, and creating a study is an insert, not a mo
 | `restore` | `archived` | `planned`, `active`, `completed` | admin |
 | `classify_legacy` | `legacy` | `planned`, `active`, `completed`, `archived` | admin |
 
-Nothing moves a study into `legacy`.
+Nothing moves an experiment into `legacy`.
 
 ## Milestone times record the last occurrence (2026-11-07)
 
 Decided for issue #1839. `completed_at` is the time of the most recent completion and
 `archived_at` the time of the most recent archive. Reopen keeps `completed_at` and restore
-keeps `archived_at`, so an active study may carry both; status, not these times, says
-whether a study is completed or archived. Each new completion or archive overwrites its
+keeps `archived_at`, so an active experiment may carry both; status, not these times, says
+whether an experiment is completed or archived. Each new completion or archive overwrites its
 time. `archived_from_status` is not a milestone: restore clears it.
 
 The frontend's lifecycle table is pinned to `EXPERIMENT_ACTIONS`. A backend test writes
@@ -199,6 +199,6 @@ Decided for issue #1874 under ADR-0010. Each lifecycle move, including the start
 that binding and move-in make, is one `transition()` on `EXPERIMENT_STATUS`. So
 `started_at`, `completed_at` and `archived_at` are the database clock of the move's
 transaction, the clock its change and audit rows use, not the API process's clock. Each
-move's declaration names every column it writes; classifying a legacy study as `archived`
+move's declaration names every column it writes; classifying a legacy experiment as `archived`
 declares `archived_from_status` as a column its caller chooses. The change and audit rows
 record the same fields as before.

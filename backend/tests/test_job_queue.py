@@ -16,7 +16,7 @@ from app.schemas.experiments import ExperimentCreate
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.experiments import create_experiment
 from app.services.jobs import JobAlreadyLive, NewJob, enqueue, enqueue_many, request_cancel
-from app.workers import job_kinds, job_queue
+from app.workers import job_backends, job_kinds, job_queue
 from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_queue import JobRefused
 from tests.planning_fixtures import planning as planning
@@ -191,7 +191,7 @@ def test_a_superseded_claim_is_refused_and_writes_nothing(queue, backdate_row):
     assert _call(engine, job_queue.finish, stale, "succeeded") is None
     assert _call(engine, job_queue.release, stale, "flaky") is None
     with create_engine(engine.url).connect() as science, Session(engine) as db:
-        assert not job_queue.register_backend(db, stale, science, "fermplot-probe")
+        assert not job_backends.register_backend(db, stale, science, "fermplot-probe")
     assert _stored(engine, job_id).lease_token == current.token
 
     before = _stored(engine, job_id).lease_expires_at
@@ -208,7 +208,7 @@ def test_a_lapsed_lease_requeues_only_once_its_backend_is_gone_then_fails_at_the
     waiting = _enqueue(engine, actor)
     claimed = _claim(engine, kind)
     science = create_engine(engine.url).connect()
-    assert _call(engine, job_queue.register_backend, claimed, science, "fermplot-probe")
+    assert _call(engine, job_backends.register_backend, claimed, science, "fermplot-probe")
     _lapse(backdate_row, job_id, 61)
 
     with monkeypatch.context() as unconfirmed:
@@ -354,7 +354,7 @@ def test_a_finished_job_keeps_its_slot_until_its_backend_is_gone(queue):
     waiting = _enqueue(engine, actor)
     claimed = _claim(engine, kind)
     science = create_engine(engine.url).connect()
-    assert _call(engine, job_queue.register_backend, claimed, science, "fermplot-probe")
+    assert _call(engine, job_backends.register_backend, claimed, science, "fermplot-probe")
 
     assert (
         _call(engine, job_queue.finish, claimed, "succeeded", backend_confirmed=False)

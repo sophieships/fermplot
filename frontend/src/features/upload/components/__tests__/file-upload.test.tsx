@@ -23,7 +23,6 @@ vi.mock(
       apiClient: {
         get: vi.fn(),
         post: vi.fn(),
-        upload: vi.fn(),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api')>
 );

@@ -406,10 +406,6 @@ class APIClient {
     );
   }
 
-  /**
-   * The Content-Type follows the body: a serialized JSON body declares itself, and a
-   * FormData body leaves the header to the browser, which adds the multipart boundary.
-   */
   private json<T>(
     endpoint: string,
     method: 'POST' | 'PUT' | 'PATCH',
@@ -440,10 +436,6 @@ class APIClient {
 
   delete<T = unknown>(endpoint: string, config?: RequestConfig): Promise<T> {
     return this.request<T>(endpoint, { ...config, method: 'DELETE' });
-  }
-
-  upload<T = unknown>(endpoint: string, formData: FormData, config?: RequestConfig): Promise<T> {
-    return this.request<T>(endpoint, { ...config, method: 'POST', body: formData });
   }
 }
 

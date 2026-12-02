@@ -219,6 +219,7 @@ def _run_file_command(
                     job = queue_ingestion(
                         enqueue,
                         db,
+                        context,
                         stored_path=published[0],
                         source=placed.source,
                         actor_name=context.audit.actor_name,

@@ -5,7 +5,7 @@ on:
     paths:
       - .github/workflows/contract-conformance.yml
   schedule:
-    - cron: '23 3 * * *'
+    - cron: "23 3 * * *"
   workflow_dispatch:
 
 permissions:
