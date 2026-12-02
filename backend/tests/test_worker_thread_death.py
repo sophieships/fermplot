@@ -9,8 +9,8 @@ from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
 pytestmark = [pytest.mark.core]
 
-INGESTION_PROCESS = """
-import sys, threading, time
+WORKER_PROCESS = """
+import sys, threading
 from types import SimpleNamespace
 from sqlalchemy import create_engine
 from app.workers import __main__ as worker
@@ -21,16 +21,8 @@ def boom(*args, **kwargs):
 def idle(*args, **kwargs):
     args[1].wait()
 
-class Ingestion:
-    def __init__(self, db, **kwargs):
-        pass
-    def run_until_stopped(self, should_stop, **kwargs):
-        while not should_stop():
-            time.sleep(0.05)
-
 worker.create_worker_engine = lambda: create_engine("sqlite://")
 worker.resolve_upload_storage_dir = lambda: "/nonexistent"
-worker.IngestionWorker = Ingestion
 worker.purge_sessions_until_stopped = boom if sys.argv[1] == "purge" else idle
 worker.reservation_sweep = SimpleNamespace(
     sweep_settings=worker.reservation_sweep.sweep_settings,
@@ -59,7 +51,7 @@ def _run(script: str, *args: str) -> subprocess.CompletedProcess:
 
 
 @pytest.mark.parametrize("thread", ["purge", "sweep", "jobs"])
-def test_a_dead_ingestion_worker_thread_ends_the_process(thread):
-    child = _run(INGESTION_PROCESS, thread)
+def test_a_dead_worker_thread_ends_the_process(thread):
+    child = _run(WORKER_PROCESS, thread)
     assert child.returncode == WORKER_FATAL_EXIT_CODE, child.stderr
     assert "thread body failed" in child.stderr

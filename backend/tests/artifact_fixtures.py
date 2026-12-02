@@ -25,10 +25,12 @@ from app.models.domain import (
     BoardCitation,
     BoardItem,
     DataSource,
+    Job,
     Measurement,
     MeasurementType,
     RetainedStorageCapacity,
     Run,
+    ScientificPreparationAdmission,
     ScientificStorageBudget,
     Unit,
     UploadedFile,
@@ -529,3 +531,20 @@ def _counted_preparation(monkeypatch):
 
     monkeypatch.setattr(templates, "prepare_artifact", count)
     return prepared
+
+
+def _job(engine, request_id):
+    with Session(engine) as db:
+        return db.get(Job, request_id)
+
+
+def _held(db):
+    """Return the preparation admissions that claims of jobs hold."""
+    return (
+        db.query(ScientificPreparationAdmission)
+        .filter(
+            ScientificPreparationAdmission.job_id.is_not(None),
+            ScientificPreparationAdmission.finished_at.is_(None),
+        )
+        .all()
+    )

@@ -25,6 +25,7 @@ from app.models.domain import (
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.readiness_records import ChannelLineage
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_catalog import (
     fence_catalog_epoch,
@@ -32,7 +33,7 @@ from app.services.scientific_catalog import (
     stale_evidence_condition,
     unit_evidence_fingerprints,
 )
-from app.services.scientific_readiness import ChannelLineage, ReadinessInventory
+from app.services.scientific_readiness import ReadinessInventory
 
 RESTAMP_ROWS = 100
 RESTAMP_POINTS = 100_000

@@ -27,7 +27,6 @@ pytestmark = pytest.mark.integration
 
 CSV = "Time (h),pH\n0,6.8\n1,6.9\n"
 FAILURE = {
-    "terminal_failure": True,
     "failure_kind": "permanent",
     "error_message": "Source file not found",
     "error_detail": {"code": "source_file_missing", "step": "intake"},
@@ -97,7 +96,7 @@ def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure
     assert _job(UUID(response.json()["id"])).status == "completed"
     for job_id in (first, dead):
         job = _job(job_id)
-        assert (job.status, job.terminal_failure, job.failure_kind) == ("superseded", False, None)
+        assert (job.status, job.failure_kind) == ("superseded", None)
         assert (job.error_message, job.error_detail) == (None, None)
     for job_id, before in (
         (first, ("completed", None)),

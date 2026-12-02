@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 
 from app.api.endpoints import upload as upload_endpoint
 from app.core.authorization import require_workspace_role
-from app.db.database import SessionLocal
+from app.db.database import SessionLocal, engine
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     CommandReceipt,
@@ -39,6 +39,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers.ingestion import IngestionWorker
+from tests.ingestion_job_fixtures import ingestion_job_loop
 
 MICRO_SIGN = "\u00b5"
 GREEK_MU = "\u03bc"
@@ -160,7 +161,6 @@ def seed_failed_source(*codes: str) -> tuple[str, UUID, list[UUID]]:
                 current_step="intake",
                 step_details={"worker": {"kind": "reprocess"}},
                 failure_kind="permanent",
-                terminal_failure=True,
                 error_message="Source file not found",
                 error_detail={"code": code, "step": "intake", "message": "Source file not found"},
                 completed_at=datetime.now(timezone.utc),
@@ -230,7 +230,7 @@ def ingest(client, api_key, filename, csv_content, run_id, *, file_kind=None) ->
     response = upload(client, api_key, filename, csv_content, run_id, file_kind=file_kind)
     assert response.status_code == 202, response.text
     payload = response.json()
-    assert run_ingestion_worker() is not None
+    assert ingestion_job_loop(engine).run_once()
     detail = client.get(
         f"/api/ingestions/{payload['job_id']}",
         headers={"X-Api-Key": api_key},

@@ -15,7 +15,7 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import ExperimentResponseDefinition, Job, ResponseJob
 from app.services import scientific_admission
 from app.services.scientific_admission import AdmissionRefused
-from app.workers import job_queue
+from app.workers import job_backends, job_queue
 from app.workers.job_queue import JobRefused, transact
 from app.workers.response_publication import ResponseGuard
 from tests.response_fixtures import (
@@ -214,7 +214,7 @@ def test_the_sql_deadline_holds_at_checkpoints_and_the_reaper_cancels_the_overdu
         assert (job.backend_pid, job.backend_start, job.backend_application_name) == identity
         # The cancelled statement rolled back the transaction that named the backend.
         assert not backend_alive(engine, *identity)
-        assert transact(engine, lambda db: job_queue.stop_backend(db, claim, terminate=True))
+        assert transact(engine, lambda db: job_backends.stop_backend(db, claim, terminate=True))
     guard.clear_backend()
     guard.check_active()
 

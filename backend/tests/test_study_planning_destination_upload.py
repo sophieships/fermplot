@@ -279,8 +279,7 @@ def test_destination_upload_failures_leave_no_binding(
         )
     elif failure == "lease":
         monkeypatch.setattr(
-            IngestionWorker,
-            "_write_attempt_state",
+            "app.workers.ingestion.fenced_job_move",
             lambda *args, **kwargs: (_ for _ in ()).throw(injected_error),
         )
     before = _counts(engine)

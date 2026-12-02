@@ -24,7 +24,7 @@ readiness status) have no stored moves and are not placed.
 | Machine | Declaration | Guard |
 |---|---|---|
 | Run | `RUN_STATUS` (`core/run_status.py`) | `fermplot_guard_run_status` (0052) |
-| Ingestion job, uploaded file | `INGESTION_JOB`, `UPLOADED_FILE` (`core/ingestion_status.py`) | `fermplot_guard_ingestion_job_status`, `fermplot_guard_uploaded_file_status` (0057) |
+| Ingestion job, uploaded file | `INGESTION_JOB`, `UPLOADED_FILE` (`core/ingestion_status.py`) | `fermplot_guard_ingestion_job_status`, `fermplot_guard_uploaded_file_status` (0057). A queued generation's queue state is its job of kind `ingestion`: `fermplot_check_ingestion_job` (0120) keeps that job in the generation's workspace and in flight exactly while the generation is `pending` ([ingestion worker](ingestion-worker.md)) |
 | Experiment | `EXPERIMENT_STATUS` (`core/experiment_status.py`) | `fermplot_guard_experiment_status` (0060) |
 | Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md). A materialization request is the subject row of a job: `fermplot_guard_artifact_request` and `fermplot_check_artifact_request_outcome` (0094) keep it immutable and published exactly when its job succeeded. A response job's `response_jobs` row is too: `fermplot_guard_response_job` and `fermplot_check_response_job_outcome` (0098) keep it immutable but for its result, set once, and with a result exactly when its job succeeded |
 | Session, delegated credential | predicates only: `session_live`, `delegated_credential_live` | hand-written guards, below |
@@ -115,8 +115,8 @@ A machine with neither is under "Left implicit".
 
 `docs/evidence/2026-11-08-implicit-state-machines-census-2.md` read the code at `7707466f1`
 against this inventory. This section places what it found beyond the 48 above that still
-exist, all left implicit: six stored sub-states, eight machines outside the database and
-twelve client machines, 74 in all. It also names the nine frontend machines counted above. Frontend
+exist, all left implicit: six stored sub-states, five machines outside the database and
+twelve client machines, 71 in all. It also names the nine frontend machines counted above. Frontend
 paths are relative to `frontend/src/`.
 
 ### Stored sub-states
@@ -124,7 +124,7 @@ paths are relative to `frontend/src/`.
 | Machine | What enforces it | Why it has no declaration | Tracking |
 |---|---|---|---|
 | Job cancel request: `running` with `cancel_requested_at` | `fermplot_guard_job` keeps the marker once set; `chk_jobs_outcome` (0093) refuses it on a `queued` job; the heartbeat, `release` and `finish` read it | `JOB` declares `state` only; `request_cancel` (`services/jobs.py`) sets the marker under the row lock | none |
-| Ingestion failure flag and kind | application code; no CHECK on `terminal_failure` or `failure_kind` | `terminal_failure` repeats `status = 'dead_letter'`; `failure_kind` reaches the API as an open string | none |
+| Ingestion failure kind | application code; no CHECK on `failure_kind` | the claim clears it and the kind's `settled` hook writes it from the job's new state and code (`workers/ingestion.py`); it reaches the API as an open string | none |
 | Upload failure cause | application code: `upload_metadata.ingestion_error` and `ingestion_error_code` | a sub-state of `UPLOADED_FILE`, set by the worker and the demotion and cleared in two places | none |
 | Operator-retried flag | application code: `step_details.worker.operator_retry` | set once by `operator_retry` (`workers/ingestion.py`), never cleared, read when a later attempt publishes | none |
 | Run demotion flag | moved with the run status in one audit row: `run_metadata.ingestion_incomplete` (`services/ingestion_artifacts.py`) | only the restore reads it; a run restored from `archived` to `completed` keeps it until a later rerun | none |
@@ -136,11 +136,8 @@ paths are relative to `frontend/src/`.
 |---|---|---|---|
 | Job thread set | `workers/job_threads.py` | the worker's `stopping` event; a thread's death ends the process | none |
 | Reaper ownership | `JobReaper` (`workers/job_loop.py`) | lease token fences, and the claims its own loops run | none |
-| Ingestion worker thread set | `workers/__main__.py` | one `stopping` event; a thread's death ends the process (`workers/thread_death.py`) | #1943 |
-| Ingestion lease heartbeat | `workers/ingestion.py` | the fenced final write | none |
-| Ingestion queue wakeup | `workers/ingestion.py` | every state has an exit | none |
-| Backend registration flag | `ClaimGuard` (`workers/job_queue.py`) | mirrors `backend_pid` | none |
-| Uncommitted chunk installs | `services/retained_storage.py` | `reconcile_scalar_reservations` in the ingestion worker's sweep | #1943 |
+| Backend registration flag | `ClaimGuard` (`workers/job_backends.py`) | mirrors `backend_pid` | none |
+| Uncommitted chunk installs | `services/retained_storage.py` | `reconcile_scalar_reservations` in the worker's reservation sweep | #1943 |
 | Delegated request phases | `middleware/delegated_policy.py`, `core/delegated_policy.py` | the exit re-check, after a write may have committed | none |
 
 The MCP drafts row also covers the adapter's credential, held until a `401 invalid_token`

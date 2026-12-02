@@ -21,11 +21,11 @@ and expired preparation admissions. SIGTERM stops all of them with ingestion.
   `capability_disabled`.
 - An active registered pilot plan (`docs/ops/pilot-catalogue.md`), otherwise recompute
   admission refuses with `pilot_plan_inactive`.
-- Connection budget: thirteen unpooled connections beside the worker's pool. Each job
+- Connection budget: seventeen unpooled connections beside the worker's pool. Each job
   thread holds its loop's, its heartbeat's and its body's control and science
   connections; the reaper holds one. `scripts/check-worker-compose.py` counts them.
 - Memory: the worker has `mem_limit: 2g` in production and a `memswap_limit` equal to
-  it, so it gets no swap. Ingestion and the three jobs share that bound; a job that
+  it, so it gets no swap. The four job kinds share that bound; a job that
   exceeds it kills the worker, which restarts, and the reaper recovers the job once
   its lease or deadline lapses.
 - Stop grace: `stop_grace_period: 75s`, longer than the 60 s publication lock bound plus

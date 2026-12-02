@@ -7,15 +7,13 @@ transaction; ``transact`` is how a worker thread commits one.
 from __future__ import annotations
 
 import logging
-import threading
 from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ColumnElement, Connection, Engine, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, Engine, and_, func, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -23,14 +21,13 @@ from app.core.attempt_policies import TERMINATE_GRACE_SECONDS, capped_backoff
 from app.core.clock import database_now, statement_time
 from app.core.job_status import JOB, JobActor, JobRefusal, JobState
 from app.core.state_machine import move_locked
-from app.db.results import affected_rows
 from app.models.domain import Job
 from app.services.command_receipts import CommandBusyError
 from app.services.platform_commands import execute_bounded_command
 from app.services.scientific_admission import lock_workspace_control
 from app.workers.attempt_updates import (
+    NO_BACKEND,
     bound_control_session,
-    name_backend,
     stop_registered_backend,
 )
 from app.workers.job_kinds import JobKind, kind_named, pool_kinds, registered_kinds
@@ -38,12 +35,8 @@ from app.workers.job_kinds import JobKind, kind_named, pool_kinds, registered_ki
 logger = logging.getLogger(__name__)
 ADMIT_SCAN_LIMIT = 16
 _TERMINATE_GRACE = timedelta(seconds=TERMINATE_GRACE_SECONDS)
-_NO_BACKEND = {"backend_pid": None, "backend_start": None, "backend_application_name": None}
 _OCCUPIES_SLOT = or_(Job.state == JobState.RUNNING, Job.backend_pid.is_not(None))
 CONTROL_FAULTS = (DBAPIError, CommandBusyError)
-WORKER_STOPPED = "worker_stopped"
-SQL_DEADLINE_EXCEEDED = "sql_deadline_exceeded"
-_ENDED_STATEMENT_SQLSTATES = frozenset({"57014", "57P01"})
 
 
 def transact[Result](engine: Engine, work: Callable[[Session], Result]) -> Result:
@@ -171,6 +164,8 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
             },
         )
         db.flush()
+        if kind.claimed is not None:
+            kind.claimed(db, job)
         attempt.commit()
         return JobClaim(
             job_id=job.id,
@@ -187,13 +182,18 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
     return None
 
 
-def _leased(db: Session, claim: JobClaim) -> Job | None:
-    """Lock the job while ``claim`` still holds its lease; a stale token matches nothing."""
+def leased(db: Session, claim: JobClaim, *, skip_locked: bool = False) -> Job | None:
+    """Lock the job while ``claim`` still holds its lease; a stale token matches nothing.
+
+    With ``skip_locked``, a row another transaction holds matches nothing either.
+    """
     bound_control_session(db)
+    # FOR NO KEY UPDATE: a claim's own science transaction may hold FOR KEY SHARE on the
+    # row for its whole length to keep reap away, and a heartbeat must not wait for it.
     return db.execute(
         select(Job)
         .where(Job.id == claim.job_id, Job.lease_token == claim.token)
-        .with_for_update()
+        .with_for_update(key_share=True, skip_locked=skip_locked)
         .execution_options(populate_existing=True)
     ).scalar_one_or_none()
 
@@ -214,142 +214,25 @@ def _refusal(job: Job, moment: datetime) -> JobRefusal | None:
     return _lapse(job, moment)
 
 
-def heartbeat(db: Session, claim: JobClaim) -> JobRefusal | None:
-    """Renew the lease from the database clock, or return why the claim may not continue."""
-    job = _leased(db, claim)
+def heartbeat(db: Session, claim: JobClaim, *, skip_locked: bool = False) -> JobRefusal | None:
+    """Renew the lease from the database clock, or return why the claim may not continue.
+
+    With ``skip_locked``, a beat that finds the row held by another transaction renews
+    nothing and refuses nothing.
+    """
+    job = leased(db, claim, skip_locked=skip_locked)
     # Read after the row lock, so a wait for it cannot renew a lease that lapsed meanwhile.
     now = database_now(db)
     if job is None:
-        return JobRefusal.LEASE_LOST
+        held = db.execute(
+            select(Job.id).where(Job.id == claim.job_id, Job.lease_token == claim.token)
+        ).first()
+        return None if held is not None else JobRefusal.LEASE_LOST
     refusal = _refusal(job, now)
     if refusal is None:
         job.lease_expires_at = now + timedelta(seconds=claim.lease_seconds)
         db.flush()
     return refusal
-
-
-def _write_backend(db: Session, claim: JobClaim, values: dict) -> bool:
-    bound_control_session(db)
-    result = db.execute(
-        update(Job)
-        .where(Job.id == claim.job_id, Job.lease_token == claim.token)
-        .values(**values)
-        .execution_options(synchronize_session=False)
-    )
-    return affected_rows(result) == 1
-
-
-def register_backend(
-    db: Session, claim: JobClaim, connection: Connection, application_name: str
-) -> bool:
-    """Name the scientific connection and record its backend on the job.
-
-    False means the claim no longer holds the lease and nothing was recorded.
-    """
-    return _write_backend(db, claim, name_backend(connection, application_name))
-
-
-def clear_backend(db: Session, claim: JobClaim) -> bool:
-    """Forget the registered backend once its connection has closed."""
-    return _write_backend(db, claim, _NO_BACKEND)
-
-
-def stop_backend(db: Session, claim: JobClaim, *, terminate: bool) -> bool:
-    """Cancel or terminate the claim's registered backend; True means it is confirmed gone."""
-    bound_control_session(db)
-    job = db.execute(
-        select(Job).where(Job.id == claim.job_id, Job.lease_token == claim.token)
-    ).scalar_one_or_none()
-    return job is None or stop_registered_backend(db, job, terminate=terminate)
-
-
-class ClaimGuard:
-    """The fence a claim's scientific read calls at every checkpoint.
-
-    It registers the read's backend on the job, so the watch and the reaper can end it.
-    The watch renews the lease; a checkpoint reads only local bounds. While a backend is
-    registered, the claim's SQL deadline applies at every checkpoint.
-    """
-
-    def __init__(
-        self,
-        control: Engine,
-        claim: JobClaim,
-        *,
-        stop: threading.Event,
-        wall_deadline_monotonic: float,
-        application_prefix: str,
-    ) -> None:
-        self._control = control
-        self.claim = claim
-        self._stop = stop
-        self._deadline = wall_deadline_monotonic
-        self._sql_deadline = wall_deadline_monotonic
-        if claim.sql_deadline_at is not None and claim.wall_deadline_at is not None:
-            self._sql_deadline -= (claim.wall_deadline_at - claim.sql_deadline_at).total_seconds()
-        self._application_name = f"{application_prefix}:{claim.token}"
-        self._backend_registered = False
-        self._backend_was_registered = False
-
-    def check_active(self) -> None:
-        """Raise on a stop request, the wall deadline, or the SQL deadline while reading.
-
-        Raises:
-            JobRefused: The claim may not continue.
-        """
-        if self._stop.is_set():
-            raise JobRefused(WORKER_STOPPED)
-        now = monotonic()
-        if now > self._deadline:
-            raise JobRefused(JobRefusal.DEADLINE_EXCEEDED)
-        if self._backend_registered and now > self._sql_deadline:
-            raise JobRefused(SQL_DEADLINE_EXCEEDED)
-
-    def register_backend(self, connection: Connection) -> None:
-        """Name the scientific connection and record it on the job, so the reaper can end it.
-
-        Raises:
-            JobRefused: The claim no longer holds the lease.
-        """
-        if not transact(
-            self._control,
-            lambda db: register_backend(db, self.claim, connection, self._application_name),
-        ):
-            raise JobRefused(JobRefusal.LEASE_LOST)
-        self._backend_registered = self._backend_was_registered = True
-        self.check_active()
-
-    def clear_backend(self) -> None:
-        """Forget the backend once its snapshot connection has closed."""
-        self._backend_registered = False
-        transact(self._control, lambda db: clear_backend(db, self.claim))
-
-    def ended_at_sql_deadline(self, exc: DBAPIError) -> bool:
-        """Say whether ``exc`` ended a read with a registered backend past the SQL deadline."""
-        return self._backend_was_registered and ended_at_sql_deadline(
-            self._control, self.claim, exc
-        )
-
-
-def _sql_deadline_passed(db: Session, claim: JobClaim) -> bool:
-    bound_control_session(db)
-    return bool(
-        db.scalar(
-            select(Job.sql_deadline_at <= statement_time()).where(
-                Job.id == claim.job_id, Job.lease_token == claim.token
-            )
-        )
-    )
-
-
-def ended_at_sql_deadline(control: Engine, claim: JobClaim, exc: DBAPIError) -> bool:
-    """Say whether ``exc`` cancelled a statement or terminated its backend past the SQL deadline.
-
-    The deadline is the job row's, on the database clock, as ``reap`` reads it.
-    """
-    return getattr(exc.orig, "sqlstate", None) in _ENDED_STATEMENT_SQLSTATES and transact(
-        control, lambda db: _sql_deadline_passed(db, claim)
-    )
 
 
 def publishable(db: Session, claim: JobClaim) -> Job:
@@ -359,7 +242,7 @@ def publishable(db: Session, claim: JobClaim) -> Job:
         JobRefused: The lease is lost or has run out, the deadline has passed or
             cancellation was requested.
     """
-    job = _leased(db, claim)
+    job = leased(db, claim)
     if job is None:
         raise JobRefused(JobRefusal.LEASE_LOST)
     refusal = _refusal(job, database_now(db))
@@ -385,7 +268,7 @@ def _settle(
 ) -> str:
     """Move a locked running job to ``target``, keeping an unconfirmed backend registered."""
     if backend_gone:
-        values |= _NO_BACKEND
+        values |= NO_BACKEND
     move_locked(job, JOB, Job.state, target=target, actor=JobActor.WORKER, values=values)
     db.flush()
     _free_slot(db, job)
@@ -447,7 +330,7 @@ def finish(
         JobRefused: ``succeeded`` was asked for a job whose cancellation was requested
             or whose lease or deadline has run out.
     """
-    job = _leased(db, claim)
+    job = leased(db, claim)
     if job is None:
         return None
     if state == JobState.SUCCEEDED:
@@ -482,7 +365,7 @@ def release(
     ran out first replaces ``code``, so the job ends as ``reap`` would end it.
     Returns the state, or None when the claim no longer holds the lease.
     """
-    job = _leased(db, claim)
+    job = leased(db, claim)
     if job is None:
         return None
     lapsed = _lapse(job, database_now(db))
@@ -502,7 +385,7 @@ def _recover(db: Session, job: Job, now: datetime, running: Container[UUID | Non
     if job.state != JobState.RUNNING:
         if not stop_registered_backend(db, job, terminate=True):
             return False
-        for name in _NO_BACKEND:
+        for name in NO_BACKEND:
             setattr(job, name, None)
         db.flush()
         _free_slot(db, job)

@@ -64,6 +64,7 @@ _CODE_SOURCES = (
     "services/source_kinds.py",
     "services/unit_resolution.py",
     "workers/ingestion.py",
+    "workers/ingestion_payload.py",
 )
 
 # Read back off a normalized row's `norm_metadata`, never off a job: a row left
@@ -113,29 +114,58 @@ def _code_parameter_positions(trees: dict[str, ast.Module]) -> dict[str, int]:
     return positions
 
 
+def _local_assignments(tree: ast.Module) -> dict[str, list[ast.expr]]:
+    """Map every name a function in the module binds by assignment to the values bound."""
+    assigned: dict[str, list[ast.expr]] = {}
+    for function in ast.walk(tree):
+        if not isinstance(function, ast.FunctionDef):
+            continue
+        for node in ast.walk(function):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        assigned.setdefault(target.id, []).append(node.value)
+    return assigned
+
+
 def _declared_codes() -> dict[str, set[str]]:
     """Collect every stable failure code the ingestion modules can produce."""
     trees = {path: ast.parse((_APP / path).read_text()) for path in _CODE_SOURCES}
     constants = _string_constants(trees)
     positions = _code_parameter_positions(trees)
 
-    def resolve(node: ast.expr | None) -> str | None:
+    def resolve(
+        node: ast.expr | None,
+        local: dict[str, list[ast.expr]],
+        seen: frozenset[str] = frozenset(),
+    ) -> set[str]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return node.value
+            return {node.value}
+        if isinstance(node, ast.IfExp):
+            return resolve(node.body, local, seen) | resolve(node.orelse, local, seen)
         if isinstance(node, ast.Name):
-            return constants.get(node.id)
-        return None
+            if node.id in constants:
+                return {constants[node.id]}
+            if node.id in seen:
+                return set()
+            return {
+                code
+                for value in local.get(node.id, ())
+                for code in resolve(value, local, seen | {node.id})
+            }
+        return set()
 
     # The destination service also declares HTTP-only admission refusals.
     codes: dict[str, set[str]] = {
         UploadDestinationError.code: {"services/upload_destination.py:UploadDestinationError"}
     }
 
-    def record(value: str | None, origin: str) -> None:
-        if value is not None:
+    def record(values: set[str], origin: str) -> None:
+        for value in values:
             codes.setdefault(value, set()).add(origin)
 
     for path, tree in trees.items():
+        local = _local_assignments(tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):
                 for statement in node.body:
@@ -143,11 +173,11 @@ def _declared_codes() -> dict[str, set[str]]:
                         isinstance(target, ast.Name) and target.id == "code"
                         for target in statement.targets
                     ):
-                        record(resolve(statement.value), f"{path}:{node.name}")
+                        record(resolve(statement.value, local), f"{path}:{node.name}")
             elif isinstance(node, ast.Call):
                 for keyword in node.keywords:
                     if keyword.arg in _CODE_FIELDS:
-                        record(resolve(keyword.value), path)
+                        record(resolve(keyword.value, local), path)
                 callee = (
                     node.func.id
                     if isinstance(node.func, ast.Name)
@@ -157,11 +187,11 @@ def _declared_codes() -> dict[str, set[str]]:
                 )
                 index = positions.get(callee or "")
                 if index is not None and len(node.args) > index:
-                    record(resolve(node.args[index]), path)
+                    record(resolve(node.args[index], local), path)
             elif isinstance(node, ast.Dict):
                 for key, value in zip(node.keys, node.values, strict=True):
                     if isinstance(key, ast.Constant) and key.value in _CODE_FIELDS:
-                        record(resolve(value), path)
+                        record(resolve(value, local), path)
             elif isinstance(node, ast.FunctionDef):
                 arguments = node.args
                 positional = arguments.posonlyargs + arguments.args
@@ -176,7 +206,7 @@ def _declared_codes() -> dict[str, set[str]]:
                 ]
                 for argument, default in defaulted:
                     if argument.arg in _CODE_FIELDS:
-                        record(resolve(default), path)
+                        record(resolve(default, local), path)
 
     for code in _ROW_NOTICE_CODES:
         codes.pop(code, None)

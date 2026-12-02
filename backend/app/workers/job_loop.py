@@ -21,9 +21,10 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import database_now
 from app.services.scientific_admission import expire_preparations
-from app.workers import job_queue
+from app.workers import job_backends, job_queue
+from app.workers.job_backends import WORKER_STOPPED
 from app.workers.job_kinds import JobKind
-from app.workers.job_queue import CONTROL_FAULTS, WORKER_STOPPED, JobClaim, JobRefused, transact
+from app.workers.job_queue import CONTROL_FAULTS, JobClaim, JobRefused, transact
 from app.workers.job_watch import ExitProcess, run_watched
 
 logger = logging.getLogger(__name__)
@@ -49,7 +50,8 @@ class KindLoop:
         self._engine = engine
         self._kind = kind
         self._body = kind.body
-        self._wall = timedelta(seconds=kind.wall_deadline_seconds)
+        wall = kind.policy.wall_deadline_seconds
+        self._wall = timedelta(seconds=wall) if wall is not None else None
         self._owner = f"{_SERVICE_INSTANCE}:{os.getpid()}"
         self._exit = exit_process
         self._stopping = threading.Event()
@@ -87,18 +89,28 @@ class KindLoop:
         policy = self._kind.policy
         outcome: JobRefused | None = JobRefused("internal_error")
         try:
-            deadline = self._deadline_monotonic(claimed.claimed_at + self._wall)
+            deadline = (
+                self._deadline_monotonic(claimed.claimed_at + self._wall)
+                if self._wall is not None
+                else None
+            )
             outcome, refusal = run_watched(
                 lambda stop: self._outcome(claimed, stop, deadline),
                 deadline=deadline,
+                # A kind whose failed heartbeat ends the worker skips a held row: its own
+                # publication holds the row from `finish` to its commit.
                 heartbeat=lambda: transact(
-                    self._engine, lambda db: job_queue.heartbeat(db, claimed)
+                    self._engine,
+                    lambda db: job_queue.heartbeat(
+                        db, claimed, skip_locked=self._kind.heartbeat_failure_exits
+                    ),
                 ),
                 heartbeat_seconds=policy.heartbeat_seconds or claimed.lease_seconds / 3,
                 stopping=self._stopping,
                 stopped_code=None if self._kind.finishes_on_stop else WORKER_STOPPED,
                 stop_backend=partial(self._stop_backend, claimed),
                 exit_process=self._exit,
+                heartbeat_failure_exits=self._kind.heartbeat_failure_exits,
             )
             if outcome is not None and refusal is not None:
                 outcome = JobRefused(refusal)
@@ -124,7 +136,7 @@ class KindLoop:
                 self.current = None
 
     def _outcome(
-        self, claimed: JobClaim, stop: threading.Event, deadline: float
+        self, claimed: JobClaim, stop: threading.Event, deadline: float | None
     ) -> JobRefused | None:
         try:
             self._body(claimed, stop=stop, wall_deadline_monotonic=deadline)
@@ -135,7 +147,7 @@ class KindLoop:
     def _stop_backend(self, claimed: JobClaim, *, terminate: bool) -> bool:
         try:
             with Session(self._engine) as db:
-                return job_queue.stop_backend(db, claimed, terminate=terminate)
+                return job_backends.stop_backend(db, claimed, terminate=terminate)
         except DBAPIError:
             logger.exception(
                 "Backend stop unconfirmed for job %s; recovery retained", claimed.job_id

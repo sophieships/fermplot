@@ -105,7 +105,7 @@ or after their files are removed (abandon). When that release itself fails, the 
 logs `... reservation <id> requires reconciliation` with the cause, and the reservation
 stays `active`, charging its full ceiling against volume headroom until it is settled.
 
-The ingestion worker (`python -m app.workers`) owns storage reservations. Every
+The worker (`python -m app.workers`) owns storage reservations. Every
 `RESERVATION_SWEEP_INTERVAL_SECONDS` (default 3600) it runs the same reconcile as
 `--apply`, with `--older-than-hours` taken from `RESERVATION_SWEEP_AGE_HOURS` (default
 24, minimum 1), and logs each reservation it published or abandoned and each one that

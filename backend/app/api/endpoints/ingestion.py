@@ -21,7 +21,12 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import optional_idempotency_key, require_idempotency_key
-from app.core.ingestion_status import INGESTION_FAILED, IngestionJobOrigin, IngestionJobStatus
+from app.core.ingestion_status import (
+    INGESTION_FAILED,
+    IngestionJobOrigin,
+    IngestionJobStatus,
+    WorkerJobKind,
+)
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -50,9 +55,8 @@ from app.services.command_receipts import CommandContext, CommandRequest, Comman
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
 from app.workers.ingestion import (
-    IngestionWorker,
-    WorkerJobKind,
     enqueue_audited_reprocess_job,
+    operator_retry,
     processed_row_count,
     single_attempt_job,
 )
@@ -116,7 +120,7 @@ def _job_detail(
         data_source_id=str(job.data_source_id),
         run_id=str(run.id),
         filename=uploaded_file.filename if uploaded_file is not None else None,
-        status=job.status,
+        status=job.live_status,
         actor=job.actor,
         current_step=job.current_step,
         step_details=_public_step_details(job),
@@ -167,7 +171,7 @@ def list_run_ingestions(
 
     query = db.query(IngestionJob).filter(IngestionJob.data_source_id.in_(ds_ids))
     if status:
-        query = query.filter(IngestionJob.status.in_(status))
+        query = query.filter(IngestionJob.live_status.in_(status))
     if kind is not None:
         query = query.filter(IngestionJob.step_details["worker"]["kind"].astext == kind)
     jobs = query.order_by(IngestionJob.created_at.desc()).all()
@@ -178,7 +182,7 @@ def list_run_ingestions(
             IngestionJobSummary(
                 id=str(j.id),
                 data_source_id=str(j.data_source_id),
-                status=j.status,
+                status=j.live_status,
                 current_step=j.current_step,
                 created_at=j.created_at,
                 completed_at=j.completed_at,
@@ -261,7 +265,7 @@ def list_ingestions(
     if since is not None:
         query = query.filter(IngestionJob.created_at >= since)
     if status:
-        query = query.filter(IngestionJob.status.in_(status))
+        query = query.filter(IngestionJob.live_status.in_(status))
     if origin is not None:
         curation = _curation_job()
         query = query.filter(curation if origin == IngestionJobOrigin.CURATION else ~curation)
@@ -281,7 +285,7 @@ def list_ingestions(
             IngestionJobListItem(
                 id=str(job.id),
                 data_source_id=str(job.data_source_id),
-                status=job.status,
+                status=job.live_status,
                 current_step=job.current_step,
                 created_at=job.created_at,
                 completed_at=job.completed_at,
@@ -380,7 +384,7 @@ def _stage_retry(db: Session, context: CommandContext, job_id: UUID) -> CommandR
         "current_step": job.current_step,
         "job_attempt": job.job_attempt,
     }
-    IngestionWorker(db).operator_retry(job.id)
+    operator_retry(db, job.id, context)
     db.flush()
     log_event(
         db,

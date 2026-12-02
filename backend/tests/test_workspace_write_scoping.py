@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import io
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import ClassVar
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,7 @@ from app.models.domain import (
     CurationAction,
     DataSource,
     IngestionJob,
+    Job,
     Measurement,
     MeasurementChannel,
     MeasurementNormalized,
@@ -43,7 +44,8 @@ from app.models.domain import (
     UploadedFile,
     WorkspaceMembership,
 )
-from app.workers.ingestion import IngestionWorker
+from app.services.initiating_authority import host_operator
+from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import keyed
 
 pytestmark = pytest.mark.core
@@ -678,20 +680,13 @@ def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
             )
             db.add(source)
             db.flush()
-            job = IngestionJob(
-                data_source_id=source.id,
-                status="pending",
-                current_step="queued",
+            job = enqueue_reprocess_job(
+                db,
+                host_operator("snapshot-test", DEVELOPMENT_SANDBOX_ID),
+                data_source_id=str(source.id),
                 actor="snapshot-test",
-                step_details={
-                    "worker": {
-                        "kind": "reprocess",
-                        "workspace_id": str(DEVELOPMENT_SANDBOX_ID),
-                    }
-                },
             )
-            db.add(job)
-            db.flush()
+            db.commit()
 
             job_id = job.id
             worker = IngestionWorker(db, pipeline_cls=_RetryPipeline)
@@ -706,11 +701,20 @@ def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
             assert _RetryPipeline.calls[0]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
 
             _RetryPipeline.fail = False
-            result = worker.run_job(requeued)
-            assert result is requeued
+            db.execute(
+                update(Job)
+                .where(Job.id == job_id)
+                .values(run_after=func.now() - timedelta(minutes=1))
+            )
+            db.commit()
+            completed = worker.run_once()
+            assert completed is not None and completed.id == job_id
+            db.expire_all()
+            requeued = db.get_one(IngestionJob, job_id)
             assert requeued.status == "completed"
             assert requeued.job_attempt == 2
             assert _RetryPipeline.calls[1]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
+            assert requeued.step_details is not None
             assert requeued.step_details["worker"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
             changed_details = dict(requeued.step_details)
             changed_worker = dict(changed_details["worker"])

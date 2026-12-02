@@ -19,9 +19,9 @@ from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
 import psycopg
-from sqlalchemy import create_engine, event
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.engine import make_url
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
 from app.db.routing_guard import without_libpq_routing_environment
@@ -31,8 +31,9 @@ from app.db.test_database import (
 )
 from app.db.worker_diagnostics import collect_worker_diagnostics
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile, Workspace
+from app.services.initiating_authority import host_operator
 from app.workers.engine import create_worker_engine
-from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job
+from app.workers.ingestion import enqueue_ingestion_job, ingestion_loop
 
 
 def _summary(values: list[float]) -> dict[str, float | int]:
@@ -85,12 +86,12 @@ def _seed_sources(engine, directory: Path, *, rows: int, writers: int) -> list[U
             db.flush()
             job = enqueue_ingestion_job(
                 db,
+                host_operator("audit-benchmark", workspace_id),
                 file_path=str(file_path),
                 data_source_id=str(source.id),
                 run_id=str(run.id),
                 timezone_name="UTC",
                 actor="audit-benchmark",
-                workspace_id=workspace_id,
             )
             jobs.append(job.id)
         db.commit()
@@ -135,20 +136,15 @@ def measure_scenario(database_url: str, *, rows: int, writers: int) -> dict[str,
             with measured:
                 append_seconds.append(time.perf_counter() - started)
 
-    def ingest(index):
-        with Session(engine) as db:
-            worker = IngestionWorker(
-                db,
-                worker_id=f"audit-benchmark-{index}",
-                heartbeat_session_factory=sessionmaker(bind=engine),
-            )
-            ready.wait(timeout=30)
-            started = time.perf_counter()
-            job = worker.run_once()
-            elapsed = time.perf_counter() - started
-            if job is None or job.status != "completed":
-                raise RuntimeError("Benchmark ingestion did not complete")
-            return job.id, elapsed
+    def ingest():
+        loop = ingestion_loop(engine)
+        ready.wait(timeout=30)
+        started = time.perf_counter()
+        claimed = loop.run_once()
+        elapsed = time.perf_counter() - started
+        if not claimed:
+            raise RuntimeError("Benchmark worker claimed no generation")
+        return elapsed
 
     def sample_waiters():
         url = make_url(database_url).set(drivername="postgresql")
@@ -169,28 +165,30 @@ def measure_scenario(database_url: str, *, rows: int, writers: int) -> dict[str,
         with TemporaryDirectory(prefix="fermplot-audit-benchmark-") as temporary:
             before = _footprint(engine)
             job_ids = _seed_sources(engine, Path(temporary), rows=rows, writers=writers)
-            event.listen(engine, "before_cursor_execute", before_execute)
-            event.listen(engine, "after_cursor_execute", after_execute)
+            # Each attempt opens its own engine, so the timing listens on every engine.
+            event.listen(Engine, "before_cursor_execute", before_execute)
+            event.listen(Engine, "after_cursor_execute", after_execute)
             with ThreadPoolExecutor(max_workers=writers + 1) as executor:
                 sampler = executor.submit(sample_waiters)
                 started = time.perf_counter()
-                attempts = [executor.submit(ingest, index) for index in range(writers)]
+                attempts = [executor.submit(ingest) for _ in range(writers)]
                 try:
-                    completed = [future.result(timeout=120) for future in attempts]
+                    durations = [future.result(timeout=120) for future in attempts]
                     wall_seconds = time.perf_counter() - started
                 finally:
                     stopped.set()
+                    event.remove(Engine, "before_cursor_execute", before_execute)
+                    event.remove(Engine, "after_cursor_execute", after_execute)
                 samples = sampler.result(timeout=10)
-            if {job_id for job_id, elapsed in completed} != set(job_ids):
-                raise RuntimeError("Benchmark workers claimed an unexpected generation")
             with Session(engine) as db:
-                curated = sum(
-                    db.get(IngestionJob, job_id).step_details["curate"]["rows_curated"]
-                    for job_id in job_ids
-                )
+                generations = [db.get(IngestionJob, job_id) for job_id in job_ids]
+            if any(generation.status != "completed" for generation in generations):
+                raise RuntimeError("Benchmark ingestion did not complete")
+            curated = sum(
+                generation.step_details["curate"]["rows_curated"] for generation in generations
+            )
             if curated != rows * writers * 3:
                 raise RuntimeError("Benchmark did not curate every expected measurement")
-            durations = [elapsed for job_id, elapsed in completed]
             return {
                 "footprint_before": before,
                 "footprint_after": _footprint(engine),
