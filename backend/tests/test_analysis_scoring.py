@@ -8,9 +8,17 @@ import numpy as np
 import pytest
 from scipy import stats
 
+from scripts.analysis_scoring.columns import (
+    CER,
+    DRY_CELL_WEIGHT,
+    ETHANOL,
+    GLUCOSE,
+    GLUCOSE_DELIVERED,
+    OUR,
+    VOLUME,
+)
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
 from scripts.analysis_scoring.quantities import (
-    DRY_CELL_WEIGHT,
     QUANTITIES,
     Interval,
     Measured,
@@ -399,3 +407,59 @@ def test_an_unreadable_truth_exits_with_status_two_naming_the_file(
 
     assert main([str(tmp_path)]) == 2
     assert message in capsys.readouterr().err
+
+
+def _anaerobic_run(*, off_gas: bool) -> CorpusRun:
+    """The anaerobic hand case of the element closure as an exported run of one litre.
+
+    1.0 mol of glucose is fed over ten hours; at the end the vessel holds 1.8 mol of
+    ethanol and 0.5 C-mol of CH1.8O0.5N0.2 biomass, and 1.8 mol of carbon dioxide left at
+    a constant 180 mmol/(L·h). 0.1 mol of carbon went to a by-product no column shows.
+    """
+    online = tuple(hour / 2 for hour in range(21))
+    flat = Readings(online, tuple(1.0 for _ in online))
+    channels = {
+        VOLUME: flat,
+        GLUCOSE: Readings((0.0, 10.0), (0.0, 0.0)),
+        GLUCOSE_DELIVERED: Readings(online, tuple(0.180156 * hour / 10 for hour in online)),
+        ETHANOL: Readings((0.0, 10.0), (0.0, 1.8 * 46.069)),
+        DRY_CELL_WEIGHT: Readings((0.0, 10.0), (0.0, 0.5 * 24.6263)),
+    }
+    if off_gas:
+        channels[CER] = Readings(online, tuple(180.0 for _ in online))
+        channels[OUR] = Readings(online, tuple(0.0 for _ in online))
+    biomass = {"formula": "CH1.8O0.5N0.2", "ash_fraction": 0.0}
+    truth = {
+        "balance": {
+            "element_closure": {
+                "biomass": biomass,
+                "carbon": {"expected": {"closure": 5.9 / 6.0}},
+                "electrons": {"expected": {"closure": 23.7 / 24.0}},
+                "nitrogen": None,
+            }
+        }
+    }
+    return CorpusRun("anaerobic", "hand", truth, channels)
+
+
+def _closure_rows(run):
+    rows = [quantity for quantity in QUANTITIES if quantity.key.endswith("_closure")]
+    return {result.quantity: result.outcome for result in score_runs([run], rows)}
+
+
+def test_the_closure_rows_read_the_hand_case_below_one_by_the_hidden_by_product():
+    scored = _closure_rows(_anaerobic_run(off_gas=True))
+
+    assert scored.keys() == {"carbon_closure", "electron_closure"}
+    assert scored["carbon_closure"].value == pytest.approx(5.9 / 6.0, abs=5e-7)
+    assert scored["electron_closure"].value == pytest.approx(23.7 / 24.0, abs=5e-7)
+    assert scored["carbon_closure"].truth == pytest.approx(0.983333, abs=5e-7)
+
+
+def test_a_run_with_no_off_gas_columns_is_refused_as_a_partial_closure():
+    scored = _closure_rows(_anaerobic_run(off_gas=False))
+
+    assert scored == {
+        "carbon_closure": Refused("partial_coverage"),
+        "electron_closure": Refused("partial_coverage"),
+    }

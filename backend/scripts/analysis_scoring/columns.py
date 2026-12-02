@@ -1,0 +1,83 @@
+"""The corpus columns the scored quantities read, and a column as one input of the evaluator."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from app.schemas.balance_specs import MetricIdentity, ScientificSpecV2, spec_inputs
+from app.schemas.gas_specs import RateSpec
+from app.schemas.scientific_specs import SpecInput
+from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
+from scripts.analysis_scoring.corpus import Readings
+
+DRY_CELL_WEIGHT = "Dry Cell Weight (g/L)"
+BIOMASS_COLUMNS = (DRY_CELL_WEIGHT, "Viable Cell Density (10^6 cells/mL)")
+GLUCOSE = "Glucose (g/L)"
+ETHANOL = "Ethanol (g/L)"
+VOLUME = "Vessel Volume (L)"
+SAMPLED_VOLUME = "Sampled Volume (L)"
+GLUCOSE_DELIVERED = "Glucose Delivered (kg)"
+VESSEL_WEIGHT = "Vessel Weight (kg)"
+FEED_DELIVERED = "Feed Delivered (kg)"
+BASE_DELIVERED = "Base Weight (kg)"
+OUR = "OUR (mmol/L*hr)"
+CER = "CER (mmol/L*hr)"
+GRAMS_PER_KG = 1000.0
+MMOL_PER_MOL = 1000.0
+MAX_BRACKET_GAP_HOURS = 0.5
+
+SERIES = UUID(int=0)
+
+
+def run_input(readings: Readings | None, scale: float = 1.0) -> RunEvaluationInput:
+    """Return a column's readings, times ``scale``, as one run's good observations."""
+    observations = (
+        []
+        if readings is None
+        else [
+            Observation(
+                origin_id=str(index),
+                acquisition_id=SERIES,
+                quality="good",
+                value=value * scale,
+                time_hours=time,
+            )
+            for index, (time, value) in enumerate(
+                zip(readings.times_hours, readings.values, strict=True)
+            )
+        ]
+    )
+    return RunEvaluationInput(
+        run_id=SERIES,
+        acquisition=ResolvedAcquisition(SERIES),
+        values_unit_id=SERIES,
+        observations=observations,
+    )
+
+
+class ScoringMetrics:
+    """The metrics one scoring spec reads: each metric's identity and its column's readings."""
+
+    def __init__(self) -> None:
+        self.identities: dict[UUID, MetricIdentity] = {}
+        self.readings: dict[UUID, RunEvaluationInput] = {}
+
+    def add(
+        self, kind: str, species: str | None, readings: Readings | None, scale: float = 1.0
+    ) -> SpecInput:
+        """Register one metric over ``readings`` times ``scale`` and return its spec input."""
+        metric = UUID(int=len(self.identities) + 1)
+        self.identities[metric] = MetricIdentity(kind, species)
+        self.readings[metric] = run_input(readings, scale)
+        return SpecInput(metric_id=metric, source_kind="measurements")
+
+    def rate(
+        self, kind: str, species: str, rates: Readings | None, volume: Readings | None
+    ) -> RateSpec:
+        """Register a gas rate in mmol/L/h, divided by the vessel volume, as mol/L/h."""
+        rate = self.add(kind, species, rates, 1 / MMOL_PER_MOL)
+        return RateSpec(rate=rate, sign="as_named", divided_by=self.add("volume", None, volume))
+
+    def inputs(self, spec: ScientificSpecV2) -> dict[str, RunEvaluationInput]:
+        """Return the readings of every input ``spec`` names, keyed by its path."""
+        return {key: self.readings[given.metric_id] for key, given in spec_inputs(spec).items()}

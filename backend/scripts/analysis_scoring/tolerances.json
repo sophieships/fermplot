@@ -60,5 +60,27 @@
     "p95": 0.12
   },
   "mass_closure": {"median": 0.01, "p95": 0.02},
+  "carbon_closure": {
+    "median": 0.05,
+    "p95": 0.18,
+    "overrides": {
+      "cho_fed_batch": {
+        "median": 0.13,
+        "p95": 0.20,
+        "reason": "The product protein and the amino acids other than glutamine carry carbon and electrons that no catalogue formula covers, so the closure reads them as absent; median 9.6% and p95 14.1% on the holdout."
+      }
+    }
+  },
+  "electron_closure": {
+    "median": 0.05,
+    "p95": 0.18,
+    "overrides": {
+      "cho_fed_batch": {
+        "median": 0.13,
+        "p95": 0.20,
+        "reason": "The product protein and the amino acids other than glutamine carry carbon and electrons that no catalogue formula covers, so the closure reads them as absent; median 9.6% and p95 13.2% on the holdout."
+      }
+    }
+  },
   "growth_rate_interval_coverage": {"minimum": 0.90, "maximum": 0.98}
 }

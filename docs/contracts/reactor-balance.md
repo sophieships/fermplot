@@ -175,13 +175,27 @@ four forms and a declared density with no source are the caller's defect.
 ## Scoring
 
 `make analysis-scoring` scores growth on amounts and the biomass and ethanol yields against
-generator truth and the stoichiometric ceiling (`docs/analysis-scoring.md`); the first
-holdout measurements are `docs/evidence/2026-11-15-analysis-scoring-holdout.md` and
+generator truth and each yield's electron-balance ceiling (`docs/analysis-scoring.md`); the
+first holdout measurements are `docs/evidence/2026-11-15-analysis-scoring-holdout.md` and
 `docs/evidence/2026-11-15-biomass-yield-holdout.md`.
 
 ## Not covered
 
-Feed composition (only per-species delivered-mass channels are read), evaporation of a
-volatile species, gas-phase carbon, biomass from optical density, values censored at a
-quantification limit, and uncertainty of net formation and yields. The growth rate's
-interval covers only the scatter about its fit.
+An element closure (`closure:v1`, `reactor-closure.md`) covers gas-phase carbon and
+oxygen: it counts the net carbon dioxide release and oxygen uptake that its spec's gas
+form gives (`reactor-gas.md`; `scientific-specifications.md`, "Gas form"). An ingredient
+nobody assays enters it as an unassayed species (`reactor-closure.md`, "Unassayed
+ingredients").
+
+Not read by any quantity:
+
+- a feed's composition: each species needs its own delivered-mass series;
+- the gas terms of `reactor-gas.md`, "Not counted", among them a volatile product
+  evaporating with the off-gas;
+- carbon monoxide, taken up or released;
+- a continuous liquid outflow (`reactor-closure.md`, "Five streams");
+- a liquid fraction: every concentration is read per litre of broth;
+- biomass from optical density;
+- values censored at a quantification limit;
+- the uncertainty of net formation, yields and closures. The growth rate's interval
+  covers only the scatter about its fit.
