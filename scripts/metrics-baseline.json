@@ -7,7 +7,7 @@
   "frontend.import_cycles": 0,
   "backend.vulture_findings": 66,
   "frontend.knip_findings": 68,
-  "frontend.response_schema_suppressions": 2,
+  "frontend.response_schema_suppressions": 0,
   "frontend.set_state_in_effect_suppressions": 25,
   "repo.over_cap_files": 118,
   "backend.type_errors": 87.0,

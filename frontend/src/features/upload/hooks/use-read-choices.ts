@@ -64,7 +64,11 @@ export function useReadChoices(file: File | null) {
     const controller = new AbortController();
     uploadAPI
       .inferFileKind(file, { signal: controller.signal })
-      .then((inference) => setInferred({ file, readAs: inference.file_kind ?? 'layout' }))
+      .then(({ file_kind }) => {
+        let readAs: ReadAs | null = file_kind === null ? 'layout' : null;
+        if (file_kind === 'timeseries' || file_kind === 'assay') readAs = file_kind;
+        setInferred({ file, readAs });
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         logError(error, { operation: 'inferFileKind' });
