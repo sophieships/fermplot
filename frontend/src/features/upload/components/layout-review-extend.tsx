@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import type { ChannelCandidates } from '@/lib/api/endpoints/source-files';
-import type { FileKind } from '@/lib/validation/file-upload.schema';
+import type { FileKind } from '@/lib/api/endpoints/upload';
 import { fileKindOf, type ProfileApproval } from '../hooks/use-profile-approval';
 import { useRulePreview } from '../hooks/use-rule-preview';
 import type { Extension } from '../lib/profile-matches';

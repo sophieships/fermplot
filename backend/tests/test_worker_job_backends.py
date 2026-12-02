@@ -17,11 +17,12 @@ from app.models.domain import (
     ScientificPreparationAdmission,
 )
 from app.services.response_preview import cancel_preview
-from app.workers import job_queue
+from app.workers import job_backends, job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt
 from app.workers.attempt_updates import control_engine
+from app.workers.job_backends import ClaimGuard
 from app.workers.job_loop import KindLoop
-from app.workers.job_queue import ClaimGuard, JobRefused
+from app.workers.job_queue import JobRefused
 from app.workers.response_publication import ResponseGuard
 from tests.artifact_fixtures import (
     _async_refresh,
@@ -183,7 +184,7 @@ def _assert_disconnected(connection) -> None:
 
 
 def _signal_sent_cancels(monkeypatch, sent: Event) -> None:
-    original = job_queue.stop_registered_backend
+    original = job_backends.stop_registered_backend
 
     def stop(db, job, *, terminate):
         confirmed = original(db, job, terminate=terminate)
@@ -191,7 +192,7 @@ def _signal_sent_cancels(monkeypatch, sent: Event) -> None:
             sent.set()
         return confirmed
 
-    monkeypatch.setattr(job_queue, "stop_registered_backend", stop)
+    monkeypatch.setattr(job_backends, "stop_registered_backend", stop)
 
 
 def _cancel_only_job(client, experiment_id: str) -> None:

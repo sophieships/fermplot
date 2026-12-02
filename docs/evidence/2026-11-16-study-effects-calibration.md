@@ -1,8 +1,8 @@
-# Study effects calibration on regenerated pilot campaigns, 2026-11-16
+# Experiment effects calibration on regenerated pilot campaigns, 2026-11-16
 
-How often the study effects model (`contracts/study-effects.md`) covers a known truth with
+How often the experiment effects model (`contracts/study-effects.md`) covers a known truth with
 its 95% interval, and how often it calls a term or effect resolved when the truth is no
-effect, on 400 regenerated campaigns of the alpha pilot study's design.
+effect, on 400 regenerated campaigns of the alpha pilot experiment's design.
 
 Measured at `3c773919e` (branch `test/2107-effects-calibration`: main at `7597a81e0` plus
 the instrument) on Sophie's laptop (macOS), in process, with no database, started
@@ -121,7 +121,7 @@ overstate the power at a fixed effect size.
 ## Limits
 
 - One design, 28 units and 18 residual degrees of freedom. Nothing here measures a small
-  or badly unbalanced study.
+  or badly unbalanced experiment.
 - The generator draws each unit's error independently and gives the block a fixed
   effect, which is the model's own assumption. Day-to-day variation shared within a
   block is not simulated.

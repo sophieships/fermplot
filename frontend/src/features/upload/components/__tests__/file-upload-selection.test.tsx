@@ -17,7 +17,7 @@ const plainUpload = vi.hoisted(() => vi.fn());
 vi.mock(
   '@/lib/api',
   () =>
-    ({ apiClient: { get: getTimezone, post: vi.fn(), upload: vi.fn() } }) satisfies ApiModuleMock<
+    ({ apiClient: { get: getTimezone, post: vi.fn() } }) satisfies ApiModuleMock<
       typeof import('@/lib/api')
     >
 );
@@ -130,6 +130,18 @@ describe('FileUpload default timezone', () => {
 });
 
 describe('FileUpload file kind', () => {
+  it('leaves the read method unselected when the header check returns an unknown kind', async () => {
+    inferFileKind.mockResolvedValue({ file_kind: 'new_kind' });
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
+    choose('data.csv');
+    await settle();
+
+    expect(screen.getByRole('combobox', { name: 'Read file as' })).toHaveDisplayValue(
+      'Choose how to read this file'
+    );
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+  });
+
   it('logs a header check that fails', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     inferFileKind.mockRejectedValue(new Error('header unreadable'));

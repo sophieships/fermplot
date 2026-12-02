@@ -1,14 +1,5 @@
 import { z } from 'zod';
-import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
-
-export const StagedSourceFileReceiptSchema = z.object({
-  receipt_id: UuidSchema,
-  operation: z.literal('source_files.stage'),
-  idempotency_key: z.string().min(1),
-  status_code: z.number().int(),
-  committed_at: DatetimeSchema,
-  result: z.object({ kind: z.literal('staged_source_file'), id: UuidSchema }),
-});
+import { CountSchema, DatetimeSchema, JsonValueSchema } from './common.schema';
 
 export const LayoutFieldsSchema = z.record(z.string(), JsonValueSchema);
 

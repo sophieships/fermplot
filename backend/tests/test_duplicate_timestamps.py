@@ -28,6 +28,7 @@ from app.models.domain import (
     Run,
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError
+from app.services.initiating_authority import host_operator
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
@@ -264,7 +265,10 @@ def test_disagreeing_relative_pair_reads_in_source_order_after_each_reprocess(
     for _ in range(2):
         with SessionLocal() as db:
             enqueue_reprocess_job(
-                db, data_source_id=accepted["data_source_id"], actor="duplicate-order-test"
+                db,
+                host_operator("tester", INGEST_WORKSPACE_ID),
+                data_source_id=accepted["data_source_id"],
+                actor="duplicate-order-test",
             )
             db.commit()
         with SessionLocal() as db:

@@ -40,6 +40,5 @@ backend/app/services/retained_storage.py::storage_transaction
 backend/app/services/retained_storage.py::storage_transaction
 backend/app/workers/artifact_control.py::publish_materialization
 backend/app/workers/ingestion.py::IngestionWorker._commit
-backend/app/workers/ingestion.py::IngestionWorker.heartbeat
 backend/app/workers/response_control.py::_compute
 backend/app/workers/session_purge.py::purge_once

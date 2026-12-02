@@ -292,6 +292,7 @@ def queue_plain_upload(
         job = queue_ingestion(
             enqueue,
             db,
+            context,
             stored_path=published[0],
             source=source,
             actor_name=actor_name,

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import multiprocessing
+import threading
 import time
-from datetime import datetime, timedelta, timezone
 from multiprocessing.connection import Connection
 from pathlib import Path
 from unittest.mock import Mock
@@ -13,16 +13,16 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, select, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.attempt_policies import FAMILY_POLICIES
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AssayResult,
     AuditLog,
     DataSource,
     IngestionJob,
+    Job,
     Measurement,
     MeasurementChannel,
     MeasurementNormalized,
@@ -38,14 +38,21 @@ from app.services.correction_service import CorrectionService
 from app.services.curation.points import read_points
 from app.services.curation_target_identity import SourceCell
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
+from app.services.initiating_authority import host_operator
+from app.workers import ingestion, job_queue
 from app.workers.ingestion import (
-    WORKER_FATAL_EXIT_CODE,
     IngestionWorker,
     enqueue_assay_ingestion_job,
     enqueue_ingestion_job,
     enqueue_reprocess_job,
 )
-from tests.upload_fixtures import backdate_ingestion_job
+from app.workers.thread_death import exit_on_thread_death
+from tests.ingestion_job_fixtures import (
+    expire_ingestion_lease,
+    ingestion_job_loop,
+    make_ingestion_job_due,
+    steal_ingestion_lease,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.fault_injection]
 
@@ -56,46 +63,79 @@ _EXPECTED_ROW_COUNT = 4
 # Renewal runs at a third of this. Short enough to watch, long enough that a stall
 # in the two-CPU VM does not expire the lease and fail the publication fence.
 _OBSERVED_LEASE_SECONDS = 9
-_LEASE_SECONDS = FAMILY_POLICIES["ingestion"].lease_seconds
 
 
 def _run_worker_at_pipeline_barrier(
     database_url: str,
     worker_id: str,
     method_name: str,
-    lease_seconds: int = _LEASE_SECONDS,
+    loop_lease_seconds: int | None = None,
     control: Connection | None = None,
 ) -> None:
-    """Run the default worker and pause after one production pipeline method."""
+    """Run one attempt and pause after one production pipeline method.
+
+    With ``loop_lease_seconds`` the attempt runs in the worker's job loop, whose watch
+    renews the claim; otherwise nothing renews it. A ``fail_heartbeat`` message at the
+    barrier makes every later renewal fail and keeps the attempt paused.
+    """
     assert control is not None
     engine = create_engine(database_url, connect_args={"application_name": worker_id})
     owner = (
         IngestionWorker
-        if method_name in {"_publish_terminal_result", "_write_attempt_state"}
+        if method_name == "_publish_terminal_result"
+        else job_queue
+        if method_name == "finish"
         else IngestionPipeline
     )
     original = getattr(owner, method_name)
 
-    def barrier(pipeline: IngestionPipeline, *args, **kwargs):
-        result = original(pipeline, *args, **kwargs)
-        pipeline._db.flush()
+    def barrier(target, *args, **kwargs):
+        result = original(target, *args, **kwargs)
+        getattr(target, "_db", target).flush()
         control.send({"event": method_name})
         if control.recv() == "fail_heartbeat":
-            IngestionWorker.heartbeat = Mock(side_effect=SQLAlchemyError("renewal boom"))
+
+            def time_out_renewal(db, *_args, **_kwargs):
+                db.execute(text("SET LOCAL statement_timeout = '25ms'"))
+                db.execute(text("SELECT pg_sleep(1)"))
+
+            job_queue.heartbeat = Mock(side_effect=time_out_renewal)
             control.recv()
         return result
 
     setattr(owner, method_name, barrier)
     try:
-        with Session(engine) as db:
-            IngestionWorker(
-                db,
-                worker_id=worker_id,
-                lease_seconds=lease_seconds,
-            ).run_once()
+        if loop_lease_seconds is not None:
+            ingestion_job_loop(engine, lease_seconds=loop_lease_seconds).run_once()
+        else:
+            with Session(engine) as db:
+                IngestionWorker(db, worker_id=worker_id).run_once()
     finally:
         control.close()
         engine.dispose()
+
+
+def _run_job_loop_whose_rollback_fails(database_url: str) -> None:
+    """Run the worker's ingestion loop on a thread, with an attempt that fails and cannot roll back."""
+    exit_on_thread_death()
+
+    class BrokenRollbackSession(Session):
+        def rollback(self) -> None:
+            raise OperationalError("rollback", {}, RuntimeError("boom"))
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ingestion, "Session", BrokenRollbackSession)
+        patch.setattr(IngestionPipeline, "run", Mock(side_effect=RuntimeError("attempt boom")))
+        engine = create_engine(database_url)
+        stopping = threading.Event()
+        loop = threading.Thread(
+            target=ingestion_job_loop(engine).run_until_stopped,
+            args=(stopping,),
+            kwargs={"poll_seconds": 0.1},
+        )
+        loop.start()
+        loop.join(_PROCESS_TIMEOUT_SECONDS)
+        stopping.set()
 
 
 def _run_worker_at_rollback_barrier(
@@ -126,27 +166,17 @@ def _run_worker_at_rollback_barrier(
 
 def _race_worker(
     database_url: str,
-    worker_id: str,
     start: multiprocessing.synchronize.Event,
     control: Connection,
 ) -> None:
-    """Race a production worker from a shared process start barrier."""
+    """Race the worker's job loop from a shared process start barrier."""
     engine = create_engine(database_url)
     try:
         if not start.wait(_PROCESS_TIMEOUT_SECONDS):
             control.send({"event": "error", "message": "start barrier timed out"})
             return
-        with Session(engine) as db:
-            result = IngestionWorker(
-                db,
-                worker_id=worker_id,
-            ).run_once()
-            control.send(
-                {
-                    "event": "result",
-                    "job_id": str(result.id) if isinstance(result, IngestionJob) else None,
-                }
-            )
+        claimed = ingestion_job_loop(engine).run_once()
+        control.send({"event": "result", "claimed": claimed})
     except Exception as exc:
         control.send({"event": "error", "message": repr(exc)})
         raise
@@ -212,12 +242,12 @@ def _enqueue_timeseries_job(
             enqueue = enqueue_assay_ingestion_job if kind == "assay" else enqueue_ingestion_job
             job = enqueue(
                 db,
+                host_operator("tester", LEGACY_QUARANTINE_ID),
                 file_path=str(file_path),
                 data_source_id=str(source_id),
                 run_id=str(run_id),
                 timezone_name="UTC",
                 actor="fault-injection-test",
-                workspace_id=LEGACY_QUARANTINE_ID,
             )
             db.commit()
             return run_id, source_id, job.id
@@ -281,8 +311,8 @@ def _release_at_barrier(
 def _wait_for_killed_backends(database_url: str) -> None:
     """Block until no other backend in this database is inside a transaction.
 
-    The killed child's backend holds the ``ingestion_jobs`` row lock until it reads EOF, and
-    ``FOR UPDATE SKIP LOCKED`` would skip the row in that window.
+    The killed child's backend holds the ``jobs`` row lock until it reads EOF, and the
+    reaper's ``FOR UPDATE SKIP LOCKED`` would skip the row in that window.
     """
     engine = create_engine(database_url, isolation_level="AUTOCOMMIT")
     open_transactions = text(
@@ -309,7 +339,7 @@ def _wait_for_killed_backends(database_url: str) -> None:
 
 
 def _recover_expired_job(
-    database_url: str,
+    guarded_database,
     job_id: UUID,
     *,
     expected_exception: type[Exception] | None = None,
@@ -320,17 +350,17 @@ def _recover_expired_job(
     return value: a queue attempt keeps its state in memory and writes the row
     only behind the lease fence, so only the stored row proves what was published.
     """
-    engine = create_engine(database_url)
+    engine = create_engine(guarded_database.database_url)
     try:
-        backdate_ingestion_job(engine, job_id, "lease_expires_at")
+        expire_ingestion_lease(guarded_database, job_id)
         with Session(engine) as db:
-            reaper = IngestionWorker(db, worker_id="fault-reaper")
-            assert reaper.reap_expired_leases() == 1
+            assert job_queue.reap(db) == 1
+            db.commit()
             reaped = db.get(IngestionJob, job_id)
             assert reaped is not None
             assert reaped.status == "pending"
             assert reaped.failure_kind == "expired_lease"
-        backdate_ingestion_job(engine, job_id, "available_at")
+        make_ingestion_job_due(engine, job_id)
         with Session(engine) as db:
             retry = IngestionWorker(db, worker_id="fault-recovery")
             if expected_exception is None:
@@ -376,7 +406,7 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
             guarded_database.database_url,
             "killed-worker",
             "_step_curate",
-            _LEASE_SECONDS,
+            None,
         ),
         expected_event="_step_curate",
     )
@@ -387,14 +417,14 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
         with Session(engine) as db:
             interrupted = db.get(IngestionJob, job_id)
             assert interrupted is not None
-            assert interrupted.status == "running"
+            assert interrupted.live_status == "running"
             # Progress commits beside the scientific transaction, so the killed
             # attempt's last step is visible while none of its rows are.
             assert interrupted.current_step == "curate"
             assert _generation_counts(db, job_id) == (0, 0, 0)
             assert db.get(Run, run_id).data_revision == 0
 
-        recovered = _recover_expired_job(guarded_database.database_url, job_id)
+        recovered = _recover_expired_job(guarded_database, job_id)
         assert recovered.status == "completed"
         assert recovered.current_step == "curate"
         assert recovered.job_attempt == 2
@@ -427,9 +457,9 @@ def _ingest_then_enqueue_reprocess(
             assert initial.id == initial_job_id
             replacement = enqueue_reprocess_job(
                 db,
+                host_operator("tester", LEGACY_QUARANTINE_ID),
                 data_source_id=str(source_id),
                 actor="fault-injection-test",
-                workspace_id=LEGACY_QUARANTINE_ID,
             )
             replacement_job_id = replacement.id
             db.commit()
@@ -477,7 +507,7 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
             guarded_database.database_url,
             "replacement-worker",
             "_replace_canonical_generation",
-            _LEASE_SECONDS,
+            None,
         ),
         expected_event="_replace_canonical_generation",
     )
@@ -491,7 +521,7 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
             assert initial.status == "completed"
             replacement = db.get(IngestionJob, replacement_job_id)
             assert replacement is not None
-            assert replacement.status == "running"
+            assert replacement.live_status == "running"
             assert replacement.current_step == "curate"
             assert _generation_counts(db, initial_job_id) == (
                 _EXPECTED_ROW_COUNT,
@@ -502,7 +532,7 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
             assert db.get(Run, run_id).data_revision == 1
 
         recovered = _recover_expired_job(
-            guarded_database.database_url,
+            guarded_database,
             replacement_job_id,
         )
         assert recovered.status == "completed"
@@ -562,7 +592,7 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
                 guarded_database.database_url,
                 "empty-reprocess-worker",
                 "_step_curate",
-                _LEASE_SECONDS,
+                None,
             ),
             expected_event="_step_curate",
         )
@@ -570,7 +600,7 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
 
         with Session(engine) as db:
             assert db.get(IngestionJob, initial_job_id).status == "completed"
-            assert db.get(IngestionJob, replacement_job_id).status == "running"
+            assert db.get_one(IngestionJob, replacement_job_id).live_status == "running"
             assert _generation_counts(db, initial_job_id) == (
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
@@ -579,7 +609,7 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
             assert db.get(Run, run_id).data_revision == 1
 
         recovered = _recover_expired_job(
-            guarded_database.database_url,
+            guarded_database,
             replacement_job_id,
             expected_exception=CodedIngestionInputError,
         )
@@ -640,7 +670,7 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
                 guarded_database.database_url,
                 "curation-replay-worker",
                 "_replay_curation_actions",
-                _LEASE_SECONDS,
+                None,
             ),
             expected_event="_replay_curation_actions",
         )
@@ -650,7 +680,7 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
             initial = db.get(IngestionJob, initial_job_id)
             replacement = db.get(IngestionJob, replacement_job_id)
             assert initial is not None and initial.status == "completed"
-            assert replacement is not None and replacement.status == "running"
+            assert replacement is not None and replacement.live_status == "running"
             assert read_points(db, LEGACY_QUARANTINE_ID, [corrected])[corrected].quality == "bad"
             assert _generation_counts(db, initial_job_id) == (
                 _EXPECTED_ROW_COUNT,
@@ -661,7 +691,7 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
             assert db.get(Run, run_id).data_revision == 1
 
         recovered = _recover_expired_job(
-            guarded_database.database_url,
+            guarded_database,
             replacement_job_id,
         )
         assert recovered.status == "completed"
@@ -713,7 +743,7 @@ def test_crash_during_rollback_retries_to_a_dead_letter_with_the_intake_envelope
     )
     _kill_at_barrier(process, control, guarded_database.database_url)
     terminal = _recover_expired_job(
-        guarded_database.database_url,
+        guarded_database,
         job_id,
         expected_exception=FileNotFoundError,
     )
@@ -755,11 +785,11 @@ def test_two_workers_racing_one_job_publish_exactly_once(
     context = multiprocessing.get_context("spawn")
     start = context.Event()
     workers: list[tuple[multiprocessing.Process, Connection]] = []
-    for worker_id in ("racing-worker-a", "racing-worker-b"):
+    for _ in range(2):
         parent, child = context.Pipe(duplex=False)
         process = context.Process(
             target=_race_worker,
-            args=(guarded_database.database_url, worker_id, start, child),
+            args=(guarded_database.database_url, start, child),
         )
         process.start()
         child.close()
@@ -783,9 +813,7 @@ def test_two_workers_racing_one_job_publish_exactly_once(
             control.close()
 
     assert all(message["event"] == "result" for message in messages), messages
-    assert sorted(message["job_id"] for message in messages if message["job_id"] is not None) == [
-        str(job_id)
-    ]
+    assert sorted(message["claimed"] for message in messages) == [False, True]
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -793,8 +821,8 @@ def test_two_workers_racing_one_job_publish_exactly_once(
             assert completed is not None
             assert completed.status == "completed"
             assert completed.job_attempt == 1
-            assert completed.lease_owner is None
-            assert completed.lease_token is None
+            queue = db.get_one(Job, job_id)
+            assert (queue.state, queue.lease_owner, queue.lease_token) == ("succeeded", None, None)
             assert _generation_counts(db, job_id) == (
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
@@ -825,33 +853,14 @@ def test_a_stolen_lease_stops_a_real_worker_before_publication(
             guarded_database.database_url,
             "stale-worker",
             "_step_curate",
-            _LEASE_SECONDS,
+            None,
         ),
         expected_event="_step_curate",
     )
     successor_token = uuid4()
     engine = create_engine(guarded_database.database_url)
     try:
-        with Session(engine) as db:
-            db.execute(text("SET LOCAL lock_timeout = '5000ms'"))
-            stolen = db.execute(
-                text(
-                    "UPDATE ingestion_jobs"
-                    " SET lease_owner = 'successor-worker',"
-                    "     lease_token = :token,"
-                    "     lease_expires_at = :expires,"
-                    "     heartbeat_at = :now"
-                    " WHERE id = :id"
-                ),
-                {
-                    "token": successor_token,
-                    "expires": datetime.now(timezone.utc) + timedelta(minutes=5),
-                    "now": datetime.now(timezone.utc),
-                    "id": job_id,
-                },
-            ).rowcount
-            db.commit()
-        assert stolen == 1
+        steal_ingestion_lease(guarded_database, job_id, "successor-worker", successor_token)
 
         _release_at_barrier(
             process,
@@ -861,12 +870,9 @@ def test_a_stolen_lease_stops_a_real_worker_before_publication(
         )
 
         with Session(engine) as db:
-            fenced = db.get(IngestionJob, job_id)
-            assert fenced is not None
-            assert fenced.status == "running"
-            assert fenced.lease_owner == "successor-worker"
-            assert fenced.lease_token == successor_token
-            assert fenced.completed_at is None
+            fenced, held = db.get_one(IngestionJob, job_id), db.get_one(Job, job_id)
+            assert (fenced.live_status, fenced.completed_at) == ("running", None)
+            assert (held.lease_owner, held.lease_token) == ("successor-worker", successor_token)
             assert _generation_counts(db, job_id) == (0, 0, 0)
             assert db.get(Run, run_id).data_revision == 0
     finally:
@@ -901,18 +907,15 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
             assert parked is not None
             assert parked.current_step == "curate"
             assert _generation_counts(db, job_id) == (0, 0, 0)
-            claimed_heartbeat = parked.heartbeat_at
-            claimed_expiry = parked.lease_expires_at
+            claimed_expiry = db.get_one(Job, job_id).lease_expires_at
+            assert claimed_expiry is not None
 
         deadline = time.monotonic() + _PROCESS_TIMEOUT_SECONDS
         while True:
             with Session(engine) as db:
-                renewed = db.get(IngestionJob, job_id)
-                assert renewed is not None
-                advanced = (
-                    renewed.heartbeat_at > claimed_heartbeat
-                    and renewed.lease_expires_at > claimed_expiry
-                )
+                expiry = db.get_one(Job, job_id).lease_expires_at
+                assert expiry is not None
+                advanced = expiry > claimed_expiry
                 still_staged = _generation_counts(db, job_id) == (0, 0, 0)
             assert still_staged
             if advanced:
@@ -961,12 +964,7 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
             ),
         )
         for reprocess in (False, True)
-        for barrier in (
-            *barriers,
-            "_complete_job",
-            "_publish_terminal_result",
-            "_write_attempt_state",
-        )
+        for barrier in (*barriers, "_complete_job", "_publish_terminal_result", "finish")
     ]
     + [(kind, True, "_replace_canonical_generation") for kind in ("assay", "timeseries")],
 )
@@ -996,9 +994,9 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
             prior_sample_id = db.scalar(select(Sample.id).where(Sample.run_id == run_id))
             job = enqueue_reprocess_job(
                 db,
+                host_operator("tester", LEGACY_QUARANTINE_ID),
                 data_source_id=str(source_id),
                 actor="assay-crash",
-                workspace_id=LEGACY_QUARANTINE_ID,
             )
             db.commit()
             job_id = job.id
@@ -1007,7 +1005,7 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
         )
     process, control = _start_barrier_process(
         _run_worker_at_pipeline_barrier,
-        (database_url, "assay-crash-worker", barrier, _LEASE_SECONDS),
+        (database_url, "assay-crash-worker", barrier, None),
         expected_event=barrier,
     )
     try:
@@ -1063,12 +1061,12 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
                 )
                 == prior_mapping_ids
             )
-            state = db.get(IngestionJob, job_id).status
+            state = db.get_one(IngestionJob, job_id).live_status
         if state == "running":
-            recovered = _recover_expired_job(database_url, job_id)
+            recovered = _recover_expired_job(guarded_database, job_id)
         else:
             assert state == "pending"
-            backdate_ingestion_job(engine, job_id, "available_at")
+            make_ingestion_job_due(engine, job_id)
             with Session(engine) as db:
                 IngestionWorker(db).run_once()
                 recovered = db.get(IngestionJob, job_id)
@@ -1152,9 +1150,9 @@ def test_postcommit_kill_does_not_republish(guarded_database, tmp_path, kind, re
                 IngestionWorker(db).run_once()
                 job = enqueue_reprocess_job(
                     db,
+                    host_operator("tester", LEGACY_QUARANTINE_ID),
                     data_source_id=str(source_id),
                     actor="postcommit",
-                    workspace_id=LEGACY_QUARANTINE_ID,
                 )
                 db.commit()
                 job_id = job.id
@@ -1165,9 +1163,9 @@ def test_postcommit_kill_does_not_republish(guarded_database, tmp_path, kind, re
         with Session(engine) as db:
             samples = db.scalars(select(Sample.id).where(Sample.run_id == run_id)).all()
             results = db.scalars(select(result_model.id).where(result_model.run_id == run_id)).all()
-            worker = IngestionWorker(db)
-            assert worker.reap_expired_leases() == 0
-            assert worker.run_once() is None
+            assert job_queue.reap(db) == 0
+            db.commit()
+            assert IngestionWorker(db).run_once() is None
             assert db.get(IngestionJob, job_id).status == "completed"
             assert db.get(Run, run_id).data_revision == int(reprocess) + 1
             assert db.scalars(select(Sample.id).where(Sample.run_id == run_id)).all() == samples
@@ -1181,7 +1179,9 @@ def test_postcommit_kill_does_not_republish(guarded_database, tmp_path, kind, re
         engine.dispose()
 
 
-def test_heartbeat_failure_stops_live_ingestion(guarded_database, tmp_path):
+def test_a_failed_heartbeat_ends_the_worker_process_and_publishes_nothing(
+    guarded_database, tmp_path
+):
     csv_path = tmp_path / "heartbeat-failure.csv"
     _write_timeseries(csv_path)
     _, _, job_id = _enqueue_timeseries_job(
@@ -1189,13 +1189,18 @@ def test_heartbeat_failure_stops_live_ingestion(guarded_database, tmp_path):
     )
     process, control = _start_barrier_process(
         _run_worker_at_pipeline_barrier,
-        (guarded_database.database_url, "heartbeat-failure", "_step_curate", 9),
+        (
+            guarded_database.database_url,
+            "heartbeat-failure",
+            "_step_curate",
+            _OBSERVED_LEASE_SECONDS,
+        ),
         expected_event="_step_curate",
     )
     try:
         control.send("fail_heartbeat")
         process.join(_PROCESS_TIMEOUT_SECONDS)
-        assert process.exitcode == WORKER_FATAL_EXIT_CODE
+        assert process.exitcode == 70
     finally:
         if process.is_alive():
             process.kill()
@@ -1206,9 +1211,40 @@ def test_heartbeat_failure_stops_live_ingestion(guarded_database, tmp_path):
     try:
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
-        recovered = _recover_expired_job(guarded_database.database_url, job_id)
+            assert db.get_one(Job, job_id).state == "running"
+        recovered = _recover_expired_job(guarded_database, job_id)
         assert recovered.status == "completed"
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (4, 4, 4)
+    finally:
+        engine.dispose()
+
+
+def test_a_rollback_that_fails_ends_the_worker_process_after_one_attempt(
+    guarded_database, tmp_path
+):
+    csv_path = tmp_path / "rollback-failure.csv"
+    _write_timeseries(csv_path)
+    _, _, job_id = _enqueue_timeseries_job(
+        guarded_database.database_url, csv_path, "rollback-failure"
+    )
+    process = multiprocessing.get_context("spawn").Process(
+        target=_run_job_loop_whose_rollback_fails, args=(guarded_database.database_url,)
+    )
+    process.start()
+    try:
+        process.join(_PROCESS_TIMEOUT_SECONDS)
+        assert process.exitcode == 70
+    finally:
+        if process.is_alive():
+            process.kill()
+            process.join(_PROCESS_TIMEOUT_SECONDS)
+    _wait_for_killed_backends(guarded_database.database_url)
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            freed = db.get_one(Job, job_id)
+            assert (freed.state, freed.attempt_count, freed.lease_token) == ("queued", 1, None)
+            assert _generation_counts(db, job_id) == (0, 0, 0)
     finally:
         engine.dispose()

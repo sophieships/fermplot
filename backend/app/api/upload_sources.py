@@ -18,7 +18,7 @@ from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.command_receipts import is_command_busy_error
+from app.services.command_receipts import CommandContext, is_command_busy_error
 
 logger = logging.getLogger(__name__)
 
@@ -210,6 +210,7 @@ def is_duplicate_checksum_integrity_error(exc: IntegrityError) -> bool:
 def queue_ingestion(
     enqueue: Callable[..., IngestionJob],
     db: Session,
+    context: CommandContext,
     *,
     stored_path: Path,
     source: DataSource,
@@ -225,12 +226,12 @@ def queue_ingestion(
     try:
         return enqueue(
             db,
+            context,
             file_path=str(stored_path),
             data_source_id=str(source.id),
             run_id=str(source.run_id),
             timezone_name=timezone,
             actor=actor_name,
-            workspace_id=source.workspace_id,
             destination_intent_id=destination_intent_id,
         )
     except Exception as exc:

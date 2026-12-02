@@ -7,13 +7,14 @@ from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import func, update
 
 from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.upload import resolve_upload_path
 from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
-from app.models.domain import AuditLog, DataSource, IngestionJob, Run, TargetType, UploadedFile
+from app.models.domain import AuditLog, DataSource, IngestionJob, Job, Run, TargetType, UploadedFile
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
@@ -317,7 +318,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
         )
         assert "pipeline exploded" not in ingestion_error
         uploaded_file_id = uploaded_file.id
-        job.available_at = datetime.now(UTC)
+        db.execute(update(Job).where(Job.id == job.id).values(run_after=func.now()))
         db.commit()
 
     _run_next_ingestion()
@@ -810,9 +811,10 @@ def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
         uploaded_file = db.get(UploadedFile, payload["file_id"])
         assert uploaded_file.status == "failed"
         assert uploaded_file.upload_metadata["ingestion_error_code"] == "duplicate_timestamp"
-        job = db.get(IngestionJob, payload["job_id"])
-        assert job.terminal_failure is True
-        assert job.lease_owner is None
+        job = db.get_one(IngestionJob, payload["job_id"])
+        assert job is not None
+        queue = db.get_one(Job, job.id)
+        assert (queue.state, queue.lease_owner) == ("failed", None)
 
 
 @pytest.mark.integration

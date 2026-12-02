@@ -64,10 +64,10 @@ flowchart LR
     users[user accounts]
   end
   subgraph wsA [Workspace A]
-    runA[runs, studies, files, observations, receipts, audit entries]
+    runA[runs, experiments, files, observations, receipts, audit entries]
   end
   subgraph wsB [Workspace B]
-    runB[runs, studies, files, observations, receipts, audit entries]
+    runB[runs, experiments, files, observations, receipts, audit entries]
   end
   runA -. reads by id .-> metrics
   runB -. reads by id .-> metrics
@@ -278,11 +278,11 @@ returns a failed upload to `processing` and leaves a completed upload completed.
 
 Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0010.
 
-## A study status changes only through its actions
+## An experiment status changes only through its actions
 
 `EXPERIMENT_ACTIONS` in `core/experiment_status.py` lists the moves that each action
-makes. A binding, or a move of a run into a `planned` study, makes the `start` move.
-Nothing moves a study into `legacy`. A trigger on `experiments` refuses any other move.
+makes. A binding, or a move of a run into a `planned` experiment, makes the `start` move.
+Nothing moves an experiment into `legacy`. A trigger on `experiments` refuses any other move.
 
 Rule: `docs/contracts/study-planning.md`. Reason: ADR-0010.
 
@@ -338,7 +338,7 @@ response types or validate responses with a runtime schema. Each resource's key 
 builds its revisioned keys.
 
 The shared receipt hook keeps an idempotency key while the outcome is unknown and
-invalidates the cache entries its caller names after an answer. Study authoring
+invalidates the cache entries its caller names after an answer. Experiment authoring
 handles its own retry. Batch ingestion updates its cached result directly without a
 batch-level key. The page frame is a static file and holds no workspace.
 

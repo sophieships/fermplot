@@ -10,15 +10,15 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
 
 - `storage_reservation`, `past_deadline`: active for longer than the owner sweep's age
   plus one interval (25 hours by default), so the sweep has run on it and left it, or
-  the ingestion worker is not sweeping. The worker log names the reason.
+  the worker is not sweeping. The worker log names the reason.
 - `corpus_load`, `owner_absent`: a corpus load ledger still `running` while no session
   holds its workspace's corpus lock, so no loader is working on it. The next load of that
   workspace and corpus takes it over. A load that stopped at its `--limit` ends its
   ledger `limited` and is not listed.
-- `ingestion_job`: `past_deadline` for a `running` job whose lease ended, or a `pending`
-  job whose `available_at` passed, more than one lease (60 s) ago; `owner_absent` for a
-  `running` job with no lease, or a `pending` job marked terminal or out of attempts,
-  which no worker claims.
+- `ingestion_job`, `owner_absent`: a generation `pending` or `running` with no job, last
+  written more than one lease (60 s) ago. No worker claims it. An inline pipeline run
+  makes a `running` one without a job, so its process stopped. A generation that has a
+  job is listed under `job`, as kind `ingestion`.
 - `uploaded_file`, `owner_absent`: an upload still `processing` with no pending or
   running ingestion job.
 - `job`, `owner_absent`: a `queued` job out of attempts, or one due for 720 s while the
@@ -26,8 +26,9 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   or, for kind `response`, `FEATURE_RESPONSES_ENABLED` is off: a disabled capability
   leaves response jobs queued rather than failing them. Nothing sweeps a queued job; it
   waits until the worker claims it or it is cancelled. An artifact materialization
-  request is a job of kind `artifact_materialization`, and a scalar response job one of
-  kind `response`, each with the subject row's id.
+  request is a job of kind `artifact_materialization`, a scalar response job one of
+  kind `response` and a queued ingestion generation one of kind `ingestion`, each with
+  the subject row's id.
 - `job`, `past_deadline`: a `running` job whose lease or wall deadline ended, or an ended
   job with a backend still registered, more than one reaper pass ago. The reaper requeues
   or fails the first and frees the slot of the second once the backend is confirmed

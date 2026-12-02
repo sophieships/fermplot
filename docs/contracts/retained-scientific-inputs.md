@@ -519,8 +519,8 @@ series}` per failing row, its first failing check: `series_not_in_file`,
 (a run of the workspace has the trimmed name), `run_name_invalid` (blank),
 `source_already_in_run`, `source_interpretation_conflict`, `unit_retired`, `unit_bound`,
 `experiment_not_editable`, `experiment_legacy_unclassified` and
-`experiment_capacity_exceeded`. A run, study or unit in another workspace is the generic
-`404`. A row's study needs its current ETag in `experiment_etags`: absent is `428`, stale
+`experiment_capacity_exceeded`. A run, experiment or unit in another workspace is the generic
+`404`. A row's experiment needs its current ETag in `experiment_etags`: absent is `428`, stale
 is `412`. Series the rows leave out are not read.
 
 Otherwise one transaction under one receipt consumes the staged file as a promotion does
@@ -531,7 +531,7 @@ source, and pins every source's channel rules to it, as an upload under it does.
 takes `new_run_name`, and a unit row's new run `<file stem> <label>`. A unit row's job
 carries a destination intent as an upload to a planned unit does. The split creates no
 planned unit and declares no replicate. Each binding a worker publishes advances its
-study's revision by one, so an intent expects its study at the receipt's revision plus the
+experiment's revision by one, so an intent expects its experiment at the receipt's revision plus the
 bindings of its own split already published. `source_file_split_series` records each row's
 position, label, run, source and job under the receipt. A row never changes, and the
 database requires its receipt to be a `source_files.split` receipt of its workspace, and a
@@ -563,15 +563,15 @@ source_file_id}` per failing row, its first failing check: `source_file_repeated
 `destination_required`, `unit_repeated`, `run_name_invalid`, `run_name_repeated`,
 `run_name_taken`, and a unit row's `unit_retired`, `unit_bound`, `experiment_not_editable`,
 `experiment_legacy_unclassified` and `experiment_capacity_exceeded`. A staged file, run,
-study or unit in another workspace, or a staged file past its expiry, is the generic
-`404`; a revision that is not approved is refused as an upload under it is. A row's study
+experiment or unit in another workspace, or a staged file past its expiry, is the generic
+`404`; a revision that is not approved is refused as an upload under it is. A row's experiment
 needs its current ETag in `experiment_etags`: absent is `428`, stale is `412`. A file
 whose bytes are a duplicate, as the listing names them, needs no place and is recorded as
 skipped with code `duplicate_ingested` or `duplicate_staged`.
 
 The command records each row in `source_file_batch_files` under its receipt, whose id is
 the batch id, with its place, `run`, `unit` or `new_run` (none for a skipped duplicate),
-and ingests nothing. Deleting a row's run, or its unit or that unit's study, clears the
+and ingests nothing. Deleting a row's run, or its unit or that unit's experiment, clears the
 row's reference and keeps the row and its place. A queued row goes with its data source,
 so deleting the run its file was read into deletes it.
 
@@ -584,7 +584,7 @@ bytes a data source in the workspace now holds is recorded as skipped with
 refused with the refusal's code (`not_found` when its run or unit is gone,
 `staged_file_missing` when the staged bytes are gone, `layout_not_matched` when the staged
 file holds no table the revision reads) and the next row runs. A unit row's
-job carries a destination intent under the batch's receipt, so an intent expects its study
+job carries a destination intent under the batch's receipt, so an intent expects its experiment
 at the revision the batch saw plus the bindings of its own batch already published, as a
 split's do. The client calls the route again while rows are pending.
 

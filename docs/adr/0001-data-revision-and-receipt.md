@@ -6,7 +6,7 @@ The browser keeps copies of what it fetched, so that a page opens fast. It must 
 when a copy is old. It had three signs:
 
 - the data revision of a run;
-- a counter on each study that increases at each change to the study;
+- a counter on each experiment that increases at each change to the experiment;
 - a code that the server sends with the run record and that changes when the record
   changes (an `ETag`).
 
@@ -34,8 +34,8 @@ cite").
   nothing changed.
 - Each accepted workspace command leaves exactly one receipt. The receipt names the
   operation, the idempotency key and the result. For a change to a run, it also holds
-  the data revision that the change left. For a change to a study, it holds the counter
-  of the study. The runner supplies a key if the route allows the client to omit it.
+  the data revision that the change left. For a change to an experiment, it holds the counter
+  of the experiment. The runner supplies a key if the route allows the client to omit it.
 - A client that cannot confirm an outcome sends the same command with the same
   idempotency key. If the first attempt committed and the checks still pass, the server
   returns its receipt without applying the change again.
@@ -67,4 +67,4 @@ The key requirements are in `docs/contracts/conventions.md`.
 
 Medium. One function for each type of data names the copies in the browser (ADR-0008),
 so few places hold the data revision. Receipts are harder to remove: jobs, audit
-entries, study changes and completion snapshots refer to them.
+entries, experiment changes and completion snapshots refer to them.

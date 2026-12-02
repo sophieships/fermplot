@@ -14,7 +14,7 @@ Flags permit new work; they do not grant a workspace role or bypass object visib
 Planning commands recheck the flag after live authority and visibility checks,
 before either a new transaction result or an idempotent receipt replay is returned.
 Disabled planning commands return `404` with `capability_unavailable`. Existing
-study detail, activity and retained evidence stay readable under normal authorization.
+experiment detail, activity and retained evidence stay readable under normal authorization.
 
 `GET /api/capabilities` returns the current session's workspace ID, effective operation
 names, implemented limits and schema digest. It uses `Cache-Control: private, no-store`.

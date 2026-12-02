@@ -139,7 +139,7 @@ def accepted_upload_response(
         data_source_id=str(data_source.id),
         run_id=str(run.id),
         filename=uploaded_file.filename if uploaded_file else fallback_filename,
-        status=str(job.status),
+        status=str(job.live_status),
         job_id=str(job.id),
         is_duplicate=is_duplicate,
         interpretation=SourceInterpretationResponse(**stored_interpretation(data_source).as_dict()),

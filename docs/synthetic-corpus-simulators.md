@@ -51,7 +51,7 @@ The six families share that core and differ only in their rate laws, feeds and c
 Every parameter taken from the literature carries a `# source:` line naming the row in
 [`synthetic-corpus-sources.md`](synthetic-corpus-sources.md); values no opened source supports are
 marked engineering judgement in both places. Per-family tests (`backend/tests/test_synth_<family>.py`)
-pin the effect sizes the designed studies rely on, the replicate CV band (5-8 %), closure, and the
+pin the effect sizes the designed experiments rely on, the replicate CV band (5-8 %), closure, and the
 anomaly profiles (`underperforming` runs lose 25-50 % of product for a physical reason such as lower
 specific productivity and earlier lysis; `process_development` runs double the parameter spread and
 carry one deliberate deviation; `pathology` runs keep normal biology and add sensor faults).

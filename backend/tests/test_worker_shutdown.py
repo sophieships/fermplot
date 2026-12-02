@@ -7,20 +7,13 @@ import sys
 import pytest
 
 WORKER_PROCESS = """
-import threading, time
+import threading
 from types import SimpleNamespace
 from sqlalchemy import create_engine
 from app.workers import __main__ as worker
 
 def idle(_target, stopping, **kwargs):
     stopping.wait()
-
-class Ingestion:
-    def __init__(self, db, **kwargs):
-        pass
-    def run_until_stopped(self, should_stop, **kwargs):
-        while not should_stop():
-            time.sleep(0.05)
 
 def start_job_threads(stopping):
     thread = threading.Thread(target=idle, args=(None, stopping))
@@ -29,7 +22,6 @@ def start_job_threads(stopping):
 
 worker.create_worker_engine = lambda: create_engine("sqlite://")
 worker.resolve_upload_storage_dir = lambda: "/nonexistent"
-worker.IngestionWorker = Ingestion
 worker.purge_sessions_until_stopped = idle
 worker.reservation_sweep = SimpleNamespace(
     sweep_settings=worker.reservation_sweep.sweep_settings, run_until_stopped=idle
@@ -47,7 +39,7 @@ def test_a_stop_signal_ends_the_worker_cleanly(signum):
     try:
         assert child.stderr is not None
         for line in child.stderr:
-            if "Ingestion worker started" in line:
+            if "Worker started" in line:
                 break
         child.send_signal(signum)
         _, stderr = child.communicate(timeout=20)
@@ -55,7 +47,7 @@ def test_a_stop_signal_ends_the_worker_cleanly(signum):
         child.kill()
 
     assert child.returncode == 0, stderr
-    assert "Ingestion worker stopped" in stderr
+    assert "Worker stopped" in stderr
 
 
 SIGNAL_DURING_LOG_WRITE = """
@@ -70,7 +62,7 @@ class GuardedStream:
             raise RuntimeError("reentrant write")
         self.busy = True
         try:
-            if "Ingestion worker started" in text and not self.signalled:
+            if "Worker started" in text and not self.signalled:
                 self.signalled = True
                 os.kill(os.getpid(), signal.SIGTERM)
                 for _ in range(1000):
@@ -97,4 +89,4 @@ def test_a_stop_signal_that_interrupts_a_log_write_still_stops_the_worker():
     )
 
     assert child.returncode == 0, child.stderr
-    assert "Ingestion worker stopped" in child.stderr
+    assert "Worker stopped" in child.stderr

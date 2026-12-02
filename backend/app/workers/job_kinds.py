@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,8 +19,10 @@ class JobKind:
     Attributes:
         name: The ``jobs.kind`` value.
         body: Runs one claim. It receives the ``JobClaim`` and keyword arguments ``stop``
-            and ``wall_deadline_monotonic``, publishes through ``job_queue.finish`` in
-            its own transaction, and raises ``JobRefused`` with a failure code otherwise.
+            and ``wall_deadline_monotonic``, which is None when the policy sets no wall
+            deadline. It ends the job through ``job_queue.finish`` or
+            ``job_queue.release`` in its own transaction, or raises ``JobRefused`` with a
+            failure code for the loop to release the job with.
         policy: Lease, heartbeat, deadlines, attempt limit and backoff.
         retryable: Failure codes after which the job returns to the queue.
         slot_pool: Kinds that name the same pool share its slots.
@@ -29,13 +31,17 @@ class JobKind:
         admit: Called in the claim's transaction with the locked queued job; False
             leaves that job queued and the claim tries the workspace's next one.
         release: Called in the transaction that frees the job's slot.
+        claimed: Called in the claim's transaction with the job it moved to ``running``.
         settled: Called in the transaction that requeues, fails or cancels a claimed job,
             with the code its claim ended with.
         poll_seconds: How long the kind's loop waits after a claim that found no job.
         poll_setting: Environment variable an operator sets to change ``poll_seconds``.
         enabled: False while the kind's feature is off; its jobs then stay queued.
-        finishes_on_stop: True when a claim is short enough to finish while the worker
-            stops; the loop then does not refuse it with ``worker_stopped``.
+        finishes_on_stop: True when the worker lets a claim finish while it stops; the
+            loop then does not refuse it with ``worker_stopped``.
+        heartbeat_failure_exits: True when a heartbeat that raises ends the worker
+            process with exit code 70, and a heartbeat that finds the job row held by
+            another transaction skips that beat; otherwise the lease bounds the job.
         configure: Returns the kind with the policy and body the environment sets, for
             the worker that runs it; it raises on a setting it refuses.
     """
@@ -43,16 +49,18 @@ class JobKind:
     name: str
     body: Callable[..., Any]
     policy: FamilyPolicy
-    retryable: frozenset[str] = frozenset()
+    retryable: Container[str] = frozenset()
     slot_pool: str | None = None
     slots_per_workspace: int | None = None
     admit: Callable[[Session, Job], bool] | None = None
     release: Callable[[Session, Job], None] | None = None
+    claimed: Callable[[Session, Job], None] | None = None
     settled: Callable[[Session, Job, str], None] | None = None
     poll_seconds: float = 5.0
     poll_setting: str | None = None
     enabled: Callable[[], bool] | None = None
     finishes_on_stop: bool = False
+    heartbeat_failure_exits: bool = False
     configure: Callable[[JobKind], JobKind] | None = None
 
     @property
