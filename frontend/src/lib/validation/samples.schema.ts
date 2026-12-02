@@ -15,6 +15,7 @@ export const SampleCreateRequestSchema = z
     time_source: z.string().min(1).default('manual'),
     source_type: z.string().nullable().optional().default('manual'),
     phase_label: z.string().nullable().optional(),
+    volume_ml: z.number().positive().nullable().optional(),
     metadata: MetadataSchema.nullable().optional(),
   })
   .refine((data) => data.sample_time_hours != null || data.sample_ts_utc != null, {

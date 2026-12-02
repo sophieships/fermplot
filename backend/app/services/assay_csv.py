@@ -66,6 +66,7 @@ class ResolvedSampleMetadata:
     timestamp_timezone: str | None
     source_offset: str | None
     phase_label: str | None
+    volume_ml: float | None = None
 
 
 class AssayCSVError(CodedError, ValueError):
@@ -195,6 +196,20 @@ def _parse_dilution(row: dict[str, str], columns: set[str], row_number: int) -> 
     return dilution
 
 
+def _parse_volume(row: dict[str, str], columns: set[str], row_number: int) -> float | None:
+    """Parse the optional sample_volume_ml cell, enforcing a positive value."""
+    raw = row["sample_volume_ml"].strip() if "sample_volume_ml" in columns else ""
+    if not raw:
+        return None
+    volume = _parse_float(raw, row_number=row_number, field="sample_volume_ml")
+    if volume <= 0:
+        raise AssayCSVError(
+            f"Row {row_number}: sample_volume_ml must be greater than 0",
+            context={"row": row_number, "field": "sample_volume_ml", "value": raw},
+        )
+    return volume
+
+
 def _parse_quality(row: dict[str, str], columns: set[str], row_number: int) -> str:
     """Parse the optional quality cell against the locked quality vocabulary."""
     if "quality" not in columns:
@@ -249,6 +264,7 @@ def _parse_row(
         timestamp_timezone=timestamp_timezone,
         source_offset=source_offset,
         phase_label=_optional(row.get("phase_label", "")),
+        volume_ml=_parse_volume(row, columns, row_number),
         method=_optional(row.get("method", "")),
         preparation=_optional(row.get("preparation", "")),
         dilution_factor=_parse_dilution(row, columns, row_number),
@@ -356,6 +372,7 @@ def _validate_sample_metadata(rows: Sequence[ParsedAssayRow]) -> None:
             ("sample_time_hours", row.sample_time_hours, row.sample_time_hours),
             ("sample_timestamp", row.sample_ts_utc, row.sample_ts_raw),
             ("phase_label", row.phase_label, row.phase_label),
+            ("sample_volume_ml", row.volume_ml, row.volume_ml),
         )
         values_by_field = seen.setdefault(row.sample_code, {})
         for field, semantic_value, display_value in sample_values:
@@ -392,6 +409,7 @@ def resolve_sample_metadata(
                 timestamp_timezone=row.timestamp_timezone,
                 source_offset=row.source_offset,
                 phase_label=row.phase_label,
+                volume_ml=row.volume_ml,
             )
             continue
 
@@ -425,6 +443,7 @@ def resolve_sample_metadata(
             phase_label=(
                 current.phase_label if current.phase_label is not None else row.phase_label
             ),
+            volume_ml=current.volume_ml if current.volume_ml is not None else row.volume_ml,
         )
     return resolved
 

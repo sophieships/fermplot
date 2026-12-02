@@ -1,5 +1,6 @@
 """Golden-contract coverage for sample, assay and persisted analysis operations."""
 
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -112,7 +113,7 @@ def test_samples_analysis(operation, lane_world):
         invalid()
 
 
-PIN_CASES = [
+PIN_CASES: list[tuple[str, str, dict[str, Any], dict[str, Any] | None]] = [
     ("sample-list-dates", "GET /api/runs/{run_id}/samples", {}, None),
     ("sample-dates", "GET /api/samples/{sample_id}", {}, None),
     (
@@ -172,6 +173,18 @@ PIN_CASES += [
         {"sample_code": "time-source-limit", "sample_time_hours": 0, "time_source": "a" * 21},
     ),
     (
+        "sample-volume",
+        "POST /api/runs/{run_id}/samples",
+        {},
+        {"sample_code": "volume", "sample_time_hours": 1, "volume_ml": 100},
+    ),
+    (
+        "sample-volume-not-positive",
+        "POST /api/runs/{run_id}/samples",
+        {},
+        {"sample_code": "volume-zero", "sample_time_hours": 1, "volume_ml": 0},
+    ),
+    (
         "sample-offset-overflow",
         "GET /api/runs/{run_id}/samples",
         {"offset": 9223372036854775808},
@@ -221,12 +234,21 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
         kwargs["body"] = dict(body)
         kwargs["media_type"] = "application/json"
     case = operation.Case(**kwargs)
-    response = check_case(case, client, invalid_body=pin == "sample-numeric-timestamp")
+    invalid_body = pin in {"sample-numeric-timestamp", "sample-volume-not-positive"}
+    response = check_case(case, client, invalid_body=invalid_body)
     if pin in NUL_LOCATIONS:
         assert_nul_refused(response, *NUL_LOCATIONS[pin])
     elif pin == "sample-numeric-timestamp":
         assert response.status_code == 422
         assert response.json()["detail"][0]["loc"] == ["body", "sample_ts_utc"]
+    elif pin == "sample-volume-not-positive":
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["body", "volume_ml"]
+    elif pin == "sample-volume":
+        assert response.status_code == 201, response.text
+        sample_id = response.json()["result"]["id"]
+        read = client.get(f"/api/samples/{sample_id}", headers=headers)
+        assert read.json()["volume_ml"] == 100.0
     elif pin.endswith("offset-overflow"):
         assert response.status_code == 422
         assert response.json()["detail"][0]["loc"] == ["query", "offset"]

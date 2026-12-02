@@ -197,7 +197,8 @@
     "source_type": "data_revision",
     "time_source": "data_revision",
     "timezone": "data_revision",
-    "updated_at": "data_revision"
+    "updated_at": "data_revision",
+    "volume_ml": "data_revision"
   },
   "ScientificMetricDefinition": {
     "code": "catalog_fingerprint",

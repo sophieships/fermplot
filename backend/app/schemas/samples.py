@@ -12,7 +12,10 @@ from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 
 class SampleRead(ResponseModel):
-    """Run-scoped sample record with time and source provenance."""
+    """Run-scoped sample record with time and source provenance.
+
+    ``volume_ml`` is the broth the sample removed from the vessel, ``None`` when not recorded.
+    """
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -29,13 +32,17 @@ class SampleRead(ResponseModel):
     source_type: Optional[str] = None
     run_event_id: Optional[UUID] = None
     phase_label: Optional[str] = None
+    volume_ml: Optional[float] = None
     sample_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
 
 
 class SampleCreateRequest(BaseModel):
-    """Request body for one run-scoped sample; needs ``sample_time_hours`` or ``sample_ts_utc``."""
+    """Request body for one run-scoped sample; needs ``sample_time_hours`` or ``sample_ts_utc``.
+
+    ``volume_ml`` is the broth the sample removed from the vessel, not the volume assayed.
+    """
 
     sample_code: str = Field(..., min_length=1, max_length=100)
     sample_name: Optional[str] = Field(None, max_length=255)
@@ -46,6 +53,7 @@ class SampleCreateRequest(BaseModel):
     time_source: str = Field(default="manual", min_length=1, max_length=20)
     source_type: Optional[str] = Field("manual", max_length=50)
     phase_label: Optional[str] = Field(None, max_length=100)
+    volume_ml: Optional[FiniteNumber] = Field(None, gt=0)
     metadata: Optional[dict[str, Any]] = None
 
     @model_validator(mode="after")
