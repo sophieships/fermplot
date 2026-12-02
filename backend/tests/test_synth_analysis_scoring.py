@@ -32,6 +32,7 @@ def test_a_seeded_campaign_scores_within_the_tolerance_file(tmp_path):
 
     scored = {row.quantity: row.n for row in rows if row.model == ALL_MODELS}
     assert scored["growth_rate_chosen_window"] == len(holdout.runs)
+    assert scored["mass_closure"] == len(holdout.runs)
     assert exit_status(rows) == 0, render(rows, results)
     rates = {r.run: r.outcome for r in results if r.quantity == "growth_rate_truth_window"}
     intervals = {r.run: r.outcome for r in results if r.quantity == "growth_rate_interval_coverage"}

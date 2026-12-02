@@ -18,10 +18,14 @@ from uuid import UUID
 from app.core.quality import classify_reading
 from app.schemas.balance_specs import (
     SPECIES_ROLES,
+    BalanceCalculation,
+    BalanceMethod,
     BalanceMethodName,
     BalanceRole,
-    ClosureMethodName,
+    MassClosureCalculation,
+    MetricIdentity,
     ScientificSpecV2,
+    balance_role_problems,
     spec_inputs,
 )
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
@@ -33,9 +37,11 @@ from app.services.reactor_balance import (
     species_balance,
     species_yield,
 )
-from app.services.reactor_elements import ElementClosure
+from app.services.reactor_elements import Coverage, ElementClosure
 from app.services.reactor_gas import GasTotals
+from app.services.reactor_mass import MassClosure
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
+from app.services.scientific_mass import mass_refusal_role, reduce_mass_closure
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
     IMPLEMENTATION_DIGEST,
@@ -81,6 +87,7 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.OUT_OF_RANGE: Outcome.INCOMPATIBLE,
     RefusalReason.NON_POSITIVE_OUTLET_INERT: Outcome.INCOMPATIBLE,
     RefusalReason.NON_POSITIVE_INPUT: Outcome.INCOMPATIBLE,
+    RefusalReason.END_MASS_NOT_INDEPENDENT: Outcome.INCOMPATIBLE,
     RefusalReason.REPEATED_TIME: Outcome.AMBIGUOUS,
 }
 
@@ -97,13 +104,13 @@ class BalanceResult:
     value spans. A growth rate's ``fit`` has the slope's standard error, whose interval
     covers only the scatter of the corrected log amounts about the fit, not volume or assay
     error (``interval_covers``); net formation, yield and closure have no interval and say
-    why in ``interval_withheld``. A closure's ``closure`` holds every term it counted, and
+    why in ``interval_withheld``. ``closure`` and ``mass_closure`` hold the counted terms, and
     a partial one is ``partial_coverage`` with no value; ``gas`` holds the totals its gas
     form gave.
     """
 
     run_id: UUID
-    method: BalanceMethodName | ClosureMethodName
+    method: BalanceMethod
     outcome: Outcome
     accounting: Mapping[str, ObservationAccounting]
     value: float | None = None
@@ -116,6 +123,7 @@ class BalanceResult:
     actual_end_hours: float | None = None
     fit: RateFitEvidence | None = None
     closure: ElementClosure | None = None
+    mass_closure: MassClosure | None = None
     gas: GasTotals | None = None
     interval_covers: IntervalCovers | None = None
     interval_withheld: IntervalWithheld | None = None
@@ -393,7 +401,10 @@ def _refusal_role(refusal: Refusal) -> BalanceRole | None:
 
 
 def evaluate_balance(
-    spec: ScientificSpecV2, inputs: Mapping[BalanceRole, RunEvaluationInput]
+    spec: ScientificSpecV2,
+    inputs: Mapping[BalanceRole, RunEvaluationInput] | Mapping[str, RunEvaluationInput],
+    *,
+    identities: Mapping[UUID, MetricIdentity] | None = None,
 ) -> BalanceResult:
     """Evaluate one run's balance quantity from one resolved input per role.
 
@@ -403,7 +414,8 @@ def evaluate_balance(
     observations land in the evaluator's buckets in their order; an online reading outside
     the readings that bracket the window is ``outside_window``. A balance refusal is a
     no-result reason of the same name, with the role and the time or segment that decided it.
-    A closure is ``scientific_closure.evaluate_closure``'s.
+    A mass closure reads the metric kinds from ``identities``. An element closure is
+    ``scientific_closure.evaluate_closure``'s.
 
     Raises:
         ValueError: the spec is a closure, or the inputs contradict the spec or each other:
@@ -411,11 +423,48 @@ def evaluate_balance(
             dimensionless values, an observation from another acquisition, or a reason in
             the wrong slot.
     """
-    method = spec.calculation.method
-    if method == "closure:v1":
+    calculation = spec.calculation
+    if calculation.method == "closure:v1":
         raise ValueError("a closure is evaluated by evaluate_closure")
-    definition = BALANCE_METHODS[method]
     keyed: dict[str, RunEvaluationInput] = {role: given for role, given in inputs.items()}
+    if isinstance(calculation, MassClosureCalculation):
+        if identities is None:
+            raise ValueError("mass_closure:v1 requires metric identities")
+        if problems := balance_role_problems(spec, identities):
+            raise ValueError(f"the metrics do not fit the spec: {problems}")
+        empty = BalanceResult(
+            one_run(spec, keyed),
+            calculation.method,
+            Outcome.MISSING,
+            {},
+            interval_withheld="not_propagated_through_balance",
+        )
+        admitted = admit_inputs(empty, spec, keyed, offline=())
+        if isinstance(admitted, BalanceResult):
+            return admitted
+        closure, gas = reduce_mass_closure(
+            spec, calculation.parameters, admitted.series, admitted.bounds, identities
+        )
+        if isinstance(closure, Refusal):
+            role = "gas" if gas == "gas" else mass_refusal_role(spec, closure)
+            return refused(admitted.result, closure, role)
+        if not (math.isfinite(closure.closure) and math.isfinite(closure.unaccounted_g)):
+            reason = ReasonCode.NON_FINITE_VALUE
+            return replace(admitted.result, outcome=REASON_OUTCOME[reason], reason=reason)
+        assert gas != "gas"
+        result = replace(
+            admitted.result,
+            mass_closure=closure,
+            gas=gas,
+            actual_start_hours=closure.start_hours,
+            actual_end_hours=closure.end_hours,
+        )
+        if closure.coverage is Coverage.PARTIAL:
+            return replace(result, reason=BalanceReason.PARTIAL_COVERAGE)
+        return replace(result, outcome=Outcome.VALUE, value=closure.closure)
+    assert isinstance(calculation, BalanceCalculation)
+    method = calculation.method
+    definition = BALANCE_METHODS[method]
     empty = BalanceResult(
         run_id=one_run(spec, keyed),
         method=method,

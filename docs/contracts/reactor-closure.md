@@ -178,9 +178,7 @@ depend on the ledger being checked:
 
 A `controller` or `reconstructed` volume is calculated from the same additions and
 withdrawals, so it closes by construction; it is refused with `end_mass_not_independent`.
-How a tare is declared is decided with the `mass_closure:v1` method; until then the
-method refuses a vessel-mass channel that includes the vessel. A gassed level is
-`gassed_level`.
+A gassed level is `gassed_level`.
 
 **Sampled mass** is sampled volume times broth density: each listed sample at the density
 at its time, or a sampled-volume channel weighed through the interval, every segment of it
@@ -200,3 +198,26 @@ Water that leaves with the gas counts only as other mass removed. Sampling count
 `end_mass_not_independent`. A gas other than oxygen or carbon dioxide, a gas given and
 declared absent, a measured volume with no density, and a density or no scale reading on
 a `weight_over_density` volume are the caller's defect.
+
+### Balance method
+
+`mass_closure:v1` is a version 2 balance method. Its `volume_source` declares the source.
+On `weight_over_density`, the `vessel_mass` input is in grams and `tare_g` is required.
+Declare zero for a scale that already reads broth mass. On `measured`, `volume` is in
+liters and `volume_reading` declares what the probe reads. Either source requires a
+`density` metric in g/L or a density declaration with a sourced `constant` or a measured
+`g_per_l` and its `window`.
+
+The `solutions` map gives one `cumulative_mass_delivered` input in grams for each named
+solution. `sampled_volume` is a cumulative input in liters. `mass_removed` is a
+`cumulative_amount_removed` input in grams. Supply net exchange with a `gas` form or
+with signed cumulative `oxygen_uptake` and `carbon_dioxide_release` inputs in grams.
+The method reads no species list or catalog formulas. An `all` window runs from the
+first to the last admitted scale or volume reading. Every counted input must cover the
+selected interval.
+
+The balance result reports input accounting and keeps the mass ledger under
+`mass_closure`, including the signed unaccounted grams. A complete closure publishes
+the ratio as its value. A partial closure returns `missing` with `partial_coverage` and
+keeps its evidence. A ledger-derived volume returns `incompatible` with
+`end_mass_not_independent`.

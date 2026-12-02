@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 
 from app.services.reactor_balance import (
@@ -53,14 +53,45 @@ class MassClosure:
     net_carbon_dioxide_release_g: float | None
     sampled_g: float
     removed_g: float
-    calculated_end_mass_g: float
     measured_end_mass_g: float
-    closure: float
-    unaccounted_g: float
-    coverage: Coverage
-    missing_terms: tuple[str, ...]
     withdrawal_source: WithdrawalSource
     volume_source: VolumeSource
+    calculated_end_mass_g: float = field(init=False)
+    closure: float = field(init=False)
+    unaccounted_g: float = field(init=False)
+    coverage: Coverage = field(init=False)
+    missing_terms: tuple[str, ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Derive the ratio, signed unaccounted mass and coverage from the ledger."""
+        uptake, release = self.net_oxygen_uptake_g, self.net_carbon_dioxide_release_g
+        calculated = math.fsum(
+            [
+                self.start_mass_g,
+                *self.delivered_g.values(),
+                uptake or 0.0,
+                -(release or 0.0),
+                -self.sampled_g,
+                -self.removed_g,
+            ]
+        )
+        object.__setattr__(self, "calculated_end_mass_g", calculated)
+        object.__setattr__(self, "closure", self.calculated_end_mass_g / self.measured_end_mass_g)
+        object.__setattr__(
+            self, "unaccounted_g", self.calculated_end_mass_g - self.measured_end_mass_g
+        )
+        object.__setattr__(
+            self,
+            "missing_terms",
+            tuple(
+                name
+                for name, grams in ((OXYGEN, uptake), (CARBON_DIOXIDE, release))
+                if grams is None
+            ),
+        )
+        object.__setattr__(
+            self, "coverage", Coverage.PARTIAL if self.missing_terms else Coverage.COMPLETE
+        )
 
 
 class _Refused(Exception):
@@ -200,26 +231,16 @@ def mass_closure(
         sampled = _sampled(record, density, start_hours, end_hours, reader)
     except _Refused as refused:
         return refused.refusal
-    uptake, release = gas[OXYGEN], gas[CARBON_DIOXIDE]
-    calculated = math.fsum(
-        [start_mass, *delivered.values(), uptake or 0.0, -(release or 0.0), -sampled, -removed]
-    )
-    missing = tuple(name for name, grams in gas.items() if grams is None)
     return MassClosure(
         start_hours=start_hours,
         end_hours=end_hours,
         start_mass_g=start_mass,
         delivered_g=delivered,
-        net_oxygen_uptake_g=uptake,
-        net_carbon_dioxide_release_g=release,
+        net_oxygen_uptake_g=gas[OXYGEN],
+        net_carbon_dioxide_release_g=gas[CARBON_DIOXIDE],
         sampled_g=sampled,
         removed_g=removed,
-        calculated_end_mass_g=calculated,
         measured_end_mass_g=measured_end_mass,
-        closure=calculated / measured_end_mass,
-        unaccounted_g=calculated - measured_end_mass,
-        coverage=Coverage.PARTIAL if missing else Coverage.COMPLETE,
-        missing_terms=missing,
         withdrawal_source=record.withdrawal_source,
         volume_source=volume.source,
     )

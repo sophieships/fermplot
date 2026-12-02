@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import Annotated, Literal, NamedTuple, get_args
 from uuid import UUID
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from app.core.composition import Formula
 from app.core.gas_references import MOLAR_FLOW_ROOT
@@ -25,6 +25,8 @@ from app.schemas.species import UsedByCells
 
 BalanceMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1"]
 ClosureMethodName = Literal["closure:v1"]
+MassClosureMethodName = Literal["mass_closure:v1"]
+BalanceMethod = BalanceMethodName | ClosureMethodName | MassClosureMethodName
 EntryRole = Literal["concentration", "delivered", "removed"]
 Gas = Literal["oxygen", "carbon_dioxide"]
 BalanceRole = Literal[
@@ -36,21 +38,30 @@ BalanceRole = Literal[
     "formed_delivered",
     "consumed_concentration",
     "consumed_delivered",
+    "vessel_mass",
+    "density",
+    "mass_removed",
+    "oxygen_uptake",
+    "carbon_dioxide_release",
 ]
 
 BalanceWindow = Annotated[AllWindow | IntervalWindow | PhaseWindow, Field(discriminator="kind")]
 
-_REQUIRED_ROLES: Mapping[BalanceMethodName | ClosureMethodName, frozenset[BalanceRole]] = {
+_REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "net_formation:v1": frozenset({"volume", "concentration"}),
     "yield:v1": frozenset({"volume", "formed_concentration", "consumed_concentration"}),
     "growth_rate_on_amounts:v1": frozenset({"volume", "concentration"}),
     "closure:v1": frozenset({"volume"}),
+    "mass_closure:v1": frozenset(),
 }
-_OPTIONAL_ROLES: Mapping[BalanceMethodName | ClosureMethodName, frozenset[BalanceRole]] = {
+_OPTIONAL_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "net_formation:v1": frozenset({"sampled_volume", "delivered"}),
     "yield:v1": frozenset({"sampled_volume", "formed_delivered", "consumed_delivered"}),
     "growth_rate_on_amounts:v1": frozenset({"sampled_volume"}),
     "closure:v1": frozenset({"sampled_volume"}),
+    "mass_closure:v1": frozenset(
+        {"sampled_volume", "mass_removed", "oxygen_uptake", "carbon_dioxide_release"}
+    ),
 }
 _ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
     "volume": "volume",
@@ -61,6 +72,11 @@ _ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
     "formed_delivered": "cumulative_amount_delivered",
     "consumed_concentration": "concentration",
     "consumed_delivered": "cumulative_amount_delivered",
+    "vessel_mass": "vessel_mass",
+    "density": "density",
+    "mass_removed": "cumulative_amount_removed",
+    "oxygen_uptake": "cumulative_net_gas_exchange",
+    "carbon_dioxide_release": "cumulative_net_gas_exchange",
 }
 SPECIES_ROLES: Mapping[BalanceRole, BalanceRole] = {
     "concentration": "delivered",
@@ -113,6 +129,44 @@ class ClosureCalculation(Closed):
     parameters: ClosureParameters
 
 
+class ClosureDensityConstant(Closed):
+    """A declared density in g/L with its source."""
+
+    constant: Annotated[FiniteNumber, Field(gt=0)]
+    source: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class ClosureDensityValue(Closed):
+    """A measured density in g/L with the interval it covers."""
+
+    g_per_l: Annotated[FiniteNumber, Field(gt=0)]
+    window: IntervalWindow
+
+
+class MassClosureParameters(BalanceParameters):
+    """The independent mass basis and density declaration for a mass closure."""
+
+    volume_source: Literal["measured", "weight_over_density", "controller", "reconstructed"]
+    volume_reading: Literal["ungassed_volume", "gassed_level"] | None = None
+    tare_g: Annotated[FiniteNumber, Field(ge=0)] | None = None
+    density: ClosureDensityConstant | ClosureDensityValue | None = None
+
+    @model_validator(mode="after")
+    def _volume_declaration(self) -> MassClosureParameters:
+        if (self.volume_source == "weight_over_density") != (self.tare_g is not None):
+            raise ValueError("only weight_over_density requires tare_g (0 for a tared scale)")
+        if (self.volume_source == "measured") != (self.volume_reading is not None):
+            raise ValueError("only measured volume requires volume_reading")
+        return self
+
+
+class MassClosureCalculation(Closed):
+    """``mass_closure:v1``: calculated over independently measured end mass."""
+
+    method: MassClosureMethodName
+    parameters: MassClosureParameters
+
+
 class SpeciesEntry(Closed):
     """One species of a closure: up to three inputs, whose metrics name the species.
 
@@ -137,7 +191,8 @@ class SpeciesEntry(Closed):
 class ScientificSpecV2(Closed):
     """A quantity of an open reactor read from several inputs: one per role, and the species.
 
-    Only ``closure:v1`` reads ``species``, ``absent_gases`` and ``gas``. A gas declared
+    Only ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.
+    A mass closure reads ``solutions``, keyed by solution name. A gas declared
     absent counts as zero, and a spec with a gas form declares none absent. A field left
     at its default is left out of the dump, so a stored spec keeps its digest when a new
     optional field arrives.
@@ -146,10 +201,16 @@ class ScientificSpecV2(Closed):
     schema_version: Literal[2]
     inputs: dict[BalanceRole, SpecInput]
     species: tuple[SpeciesEntry, ...] = Field(default=(), exclude_if=lambda v: not v)
+    solutions: dict[Annotated[str, Field(min_length=1, pattern=r"^[^.]+$")], SpecInput] = Field(
+        default_factory=dict, exclude_if=lambda v: not v
+    )
     absent_gases: tuple[Gas, ...] = Field(default=(), exclude_if=lambda v: not v)
     gas: GasFormSpec | None = Field(default=None, exclude_if=lambda v: v is None)
     selection: BalanceSelection = Field(default_factory=BalanceSelection)
-    calculation: Annotated[BalanceCalculation | ClosureCalculation, Field(discriminator="method")]
+    calculation: Annotated[
+        BalanceCalculation | ClosureCalculation | MassClosureCalculation,
+        Field(discriminator="method"),
+    ]
 
     @field_validator("schema_version", mode="before")
     @classmethod
@@ -161,13 +222,20 @@ class ScientificSpecV2(Closed):
     @model_validator(mode="after")
     def _roles_fit_the_method(self) -> ScientificSpecV2:
         method = self.calculation.method
-        missing = sorted(_REQUIRED_ROLES[method] - self.inputs.keys())
+        required = _REQUIRED_ROLES[method]
+        if isinstance(self.calculation, MassClosureCalculation):
+            required = self._mass_roles(self.calculation.parameters)
+        elif self.solutions:
+            raise ValueError(f"{method} reads no solutions")
+        missing = sorted(required - self.inputs.keys())
         if missing:
             raise ValueError(f"{method} needs the roles {', '.join(missing)}")
-        unread = sorted(self.inputs.keys() - _REQUIRED_ROLES[method] - _OPTIONAL_ROLES[method])
+        unread = sorted(self.inputs.keys() - required - _OPTIONAL_ROLES[method])
         if unread:
             raise ValueError(f"{method} does not read the roles {', '.join(unread)}")
-        if method != "closure:v1" and (self.species or self.absent_gases or self.gas):
+        if method not in ("closure:v1", "mass_closure:v1") and (
+            self.species or self.absent_gases or self.gas
+        ):
             raise ValueError(f"{method} reads no species list, absent gas or gas form")
         if method == "closure:v1" and not self.species:
             raise ValueError("closure:v1 needs a species list")
@@ -177,6 +245,22 @@ class ScientificSpecV2(Closed):
             raise ValueError("a spec with a gas form declares no gas absent")
         return self
 
+    def _mass_roles(self, parameters: MassClosureParameters) -> frozenset[BalanceRole]:
+        if self.species:
+            raise ValueError("mass_closure:v1 reads no species list")
+        for role, gas in EXCHANGE_SPECIES.items():
+            if role in self.inputs and (gas in self.absent_gases or self.gas is not None):
+                raise ValueError(f"{role} is given along with a gas form or declared absent")
+        roles: set[BalanceRole] = {
+            "vessel_mass" if parameters.volume_source == "weight_over_density" else "volume"
+        }
+        if parameters.volume_source in ("weight_over_density", "measured"):
+            if parameters.density is None:
+                roles.add("density")
+        elif parameters.density is not None:
+            raise ValueError("density requires an independent volume source")
+        return frozenset(roles)
+
 
 def entry_key(index: int, role: EntryRole) -> str:
     """Return the key of a species entry's input."""
@@ -184,7 +268,7 @@ def entry_key(index: int, role: EntryRole) -> str:
 
 
 def spec_inputs(spec: ScientificSpecV2) -> dict[str, SpecInput]:
-    """Return every input of the spec in the evaluator's order: roles, entries, then gas."""
+    """Return every input in evaluator order: roles, species entries, solutions, then gas."""
     keyed: dict[str, SpecInput] = {
         role: spec.inputs[role] for role in get_args(BalanceRole) if role in spec.inputs
     }
@@ -192,6 +276,7 @@ def spec_inputs(spec: ScientificSpecV2) -> dict[str, SpecInput]:
         for role in get_args(EntryRole):
             if role in entry.inputs:
                 keyed[entry_key(index, role)] = entry.inputs[role]
+    keyed.update({f"solutions.{name}": given for name, given in spec.solutions.items()})
     if spec.gas is not None:
         keyed |= {key: given.spec_input for key, given in gas_inputs(spec.gas).items()}
     return keyed
@@ -256,6 +341,14 @@ def balance_role_problems(
         for role, identity in found.items()
         if (problem := _kind_problem(identity, _ROLE_QUANTITY_KINDS[role])) is not None
     }
+    if isinstance(spec.calculation, MassClosureCalculation):
+        for role, gas in EXCHANGE_SPECIES.items():
+            if role in found and role not in problems and found[role].species != gas:
+                problems[role] = f"needs an exchange metric for {gas}"
+        for name, given in spec.solutions.items():
+            if problem := _kind_problem(identities[given.metric_id], "cumulative_mass_delivered"):
+                problems[f"solutions.{name}"] = problem
+        return problems | _gas_problems(spec, identities, species)
     fitting = found.keys() - problems.keys()
     for concentration, delivered in SPECIES_ROLES.items():
         if {concentration, delivered} <= fitting:
@@ -346,7 +439,8 @@ def _gas_problems(
             problems[key] = f"needs canonical unit {MOLAR_FLOW_ROOT}, found {actual}"
         elif identity.species != needed.species:
             problems[key] = f"is species {identity.species}, not {needed.species}"
-    for code in EXCHANGE_SPECIES.values():
-        if problem := _formula_problem(code, species):
-            problems["gas"] = problem
+    if isinstance(spec.calculation, ClosureCalculation):
+        for code in EXCHANGE_SPECIES.values():
+            if problem := _formula_problem(code, species):
+                problems["gas"] = problem
     return problems

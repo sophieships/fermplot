@@ -59,5 +59,6 @@
     "median": 0.05,
     "p95": 0.12
   },
+  "mass_closure": {"median": 0.01, "p95": 0.02},
   "growth_rate_interval_coverage": {"minimum": 0.90, "maximum": 0.98}
 }

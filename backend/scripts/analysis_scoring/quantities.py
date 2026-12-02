@@ -21,7 +21,9 @@ from app.schemas.balance_specs import (
     BalanceParameters,
     BalanceRole,
     BalanceSelection,
+    MetricIdentity,
     ScientificSpecV2,
+    spec_inputs,
 )
 from app.schemas.rate_interval import rate_interval
 from app.schemas.retained_inputs import RetainedRateFit, RetainedScalarResult
@@ -54,6 +56,11 @@ ETHANOL = "Ethanol (g/L)"
 VOLUME = "Vessel Volume (L)"
 SAMPLED_VOLUME = "Sampled Volume (L)"
 GLUCOSE_DELIVERED = "Glucose Delivered (kg)"
+VESSEL_WEIGHT = "Vessel Weight (kg)"
+FEED_DELIVERED = "Feed Delivered (kg)"
+BASE_DELIVERED = "Base Weight (kg)"
+OXYGEN_RATE = "OUR (mmol/L*hr)"
+CARBON_DIOXIDE_RATE = "CER (mmol/L*hr)"
 GRAMS_PER_KG = 1000.0
 MAX_BRACKET_GAP_HOURS = 0.5
 ETHANOL_G_PER_MOL = 46.069
@@ -352,6 +359,90 @@ def biomass_yield(run: CorpusRun) -> RunScore:
     return result if isinstance(result, Refused) else Measured(result.value, formed / -glucose)
 
 
+def broth_mass_closure(run: CorpusRun) -> RunScore:
+    """Score mass closure on the scale and process readings against the generator's ledger."""
+    truth = run.truth.get("balance", {}).get("mass_closure")
+    if truth is None:
+        return None
+    scale = run.channels.get(VESSEL_WEIGHT)
+    if scale is None or len(scale.times_hours) < 2:
+        return Refused("insufficient_observations")
+    start, end = scale.times_hours[0], scale.times_hours[-1]
+    roles = {
+        "vessel_mass": (MetricIdentity("vessel_mass", None), _run_input(scale, GRAMS_PER_KG)),
+        "sampled_volume": (
+            MetricIdentity("cumulative_volume_withdrawn", None),
+            _run_input(run.channels.get(SAMPLED_VOLUME)),
+        ),
+        "mass_removed": (
+            MetricIdentity("cumulative_amount_removed", None),
+            _run_input(Readings((start, end), (0.0, truth["removed_g"]))),
+        ),
+    }
+    sources = roles | {
+        f"solutions.{name}": (
+            MetricIdentity("cumulative_mass_delivered", None),
+            _run_input(run.channels.get(column), GRAMS_PER_KG),
+        )
+        for name, column in (("feed", FEED_DELIVERED), ("base", BASE_DELIVERED))
+    }
+    sources |= {
+        "gas.oxygen_uptake.rate": (
+            MetricIdentity("volumetric_consumption_rate", "oxygen"),
+            _run_input(run.channels.get(OXYGEN_RATE), 0.001),
+        ),
+        "gas.carbon_dioxide_release.rate": (
+            MetricIdentity("volumetric_evolution_rate", "carbon_dioxide"),
+            _run_input(run.channels.get(CARBON_DIOXIDE_RATE), 0.001),
+        ),
+        "gas.oxygen_uptake.divided_by": (
+            MetricIdentity("volume", None),
+            _run_input(run.channels.get(VOLUME)),
+        ),
+        "gas.carbon_dioxide_release.divided_by": (
+            MetricIdentity("volume", None),
+            _run_input(run.channels.get(VOLUME)),
+        ),
+    }
+    references = {
+        key: SpecInput(metric_id=UUID(int=index), source_kind="measurements")
+        for index, key in enumerate(sources, start=1)
+    }
+    spec = ScientificSpecV2.model_validate(
+        {
+            "schema_version": 2,
+            "inputs": {key: references[key] for key in roles},
+            "solutions": {name: references[f"solutions.{name}"] for name in ("feed", "base")},
+            "gas": {"form": "rates"}
+            | {
+                name: {
+                    "rate": references[f"gas.{name}.rate"],
+                    "divided_by": references[f"gas.{name}.divided_by"],
+                    "sign": "as_named",
+                }
+                for name in ("oxygen_uptake", "carbon_dioxide_release")
+            },
+            "calculation": {
+                "method": "mass_closure:v1",
+                "parameters": {
+                    "max_bracket_gap_hours": MAX_BRACKET_GAP_HOURS,
+                    "volume_source": "weight_over_density",
+                    "tare_g": 0,
+                    "density": {"constant": truth["density_g_per_l"], "source": "generator"},
+                },
+            },
+        }
+    )
+    result = evaluate_balance(
+        spec,
+        {key: source[1] for key, source in sources.items()},
+        identities={given.metric_id: sources[key][0] for key, given in spec_inputs(spec).items()},
+    )
+    if result.value is None:
+        return Refused(str(result.reason))
+    return Measured(result.value, truth["ratio"])
+
+
 QUANTITIES: tuple[Quantity, ...] = (
     Quantity("growth_rate_chosen_window", growth_chosen_window),
     Quantity("growth_rate_truth_window", growth_truth_window),
@@ -360,4 +451,5 @@ QUANTITIES: tuple[Quantity, ...] = (
     Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
     Quantity("ethanol_yield_ceiling", ethanol_yield_ceiling, ceiling=ETHANOL_ON_GLUCOSE_CEILING),
+    Quantity("mass_closure", broth_mass_closure),
 )

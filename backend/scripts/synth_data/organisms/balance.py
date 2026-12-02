@@ -66,7 +66,7 @@ def reactor_balance(
     input_carbon: float,
     config: ReactorConfig,
 ) -> dict[str, Any]:
-    """Return the volume, carbon and gas closures of one integrated run."""
+    """Return the volume, mass, carbon and gas closures of one integrated run."""
     cx = COMPOUNDS["biomass"]
     cp = COMPOUNDS[family.product_compound]
     residual = {
@@ -87,7 +87,28 @@ def reactor_balance(
         - state.evaporated_l
     )
     gas_closure = _gas_closure(rows)
+    density = config.broth_density_kg_per_l * 1000.0
+    removed_g = state.evaporated_l * 1000.0
+    measured_end_g = rows[-1]["Vessel Volume (L)"] * density
+    calculated_end_g = (
+        (rows[0]["Vessel Volume (L)"] - state.sampled_l) * density
+        + (
+            rows[-1]["Feed Delivered (kg)"]
+            - rows[0]["Feed Delivered (kg)"]
+            + rows[-1]["Base Weight (kg)"]
+            - rows[0]["Base Weight (kg)"]
+        )
+        * 1000.0
+        + state.o2_mol * 31.998
+        - state.co2_mol * 44.009
+        - removed_g
+    )
     return {
+        "mass_closure": {
+            "ratio": calculated_end_g / measured_end_g,
+            "density_g_per_l": density,
+            "removed_g": removed_g,
+        },
         "vessel_capacity_l": config.vessel_capacity_l,
         "initial_working_volume_l": config.initial_volume_l,
         "maximum_working_volume_l": state.maximum_volume_l,
