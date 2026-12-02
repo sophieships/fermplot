@@ -19,8 +19,12 @@ from app.models.domain import (
 )
 from app.services.acquisitions import assay_result_origin, create_manual_acquisition
 from app.services.run_frame_hours import hours_on_origin
-from app.services.scientific_eligibility import record_assay_unit_evidence
-from app.services.unit_resolution import UnitResolver, assay_canonical_value
+from app.services.scientific_eligibility import UnitFingerprints, record_assay_unit_evidence
+from app.services.unit_resolution import (
+    UnitResolver,
+    assay_canonical_value,
+    assay_species_basis,
+)
 
 
 def create_sample(
@@ -77,6 +81,7 @@ def create_assay_result(
     unit: Unit | None,
     resolver: UnitResolver,
     catalogue_fingerprint: str,
+    species_fingerprints: UnitFingerprints | None = None,
     value_numeric: float | None = None,
     censoring: Censoring | None = None,
     value_text: str | None = None,
@@ -93,16 +98,25 @@ def create_assay_result(
     """Build and flush one offline assay result without committing.
 
     The value is also stored in the analyte's canonical unit, so the assay reads and the
-    chart overlay never depend on a conversion done later. The caller supplies the
-    resolver: a CSV file writes hundreds of results and the catalog is read once.
+    chart overlay never depend on a conversion done later. With ``species_fingerprints``,
+    the catalog's fingerprints and the species formulas read with them, a numeric value in
+    the root paired with the canonical one converts through the analyte's species;
+    without them, such a value is refused. The caller supplies the resolver and the
+    fingerprints: a CSV file writes hundreds of results and the catalog is read once.
 
     Raises:
-        AssayUnitIncompatibleError: the unit shares no dimension with the analyte's
-            canonical unit, so nothing is written.
-        ValueError: the analyte's configured canonical unit is missing or fails its binding checks.
+        AssayUnitIncompatibleError: the unit cannot convert to the canonical unit.
+        ValueError: the configured canonical unit is missing or fails its binding checks.
     """
     canonical_unit = resolver.canonical_unit(metric)
-    canonical_value = assay_canonical_value(metric, canonical_unit, unit, value_numeric)
+    basis = (
+        None
+        if species_fingerprints is None or value_numeric is None
+        else assay_species_basis(metric, canonical_unit, unit, species_fingerprints.formulas)
+    )
+    canonical_value = assay_canonical_value(metric, canonical_unit, unit, value_numeric, basis)
+    if basis is not None and species_fingerprints is not None:
+        catalogue_fingerprint = species_fingerprints.through_species[str(metric.id)]
     result_id = uuid4()
     if data_source_id is None:
         if acquisition_source_segment is not None or ingestion_job_id is not None:
@@ -155,7 +169,12 @@ def create_assay_result(
         result_metadata=result_metadata or None,
     )
     record_assay_unit_evidence(
-        result, metric, unit, canonical_unit, catalogue_fingerprint=catalogue_fingerprint
+        result,
+        metric,
+        unit,
+        canonical_unit,
+        catalogue_fingerprint=catalogue_fingerprint,
+        basis=basis,
     )
     db.add(result)
     db.flush()

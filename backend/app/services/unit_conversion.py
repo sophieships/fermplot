@@ -142,14 +142,15 @@ def conversion_rule_identity(from_unit: Unit, to_unit: Unit) -> str:
     return f"{_chain_identity(from_unit)}|{_chain_identity(to_unit)}"
 
 
-def _convert_value(value: float, from_unit: Unit, to_unit: Unit) -> float:
-    from_root = _lineage_to_root(from_unit)
-    to_root = _lineage_to_root(to_unit)
-
-    if _unit_key(from_root[-1]) != _unit_key(to_root[-1]):
+def _convert_value(
+    value: float, from_unit: Unit, to_unit: Unit, root_factor: Fraction | None
+) -> float:
+    if root_factor is None and not units_share_dimension(from_unit, to_unit):
         raise ValueError(f"Unit '{from_unit.symbol}' is not convertible to '{to_unit.symbol}'")
 
     root_value = _to_root(Fraction(value), from_unit)
+    if root_factor is not None:
+        root_value *= root_factor
     try:
         return float(_from_root(root_value, to_unit))
     except OverflowError as exc:
@@ -160,8 +161,12 @@ def normalize_value(
     value: float | int | None,
     from_unit: Unit | None,
     to_unit: Unit | None,
+    *,
+    root_factor: Fraction | None = None,
 ) -> float | None:
     """Convert a value from the source unit into the target normalized unit.
+
+    A supplied factor converts between roots before rounding to the target unit.
 
     Raises:
         NonFiniteValueError: the value is NaN or an infinity.
@@ -174,4 +179,4 @@ def normalize_value(
         return numeric_value
     if _unit_key(from_unit) == _unit_key(to_unit):
         return numeric_value
-    return _convert_value(numeric_value, from_unit, to_unit)
+    return _convert_value(numeric_value, from_unit, to_unit, root_factor)

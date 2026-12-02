@@ -20,9 +20,11 @@ from app.services.sample_writes import (
 )
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
+    fence_catalog_epoch,
     read_catalog_epoch,
     unit_evidence_fingerprints,
 )
+from app.services.species_conversion import Formulas
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
 
@@ -127,6 +129,7 @@ def _unit(
     payload: AssayResultCreateRequest,
     metric: MeasurementType,
     resolver: UnitResolver,
+    formulas: Formulas,
 ) -> Unit:
     if payload.unit_id is not None:
         unit = resolver.binding_by_id(payload.unit_id)
@@ -135,7 +138,7 @@ def _unit(
         unit = resolver.resolve(payload.unit_symbol).unit
         supplied = payload.unit_symbol
     if unit is None:
-        accepted = resolver.accepted_symbols(metric)
+        accepted = resolver.accepted_symbols(metric, formulas)
         raise Refusal(
             RefusalKind.INVALID,
             "unknown_unit",
@@ -156,7 +159,8 @@ def create_assay_result(
 
     Raises:
         Refusal: 422 for an unknown metric code or unit.
-        AssayUnitIncompatibleError: The unit shares no dimension with the analyte's unit.
+        AssayUnitIncompatibleError: The unit converts to the analyte's unit neither
+            through the unit tree nor through its species.
         CatalogueEpochChanged: The catalogue changed during conversion; nothing is kept.
     """
     sample = visible_sample(db, context.workspace_id, sample_id)
@@ -164,7 +168,10 @@ def create_assay_result(
     catalogue_epoch = read_catalog_epoch(db)
     metric = _measurement_type(db, payload.measurement_type_code)
     resolver = load_unit_resolver(db)
-    unit = _unit(payload, metric, resolver)
+    fingerprints = unit_evidence_fingerprints(db)
+    if read_catalog_epoch(db) != catalogue_epoch:
+        raise CatalogueEpochChanged("Scientific catalog changed during assay conversion")
+    unit = _unit(payload, metric, resolver, fingerprints.formulas)
     result_metadata = dict(payload.metadata) if payload.metadata else {}
     if payload.note:
         result_metadata["note"] = payload.note
@@ -175,7 +182,8 @@ def create_assay_result(
         metric=metric,
         unit=unit,
         resolver=resolver,
-        catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
+        catalogue_fingerprint=fingerprints[str(metric.id)],
+        species_fingerprints=fingerprints,
         value_numeric=payload.value_numeric,
         value_text=payload.value_text,
         value_json=payload.value_json,
@@ -185,8 +193,6 @@ def create_assay_result(
         quality=payload.quality,
         result_metadata=result_metadata or None,
     )
-    if read_catalog_epoch(db) != catalogue_epoch:
-        raise CatalogueEpochChanged("Scientific catalog changed during assay conversion")
     stage_required_audit(
         db,
         ctx=context.audit,
@@ -202,4 +208,6 @@ def create_assay_result(
         },
         workspace_id=run.workspace_id,
     )
-    return _created(db, run, "assay_result", result.id)
+    created = _created(db, run, "assay_result", result.id)
+    fence_catalog_epoch(db, catalogue_epoch)
+    return created

@@ -79,13 +79,13 @@ def register_pilot_plan(
     )
     epoch = read_catalog_epoch(db)
     try:
-        metrics, units, aliases = load_bounded_catalogue(db)
+        catalogue = load_bounded_catalogue(db)
         rate_units = load_rate_units(db)
     except CatalogueTooLarge as exc:
         raise PlanRegistrationError(
             {"ready": False, "issues": [{"code": "catalogue_too_large", "detail": str(exc)}]}
         ) from exc
-    report = validate_pilot_catalogue(plan, metrics, units, aliases, rate_units=rate_units)
+    report = validate_pilot_catalogue(plan, *catalogue, rate_units=rate_units)
     if not report["ready"]:
         raise PlanRegistrationError(report)
     payload, digest = canonical_plan(plan)

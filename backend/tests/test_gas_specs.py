@@ -1,0 +1,301 @@
+"""The gas form of a closure spec: every declaration stated, and each flow a process flow.
+
+The composition is the wet outlet of the gas-basis checks: one ``air`` line and an outlet
+with a measured water fraction and a measured outlet flow.
+"""
+
+from uuid import UUID
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.composition import FormulaKind, read_formula
+from app.schemas.balance_specs import (
+    MetricIdentity,
+    ScientificSpecV2,
+    SpeciesIdentity,
+    balance_role_problems,
+)
+
+KINDS = {
+    "volume": ("volume", None),
+    "biomass": ("concentration", "biomass"),
+    "air": ("inlet_gas_flow", None),
+    "air_setpoint": ("inlet_gas_flow_setpoint", None),
+    "off_gas": ("outlet_gas_flow", None),
+    "sample_flow": ("analyser_sample_flow", None),
+    "o2_out": ("outlet_gas_fraction", "oxygen"),
+    "co2_out": ("outlet_gas_fraction", "carbon_dioxide"),
+    "h2o_out": ("outlet_gas_fraction", "water"),
+    "n2_out": ("outlet_gas_fraction", "dinitrogen"),
+    "o2_in": ("inlet_gas_fraction", "oxygen"),
+    "our": ("volumetric_consumption_rate", "oxygen"),
+    "cer": ("volumetric_evolution_rate", "carbon_dioxide"),
+    "vessel_cer": ("vessel_evolution_rate", "carbon_dioxide"),
+    "co2_removed": ("cumulative_amount_removed", "carbon_dioxide"),
+}
+METRICS = {name: UUID(int=index) for index, name in enumerate(KINDS, start=1)}
+IDENTITIES = {
+    METRICS[name]: MetricIdentity(
+        *identity,
+        canonical_symbol="mol/h"
+        if name in {"air", "air_setpoint", "off_gas", "sample_flow"}
+        else None,
+    )
+    for name, identity in KINDS.items()
+}
+SPECIES = {
+    code: SpeciesIdentity(read_formula(text, FormulaKind.MOLECULAR), "not_known")
+    for code, text in (("oxygen", "O2"), ("carbon_dioxide", "CO2"))
+} | {"biomass": SpeciesIdentity(read_formula("CH1.8O0.5N0.2", FormulaKind.EMPIRICAL), "no")}
+
+
+def _ref(name):
+    return {"metric_id": str(METRICS[name]), "source_kind": "measurements"}
+
+
+def _air(**changes):
+    line = {
+        "flow": _ref("air"),
+        "flow_basis": "dry",
+        "fraction_basis": "dry",
+        "oxygen": {"constant": 0.2095},
+        "carbon_dioxide": {"constant": 0.0004},
+        "inert": None,
+        "water": None,
+    }
+    return line | changes
+
+
+def _outlet(**changes):
+    outlet = {
+        "fraction_basis": "wet",
+        "oxygen": _ref("o2_out"),
+        "carbon_dioxide": _ref("co2_out"),
+        "flow": {"flow": _ref("off_gas"), "basis": "wet"},
+        "inert": None,
+        "water": _ref("h2o_out"),
+    }
+    return outlet | changes
+
+
+def _composition(line=None, outlet=None):
+    return {"form": "composition", "lines": {"air": line or _air()}, "outlet": outlet or _outlet()}
+
+
+def _rate(name, **changes):
+    return {"rate": _ref(name), "sign": "as_named", "divided_by": _ref("volume")} | changes
+
+
+def _rates(**changes):
+    return {
+        "form": "rates",
+        "oxygen_uptake": _rate("our"),
+        "carbon_dioxide_release": _rate("cer"),
+    } | changes
+
+
+def _payload(gas, species=None, **overrides):
+    payload = {
+        "schema_version": 2,
+        "inputs": {"volume": _ref("volume")},
+        "species": [{"inputs": {"concentration": _ref("biomass")}}] if species is None else species,
+        "gas": gas,
+        "calculation": {
+            "method": "closure:v1",
+            "parameters": {"element": "carbon", "max_bracket_gap_hours": 1},
+        },
+    }
+    return payload | overrides
+
+
+def _problems(gas, **overrides):
+    spec = ScientificSpecV2.model_validate(_payload(gas, **overrides))
+    return balance_role_problems(spec, IDENTITIES, SPECIES)
+
+
+def _refused_at(payload):
+    with pytest.raises(ValidationError) as refused:
+        ScientificSpecV2.model_validate(payload)
+    return [error["loc"] for error in refused.value.errors()]
+
+
+def test_a_composition_and_a_rates_form_whose_metrics_fit_have_no_problems():
+    assert _problems(_composition()) == {}
+    assert (
+        _problems(_composition(outlet=_outlet(flow=None, water=None, fraction_basis="dry"))) == {}
+    )
+    assert _problems(_rates()) == {}
+    per_vessel = _rate("vessel_cer", divided_by=None)
+    constant = _rate("our", divided_by={"constant": 2.0})
+    assert _problems(_rates(carbon_dioxide_release=per_vessel, oxygen_uptake=constant)) == {}
+
+
+@pytest.mark.parametrize(
+    ("canonical_symbol", "expected"),
+    [
+        (
+            "SL/min 20°C 1 atm",
+            {"gas.lines.air.flow": "needs canonical unit mol/h, found 'SL/min 20°C 1 atm'"},
+        ),
+        ("mol/h", {}),
+    ],
+)
+def test_an_inlet_flow_requires_moles_per_hour(canonical_symbol, expected):
+    spec = ScientificSpecV2.model_validate(_payload(_composition()))
+    air = METRICS["air"]
+    identities = IDENTITIES | {air: IDENTITIES[air]._replace(canonical_symbol=canonical_symbol)}
+    assert balance_role_problems(spec, identities, SPECIES) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "gas", "key"),
+    [
+        ("off_gas", _composition(), "gas.outlet.flow"),
+        ("air_setpoint", _composition(line=_air(flow=_ref("air_setpoint"))), "gas.lines.air.flow"),
+    ],
+    ids=["measured outlet", "inlet setpoint"],
+)
+def test_every_gas_flow_role_requires_moles_per_hour(name, gas, key):
+    spec = ScientificSpecV2.model_validate(_payload(gas))
+    metric = METRICS[name]
+    volumetric = IDENTITIES[metric]._replace(canonical_symbol="SL/min 20°C 1 atm")
+    assert balance_role_problems(spec, IDENTITIES | {metric: volumetric}, SPECIES) == {
+        key: "needs canonical unit mol/h, found 'SL/min 20°C 1 atm'"
+    }
+
+
+@pytest.mark.parametrize(
+    ("gas", "named"),
+    [
+        (
+            _composition(outlet={k: v for k, v in _outlet().items() if k != "fraction_basis"}),
+            ("outlet", "fraction_basis"),
+        ),
+        (
+            _composition(line={k: v for k, v in _air().items() if k != "flow_basis"}),
+            ("air", "flow_basis"),
+        ),
+        (_composition(line={k: v for k, v in _air().items() if k != "water"}), ("air", "water")),
+        (
+            _composition(outlet={k: v for k, v in _outlet().items() if k != "flow"}),
+            ("outlet", "flow"),
+        ),
+        (
+            _rates(oxygen_uptake={k: v for k, v in _rate("our").items() if k != "sign"}),
+            ("oxygen_uptake", "sign"),
+        ),
+        (
+            _rates(oxygen_uptake={k: v for k, v in _rate("our").items() if k != "divided_by"}),
+            ("oxygen_uptake", "divided_by"),
+        ),
+    ],
+)
+def test_a_gas_form_that_leaves_a_declaration_out_is_refused_and_names_the_stream(gas, named):
+    assert any(set(named) <= set(loc) for loc in _refused_at(_payload(gas)))
+
+
+@pytest.mark.parametrize(
+    ("gas", "problems"),
+    [
+        (
+            _composition(line=_air(flow=_ref("sample_flow"))),
+            {
+                "gas.lines.air.flow": "needs a inlet_gas_flow or inlet_gas_flow_setpoint metric, not analyser_sample_flow"
+            },
+        ),
+        (
+            _composition(line=_air(flow=_ref("off_gas"))),
+            {
+                "gas.lines.air.flow": "needs a inlet_gas_flow or inlet_gas_flow_setpoint metric, not outlet_gas_flow"
+            },
+        ),
+        (
+            _composition(outlet=_outlet(flow={"flow": _ref("sample_flow"), "basis": "wet"})),
+            {"gas.outlet.flow": "needs a outlet_gas_flow metric, not analyser_sample_flow"},
+        ),
+        (
+            _composition(outlet=_outlet(flow={"flow": _ref("air"), "basis": "wet"})),
+            {"gas.outlet.flow": "needs a outlet_gas_flow metric, not inlet_gas_flow"},
+        ),
+    ],
+)
+def test_a_flow_argument_binds_only_a_process_flow_of_its_direction(gas, problems):
+    assert _problems(gas) == problems
+
+
+def test_a_setpoint_flow_binds_an_inlet_line():
+    assert _problems(_composition(line=_air(flow=_ref("air_setpoint")))) == {}
+
+
+@pytest.mark.parametrize(
+    ("gas", "problems"),
+    [
+        (
+            _composition(line=_air(oxygen=_ref("o2_out"))),
+            {"gas.lines.air.oxygen": "needs a inlet_gas_fraction metric, not outlet_gas_fraction"},
+        ),
+        (
+            _composition(outlet=_outlet(oxygen=_ref("co2_out"))),
+            {"gas.outlet.oxygen": "is species carbon_dioxide, not oxygen"},
+        ),
+        (
+            _composition(
+                outlet=_outlet(inert={"gas": "argon", "fraction": _ref("n2_out")}),
+                line=_air(inert={"constant": 0.0093}),
+            ),
+            {"gas.outlet.inert": "is species dinitrogen, not argon"},
+        ),
+        (
+            _rates(carbon_dioxide_release=_rate("vessel_cer")),
+            {
+                "gas.carbon_dioxide_release.rate": "needs a volumetric_evolution_rate metric, not vessel_evolution_rate"
+            },
+        ),
+        (
+            _rates(carbon_dioxide_release=_rate("cer", divided_by=None)),
+            {
+                "gas.carbon_dioxide_release.rate": "needs a vessel_evolution_rate metric, not volumetric_evolution_rate"
+            },
+        ),
+        (
+            _rates(oxygen_uptake=_rate("our", divided_by=_ref("air"))),
+            {"gas.oxygen_uptake.divided_by": "needs a volume metric, not inlet_gas_flow"},
+        ),
+    ],
+)
+def test_each_fraction_rate_and_volume_binds_a_metric_of_its_kind_and_gas(gas, problems):
+    assert _problems(gas) == problems
+
+
+def test_a_gas_form_gives_both_gases_and_nothing_else_does():
+    removed = [
+        {"inputs": {"concentration": _ref("biomass")}},
+        {"inputs": {"removed": _ref("co2_removed")}, "sort": "flow_only"},
+    ]
+    assert _problems(_composition(), species=removed) == {
+        "species.1": "is species carbon_dioxide, which the gas form gives"
+    }
+    assert balance_role_problems(
+        ScientificSpecV2.model_validate(_payload(_composition())),
+        IDENTITIES,
+        SPECIES | {"oxygen": SpeciesIdentity(None, "not_known")},
+    ) == {"gas": "species oxygen has no formula"}
+    for payload, message in (
+        (_payload(_composition(), absent_gases=["oxygen"]), "declares no gas absent"),
+        (_payload(_composition(line=_air(inert={"constant": 0.78}))), "inert fraction exactly"),
+        (
+            _payload(
+                _composition(),
+                species=[],
+                calculation={
+                    "method": "net_formation:v1",
+                    "parameters": {"max_bracket_gap_hours": 1},
+                },
+                inputs={"volume": _ref("volume"), "concentration": _ref("biomass")},
+            ),
+            "or gas form",
+        ),
+    ):
+        with pytest.raises(ValidationError, match=message):
+            ScientificSpecV2.model_validate(payload)

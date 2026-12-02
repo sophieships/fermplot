@@ -1,8 +1,8 @@
 # Reactor gas
 
-**Status:** Pure module, 2026-11-27. Nothing calls it yet. The closure evaluator (#2512)
-will build its arguments from a closure spec's gas form and the run's channels, and put
-the totals in the balance record.
+**Status:** Pure module, 2026-11-27. `services/scientific_gas.py` builds its arguments
+from a closure spec's gas form and the run's channels, and the closure evaluator puts the
+totals in the balance record (`scientific-specifications.md`, "Gas form").
 
 `backend/app/services/reactor_gas.py` computes the gas that a vessel exchanges, from one
 of three input forms (`services/reactor_gas_record.py`). No value is stored as a derived
@@ -154,8 +154,8 @@ an oxygen rate or total, and every input both totals read (a flow, a water fract
 inert fraction) name the channel `delivered` and the species `oxygen`. A carbon dioxide
 fraction, rate or total names `removed` and `carbon_dioxide`.
 
-An undeclared basis cannot reach the module: the argument has no default, and the role
-check of the closure spec refuses a gas form that leaves one undeclared. An oxygen or
+An undeclared basis cannot reach the module: the argument has no default, and a closure
+spec whose gas form leaves one undeclared fails validation. An oxygen or
 carbon dioxide fraction is read as it is, so an analyser reading a little below 0 is not
 clipped. A flow without its basis, an inert fraction without its gas, no inlet
 line, two inlet lines with one name and a constant that is not a finite number are the

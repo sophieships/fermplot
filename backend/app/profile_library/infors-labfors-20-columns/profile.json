@@ -42,6 +42,8 @@
     "OPC_Temperature [Celsius]": {"action": "metric", "metric": "temperature", "unit": "C"},
     "OPC_pH []": {"action": "metric", "metric": "ph", "unit": "pH"},
     "OPC_DO2 [%]": {"action": "metric", "metric": "do", "unit": "%"},
+    "OPC_AIR_in [Nl/min]": {"action": "metric", "metric": "airflow_lpm"},
+    "OPC_O2_in [l/min]": {"action": "metric", "metric": "o2_flow"},
     "OPC_O2_offgas [%]": {"action": "metric", "metric": "o2_percent", "unit": "%"},
     "OPC_CO2_offgas [%]": {"action": "metric", "metric": "co2_percent", "unit": "%"}
   }

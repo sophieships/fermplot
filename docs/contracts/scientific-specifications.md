@@ -264,21 +264,30 @@ keep their exact `phase_type` match.
 
 ## Balance quantities on several inputs (2026-11-16)
 
-`ScientificSpecV2` (`schemas/scientific_specs.py`) specifies a quantity of an open reactor
+`ScientificSpecV2` (`schemas/balance_specs.py`) specifies a quantity of an open reactor
 read from several inputs (`contracts/reactor-balance.md`). `ScientificSpecV1` and every
 stored spec keep their meaning. No route, job, stored result or API schema accepts a
-version 2 spec yet; the pure evaluator and the scoring harness are its only readers.
+version 2 spec yet; the pure evaluators and the scoring harness are its only readers.
+
+A version 2 spec dumps no key for an optional field left at its default: `species`,
+`absent_gases` and `gas` on a spec that declares none, and `sort` on an entry with a
+concentration. Each later optional field follows the same rule, and a new method arrives
+as a new member of the `calculation` union. A spec stored before either change then dumps
+the same JSON after it, which response history, the stored-spec triggers and response edits
+compare with the stored spec.
 
 The version is the integer `2` and has no default. `inputs` is a closed map from role to
 the `SpecInput` above: metric, source kind, acquisition selection and assay method. A
 method reads its own roles; a missing required role, or a role the method does not
 read, fails validation. The method fixes the result unit, so the spec has no `output`.
+Only `closure:v1` also reads a species list ("Closures" below).
 
 | Method | Required roles | Optional roles | Result |
 | --- | --- | --- | --- |
 | `net_formation:v1` | `volume`, `concentration` | `sampled_volume`, `delivered` | g |
 | `yield:v1` | `volume`, `formed_concentration`, `consumed_concentration` | `sampled_volume`, `formed_delivered`, `consumed_delivered` | g/g |
 | `growth_rate_on_amounts:v1` | `volume`, `concentration` | `sampled_volume` | 1/h |
+| `closure:v1` | `volume` | `sampled_volume` | mol/mol |
 
 A role names its metric; nothing is chosen by name or sort order. `balance_role_problems`
 checks the catalogue facts its caller passes in, and queries nothing: each role's metric
@@ -288,13 +297,16 @@ for a delivered role), a species' concentration and delivered metrics carry one 
 code, and a yield's formed and consumed species differ. It returns the problem of each
 role that does not fit, and nothing when every role fits.
 
-Each role's basis is fixed by its kind: g/L for a concentration, g for a delivered mass,
-L for both volumes. The resolver converts to it as it does to `input_basis`; a metric that
-cannot convert is `output_unit_incompatible`.
+Each role's basis is fixed by its kind: g/L for a concentration, g for a delivered or
+removed mass, L for both volumes. The resolver converts to it as it does to
+`input_basis`; a metric that cannot convert is `output_unit_incompatible`. A metric held
+in a molar unit fits only when its species has a formula, and the caller converts it to
+grams with `mass_from_amount` (`core/composition.py`). The role check names a molar
+metric whose species has no formula.
 
 The window is `all`, `interval` or `phase`, as for `rate:v1`; an event window fails
 validation. `selection.quality` applies to every input. The calculation is one of the
-three methods with the required parameter `max_bracket_gap_hours`, a finite non-negative
+four methods with the required parameter `max_bracket_gap_hours`, a finite non-negative
 number with no default: the widest online segment, two consecutive readings of one
 input, that a value or an integral may interpolate across (`contracts/reactor-balance.md`,
 "Clocks").
@@ -324,12 +336,13 @@ time that decided it; `bracket_too_wide` carries the segment's bounds
 
 | Outcome | Reasons |
 | --- | --- |
-| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `non_positive_amount` |
-| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter` |
+| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage` |
+| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input` |
 | `ambiguous` | `repeated_time` |
 
-The evidence names a role, not a species code: the role's metric carries the species in
-the caller's catalogue.
+`partial_coverage` is the one balance reason that is not a refusal ("Closures" below).
+The input that decided a non-value is a role or an entry key, never a species code: the
+metric carries the species in the caller's catalogue.
 
 `growth_rate_on_amounts:v1` fits `ln n + ∫ dVs/V` with `rate:v1`'s exact least squares
 and reports the same fit evidence: R², the slope's standard error and degrees of freedom,
@@ -340,3 +353,103 @@ assay error. `net_formation:v1` and `yield:v1` report no interval and say why
 (`interval_withheld`: `not_propagated_through_balance`); propagation through the balance
 is a later step of #2066. Adding the methods moved no baseline: `EVALUATOR_VERSION` and
 the version 1 methods are unchanged.
+
+### Closures
+
+`closure:v1` closes one element over the run (`contracts/reactor-closure.md`). Its
+parameters are `max_bracket_gap_hours` and the required `element`: `carbon`, `nitrogen`
+or `electrons`. The result is the ratio of what stayed and left to what went in.
+
+`species` lists the species the closure weighs. Each entry has up to three inputs:
+`concentration`, `delivered` and `removed`. An entry with no concentration declares its
+sort, `flow_only` or `unassayed`, and an entry with a concentration declares none;
+neither sort is a default, and a spec that breaks this fails validation. The spec states
+no species code and no formula. An entry's species is the one its metrics name, and its
+formula comes from the catalogue. Another method with a species list fails validation,
+and so does a closure with none.
+
+`absent_gases` lists `oxygen` or `carbon_dioxide`, each once. A gas declared absent counts
+as zero. A gas that the gas form does not give, that is not an entry and that is not
+declared absent is a missing term: carbon needs carbon dioxide's removed input, and
+electrons need oxygen's delivered input. A nitrogen closure needs no gas.
+
+For each entry, `balance_role_problems` also takes the catalogue's species facts: formula
+and whether the cells use it. It checks that:
+
+- each input's metric has the input's kind: `concentration`,
+  `cumulative_amount_delivered` or `cumulative_amount_removed`;
+- the entry's metrics name one species, and that species has a formula;
+- no species is listed twice, and none is a gas the spec declares absent or the gas form
+  gives;
+- carbon dioxide has no delivered input, because its removed term is net of the inlet.
+
+An entry's problem is keyed `species.<index>`, counting from 0, and an input's problem
+`species.<index>.<input>`.
+
+No input holds a liquid fraction yet. So every concentration is read per litre of broth,
+and the evidence says so for each species.
+
+`evaluate_closure` (`services/scientific_closure.py`) evaluates one run. It takes the spec,
+one input per role and per entry input (keyed by role or entry key, as `spec_inputs` keys
+them) and the facts of the role check. A spec whose metrics do not fit is a caller defect.
+The inputs are bucketed as above: an entry's concentration keeps the requested window, and
+its delivered and removed inputs are online. The arithmetic is `element_closure`'s.
+
+A closure that lacks a term its element needs is `missing` with `partial_coverage`. It
+publishes no value. Its evidence still holds the ratio and the unaccounted amount over the
+terms it counted, and `missing_terms` names each gas it lacks. The evidence of every
+closure (`closure`) is `element_closure`'s result: each species' terms by species code,
+its basis, the oxygen term, the unaccounted amount, and the volume and withdrawal sources.
+A closure reports no interval (`interval_withheld`: `not_propagated_through_balance`).
+Adding `closure:v1` moved no baseline.
+
+### Gas form
+
+`gas` (`schemas/gas_specs.py`) declares one of the three forms of `contracts/reactor-gas.md`
+and the metrics for it. It holds the facts of a rig and its analyser, not of one run, so
+a lab with two rigs writes two specs. A spec with a gas form has no entry for oxygen or
+carbon dioxide and declares no gas absent. Only a closure reads it.
+
+Every declaration is required and has no default. An optional measurement is a metric or
+`null`, never left out. A spec that leaves a declaration out fails validation, and the
+error names the stream: `outlet`, the inlet line's name, `oxygen_uptake` or
+`carbon_dioxide_release`.
+
+- `composition`: `lines`, each inlet line by name, and `outlet`. A line declares its flow
+  metric, the basis (`dry` or `wet`) of its flow and of its fractions, its oxygen and
+  carbon dioxide fractions, its inert fraction and its water fraction. The outlet declares
+  the basis of its fractions, its oxygen and carbon dioxide fractions, a measured outlet
+  flow with its basis, its inert gas (`nitrogen` or `argon`) with its fraction, and its
+  water fraction. A line declares an inert fraction exactly when the outlet does.
+- `rates`: for each of `oxygen_uptake` and `carbon_dioxide_release`, the rate metric, its
+  sign (`as_named` or `reversed`) and the volume it was divided by: a volume metric, a
+  constant, or `null` for a rate of the whole vessel.
+- `totals`: for each, the total metric and its sign.
+
+A flow is always a metric. An inlet fraction and a rate's volume can be a declared
+constant (`{"constant": 0.2095}`); every other value is a metric. Whether a line's flow
+is a setpoint comes from its metric's kind.
+
+`balance_role_problems` keys each gas input's problem `gas.<path>`, as
+`gas.lines.air.flow`, `gas.outlet.water` or `gas.oxygen_uptake.divided_by`. It checks
+that:
+
+- a line's flow binds only `inlet_gas_flow` or `inlet_gas_flow_setpoint`, and a measured
+  outlet flow only `outlet_gas_flow`, never `analyser_sample_flow`. Each flow metric
+  must have canonical unit `mol/h`. A unit problem identifies the flow argument and
+  gives the canonical unit found and the unit required;
+- each fraction binds `inlet_gas_fraction` or `outlet_gas_fraction` and names its gas:
+  `oxygen`, `carbon_dioxide`, `water`, or the inert gas's species (`dinitrogen` or
+  `argon`);
+- a rate binds the per-litre kind when it declares a volume and the whole-vessel kind
+  when it does not, and names its gas; a rate's volume binds `volume`;
+- a total binds `cumulative_net_gas_exchange` and names its gas;
+- oxygen and carbon dioxide have a formula in the catalogue, keyed `gas`.
+
+Each gas input's basis is fixed by its kind: a mole fraction, mol/h for a flow,
+mol/(L·h) for a rate per litre, mol/h for a rate of the vessel, g for a total. Every gas
+input is online. The evaluator builds the totals (`scientific_gas.gas_totals`) and puts
+them in the record as oxygen delivered and carbon dioxide removed, both flow-only. A
+closure's `gas` holds those totals with their form, outlet-flow method and setpoint lines.
+A nitrogen closure builds no gas totals, so a gas refusal never refuses it. A carbon or
+electron closure whose gas form is refused has that refusal's code, with the input `gas`.

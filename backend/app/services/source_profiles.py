@@ -1,7 +1,6 @@
 """Source profiles: what a workspace reads of them, the commands that revise and decide them."""
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -15,7 +14,6 @@ from app.core.commands import assert_record_revision
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.fingerprint import fingerprint
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
-from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.listing import keyset_page
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
@@ -24,11 +22,9 @@ from app.models.domain import (
     SourceProfile,
     SourceProfileRevision,
     SourceProfileRevisionState,
-    StagedSourceFile,
     TargetType,
 )
 from app.schemas.auth import Principal
-from app.schemas.source_files import SourceFileRefusalRead
 from app.schemas.source_profiles import (
     SourceProfileApproval,
     SourceProfilePage,
@@ -41,7 +37,8 @@ from app.schemas.source_profiles import (
 from app.services.audit import log_event
 from app.services.channel_rules import Rules, refuse_stale, revision_rules, rules_document
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.source_file_preview import admit_preview, read_staged_file
+from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
+from app.services.source_profile_examples import Example, read_example
 from app.services.staged_source_files import visible_staged_file
 
 PROFILE_KIND = "source_profile"
@@ -49,21 +46,6 @@ REVISION_KIND = "source_profile_revision"
 _PROPOSED = SourceProfileRevisionState.PROPOSED
 _APPROVED = SourceProfileRevisionState.APPROVED
 _REJECTED = SourceProfileRevisionState.REJECTED
-
-
-@dataclass(frozen=True)
-class Example:
-    """What a layout reads from an example file: its checksum, zone, digest and refusal.
-
-    ``layout_signature`` is the signature of the table the layout found, absent when it
-    could not read the file.
-    """
-
-    sha256: str
-    timezone: str | None
-    preview_digest: str | None
-    refusal: SourceFileRefusalRead | None
-    layout_signature: dict[str, Any] | None = None
 
 
 def _body(layout: LayoutProfile, rules: Rules) -> str:
@@ -184,38 +166,6 @@ def approved_layout(
     return revision_layout(approved_revision(db, workspace_id, revision_id, hold=hold))
 
 
-def read_example(
-    db: Session,
-    row: StagedSourceFile,
-    storage_root: Path,
-    layout: LayoutProfile,
-    timezone: str | None,
-    rules: Rules,
-) -> Example:
-    """Preview a staged example file under a layout and channel rules, writing nothing.
-
-    A layout the preview cannot read the file under comes back with its refusal and no
-    digest; one ingestion would refuse comes back with both.
-
-    Raises:
-        NotVisible: The staged file's bytes are gone.
-        Refusal: ``413 preview_bound_exceeded`` for a file over a preview bound.
-    """
-    try:
-        admit_preview(row, layout)
-    except LayoutRefusal as exc:
-        refusal = SourceFileRefusalRead(code=exc.code, message=str(exc), context=dict(exc.context))
-        return Example(row.sha256, timezone, None, refusal)
-    try:
-        read = read_staged_file(db, row, storage_root / row.file_path, layout, timezone, rules)
-    except FileNotFoundError as exc:
-        raise NotVisible() from exc
-    preview = read.preview
-    return Example(
-        row.sha256, timezone, preview.preview_digest, preview.refusal, read.layout_signature
-    )
-
-
 def check_proposal(
     db: Session, workspace_id: UUID, profile_id: UUID, precondition: str | None
 ) -> None:
@@ -239,8 +189,8 @@ def check_approval(
     revision_id: UUID,
     approval: SourceProfileApproval,
     storage_root: Path,
-) -> None:
-    """Refuse an approval before its command, previewing the example file again.
+) -> int:
+    """Validate the approval preview before the command and return its catalog epoch.
 
     The approval is refused for a principal not on a session, a decided revision, a
     retired profile, channel rules with a stale pin, a staged file whose bytes are not the
@@ -255,9 +205,21 @@ def check_approval(
     require_session_credential(actor)
     _live(visible_profile(db, workspace_id, profile_id))
     _proposed(revision)
+    preview_epoch = read_catalog_epoch(db)
     rules = revision_rules(revision)
     refuse_stale(db, rules)
-    row = visible_staged_file(db, workspace_id, approval.source_file_id)
+    _check_approval_preview(db, revision, approval, storage_root, rules)
+    return preview_epoch
+
+
+def _check_approval_preview(
+    db: Session,
+    revision: SourceProfileRevision,
+    approval: SourceProfileApproval,
+    storage_root: Path,
+    rules: Rules,
+) -> None:
+    row = visible_staged_file(db, revision.workspace_id, approval.source_file_id)
     if row.sha256 != revision.example_sha256:
         raise Refusal(
             RefusalKind.CONFLICT,
@@ -386,22 +348,31 @@ def decide_revision(
     context: CommandContext,
     profile_id: UUID,
     revision_id: UUID,
-    approved_digest: str | None,
+    approval: SourceProfileApproval | None,
+    storage_root: Path,
+    *,
+    preview_epoch: int | None = None,
 ) -> CommandResult:
     """Stage the one decision of a proposed revision: approved with a digest, else rejected.
 
-    An approval refuses any principal not on a session, and channel rules with a stale
-    pin, again inside the command.
+    Approval checks the session credential and rule pins again and revalidates the
+    digest if the catalog changed since preview validation.
     """
-    if approved_digest is not None:
+    if approval is not None:
         require_session_credential(context.actor)
     profile = visible_profile(db, context.workspace_id, profile_id, lock=True)
     revision = visible_revision(db, context.workspace_id, profile_id, revision_id, lock=True)
     _live(profile)
     _proposed(revision)
-    if approved_digest is not None:
-        refuse_stale(db, revision_rules(revision))
-    revision.state = _REJECTED if approved_digest is None else _APPROVED
+    approval_epoch = None
+    if approval is not None:
+        approval_epoch = read_catalog_epoch(db)
+        rules = revision_rules(revision)
+        refuse_stale(db, rules)
+        if approval_epoch != preview_epoch:
+            _check_approval_preview(db, revision, approval, storage_root, rules)
+    approved_digest = approval.preview_digest if approval is not None else None
+    revision.state = _REJECTED if approval is None else _APPROVED
     revision.decided_by = context.audit.actor_name
     revision.decided_at = transaction_time()
     revision.approved_preview_digest = approved_digest
@@ -418,6 +389,8 @@ def decide_revision(
             "approved_preview_digest": approved_digest,
         },
     )
+    if approval_epoch is not None and locked_catalog_epoch(db) != approval_epoch:
+        raise Refusal(RefusalKind.CONFLICT, "preview_digest_mismatch")
     return CommandResult(200, REVISION_KIND, revision.id, profile.record_revision, None)
 
 

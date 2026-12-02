@@ -104,6 +104,7 @@
     "pH process process value / pHFLSCN11.PV [pH]": {"action": "metric", "metric": "ph", "unit": "pH"},
     "DO process value / DOFLSCN11.PV [%DO]": {"action": "metric", "metric": "do", "unit": "%"},
     "Temperature process value / TFLSCN11.PV [°C]": {"action": "metric", "metric": "temperature", "unit": "C"},
-    "Stirrer process value / NFLSCN11.PV [rpm]": {"action": "metric", "metric": "agitation", "unit": "RPM"}
+    "Stirrer process value / NFLSCN11.PV [rpm]": {"action": "metric", "metric": "agitation", "unit": "RPM"},
+    "Air flow rate  process value / FAirFLSCN11.PV [sL/h]": {"action": "metric", "metric": "airflow_lpm"}
   }
 }

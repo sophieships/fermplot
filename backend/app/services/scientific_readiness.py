@@ -23,12 +23,9 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementChannel,
-    MeasurementType,
     MetricMapping,
     Run,
     TargetType,
-    Unit,
-    UnitAlias,
     UploadedFile,
     Workspace,
 )
@@ -36,7 +33,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricAppro
 from app.schemas.scientific_readiness import ObservationReadiness, ReadinessBatch
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.catalogue_readiness import validate_pilot_catalogue
+from app.services.catalogue_readiness import load_bounded_catalogue, validate_pilot_catalogue
 from app.services.channel_cells import point_reviews
 from app.services.channel_fetch import StoredChannel, fetch_stored_channels
 from app.services.channel_series import point_reasons
@@ -136,26 +133,15 @@ class ReadinessInventory:
         self.deadline = deadline
         if db.scalar(select(Workspace.id).where(Workspace.id == workspace_id)) is None:
             raise ValueError("Workspace not found")
-        metrics = db.scalars(
-            select(MeasurementType)
-            .order_by(MeasurementType.id)
-            .execution_options(populate_existing=True)
-        ).all()
-        units = db.scalars(
-            select(Unit).order_by(Unit.id).execution_options(populate_existing=True)
-        ).all()
-        aliases = db.scalars(
-            select(UnitAlias).order_by(UnitAlias.id).execution_options(populate_existing=True)
-        ).all()
-        report = validate_pilot_catalogue(
-            plan, metrics, units, aliases, rate_units=load_rate_units(db)
-        )
+        catalogue = load_bounded_catalogue(db)
+        report = validate_pilot_catalogue(plan, *catalogue, rate_units=load_rate_units(db))
         if not report["ready"]:
             raise ValueError("The pilot catalog approval does not match a valid current catalog")
         self.plan_digest = report["plan_digest"]
         self.catalogue_fingerprint = scientific_catalog_fingerprint(db)
         self.unit_fingerprints = unit_evidence_fingerprints(db)
         self.approvals = {approved.metric_id: approved for approved in plan.metrics}
+        metrics, units, aliases, *_ = catalogue
         self.metrics = {metric.id: metric for metric in metrics}
         self.units = {unit.id: unit for unit in units}
         self.resolver = UnitResolver(

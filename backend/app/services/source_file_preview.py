@@ -63,6 +63,7 @@ from app.services.scientific_catalog import (
     unit_tree_fingerprints,
 )
 from app.services.scientific_eligibility import UnitFingerprints, channel_ineligibility_reason
+from app.services.species_conversion import load_species_rows
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
 PREVIEW_KIND = "layout_preview"
@@ -182,12 +183,22 @@ def _preview_digest(
 
     It covers the file, the profile, the channel rules, the reader, the zone, each
     channel's binding or ignore and whether its readings would be withheld, and for every
-    metric and unit a channel binds to its row as stored and its catalogue fingerprints,
-    and nothing else.
+    metric and unit a channel binds to its catalogue fingerprints and stored definition,
+    including the species and reporting basis of bound metrics.
     """
     rows = metric_row_fingerprints(db)
     metrics = unit_evidence_fingerprints(db)
     trees = unit_tree_fingerprints(db)
+    species = load_species_rows(
+        db,
+        {
+            code
+            for bound in bindings.values()
+            if bound is not None and bound.metric is not None
+            for code in (bound.metric.species, bound.metric.reported_as)
+            if code is not None
+        },
+    )
     channels = {
         name: None
         if bound is None
@@ -202,27 +213,30 @@ def _preview_digest(
         for name, bound in bindings.items()
     }
     pinned = [binding for binding in channels.values() if binding is not None]
-    return canonical_digest(
-        {
-            "profile": ARTIFACT_V1.name,
-            "kind": PREVIEW_KIND,
-            "file_sha256": sha256,
-            "profile_digest": profile_digest(profile),
-            "rules": rules_document(rules),
-            "grammar_version": profile.grammar_version,
-            "parser_version": PARSER_VERSION,
-            "timestamp_policy": TIMESTAMP_POLICY,
-            "timezone": timezone,
-            "channels": channels,
-            "metrics": {
-                b["metric"]: {"row": rows[b["metric"]], "unit_evidence": metrics[b["metric"]]}
-                for b in pinned
-                if b["metric"]
-            },
-            "units": {b["unit"]: trees[b["unit"]] for b in pinned if b["unit"]},
+    document = {
+        "profile": ARTIFACT_V1.name,
+        "kind": PREVIEW_KIND,
+        "file_sha256": sha256,
+        "profile_digest": profile_digest(profile),
+        "rules": rules_document(rules),
+        "grammar_version": profile.grammar_version,
+        "parser_version": PARSER_VERSION,
+        "timestamp_policy": TIMESTAMP_POLICY,
+        "timezone": timezone,
+        "channels": channels,
+        "metrics": {
+            b["metric"]: {"row": rows[b["metric"]], "unit_evidence": metrics[b["metric"]]}
+            for b in pinned
+            if b["metric"]
         },
-        ARTIFACT_V1,
-    )
+        "units": {b["unit"]: trees[b["unit"]] for b in pinned if b["unit"]},
+    }
+    if species:
+        document["species"] = {
+            code: {column.name: getattr(row, column.name) for column in row.__table__.columns}
+            for code, row in species.items()
+        }
+    return canonical_digest(document, ARTIFACT_V1)
 
 
 def _empty_refusal(

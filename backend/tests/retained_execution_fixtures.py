@@ -23,7 +23,6 @@ from app.models.domain import (
     Run,
     ScientificStorageBudget,
     Unit,
-    UnitAlias,
     UploadedFile,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -227,14 +226,11 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
         )
         path = attach_retained_source(db, run, tmp_path, coordinate_frame=frame)
         db.commit()
-        metrics = list(db.scalars(select(MeasurementType)))
-        units = list(db.scalars(select(Unit)))
-        aliases = list(db.scalars(select(UnitAlias)))
         plan = PilotCataloguePlan.model_validate_json(
             json.dumps(
                 {
                     "schema_version": 2,
-                    "expected_catalogue_digest": catalogue_snapshot(metrics, units, aliases)[
+                    "expected_catalogue_digest": catalogue_snapshot(*load_bounded_catalogue(db))[
                         "catalogue_digest"
                     ],
                     "reviewer": "Synthetic fixture author",

@@ -10,10 +10,9 @@ from app.core.gas_references import (
     ADMITTED_MOLAR_FLOW_SYMBOLS,
     GAS_CHECK_VERSION,
     GAS_REFERENCES,
-    MEASURED_GAS_FLOW_KINDS,
     MOLAR_FLOW_ROOT,
+    excluded_quantity_kinds,
     is_gas_volume_rate,
-    is_setpoint_label,
     parse_gas_volume_spelling,
     spelling_admits,
 )
@@ -156,7 +155,7 @@ def check_channel_binding(
     """Resolve a channel's unit and check its compatibility with the gas-flow role."""
     metric = proposed.metric
     kind = metric.quantity_kind if metric is not None else None
-    if kind in MEASURED_GAS_FLOW_KINDS and is_setpoint_label(proposed.label):
+    if kind in excluded_quantity_kinds(proposed.label, source_header):
         return CheckedBinding(
             False,
             None,
@@ -260,7 +259,7 @@ def check_mapping_binding(
             chosen_by,
         ),
         units,
-        source_header=None if clear_unit else source_header,
+        source_header=source_header,
     )
     if binding.unit_state is UnitResolutionState.ABSENT_DEFAULT and (
         clear_unit or mapping.unit_resolution == UnitResolutionState.ABSENT

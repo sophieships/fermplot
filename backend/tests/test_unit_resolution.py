@@ -6,7 +6,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app.core.composition import FormulaKind, read_formula
 from app.core.csv_processor import CSVProcessor
+from app.core.gas_references import excluded_quantity_kinds
 from app.core.record_producers import UNIT_RAW_LIMIT
 from app.kernel.refusals import Refusal
 from app.models.domain import MeasurementType, Run, Sample, Unit, UnitResolutionState
@@ -15,12 +17,13 @@ from app.services import sample_commands
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext
 from app.services.gas_flow_check import ProposedBinding, check_channel_binding
-from app.services.metric_resolver import excluded_quantity_kinds
+from app.services.scientific_eligibility import UnitFingerprints
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import (
     AssayUnitIncompatibleError,
     UnitResolver,
     assay_canonical_value,
+    assay_species_basis,
     symbol_lookup_key,
 )
 
@@ -167,7 +170,7 @@ class TestSymbolMatching:
             assert (result.state.value, result.unit) == ("explicit_unresolved", None)
             assert resolver.binding_by_id(unit.id) is None
             assert resolver.by_id(unit.id) is unit
-        assert resolver.accepted_symbols(metric) == ["mol/h"]
+        assert resolver.accepted_symbols(metric, {}) == ["mol/h"]
 
     def test_a_volumetric_flow_root_can_still_resolve(self):
         volume = _unit("Nl/min")
@@ -301,13 +304,13 @@ class TestAcceptedSymbols:
             id=uuid4(), code="glucose", name="Glucose", default_unit_id=catalog["mg/L"].id
         )
 
-        assert resolver.accepted_symbols(metric) == ["g/L", "mg/L", f"{GREEK_MU}g/L"]
+        assert resolver.accepted_symbols(metric, {}) == ["g/L", "mg/L", f"{GREEK_MU}g/L"]
 
     def test_without_a_canonical_unit_every_catalog_symbol_is_accepted(self, catalog):
         resolver = UnitResolver(catalog.values(), aliases=[("grams/L", catalog["g/L"])])
         metric = MeasurementType(id=uuid4(), code="od_600", name="OD")
 
-        assert resolver.accepted_symbols(metric) == ["RPM", "g/L", "mg/L", f"{GREEK_MU}g/L"]
+        assert resolver.accepted_symbols(metric, {}) == ["RPM", "g/L", "mg/L", f"{GREEK_MU}g/L"]
 
 
 class TestAssayCanonicalValue:
@@ -350,8 +353,6 @@ class TestAssayGasUnits:
         run = Run(id=uuid4(), workspace_id=uuid4())
         sample = Sample(id=uuid4(), run_id=run.id)
         db = MagicMock()
-        stored = {(Unit, invalid.id): invalid, (Run, run.id): run}
-        db.get.side_effect = lambda model, identity: stored[model, identity]
         db.query.return_value.filter.return_value.first.return_value = metric
         monkeypatch.setattr(sample_commands, "visible_sample", lambda *_: sample)
         monkeypatch.setattr(sample_commands, "locked_run", lambda *_: run)
@@ -359,7 +360,9 @@ class TestAssayGasUnits:
             sample_commands, "load_unit_resolver", lambda _: UnitResolver(gas_units)
         )
         monkeypatch.setattr(
-            sample_commands, "unit_evidence_fingerprints", lambda _: {str(metric.id): "0" * 64}
+            sample_commands,
+            "unit_evidence_fingerprints",
+            lambda _: UnitFingerprints({str(metric.id): "0" * 64}),
         )
         monkeypatch.setattr(
             sample_commands,
@@ -389,3 +392,109 @@ class TestAssayGasUnits:
         assert detail["code"] == "unknown_unit"
         assert detail["accepted_units"] == ["mol/h"]
         db.add.assert_not_called()
+
+
+FORMULAS = {
+    "acetate": read_formula("C2H3O2", FormulaKind.MOLECULAR, charge=-1),
+    "ammonia": read_formula("H3N", FormulaKind.MOLECULAR),
+    "glutamine": read_formula("C5H10N2O3", FormulaKind.MOLECULAR),
+    "nitrogen": read_formula("N", FormulaKind.MOLECULAR),
+    "product": None,
+}
+
+
+@pytest.fixture
+def molar(catalog) -> dict[str, Unit]:
+    millimolar = _unit("mM")
+    micromolar = _unit("uM", base=millimolar, factor=Fraction(1, 1000))
+    return {**catalog, "mM": millimolar, "uM": micromolar}
+
+
+def _metric(species: str | None, reported_as: str | None = None) -> MeasurementType:
+    return MeasurementType(
+        id=uuid4(), code="analyte", name="Analyte", species=species, reported_as=reported_as
+    )
+
+
+def _convert(metric, canonical, unit, value):
+    basis = assay_species_basis(metric, canonical, unit, FORMULAS)
+    return assay_canonical_value(metric, canonical, unit, value, basis), basis
+
+
+class TestSpeciesConversion:
+    def test_a_molar_value_becomes_grams_through_the_species_molar_mass(self, molar):
+        value, basis = _convert(_metric("acetate"), molar["g/L"], molar["mM"], 10.0)
+
+        assert value == pytest.approx(10 * 59.044 / 1000, rel=1e-12)
+        assert (basis.species, basis.molar_mass) == ("acetate", pytest.approx(59.044))
+
+    def test_a_mass_value_becomes_moles_and_each_unit_tree_still_applies(self, molar):
+        value, _ = _convert(_metric("acetate"), molar["uM"], molar["mg/L"], 59.044)
+
+        assert value == pytest.approx(1000.0, rel=1e-12)
+
+    def test_a_metric_reported_as_another_species_converts_through_that_one(self, molar):
+        value, basis = _convert(_metric("ammonia", "nitrogen"), molar["g/L"], molar["mM"], 100.0)
+
+        assert (value, basis.species) == (pytest.approx(1.4007, rel=1e-12), "nitrogen")
+
+    @pytest.mark.parametrize(
+        ("species", "target", "source", "value", "expected"),
+        [
+            ("ammonia", "mM", "mg/L", 1e-321, 6e-323),
+            ("acetate", "g/L", "mM", 6e-323, 5e-324),
+            ("acetate", "g/L", "mM", 5e-324, 0.0),
+            ("acetate", "g/L", "M", 1e306, 5.9044e307),
+        ],
+    )
+    def test_species_conversion_rounds_only_the_final_value(
+        self,
+        molar,
+        species,
+        target,
+        source,
+        value,
+        expected,
+    ):
+        molar["M"] = _unit("M", base=molar["mM"], factor=Fraction(1000))
+        converted, _ = _convert(_metric(species), molar[target], molar[source], value)
+
+        assert converted == expected
+
+    def test_units_of_one_root_take_no_species(self, molar):
+        value, basis = _convert(_metric(None), molar["g/L"], molar["mg/L"], 1000.0)
+
+        assert (value, basis) == (1.0, None)
+
+    @pytest.mark.parametrize(
+        ("metric", "reason", "species"),
+        [
+            (_metric(None), "metric_species_missing", None),
+            (_metric("product"), "species_formula_missing", "product"),
+            (_metric("glutamine", "nitrogen"), "reported_as_not_convertible", "nitrogen"),
+        ],
+    )
+    def test_a_metric_with_no_species_to_convert_through_is_refused_naming_why(
+        self, molar, metric, reason, species
+    ):
+        with pytest.raises(AssayUnitIncompatibleError) as excinfo:
+            assay_species_basis(metric, molar["g/L"], molar["mM"], FORMULAS, row=3)
+
+        assert excinfo.value.context == {
+            "analyte": "analyte",
+            "unit": "mM",
+            "canonical_unit": "g/L",
+            "row": 3,
+            "reason": reason,
+            "species": species,
+        }
+
+    def test_roots_that_do_not_pair_refuse_whatever_the_species(self, molar):
+        with pytest.raises(AssayUnitIncompatibleError) as excinfo:
+            assay_species_basis(_metric("acetate"), molar["mM"], molar["RPM"], FORMULAS)
+
+        assert "reason" not in excinfo.value.context
+
+    def test_a_paired_unit_without_a_basis_is_refused(self, molar):
+        with pytest.raises(AssayUnitIncompatibleError):
+            assay_canonical_value(_metric("acetate"), molar["g/L"], molar["mM"], 10.0)

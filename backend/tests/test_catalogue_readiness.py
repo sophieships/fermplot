@@ -45,7 +45,9 @@ def _metric(code, target=None):
 def _plan(metrics, units, aliases=(), *, approvals=None):
     return PilotCataloguePlan(
         schema_version=2,
-        expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
+        expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases, (), ())[
+            "catalogue_digest"
+        ],
         reviewer="Fixture scientist",
         reviewed_at=datetime(2026, 9, 5, tzinfo=timezone.utc),
         metrics=approvals
@@ -92,12 +94,12 @@ def test_pilot_checks_exact_mass_and_affine_temperature_oracles():
         ]
     ]
     plan = _plan(metrics, units, approvals=approvals)
-    report = validate_pilot_catalogue(plan, metrics, units, [])
+    report = validate_pilot_catalogue(plan, metrics, units, [], (), ())
     assert report["ready"]
     assert report["checked_conversions"] == 2
     assert report["definitions"]["units"]
     plan.metrics[1].conversions[0].expected_value = "21"
-    assert _codes(validate_pilot_catalogue(plan, metrics, units, [])) == {
+    assert _codes(validate_pilot_catalogue(plan, metrics, units, [], (), ())) == {
         "conversion_fixture_mismatch"
     }
 
@@ -110,7 +112,9 @@ def test_normalized_symbol_and_shadowed_alias_collisions_compare_exact_meaning(s
     aliases = [UnitAlias(id=uuid4(), alias=" μg/L ", unit_id=competing.id)]
     metric = _metric("product", micro)
     units = [root, micro, competing]
-    report = validate_pilot_catalogue(_plan([metric], units, aliases), [metric], units, aliases)
+    report = validate_pilot_catalogue(
+        _plan([metric], units, aliases), [metric], units, aliases, (), ()
+    )
     assert report["ready"] is same_meaning
     assert _codes(report) == (set() if same_meaning else {"ambiguous_unit_symbol"})
 
@@ -118,7 +122,7 @@ def test_normalized_symbol_and_shadowed_alias_collisions_compare_exact_meaning(s
 def test_case_distinct_symbols_do_not_collide():
     units = [_unit("mS"), _unit("ms")]
     metric = _metric("conductivity", units[0])
-    assert validate_pilot_catalogue(_plan([metric], units), [metric], units, [])["ready"]
+    assert validate_pilot_catalogue(_plan([metric], units), [metric], units, [], (), ())["ready"]
 
 
 @pytest.mark.parametrize(
@@ -153,7 +157,9 @@ def test_all_consumed_chain_steps_are_validated_even_for_identity_targets(defect
         target.conversion_offset_numerator, target.conversion_offset_denominator = 1, None
     metric = _metric("value", target)
     units = [root, target]
-    assert code in _codes(validate_pilot_catalogue(_plan([metric], units), [metric], units, []))
+    assert code in _codes(
+        validate_pilot_catalogue(_plan([metric], units), [metric], units, [], (), ())
+    )
 
 
 @pytest.mark.parametrize("changed", ["basis", "alias", "ratio"])
@@ -170,7 +176,7 @@ def test_approval_pins_qualifiers_aliases_and_exact_ratios(changed):
     else:
         unit.set_conversion_factor(Fraction(1, 100))
     assert "catalogue_changed" in _codes(
-        validate_pilot_catalogue(plan, [metric], [root, unit], [alias])
+        validate_pilot_catalogue(plan, [metric], [root, unit], [alias], (), ())
     )
 
 
@@ -225,7 +231,7 @@ def test_incompatible_source_is_not_a_contextual_conversion():
         ],
     )
     assert "incompatible_source_unit" in _codes(
-        validate_pilot_catalogue(plan, [metric], [target, source], [])
+        validate_pilot_catalogue(plan, [metric], [target, source], [], (), ())
     )
 
 
@@ -238,8 +244,8 @@ def test_conversion_expectations_reject_invalid_or_coerced_values(value):
 def test_snapshot_is_order_independent_and_plan_versions_are_strict():
     units = [_unit("A"), _unit("B")]
     metrics = [_metric("A", units[0]), _metric("B", units[1])]
-    assert catalogue_snapshot(metrics, units, []) == catalogue_snapshot(
-        metrics[::-1], units[::-1], []
+    assert catalogue_snapshot(metrics, units, [], (), ()) == catalogue_snapshot(
+        metrics[::-1], units[::-1], [], (), ()
     )
     payload = _plan(metrics, units).model_dump()
     payload["schema_version"] = True
@@ -309,12 +315,16 @@ def test_rate_relation_pins_approval_and_legacy_catalogue_bytes():
     pin = RateUnitPin(output_unit_id=output.id, numerator_unit_id=basis.id)
     plan = legacy.model_copy(update={"metrics": [approval], "rate_units": [pin]})
     relation = ScientificRateUnit(**pin.model_dump())
-    assert validate_pilot_catalogue(plan, [metric], units, [], rate_units=[relation])["ready"]
+    assert validate_pilot_catalogue(plan, [metric], units, [], (), (), rate_units=[relation])[
+        "ready"
+    ]
     assert (
-        catalogue_snapshot([metric], units, [])["catalogue_digest"]
+        catalogue_snapshot([metric], units, [], (), ())["catalogue_digest"]
         == before[0]["expected_catalogue_digest"]
     )
-    assert "rate_unit_changed" in _codes(validate_pilot_catalogue(plan, [metric], units, []))
+    assert "rate_unit_changed" in _codes(
+        validate_pilot_catalogue(plan, [metric], units, [], (), ())
+    )
     spec = ScientificSpecV1.model_validate(
         {
             "input": {"metric_id": metric.id, "source_kind": "measurements"},

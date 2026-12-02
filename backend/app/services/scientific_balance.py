@@ -9,20 +9,22 @@ the balance and turns its refusals into no-result reasons of the same name
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal, get_args
+from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from app.core.quality import classify_reading
-from app.schemas.scientific_specs import (
+from app.schemas.balance_specs import (
     SPECIES_ROLES,
-    AllWindow,
     BalanceMethodName,
     BalanceRole,
-    IntervalWindow,
+    ClosureMethodName,
     ScientificSpecV2,
+    spec_inputs,
 )
+from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
 from app.services.reactor_balance import (
     Channel,
     Refusal,
@@ -31,6 +33,8 @@ from app.services.reactor_balance import (
     species_balance,
     species_yield,
 )
+from app.services.reactor_elements import ElementClosure
+from app.services.reactor_gas import GasTotals
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
@@ -53,7 +57,13 @@ from app.services.scientific_methods import (
 IntervalCovers = Literal["scatter_about_fit"]
 IntervalWithheld = Literal["not_propagated_through_balance"]
 _Points = list[tuple[float, float]]
-_ROLES: tuple[BalanceRole, ...] = get_args(BalanceRole)
+
+
+class BalanceReason(StrEnum):
+    """A no-result reason of a balance quantity that no balance refusal gives."""
+
+    PARTIAL_COVERAGE = "partial_coverage"
+
 
 _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.NO_VOLUME_CHANNEL: Outcome.MISSING,
@@ -62,9 +72,15 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.INSUFFICIENT_OBSERVATIONS: Outcome.MISSING,
     RefusalReason.NO_SHARED_INTERVAL: Outcome.MISSING,
     RefusalReason.NON_POSITIVE_AMOUNT: Outcome.MISSING,
+    RefusalReason.NO_OFFLINE_BRACKET: Outcome.MISSING,
+    RefusalReason.GAS_BASIS_UNRESOLVED: Outcome.MISSING,
     RefusalReason.NON_POSITIVE_CONSUMPTION: Outcome.INCOMPATIBLE,
     RefusalReason.NON_POSITIVE_VOLUME: Outcome.INCOMPATIBLE,
     RefusalReason.DECREASING_COUNTER: Outcome.INCOMPATIBLE,
+    RefusalReason.GASSED_LEVEL: Outcome.INCOMPATIBLE,
+    RefusalReason.OUT_OF_RANGE: Outcome.INCOMPATIBLE,
+    RefusalReason.NON_POSITIVE_OUTLET_INERT: Outcome.INCOMPATIBLE,
+    RefusalReason.NON_POSITIVE_INPUT: Outcome.INCOMPATIBLE,
     RefusalReason.REPEATED_TIME: Outcome.AMBIGUOUS,
 }
 
@@ -73,29 +89,34 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
 class BalanceResult:
     """The outcome of one balance method on one run.
 
-    ``accounting`` holds every input's buckets, in role order. ``role`` and ``time_hours``
-    are the input and time that decided a non-value, when known; a segment wider than the
-    cap has the readings that bound it, ``segment_start_hours`` and ``segment_end_hours``,
-    in place of a time. ``actual_start_hours`` and ``actual_end_hours`` are the first and
-    last observation the value spans. A growth rate's ``fit`` has the slope's standard
-    error, whose interval covers only the scatter of the corrected log amounts about the
-    fit, not volume or assay error (``interval_covers``); net formation and yield have no
-    interval and say why in ``interval_withheld``.
+    ``accounting`` holds every input's buckets in the evaluator's order, by role or by
+    species entry key. ``role`` and ``time_hours`` are the input and time that decided a
+    non-value, when known; a segment wider than the cap has the readings that bound it,
+    ``segment_start_hours`` and ``segment_end_hours``, in place of a time.
+    ``actual_start_hours`` and ``actual_end_hours`` are the first and last observation the
+    value spans. A growth rate's ``fit`` has the slope's standard error, whose interval
+    covers only the scatter of the corrected log amounts about the fit, not volume or assay
+    error (``interval_covers``); net formation, yield and closure have no interval and say
+    why in ``interval_withheld``. A closure's ``closure`` holds every term it counted, and
+    a partial one is ``partial_coverage`` with no value; ``gas`` holds the totals its gas
+    form gave.
     """
 
     run_id: UUID
-    method: BalanceMethodName
+    method: BalanceMethodName | ClosureMethodName
     outcome: Outcome
-    accounting: Mapping[BalanceRole, ObservationAccounting]
+    accounting: Mapping[str, ObservationAccounting]
     value: float | None = None
-    reason: ReasonCode | RefusalReason | None = None
-    role: BalanceRole | None = None
+    reason: ReasonCode | RefusalReason | BalanceReason | None = None
+    role: str | None = None
     time_hours: float | None = None
     segment_start_hours: float | None = None
     segment_end_hours: float | None = None
     actual_start_hours: float | None = None
     actual_end_hours: float | None = None
     fit: RateFitEvidence | None = None
+    closure: ElementClosure | None = None
+    gas: GasTotals | None = None
     interval_covers: IntervalCovers | None = None
     interval_withheld: IntervalWithheld | None = None
     evaluator_version: int = EVALUATOR_VERSION
@@ -178,16 +199,16 @@ BALANCE_METHODS: Mapping[BalanceMethodName, BalanceMethodDefinition] = {
 
 
 def _context_reason(
-    spec: ScientificSpecV2, role: BalanceRole, run_input: RunEvaluationInput
+    spec_input: SpecInput, window: Window, key: str, run_input: RunEvaluationInput
 ) -> ReasonCode | None:
     unit = run_input.values_unit_id
     if unit is None:
-        raise ValueError(f"{role} values are in the role's basis, never dimensionless")
+        raise ValueError(f"{key} values are in the input's basis, never dimensionless")
     if isinstance(unit, Unresolved):
         if unit.reason not in UNIT_REASONS:
             raise ValueError(f"{unit.reason} is not a reason for values_unit_id")
         return unit.reason
-    return input_context_reason(spec.inputs[role], spec.selection.window, run_input)
+    return input_context_reason(spec_input, window, run_input)
 
 
 def _bounds(spec: ScientificSpecV2, inputs: Sequence[RunEvaluationInput]) -> tuple[float, float]:
@@ -261,18 +282,101 @@ def _series(points: _Points) -> Series:
     return Series([time for time, _ in ordered], [value for _, value in ordered])
 
 
-def _record(points: Mapping[BalanceRole, _Points]) -> ReactorRecord:
-    sampled = points.get("sampled_volume")
-    return ReactorRecord(
-        volume=MeasuredVolume(_series(points["volume"]), VolumeReading.UNGASSED_VOLUME),
-        concentrations_g_per_l={
-            role: _series(points[role]) for role in SPECIES_ROLES if role in points
+@dataclass(frozen=True, slots=True)
+class Admitted:
+    """Every input's included readings as a series, on the bounds the window gives."""
+
+    result: BalanceResult
+    series: Mapping[str, Series]
+    bounds: tuple[float, float]
+
+
+def one_run(spec: ScientificSpecV2, inputs: Mapping[str, RunEvaluationInput]) -> UUID:
+    """Return the run every input belongs to.
+
+    Raises:
+        ValueError: the inputs are not exactly the spec's, or belong to several runs.
+    """
+    if inputs.keys() != spec_inputs(spec).keys():
+        raise ValueError("the inputs are exactly the spec's roles and entry inputs")
+    run_ids = {run_input.run_id for run_input in inputs.values()}
+    if len(run_ids) != 1:
+        raise ValueError("every input belongs to one run")
+    return run_ids.pop()
+
+
+def admit_inputs(
+    result: BalanceResult,
+    spec: ScientificSpecV2,
+    inputs: Mapping[str, RunEvaluationInput],
+    *,
+    offline: Collection[str],
+    logged: str | None = None,
+) -> BalanceResult | Admitted:
+    """Bucket every input's observations and return the readings the balance reads.
+
+    ``result`` is the method's empty result on the run of ``one_run``. An input whose unit,
+    acquisition or phase did not resolve returns it with that reason and input, and no
+    input's observations read; a non-finite reading returns it with every input's buckets.
+    Every input but an ``offline`` one keeps the readings that bracket the window.
+
+    Raises:
+        ValueError: an input's values are dimensionless, its unit holds a reason of
+            another slot, an observation is from another acquisition, or the inputs carry
+            different phase instances.
+    """
+    specified = spec_inputs(spec)
+    result = replace(
+        result,
+        accounting={
+            key: RateObservationAccounting() if key == logged else ObservationAccounting()
+            for key in specified
         },
-        sampled_volume_l=None if sampled is None else _series(sampled),
+    )
+    for key, spec_input in specified.items():
+        reason = _context_reason(spec_input, spec.selection.window, key, inputs[key])
+        if reason is not None:
+            return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=key)
+
+    bounds = _bounds(spec, [inputs[key] for key in specified])
+    quality = frozenset(spec.selection.quality)
+    accounting: dict[str, ObservationAccounting] = {}
+    series: dict[str, Series] = {}
+    for key in specified:
+        accounting[key], points = _classify(
+            inputs[key], quality, bounds, online=key not in offline, logged=key == logged
+        )
+        series[key] = _series(points)
+    result = replace(result, accounting=accounting)
+    non_finite = next((key for key in specified if accounting[key].non_finite), None)
+    if non_finite is not None:
+        reason = ReasonCode.NON_FINITE_VALUE
+        return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=non_finite)
+    return Admitted(result, series, bounds)
+
+
+def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> BalanceResult:
+    """Return the result as the no-result reason of a balance refusal of the same name."""
+    return replace(
+        result,
+        outcome=_REFUSAL_OUTCOME[refusal.reason],
+        reason=refusal.reason,
+        role=role,
+        time_hours=refusal.time_hours,
+        segment_start_hours=refusal.segment_start_hours,
+        segment_end_hours=refusal.segment_end_hours,
+    )
+
+
+def _record(series: Mapping[str, Series]) -> ReactorRecord:
+    return ReactorRecord(
+        volume=MeasuredVolume(series["volume"], VolumeReading.UNGASSED_VOLUME),
+        concentrations_g_per_l={role: series[role] for role in SPECIES_ROLES if role in series},
+        sampled_volume_l=series.get("sampled_volume"),
         delivered_g={
-            role: _series(points[delivered])
+            role: series[delivered]
             for role, delivered in SPECIES_ROLES.items()
-            if delivered in points
+            if delivered in series
         },
     )
 
@@ -299,71 +403,38 @@ def evaluate_balance(
     observations land in the evaluator's buckets in their order; an online reading outside
     the readings that bracket the window is ``outside_window``. A balance refusal is a
     no-result reason of the same name, with the role and the time or segment that decided it.
+    A closure is ``scientific_closure.evaluate_closure``'s.
 
     Raises:
-        ValueError: the inputs contradict the spec or each other: roles other than the
-            spec's, inputs of different runs or phase instances, dimensionless values, an
-            observation from another acquisition, or a reason in the wrong slot.
+        ValueError: the spec is a closure, or the inputs contradict the spec or each other:
+            roles other than the spec's, inputs of different runs or phase instances,
+            dimensionless values, an observation from another acquisition, or a reason in
+            the wrong slot.
     """
-    if inputs.keys() != spec.inputs.keys():
-        raise ValueError("the inputs are exactly the spec's roles")
-    roles = [role for role in _ROLES if role in inputs]
-    run_ids = {inputs[role].run_id for role in roles}
-    if len(run_ids) != 1:
-        raise ValueError("every input belongs to one run")
     method = spec.calculation.method
+    if method == "closure:v1":
+        raise ValueError("a closure is evaluated by evaluate_closure")
     definition = BALANCE_METHODS[method]
-    result = BalanceResult(
-        run_id=run_ids.pop(),
+    keyed: dict[str, RunEvaluationInput] = {role: given for role, given in inputs.items()}
+    empty = BalanceResult(
+        run_id=one_run(spec, keyed),
         method=method,
         outcome=Outcome.MISSING,
-        accounting={
-            role: RateObservationAccounting()
-            if role == definition.logged_role
-            else ObservationAccounting()
-            for role in roles
-        },
+        accounting={},
         interval_covers=definition.interval_covers,
         interval_withheld=definition.interval_withheld,
     )
-    for role in roles:
-        reason = _context_reason(spec, role, inputs[role])
-        if reason is not None:
-            return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=role)
-
-    bounds = _bounds(spec, [inputs[role] for role in roles])
-    quality = frozenset(spec.selection.quality)
-    accounting: dict[BalanceRole, ObservationAccounting] = {}
-    points: dict[BalanceRole, _Points] = {}
-    for role in roles:
-        accounting[role], points[role] = _classify(
-            inputs[role],
-            quality,
-            bounds,
-            online=role not in SPECIES_ROLES,
-            logged=role == definition.logged_role,
-        )
-    result = replace(result, accounting=accounting)
-    non_finite = next((role for role in roles if accounting[role].non_finite), None)
-    if non_finite is not None:
-        reason = ReasonCode.NON_FINITE_VALUE
-        return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=non_finite)
-
-    reduced = definition.reduce(
-        _record(points), *bounds, spec.calculation.parameters.max_bracket_gap_hours
+    admitted = admit_inputs(
+        empty, spec, keyed, offline=SPECIES_ROLES.keys(), logged=definition.logged_role
     )
+    if isinstance(admitted, BalanceResult):
+        return admitted
+    gap = spec.calculation.parameters.max_bracket_gap_hours
+    reduced = definition.reduce(_record(admitted.series), *admitted.bounds, gap)
     if isinstance(reduced, Refusal):
-        return replace(
-            result,
-            outcome=_REFUSAL_OUTCOME[reduced.reason],
-            reason=reduced.reason,
-            role=_refusal_role(reduced),
-            time_hours=reduced.time_hours,
-            segment_start_hours=reduced.segment_start_hours,
-            segment_end_hours=reduced.segment_end_hours,
-        )
+        return refused(admitted.result, reduced, _refusal_role(reduced))
     return replace(
-        result,
+        admitted.result,
         outcome=reduced.outcome,
         value=reduced.value,
         reason=reduced.reason,

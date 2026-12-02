@@ -25,10 +25,9 @@ from app.models.domain import (
     Run,
     ScientificStorageBudget,
     Unit,
-    UnitAlias,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan
-from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers import job_queue, job_threads
 from app.workers.attempt_updates import control_engine
@@ -135,9 +134,6 @@ def responses(guarded_database, monkeypatch, api_client, principal_factory):
 
 
 def _plan(db, catalogue, **overrides) -> PilotCataloguePlan:
-    metrics = db.scalars(select(MeasurementType).order_by(MeasurementType.id)).all()
-    units = db.scalars(select(Unit).order_by(Unit.id)).all()
-    aliases = db.scalars(select(UnitAlias).order_by(UnitAlias.id)).all()
     approval = {
         "metric_id": catalogue["metric_id"],
         "canonical_unit_id": catalogue["unit_id"],
@@ -148,7 +144,9 @@ def _plan(db, catalogue, **overrides) -> PilotCataloguePlan:
     }
     return PilotCataloguePlan(
         schema_version=2,
-        expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
+        expected_catalogue_digest=catalogue_snapshot(*load_bounded_catalogue(db))[
+            "catalogue_digest"
+        ],
         reviewer="Synthetic fixture reviewer (not a pilot approval)",
         reviewed_at=datetime(2026, 9, 5, tzinfo=timezone.utc),
         metrics=[approval],

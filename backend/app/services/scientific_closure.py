@@ -1,0 +1,185 @@
+"""Evaluate an element closure of an open reactor from a version 2 spec's species entries.
+
+The arithmetic is ``reactor_elements``'. This module keys each entry's included readings
+by the species its metrics name, hands them to the closure and turns a partial closure and
+every refusal into a no-result reason (``docs/contracts/scientific-specifications.md``,
+"Closures").
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from typing import get_args
+from uuid import UUID
+
+from app.schemas.balance_specs import (
+    ClosureCalculation,
+    EntryRole,
+    MetricIdentity,
+    ScientificSpecV2,
+    SpeciesIdentity,
+    balance_role_problems,
+    entry_key,
+)
+from app.services.reactor_balance import Channel, Refusal, RefusalReason
+from app.services.reactor_elements import (
+    CARBON_DIOXIDE,
+    OXYGEN,
+    ClosureEntry,
+    Coverage,
+    Element,
+    UsedByCells,
+    element_closure,
+)
+from app.services.reactor_gas import GasTotals
+from app.services.reactor_record import (
+    MeasuredVolume,
+    ReactorRecord,
+    Series,
+    SpeciesSort,
+    VolumeReading,
+)
+from app.services.scientific_balance import (
+    BalanceReason,
+    BalanceResult,
+    admit_inputs,
+    one_run,
+    refused,
+)
+from app.services.scientific_gas import gas_totals
+from app.services.scientific_methods import Outcome, RunEvaluationInput
+
+_CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
+    Channel.DELIVERED: "delivered",
+    Channel.REMOVED: "removed",
+}
+
+
+def _entries(
+    spec: ScientificSpecV2,
+    identities: Mapping[UUID, MetricIdentity],
+    species: Mapping[str, SpeciesIdentity],
+) -> dict[str, ClosureEntry]:
+    entries: dict[str, ClosureEntry] = {}
+    for entry in spec.species:
+        code = identities[next(iter(entry.inputs.values())).metric_id].species
+        assert code is not None, "checked by balance_role_problems"
+        formula = species[code].formula
+        assert formula is not None, "checked by balance_role_problems"
+        entries[code] = ClosureEntry(formula, UsedByCells(species[code].used_by_cells))
+    return entries
+
+
+def _record(
+    spec: ScientificSpecV2,
+    codes: Sequence[str],
+    series: Mapping[str, Series],
+    gas: GasTotals | None,
+) -> ReactorRecord:
+    held: dict[EntryRole, dict[str, Series]] = {role: {} for role in get_args(EntryRole)}
+    sorts: dict[str, SpeciesSort] = {}
+    for index, (code, entry) in enumerate(zip(codes, spec.species, strict=True)):
+        for role in entry.inputs:
+            held[role][code] = series[entry_key(index, role)]
+        if entry.sort is not None:
+            sorts[code] = SpeciesSort(entry.sort)
+    if gas is not None:
+        held["delivered"][OXYGEN] = gas.net_oxygen_uptake_g
+        held["removed"][CARBON_DIOXIDE] = gas.net_carbon_dioxide_release_g
+        sorts |= dict.fromkeys((OXYGEN, CARBON_DIOXIDE), SpeciesSort.FLOW_ONLY)
+    return ReactorRecord(
+        volume=MeasuredVolume(series["volume"], VolumeReading.UNGASSED_VOLUME),
+        concentrations_g_per_l=held["concentration"],
+        sampled_volume_l=series.get("sampled_volume"),
+        delivered_g=held["delivered"],
+        removed_g=held["removed"],
+        sorts=sorts,
+    )
+
+
+def _refusal_input(refusal: Refusal, codes: Sequence[str], gas: GasTotals | None) -> str | None:
+    if refusal.reason is RefusalReason.NO_VOLUME_CHANNEL or refusal.channel is Channel.VOLUME:
+        return "volume"
+    if refusal.channel is Channel.SAMPLED_VOLUME:
+        return "sampled_volume"
+    if gas is not None and refusal.species in (OXYGEN, CARBON_DIOXIDE):
+        return "gas"
+    if refusal.species is None or refusal.species not in codes:
+        return None
+    channel = refusal.channel
+    role = "concentration" if channel is None else _CHANNEL_ROLES.get(channel, "concentration")
+    return entry_key(codes.index(refusal.species), role)
+
+
+def evaluate_closure(
+    spec: ScientificSpecV2,
+    inputs: Mapping[str, RunEvaluationInput],
+    identities: Mapping[UUID, MetricIdentity],
+    species: Mapping[str, SpeciesIdentity],
+) -> BalanceResult:
+    """Evaluate one run's closure of one element from the spec's roles and species entries.
+
+    ``identities`` and ``species`` are the catalogue facts ``balance_role_problems`` reads,
+    and each entry is the species its metrics name. The inputs are keyed as ``spec_inputs``
+    keys them, on one clock and in their basis (g/L, g or L), as for ``evaluate_balance``;
+    a concentration is read per litre of broth. A gas form gives oxygen's delivered and
+    carbon dioxide's removed series, except to a nitrogen closure, which reads no gas. A
+    closure that lacks a term its element requires is ``partial_coverage`` and keeps its
+    terms; a refusal is a no-result reason of the same name, with the input that decided
+    it, ``gas`` for one of the gas form's.
+
+    Raises:
+        ValueError: the spec is not a closure, a metric does not fit its input, or the
+            inputs contradict the spec or each other as for ``evaluate_balance``.
+        KeyError: the catalogue facts lack a metric or a species the spec reads.
+    """
+    calculation = spec.calculation
+    if not isinstance(calculation, ClosureCalculation):
+        raise ValueError(f"{calculation.method} is evaluated by evaluate_balance")
+    problems = balance_role_problems(spec, identities, species)
+    if problems:
+        raise ValueError(f"the metrics do not fit the spec: {problems}")
+    entries = _entries(spec, identities, species)
+    codes = list(entries)
+    empty = BalanceResult(
+        run_id=one_run(spec, inputs),
+        method=calculation.method,
+        outcome=Outcome.MISSING,
+        accounting={},
+        interval_withheld="not_propagated_through_balance",
+    )
+    offline = {entry_key(index, "concentration") for index in range(len(codes))}
+    admitted = admit_inputs(empty, spec, inputs, offline=offline)
+    if isinstance(admitted, BalanceResult):
+        return admitted
+    element, gap = calculation.parameters.element, calculation.parameters.max_bracket_gap_hours
+    gas = None
+    if spec.gas is not None and element != "nitrogen":
+        gas = gas_totals(spec.gas, admitted.series, identities, max_bracket_gap_hours=gap)
+        if isinstance(gas, Refusal):
+            return refused(admitted.result, gas, "gas")
+        for code in (OXYGEN, CARBON_DIOXIDE):
+            formula = species[code].formula
+            assert formula is not None, "checked by balance_role_problems"
+            entries[code] = ClosureEntry(formula)
+    closure = element_closure(
+        _record(spec, codes, admitted.series, gas),
+        entries,
+        Element(element),
+        *admitted.bounds,
+        absent=spec.absent_gases,
+        max_bracket_gap_hours=gap,
+    )
+    if isinstance(closure, Refusal):
+        return refused(admitted.result, closure, _refusal_input(closure, codes, gas))
+    result = replace(
+        admitted.result,
+        actual_start_hours=closure.start_hours,
+        actual_end_hours=closure.end_hours,
+        closure=closure,
+        gas=gas,
+    )
+    if closure.coverage is Coverage.PARTIAL:
+        return replace(result, reason=BalanceReason.PARTIAL_COVERAGE)
+    return replace(result, outcome=Outcome.VALUE, value=closure.totals.closure)

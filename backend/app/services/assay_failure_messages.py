@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+_NO_SPECIES = {
+    "metric_species_missing": "{analyte} names no species",
+    "species_formula_missing": "species {species} has none",
+    "reported_as_not_convertible": (
+        "a mole of the species of {analyte} does not hold one mole of {species}"
+    ),
+}
+
 
 def _unit_incompatible_message(detail: Mapping[str, object]) -> str:
     """Name the row and unit involved in an assay unit refusal."""
@@ -17,8 +25,22 @@ def _unit_incompatible_message(detail: Mapping[str, object]) -> str:
         )
     unit = detail.get("unit")
     canonical = detail.get("canonical_unit")
+    if detail.get("reason") == "ammonium_mass_basis" and all(
+        value is not None for value in (row, analyte, unit)
+    ):
+        return (
+            f"Row {row} reports ammonium in {unit} under the {analyte} metric. "
+            "Convert the ammonium concentration to mmol/L before uploading again."
+        )
     if not all(value is not None for value in (row, analyte, unit, canonical)):
         return "A row reports a unit that cannot be converted to its analyte's unit."
+    cause = _NO_SPECIES.get(str(detail.get("reason")))
+    if cause is not None:
+        why = cause.format(analyte=analyte, species=detail.get("species"))
+        return (
+            f"Row {row} reports {analyte} in {unit}, which converts to {canonical} only "
+            f"through a species formula, and {why}. Correct the unit and upload the file again."
+        )
     return (
         f"Row {row} reports {analyte} in {unit}, which cannot be converted to "
         f"{canonical}. Correct the unit and upload the file again."

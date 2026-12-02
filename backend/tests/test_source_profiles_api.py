@@ -11,7 +11,7 @@ from app.core.digests import sha256_hex
 from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import engine
 from app.kernel.wire import REPLAYED_HEADER
-from app.models.domain import AuditLog
+from app.models.domain import AuditLog, Species
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document, value
@@ -159,6 +159,52 @@ def test_an_approval_is_refused_once_a_bound_metric_changes_until_its_new_previe
         revision["preview_digest"],
         current,
     )
+
+
+def test_approval_needs_a_new_preview_after_a_bound_species_formula_changes(profiling, client):
+    headers = profiling.session()
+    column = "Acetate (g/L)"
+    layout = document(["Time (h)", column], [HOURS, value()])
+    staged_id = _staged(client, headers, "acetate.csv", b"Time (h),Acetate (g/L)\n0,1\n1,2\n")
+    preview = _previewed(client, headers, staged_id, layout, "UTC")
+    assert preview["series"][0]["binding"]["metric"]["code"] == "acetate_conc"
+    created = _propose(client, headers, staged_id, layout)
+    assert created.status_code == 201, created.text
+    profile_id = created.json()["result"]["id"]
+    revision = _profile(client, headers, profile_id)["revisions"][0]
+
+    with Session(engine) as db:
+        db.get_one(Species, "nitrogen").name = "Elemental nitrogen"
+        db.commit()
+    assert (
+        _previewed(client, headers, staged_id, layout, "UTC")["preview_digest"]
+        == (preview["preview_digest"])
+    )
+    with Session(engine) as db:
+        acetate = db.get_one(Species, "acetate")
+        acetate.formula, acetate.charge = "C2H4O2", 0
+        db.commit()
+
+    stale = _decide(
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=preview["preview_digest"],
+        source_file_id=staged_id,
+    )
+    assert stale.status_code == 409, stale.text
+    assert _code(stale) == "preview_digest_mismatch"
+    current = _previewed(client, headers, staged_id, layout, "UTC")["preview_digest"]
+    approved = _decide(
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=current,
+        source_file_id=staged_id,
+    )
+    assert approved.status_code == 200, approved.text
 
 
 def test_the_example_staged_again_approves_and_other_bytes_do_not(profiling, client):
