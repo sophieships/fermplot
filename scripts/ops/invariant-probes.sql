@@ -184,9 +184,16 @@ WHERE ar.measurement_id IS NULL
 SELECT 'J1' AS code, count(*) AS violations FROM ingestion_jobs
 WHERE status NOT IN ('pending', 'running', 'completed', 'failed', 'superseded', 'dead_letter');
 
-SELECT 'J2' AS code, count(*) AS violations FROM ingestion_jobs
-WHERE num_nonnulls(lease_owner, lease_token, lease_expires_at, heartbeat_at) NOT IN (0, 4)
-   OR (lease_owner IS NOT NULL AND status <> 'running');
+SELECT 'J2' AS code, count(*) AS violations FROM (
+    SELECT j.id FROM jobs j
+    LEFT JOIN ingestion_jobs g ON g.id = j.id
+    WHERE j.kind = 'ingestion'
+      AND (g.id IS NULL OR (j.state IN ('queued', 'running')) <> (g.status = 'pending'))
+    UNION ALL
+    SELECT g.id FROM ingestion_jobs g
+    WHERE g.status = 'pending'
+      AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = g.id AND j.kind = 'ingestion')
+) AS disagreeing;
 
 SELECT 'J3' AS code, count(*) AS violations FROM (
     SELECT data_source_id FROM ingestion_jobs

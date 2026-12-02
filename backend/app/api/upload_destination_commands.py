@@ -68,6 +68,7 @@ def queue_destination_ingestion(
     job = queue_ingestion(
         enqueue,
         db,
+        context,
         stored_path=stored_path,
         source=source,
         actor_name=context.audit.actor_name,

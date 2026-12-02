@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 from threading import Event
 from uuid import uuid4
@@ -231,7 +231,7 @@ def test_performance_baseline_reports_all_measurement_layers(guarded_database):
 
 
 @pytest.mark.integration
-def test_performance_baseline_counts_each_worker_listener_connection(guarded_database):
+def test_performance_baseline_counts_each_worker_job_connection(guarded_database):
     report = performance_baseline(
         guarded_database.database_url,
         statement_limit=1,
@@ -243,8 +243,9 @@ def test_performance_baseline_counts_each_worker_listener_connection(guarded_dat
 
     projection = report["connections"]["projection"]
     assert projection["connection_ceiling_per_process"] == 5
-    assert projection["listener_connections_per_worker"] == 1
-    assert projection["projected_app_connection_ceiling"] == 2 * 5 + 3 * 6
+    assert projection["projected_app_connection_ceiling"] == 2 * 5 + 3 * (
+        5 + projection["job_connections_per_worker"]
+    )
 
 
 @pytest.mark.parametrize("seconds", [0, -1, float("inf"), float("nan")])
@@ -262,11 +263,14 @@ def test_worker_diagnostics_detects_expired_lease_and_live_short_statement_trans
 
     from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
     from app.models.domain import AuditLog, DataSource, IngestionJob, Run
+    from app.services.initiating_authority import host_operator
+    from app.services.jobs import NewJob, enqueue_unreceipted
+    from app.workers import job_queue
     from app.workers.engine import create_worker_engine
-    from app.workers.ingestion import IngestionWorker
+    from app.workers.ingestion import INGESTION_KIND
+    from tests.ingestion_job_fixtures import expire_ingestion_lease
 
     engine = create_worker_engine(guarded_database.database_url)
-    now = datetime.now(timezone.utc)
     try:
         with Session(engine) as db:
             run = Run(workspace_id=LEGACY_QUARANTINE_ID, name="Diagnostic run")
@@ -281,25 +285,27 @@ def test_worker_diagnostics_detects_expired_lease_and_live_short_statement_trans
             db.add(source)
             db.flush()
             job = IngestionJob(
-                data_source_id=source.id,
-                status="running",
-                current_step="curate",
-                job_attempt=2,
-                started_at=now - timedelta(days=1),
-                claimed_at=now - timedelta(seconds=1900),
-                lease_owner="diagnostic-test",
-                lease_token=uuid4(),
-                heartbeat_at=now - timedelta(seconds=120),
-                lease_expires_at=now - timedelta(seconds=60),
+                data_source_id=source.id, status="pending", current_step="queued", step_details={}
             )
             db.add(job)
+            db.flush()
+            enqueue_unreceipted(
+                db,
+                host_operator("diagnostic-test", LEGACY_QUARANTINE_ID),
+                NewJob(kind="ingestion", max_attempts=5, id=job.id),
+            )
             db.commit()
             job_id = job.id
+            claim = job_queue.claim(db, INGESTION_KIND, owner="diagnostic-test")
+            db.commit()
+            assert claim is not None and claim.job_id == job_id
+        expire_ingestion_lease(guarded_database, job_id)
+        with Session(engine) as db:
             before_audit = db.query(AuditLog).count()
         with engine.connect() as worker_connection:
             pid = worker_connection.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
             worker_connection.execute(
-                text("SELECT id FROM ingestion_jobs WHERE id = :id FOR KEY SHARE"), {"id": job_id}
+                text("SELECT id FROM jobs WHERE id = :id FOR KEY SHARE"), {"id": job_id}
             )
             first = worker_diagnostics(guarded_database.database_url, warning_seconds=0.000001)
             worker_connection.exec_driver_sql("SELECT 1")
@@ -312,13 +318,14 @@ def test_worker_diagnostics_detects_expired_lease_and_live_short_statement_trans
             assert second["signals"]["expired_running_jobs"] == 1
             assert second["signals"]["long_worker_transactions"] >= 1
             assert second["running_jobs"][0]["job_id"] == str(job_id)
-            assert 1800 < second["running_jobs"][0]["attempt_age_seconds"] < 3600
+            assert 3600 < second["running_jobs"][0]["attempt_age_seconds"] < 3900
             assert "private-source-name" not in json.dumps(second)
             assert "SELECT" not in json.dumps(second)
             with Session(engine) as reaper:
-                assert IngestionWorker(reaper).reap_expired_leases() == 0
+                assert job_queue.reap(reaper) == 0
+                reaper.rollback()
         with Session(engine) as db:
-            assert db.get(IngestionJob, job_id).status == "running"
+            assert db.get_one(IngestionJob, job_id).live_status == "running"
             assert db.query(AuditLog).count() == before_audit
     finally:
         engine.dispose()

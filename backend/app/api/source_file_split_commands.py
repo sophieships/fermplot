@@ -325,6 +325,7 @@ def queue_split(
                 job = queue_ingestion(
                     enqueue,
                     db,
+                    context,
                     stored_path=stored[0],
                     source=source,
                     actor_name=context.audit.actor_name,

@@ -1,35 +1,44 @@
-"""PostgreSQL proof of the attempt lease fence and the ingestion lifecycle rules."""
+"""PostgreSQL proof of the attempt lease fence on an ingestion generation."""
 
 from __future__ import annotations
 
 import threading
 import time
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.core.state_machine import MoveRefused
 from app.db.database import SessionLocal
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
+    AuditLog,
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    Job,
     Run,
     UploadedFile,
 )
 from app.services.attempt_lease import LeaseLostError
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
-from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job
-from tests.upload_fixtures import backdate_ingestion_job
+from app.workers import job_queue
+from app.workers.ingestion import INGESTION_KIND, IngestionWorker
+from tests.ingestion_job_fixtures import (
+    _add_timeseries_source,
+    _enqueue_timeseries_job,
+    _generation_counts,
+    _job_row,
+    _queue_row,
+    _write_timeseries,
+    expire_ingestion_lease,
+    ingestion_job_loop,
+    make_ingestion_job_due,
+    steal_ingestion_lease,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -39,92 +48,13 @@ _EXPECTED_ROW_COUNT = 4
 # on the oversubscribed integration lane does not expire the lease and turn a
 # passing run into a publication fence failure.
 _OBSERVED_LEASE_SECONDS = 9
-# Renewal at a third of this never fires inside a case, so a lease these tests
-# expire by hand stays expired.
-_UNRENEWED_LEASE_SECONDS = 600
-
-
-def _write_timeseries(path: Path) -> None:
-    path.write_text("Time (h),Glucose (g/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n")
-
-
-def _add_timeseries_source(db: Session, file_path: Path, label: str) -> tuple[UUID, UUID]:
-    run_id, source_id, uploaded_file_id = uuid4(), uuid4(), uuid4()
-    db.add(
-        Run(
-            id=run_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            name=f"lease-{label}",
-            status="draft",
-            timezone="UTC",
-        )
-    )
-    db.flush()
-    db.add(
-        UploadedFile(
-            id=uploaded_file_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            filename=file_path.name,
-            file_path=str(file_path),
-            file_size=file_path.stat().st_size,
-            status="processing",
-        )
-    )
-    db.flush()
-    db.add(
-        DataSource(
-            id=source_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            run_id=run_id,
-            uploaded_file_id=uploaded_file_id,
-            source_type="csv_upload",
-            source_kind="timeseries",
-            source_name=file_path.name,
-            checksum=sha256_hex(file_path.read_bytes()),
-        )
-    )
-    db.commit()
-    return run_id, source_id
-
-
-def _enqueue_timeseries_job(
-    database_url: str,
-    file_path: Path,
-    label: str,
-) -> tuple[UUID, UUID, UUID]:
-    engine = create_engine(database_url)
-    try:
-        with Session(engine) as db:
-            run_id, source_id = _add_timeseries_source(db, file_path, label)
-            job = enqueue_ingestion_job(
-                db,
-                file_path=str(file_path),
-                data_source_id=str(source_id),
-                run_id=str(run_id),
-                timezone_name="UTC",
-                actor="lease-test",
-                workspace_id=LEGACY_QUARANTINE_ID,
-            )
-            db.commit()
-            return run_id, source_id, job.id
-    finally:
-        engine.dispose()
-
-
-def _generation_counts(db: Session, job_id: UUID) -> tuple[int, int, int]:
-    return (
-        len(db.scalars(select(MeasurementRaw).where(MeasurementRaw.job_id == job_id)).all()),
-        len(
-            db.scalars(
-                select(MeasurementNormalized).where(MeasurementNormalized.job_id == job_id)
-            ).all()
-        ),
-        len(db.scalars(select(Measurement).where(Measurement.ingestion_job_id == job_id)).all()),
-    )
 
 
 class _AttemptAtBarrier:
     """Runs one worker attempt in a thread and holds it inside one pipeline step.
+
+    With ``loop_lease_seconds`` the attempt runs in the worker's job loop, whose watch
+    renews the claim; otherwise nothing renews it.
 
     The barrier arms once, so a second attempt on the same job runs straight
     through while the first is still parked.
@@ -135,13 +65,13 @@ class _AttemptAtBarrier:
         database_url: str,
         worker_id: str,
         *,
-        lease_seconds: int = 60,
+        loop_lease_seconds: int | None = None,
         abandon_transaction: bool = False,
         fail_with: Exception | None = None,
     ):
         self._database_url = database_url
         self._worker_id = worker_id
-        self._lease_seconds = lease_seconds
+        self._loop_lease_seconds = loop_lease_seconds
         self._abandon_transaction = abandon_transaction
         self._fail_with = fail_with
         self.reached = threading.Event()
@@ -188,12 +118,11 @@ class _AttemptAtBarrier:
 
         def attempt() -> None:
             try:
-                with Session(engine) as db:
-                    IngestionWorker(
-                        db,
-                        worker_id=self._worker_id,
-                        lease_seconds=self._lease_seconds,
-                    ).run_once()
+                if self._loop_lease_seconds is not None:
+                    ingestion_job_loop(engine, lease_seconds=self._loop_lease_seconds).run_once()
+                else:
+                    with Session(engine) as db:
+                        IngestionWorker(db, worker_id=self._worker_id).run_once()
                 self.outcome["completed"] = True
             except BaseException as exc:  # noqa: BLE001 - the failure is the finding
                 self.outcome["error"] = exc
@@ -238,12 +167,11 @@ def _end_attempt_connections(engine, application_name: str) -> None:
         assert terminated, f"attempt backend {pid} did not terminate within the deadline"
 
 
-def _job_row(engine, job_id: UUID) -> IngestionJob:
+def _reap(engine) -> int:
     with Session(engine) as db:
-        job = db.get(IngestionJob, job_id)
-        assert job is not None
-        db.expunge(job)
-        return job
+        reaped = job_queue.reap(db)
+        db.commit()
+    return reaped
 
 
 def test_progress_and_heartbeat_commit_while_the_science_transaction_is_open(
@@ -261,7 +189,7 @@ def test_progress_and_heartbeat_commit_while_the_science_transaction_is_open(
     attempt = _AttemptAtBarrier(
         guarded_database.database_url,
         "observed-worker",
-        lease_seconds=_OBSERVED_LEASE_SECONDS,
+        loop_lease_seconds=_OBSERVED_LEASE_SECONDS,
     )
     attempt.wrap("_step_curate", monkeypatch)
     attempt.start()
@@ -269,40 +197,37 @@ def test_progress_and_heartbeat_commit_while_the_science_transaction_is_open(
     engine = create_engine(guarded_database.database_url)
     try:
         parked = _job_row(engine, job_id)
-        assert parked.status == "running"
+        assert parked.live_status == "running"
         assert parked.current_step == "curate"
         assert isinstance(parked.step_details, dict)
         assert "curate" in parked.step_details
         assert parked.started_at is not None
+        claimed = _queue_row(engine, job_id)
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
             assert db.get(Run, run_id).data_revision == 0
 
         deadline = time.monotonic() + _DEADLINE_SECONDS
         while True:
-            renewed = _job_row(engine, job_id)
-            if (
-                renewed.heartbeat_at > parked.heartbeat_at
-                and renewed.lease_expires_at > parked.lease_expires_at
-            ):
+            renewed = _queue_row(engine, job_id)
+            assert renewed.lease_expires_at is not None and claimed.lease_expires_at is not None
+            if renewed.lease_expires_at > claimed.lease_expires_at:
                 break
             assert time.monotonic() < deadline, (
                 "the heartbeat never advanced while the scientific transaction was "
-                f"open: heartbeat_at {renewed.heartbeat_at}, "
-                f"lease_expires_at {renewed.lease_expires_at}"
+                f"open: lease_expires_at {renewed.lease_expires_at}"
             )
             time.sleep(0.1)
 
-        assert renewed.lease_token == parked.lease_token
+        assert renewed.lease_token == claimed.lease_token
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
 
         attempt.release()
         assert attempt.outcome == {"completed": True}, attempt.outcome
-        published = _job_row(engine, job_id)
-        assert published.status == "completed"
-        assert published.lease_owner is None
-        assert published.lease_token is None
+        assert _job_row(engine, job_id).status == "completed"
+        published = _queue_row(engine, job_id)
+        assert (published.state, published.lease_token) == ("succeeded", None)
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (
                 _EXPECTED_ROW_COUNT,
@@ -330,7 +255,6 @@ def test_a_live_attempt_is_not_reaped_before_its_first_measurement_row(
     attempt = _AttemptAtBarrier(
         guarded_database.database_url,
         "live-worker",
-        lease_seconds=_UNRENEWED_LEASE_SECONDS,
     )
     attempt.wrap("_step_intake", monkeypatch)
     attempt.start()
@@ -339,23 +263,19 @@ def test_a_live_attempt_is_not_reaped_before_its_first_measurement_row(
     try:
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
-        backdate_ingestion_job(engine, job_id, "lease_expires_at")
+        expire_ingestion_lease(guarded_database, job_id)
 
-        with Session(engine) as db:
-            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
+        assert _reap(engine) == 0
         with Session(engine) as db:
             assert IngestionWorker(db, worker_id="second-worker").run_once() is None
-        held = _job_row(engine, job_id)
-        assert held.status == "running"
-        assert held.lease_owner == "live-worker"
+        assert _job_row(engine, job_id).live_status == "running"
+        assert _queue_row(engine, job_id).lease_owner == "live-worker"
 
         _end_attempt_connections(engine, "live-worker")
-        with Session(engine) as db:
-            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 1
+        assert _reap(engine) == 1
         requeued = _job_row(engine, job_id)
-        assert requeued.status == "pending"
-        assert requeued.failure_kind == "expired_lease"
-        assert requeued.lease_owner is None
+        assert (requeued.status, requeued.failure_kind) == ("pending", "expired_lease")
+        assert _queue_row(engine, job_id).state == "queued"
 
         attempt.release()
         assert "error" in attempt.outcome, attempt.outcome
@@ -382,7 +302,6 @@ def test_a_reaped_attempt_publishes_nothing_after_its_replacement_completes(
     attempt = _AttemptAtBarrier(
         guarded_database.database_url,
         "stale-worker",
-        lease_seconds=_UNRENEWED_LEASE_SECONDS,
         abandon_transaction=True,
     )
     attempt.wrap("_step_intake", monkeypatch)
@@ -390,17 +309,14 @@ def test_a_reaped_attempt_publishes_nothing_after_its_replacement_completes(
 
     engine = create_engine(guarded_database.database_url)
     try:
-        stale_token = _job_row(engine, job_id).lease_token
-        backdate_ingestion_job(engine, job_id, "lease_expires_at")
+        stale_token = _queue_row(engine, job_id).lease_token
+        expire_ingestion_lease(guarded_database, job_id)
 
-        with Session(engine) as db:
-            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 1
+        assert _reap(engine) == 1
         requeued = _job_row(engine, job_id)
-        assert requeued.status == "pending"
-        assert requeued.failure_kind == "expired_lease"
-        assert requeued.lease_owner is None
+        assert (requeued.status, requeued.failure_kind) == ("pending", "expired_lease")
 
-        backdate_ingestion_job(engine, job_id, "available_at")
+        make_ingestion_job_due(engine, job_id)
         with Session(engine) as db:
             replacement = IngestionWorker(db, worker_id="replacement-worker").run_once()
             assert isinstance(replacement, IngestionJob)
@@ -416,11 +332,10 @@ def test_a_reaped_attempt_publishes_nothing_after_its_replacement_completes(
                 _EXPECTED_ROW_COUNT,
             )
             assert db.get(Run, run_id).data_revision == 1
-        settled = _job_row(engine, job_id)
-        assert settled.status == "completed"
-        assert settled.job_attempt == 2
-        assert settled.lease_token != stale_token
-        assert settled.lease_owner is None
+        assert _job_row(engine, job_id).job_attempt == 2
+        settled = _queue_row(engine, job_id)
+        assert (settled.state, settled.attempt_count) == ("succeeded", 2)
+        assert stale_token is not None and settled.lease_token is None
     finally:
         engine.dispose()
 
@@ -441,7 +356,6 @@ def test_a_stale_attempt_records_its_failure_before_the_successor_publishes(
     attempt = _AttemptAtBarrier(
         guarded_database.database_url,
         "failing-worker",
-        lease_seconds=_UNRENEWED_LEASE_SECONDS,
         fail_with=RuntimeError("simulated transient worker fault"),
     )
     attempt.wrap("_step_intake", monkeypatch)
@@ -449,22 +363,23 @@ def test_a_stale_attempt_records_its_failure_before_the_successor_publishes(
 
     engine = create_engine(guarded_database.database_url)
     try:
-        backdate_ingestion_job(engine, job_id, "lease_expires_at")
-        with Session(engine) as db:
-            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
+        expire_ingestion_lease(guarded_database, job_id)
+        assert _reap(engine) == 0
 
         attempt.release()
         assert isinstance(attempt.outcome.get("error"), RuntimeError), attempt.outcome
         recorded = _job_row(engine, job_id)
-        assert recorded.status == "pending"
-        assert recorded.failure_kind == "transient"
+        # The lease ran out first, so the release ends the job as the reaper would; the
+        # generation keeps the attempt's own failure.
+        assert (recorded.status, recorded.failure_kind) == ("pending", "expired_lease")
+        assert recorded.error_detail is not None
+        assert recorded.error_detail["code"] == "ingestion_worker_failed"
         assert recorded.job_attempt == 1
-        assert recorded.lease_owner is None
-        assert recorded.lease_token is None
+        queued = _queue_row(engine, job_id)
+        assert (queued.state, queued.lease_token) == ("queued", None)
 
-        with Session(engine) as db:
-            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
-        backdate_ingestion_job(engine, job_id, "available_at")
+        assert _reap(engine) == 0
+        make_ingestion_job_due(engine, job_id)
         with Session(engine) as db:
             successor = IngestionWorker(db, worker_id="successor-worker").run_once()
             assert isinstance(successor, IngestionJob)
@@ -477,9 +392,8 @@ def test_a_stale_attempt_records_its_failure_before_the_successor_publishes(
             )
             assert db.get(Run, run_id).data_revision == 1
         settled = _job_row(engine, job_id)
-        assert settled.status == "completed"
-        assert settled.job_attempt == 2
-        assert settled.lease_owner is None
+        assert (settled.status, settled.job_attempt) == ("completed", 2)
+        assert _queue_row(engine, job_id).state == "succeeded"
     finally:
         engine.dispose()
 
@@ -494,14 +408,13 @@ def test_an_attempt_with_an_expired_lease_can_record_a_terminal_upload_failure(
     attempt = _AttemptAtBarrier(
         database_url,
         "failing-worker",
-        lease_seconds=_UNRENEWED_LEASE_SECONDS,
         fail_with=CodedIngestionInputError("Missing block", code="layout_block_absent"),
     )
     attempt.wrap("_step_intake", monkeypatch)
     with SessionLocal() as db:
         attempt.start()
         try:
-            backdate_ingestion_job(db.get_bind(), job_id, "lease_expires_at")
+            expire_ingestion_lease(guarded_database, job_id)
         finally:
             attempt.release()
 
@@ -512,12 +425,10 @@ def test_an_attempt_with_an_expired_lease_can_record_a_terminal_upload_failure(
         assert upload.upload_metadata["ingestion_error"] == (
             "The file lacks a block its layout profile declares."
         )
-        job = db.get(IngestionJob, job_id)
-        assert job.status == "dead_letter"
-        assert job.lease_owner is None
-        assert job.lease_token is None
-        assert job.lease_expires_at is None
-        assert job.heartbeat_at is None
+        assert db.get_one(IngestionJob, job_id).status == "dead_letter"
+        queue_job = db.get_one(Job, job_id)
+        assert (queue_job.state, queue_job.error_code) == ("failed", "layout_block_absent")
+        assert queue_job.lease_token is None
 
 
 def test_publication_fails_fast_when_another_session_holds_the_job_row(
@@ -525,7 +436,7 @@ def test_publication_fails_fast_when_another_session_holds_the_job_row(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The publication statement carries the lease write's lock bound, not the engine's."""
+    """The publication statement carries the control write's lock bound, not the engine's."""
     csv_path = tmp_path / "held-row.csv"
     _write_timeseries(csv_path)
     run_id, _, job_id = _enqueue_timeseries_job(
@@ -540,8 +451,6 @@ def test_publication_fails_fast_when_another_session_holds_the_job_row(
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as holder:
-            # FOR NO KEY UPDATE takes the row without waiting on the attempt's own
-            # FOR KEY SHARE, and refuses the attempt's publication UPDATE.
             holder.execute(
                 text("SELECT 1 FROM ingestion_jobs WHERE id = :id FOR NO KEY UPDATE"),
                 {"id": job_id},
@@ -556,8 +465,8 @@ def test_publication_fails_fast_when_another_session_holds_the_job_row(
             assert _generation_counts(db, job_id) == (0, 0, 0)
             assert db.get(Run, run_id).data_revision == 0
         fenced = _job_row(engine, job_id)
-        assert fenced.status == "running"
-        assert fenced.completed_at is None
+        assert (fenced.live_status, fenced.completed_at) == ("running", None)
+        assert _queue_row(engine, job_id).state == "running"
     finally:
         engine.dispose()
 
@@ -585,7 +494,6 @@ def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
     attempt = _AttemptAtBarrier(
         guarded_database.database_url,
         "stale-worker",
-        lease_seconds=_UNRENEWED_LEASE_SECONDS,
     )
     attempt.wrap("_step_curate", monkeypatch)
     attempt.start()
@@ -593,35 +501,7 @@ def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
     engine = create_engine(guarded_database.database_url)
     successor_token = uuid4()
     try:
-        backdate_ingestion_job(engine, job_id, "lease_expires_at")
-
-        # The reaper takes FOR UPDATE, which the attempt's own FOR KEY SHARE on this
-        # row refuses, so a live attempt's job cannot be reaped out from under it.
-        # Only the non-key UPDATE every fenced write uses reaches the row.
-        with Session(engine) as db:
-            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
-
-        with Session(engine) as db:
-            db.execute(text("SET LOCAL lock_timeout = '2000ms'"))
-            stolen = db.execute(
-                text(
-                    "UPDATE ingestion_jobs"
-                    " SET lease_owner = :owner,"
-                    "     lease_token = :token,"
-                    "     lease_expires_at = :expires,"
-                    "     heartbeat_at = :now"
-                    " WHERE id = :id"
-                ),
-                {
-                    "owner": successor_owner,
-                    "token": successor_token,
-                    "expires": datetime.now(timezone.utc) + timedelta(minutes=5),
-                    "now": datetime.now(timezone.utc),
-                    "id": job_id,
-                },
-            ).rowcount
-            db.commit()
-        assert stolen == 1
+        steal_ingestion_lease(guarded_database, job_id, successor_owner, successor_token)
 
         attempt.release()
         assert isinstance(attempt.outcome.get("error"), LeaseLostError), attempt.outcome
@@ -630,12 +510,95 @@ def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
             assert _generation_counts(db, job_id) == (0, 0, 0)
             assert db.get(Run, run_id).data_revision == 0
         fenced = _job_row(engine, job_id)
-        assert fenced.status == "running"
-        assert fenced.lease_owner == successor_owner
-        assert fenced.lease_token == successor_token
-        assert fenced.completed_at is None
+        assert (fenced.live_status, fenced.completed_at) == ("running", None)
+        held = _queue_row(engine, job_id)
+        assert (held.lease_owner, held.lease_token) == (successor_owner, successor_token)
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("successor", ["claimed", "published"])
+def test_a_claim_reaped_before_its_attempt_runs_publishes_nothing_under_one_worker_id(
+    guarded_database,
+    tmp_path: Path,
+    successor: str,
+) -> None:
+    """Two workers started with the same explicit worker id; only the token tells them apart.
+
+    The first stops right after its claim commits, before its attempt holds the job, so
+    the reaper can take the job and the second worker can claim it again.
+    """
+    csv_path = tmp_path / "one-worker-id.csv"
+    _write_timeseries(csv_path)
+    run_id, _, job_id = _enqueue_timeseries_job(
+        guarded_database.database_url,
+        csv_path,
+        "one-worker-id",
+    )
+    claimed, resume = threading.Event(), threading.Event()
+    outcome: dict[str, object] = {}
+    first_engine = create_engine(guarded_database.database_url)
+
+    def first_attempt() -> None:
+        try:
+            with Session(first_engine) as db:
+                worker = IngestionWorker(db, worker_id="restarted-worker")
+                run_claim = worker.run_claim
+
+                def paused(claim, **kwargs):
+                    claimed.set()
+                    resume.wait(_DEADLINE_SECONDS)
+                    return run_claim(claim, **kwargs)
+
+                worker.run_claim = paused
+                outcome["result"] = worker.run_once()
+        except BaseException as exc:  # noqa: BLE001 - the failure is the finding
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=first_attempt, name="restarted-worker", daemon=True)
+    thread.start()
+    engine = create_engine(guarded_database.database_url)
+    try:
+        assert claimed.wait(_DEADLINE_SECONDS), "the first worker never claimed the job"
+        expire_ingestion_lease(guarded_database, job_id)
+        assert _reap(engine) == 1
+        make_ingestion_job_due(engine, job_id)
+
+        with Session(engine) as db:
+            second = IngestionWorker(db, worker_id="restarted-worker")
+            reclaim = None
+            if successor == "claimed":
+                reclaim = job_queue.claim(db, INGESTION_KIND, owner="restarted-worker")
+                db.commit()
+                assert reclaim is not None and reclaim.job_id == job_id
+            else:
+                completed = second.run_once()
+                assert completed is not None and completed.id == job_id
+
+            resume.set()
+            thread.join(_DEADLINE_SECONDS)
+            assert not thread.is_alive(), "the first attempt did not finish after resuming"
+            assert isinstance(outcome.get("error"), LeaseLostError), outcome
+            if reclaim is not None:
+                assert _generation_counts(db, job_id) == (0, 0, 0)
+                assert _job_row(engine, job_id).live_status == "running"
+                second.run_claim(reclaim)
+
+        with Session(engine) as db:
+            assert _generation_counts(db, job_id) == (
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+            )
+            assert db.get_one(Run, run_id).data_revision == 1
+        assert _job_row(engine, job_id).status == "completed"
+        settled = _queue_row(engine, job_id)
+        assert (settled.state, settled.attempt_count) == ("succeeded", 2)
+    finally:
+        resume.set()
+        thread.join(_DEADLINE_SECONDS)
+        engine.dispose()
+        first_engine.dispose()
 
 
 def test_an_expired_lease_stops_the_attempt_at_publication(
@@ -643,7 +606,7 @@ def test_an_expired_lease_stops_the_attempt_at_publication(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Owner and token still match; only the expiry has passed."""
+    """Owner and token still match; only the expiry has passed, so the job is requeued."""
     csv_path = tmp_path / "expired-lease.csv"
     _write_timeseries(csv_path)
     run_id, _, job_id = _enqueue_timeseries_job(
@@ -654,40 +617,39 @@ def test_an_expired_lease_stops_the_attempt_at_publication(
     attempt = _AttemptAtBarrier(
         guarded_database.database_url,
         "expiring-worker",
-        lease_seconds=_UNRENEWED_LEASE_SECONDS,
+        loop_lease_seconds=_OBSERVED_LEASE_SECONDS,
     )
     attempt.wrap("_step_curate", monkeypatch)
     attempt.start()
 
     engine = create_engine(guarded_database.database_url)
     try:
-        held = _job_row(engine, job_id)
-        backdate_ingestion_job(engine, job_id, "lease_expires_at")
+        expire_ingestion_lease(guarded_database, job_id)
 
         attempt.release()
-        assert isinstance(attempt.outcome.get("error"), LeaseLostError), attempt.outcome
+        assert attempt.outcome == {"completed": True}
 
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
             assert db.get(Run, run_id).data_revision == 0
-        fenced = _job_row(engine, job_id)
-        assert fenced.status == "running"
-        assert fenced.lease_owner == held.lease_owner
-        assert fenced.lease_token == held.lease_token
-        assert fenced.completed_at is None
+        requeued = _job_row(engine, job_id)
+        assert (requeued.status, requeued.failure_kind) == ("pending", "expired_lease")
+        assert requeued.completed_at is None
+        queued = _queue_row(engine, job_id)
+        assert (queued.state, queued.lease_token) == ("queued", None)
     finally:
         engine.dispose()
 
 
-class _PipelineThatRequeues(IngestionPipeline):
-    """Makes the worker's own move, which the declaration gives the worker alone."""
+class _PipelineThatDeadLetters(IngestionPipeline):
+    """Makes a move no declaration gives a running attempt."""
 
     def run(self, *, job: IngestionJob, **_kwargs) -> IngestionJob:
-        job.status = "pending"
+        job.status = "dead_letter"
         return job
 
 
-def test_an_undeclared_move_from_the_worker_is_refused_before_the_database(
+def test_an_undeclared_move_from_the_pipeline_fails_the_attempt_before_the_database(
     guarded_database,
     tmp_path: Path,
 ) -> None:
@@ -703,35 +665,41 @@ def test_an_undeclared_move_from_the_worker_is_refused_before_the_database(
         with Session(engine) as db:
             worker = IngestionWorker(
                 db,
-                pipeline_cls=_PipelineThatRequeues,
+                pipeline_cls=_PipelineThatDeadLetters,
                 worker_id="undeclared-worker",
-                lease_seconds=_UNRENEWED_LEASE_SECONDS,
             )
             with pytest.raises(MoveRefused):
                 worker.run_once()
-            db.rollback()
-        held = _job_row(engine, job_id)
-        assert (held.status, held.lease_owner) == ("running", "undeclared-worker")
+        refused = _job_row(engine, job_id)
+        assert (refused.status, refused.failure_kind) == ("pending", "transient")
+        released = _queue_row(engine, job_id)
+        assert (released.state, released.lease_owner) == ("queued", None)
     finally:
         engine.dispose()
 
 
-def test_an_attached_attempt_completes_under_the_terminal_completion_rule(
+def test_an_attached_inline_generation_completes_under_the_terminal_completion_rule(
     guarded_database,
     tmp_path: Path,
 ) -> None:
-    """The corpus loader's shape: the job row is in the session _complete_job queries."""
+    """The corpus loader's shape: a generation with no job, in the session _complete_job reads."""
     csv_path = tmp_path / "attached.csv"
     _write_timeseries(csv_path)
-    run_id, source_id, job_id = _enqueue_timeseries_job(
-        guarded_database.database_url,
-        csv_path,
-        "attached",
-    )
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
-            job = db.get(IngestionJob, job_id)
+            run_id, source_id = _add_timeseries_source(db, csv_path, "attached")
+            job = IngestionJob(
+                id=uuid4(),
+                data_source_id=source_id,
+                status="pending",
+                current_step="queued",
+                step_details={"workspace_id": str(LEGACY_QUARANTINE_ID)},
+                actor="attached-test",
+            )
+            db.add(job)
+            db.flush()
+            job_id = job.id
             # _complete_job's own reads autoflush the attached job, so a terminal
             # status written before the completion time reaches
             # chk_ingestion_jobs_terminal_completed_at as an incomplete row.
@@ -751,6 +719,7 @@ def test_an_attached_attempt_completes_under_the_terminal_completion_rule(
         assert persisted.completed_at is not None
         with Session(engine) as db:
             assert db.get(Run, run_id).data_revision == 0
+            assert db.get(Job, job_id) is None
     finally:
         engine.dispose()
 
@@ -770,7 +739,7 @@ def test_a_claimed_and_an_inline_attempt_record_the_release_that_ran_them(
         assert _job_row(engine, job_id).release is None
         monkeypatch.setenv("IMAGE_TAG", "sha-worker")
         with Session(engine) as db:
-            IngestionWorker(db, lease_seconds=_UNRENEWED_LEASE_SECONDS).run_once()
+            IngestionWorker(db).run_once()
         claimed = _job_row(engine, job_id)
         assert (claimed.status, claimed.release) == ("completed", "sha-worker")
 
@@ -799,221 +768,32 @@ def test_a_claimed_and_an_inline_attempt_record_the_release_that_ran_them(
         engine.dispose()
 
 
-def _seed_source(engine) -> UUID:
-    run_id, source_id, uploaded_file_id = uuid4(), uuid4(), uuid4()
-    with Session(engine) as db:
-        db.add(
-            Run(
-                id=run_id,
-                workspace_id=LEGACY_QUARANTINE_ID,
-                name="lifecycle-constraints",
-                status="draft",
-                timezone="UTC",
-            )
-        )
-        db.flush()
-        db.add(
-            UploadedFile(
-                id=uploaded_file_id,
-                workspace_id=LEGACY_QUARANTINE_ID,
-                filename="lifecycle.csv",
-                file_path="/tmp/lifecycle.csv",
-                file_size=1,
-                status="processing",
-            )
-        )
-        db.flush()
-        db.add(
-            DataSource(
-                id=source_id,
-                workspace_id=LEGACY_QUARANTINE_ID,
-                run_id=run_id,
-                uploaded_file_id=uploaded_file_id,
-                source_type="csv_upload",
-                source_kind="timeseries",
-                source_name="lifecycle.csv",
-                checksum=f"lifecycle-{uuid4()}",
-            )
-        )
-        db.commit()
-    return source_id
-
-
-_INSERT_JOB = text(
-    """
-    INSERT INTO ingestion_jobs (
-        id, data_source_id, status, completed_at,
-        lease_owner, lease_token, lease_expires_at, heartbeat_at
-    )
-    VALUES (
-        :id, :data_source_id, :status, :completed_at,
-        :lease_owner, :lease_token, :lease_expires_at, :heartbeat_at
-    )
-    """
-)
-
-
-def _job_values(source_id: UUID, **overrides) -> dict[str, object]:
-    values: dict[str, object] = {
-        "id": uuid4(),
-        "data_source_id": source_id,
-        "status": "pending",
-        "completed_at": None,
-        "lease_owner": None,
-        "lease_token": None,
-        "lease_expires_at": None,
-        "heartbeat_at": None,
-    }
-    values.update(overrides)
-    return values
-
-
-_HALF_A_LEASE = {
-    "lease_owner": "half-a-lease",
-    "lease_token": uuid4(),
-    "lease_expires_at": datetime(2026, 9, 4, tzinfo=timezone.utc),
-    "heartbeat_at": datetime(2026, 9, 4, tzinfo=timezone.utc),
-}
-
-
-@pytest.mark.parametrize(
-    ("overrides", "constraint"),
-    [
-        ({"status": "archived"}, "chk_ingestion_jobs_status"),
-        ({"status": ""}, "chk_ingestion_jobs_status"),
-        (
-            {"status": "failed", "completed_at": None},
-            "chk_ingestion_jobs_terminal_completed_at",
-        ),
-        (
-            {"status": "completed", "completed_at": None},
-            "chk_ingestion_jobs_terminal_completed_at",
-        ),
-        (
-            {"status": "dead_letter", "completed_at": None},
-            "chk_ingestion_jobs_terminal_completed_at",
-        ),
-    ]
-    # One field at a time, so no one conjunct of the lease-fields rule can be
-    # dropped without a failing test.
-    + [
-        (
-            {"status": "running", field: value},
-            "chk_ingestion_jobs_lease_fields_together",
-        )
-        for field, value in _HALF_A_LEASE.items()
-    ],
-)
-def test_direct_sql_cannot_write_an_impossible_lifecycle_state(
+def test_the_worker_process_names_itself_on_an_attempts_audit_rows(
     guarded_database,
-    overrides: dict[str, object],
-    constraint: str,
+    tmp_path: Path,
 ) -> None:
-    engine = create_engine(guarded_database.migration_database_url)
+    csv_path = tmp_path / "worker-actor.csv"
+    _write_timeseries(csv_path)
+    _, _, job_id = _enqueue_timeseries_job(guarded_database.database_url, csv_path, "actor")
+    engine = create_engine(guarded_database.database_url)
     try:
-        source_id = _seed_source(engine)
-        with engine.connect() as conn:
-            with pytest.raises(DBAPIError) as exc_info:
-                conn.execute(_INSERT_JOB, _job_values(source_id, **overrides))
-            assert exc_info.value.orig.sqlstate == "23514"
-            assert constraint in str(exc_info.value.orig)
-    finally:
-        engine.dispose()
+        with Session(engine) as db:
+            claim = job_queue.claim(db, INGESTION_KIND, owner="worker-process")
+            db.commit()
+        assert claim is not None and claim.job_id == job_id
 
-
-def test_a_terminal_job_cannot_commit_while_it_still_holds_a_lease(
-    guarded_database,
-) -> None:
-    engine = create_engine(guarded_database.migration_database_url)
-    try:
-        source_id = _seed_source(engine)
-        now = datetime.now(timezone.utc)
-        leased = _job_values(
-            source_id,
-            status="running",
-            lease_owner="abandoning-worker",
-            lease_token=uuid4(),
-            lease_expires_at=now + timedelta(minutes=5),
-            heartbeat_at=now,
+        INGESTION_KIND.body(
+            claim,
+            stop=threading.Event(),
+            wall_deadline_monotonic=None,
+            database_url=guarded_database.database_url,
         )
-        with engine.connect() as conn:
-            conn.execute(_INSERT_JOB, leased)
-            conn.commit()
-            conn.execute(
-                text(
-                    "UPDATE ingestion_jobs SET status = 'completed', completed_at = :now"
-                    " WHERE id = :id"
-                ),
-                {"now": now, "id": leased["id"]},
-            )
-            with pytest.raises(DBAPIError) as exc_info:
-                conn.commit()
-            assert exc_info.value.orig.sqlstate == "23514"
-            assert "still holds a lease" in str(exc_info.value.orig)
+
+        assert _job_row(engine, job_id).status == "completed"
+        with Session(engine) as db:
+            actors = db.scalars(
+                select(AuditLog.actor).where(AuditLog.request_id == f"worker:{job_id}")
+            ).all()
     finally:
         engine.dispose()
-
-
-def test_a_terminal_job_may_release_its_lease_in_a_later_statement(
-    guarded_database,
-) -> None:
-    """The rule is deferred because the worker clears the lease after the status."""
-    engine = create_engine(guarded_database.migration_database_url)
-    try:
-        source_id = _seed_source(engine)
-        now = datetime.now(timezone.utc)
-        leased = _job_values(
-            source_id,
-            status="running",
-            lease_owner="finishing-worker",
-            lease_token=uuid4(),
-            lease_expires_at=now + timedelta(minutes=5),
-            heartbeat_at=now,
-        )
-        with engine.connect() as conn:
-            conn.execute(_INSERT_JOB, leased)
-            conn.commit()
-            conn.execute(
-                text(
-                    "UPDATE ingestion_jobs SET status = 'completed', completed_at = :now"
-                    " WHERE id = :id"
-                ),
-                {"now": now, "id": leased["id"]},
-            )
-            conn.execute(
-                text(
-                    "UPDATE ingestion_jobs SET lease_owner = NULL, lease_token = NULL,"
-                    " lease_expires_at = NULL, heartbeat_at = NULL WHERE id = :id"
-                ),
-                {"id": leased["id"]},
-            )
-            conn.commit()
-            assert (
-                conn.execute(
-                    text("SELECT status FROM ingestion_jobs WHERE id = :id"),
-                    {"id": leased["id"]},
-                ).scalar_one()
-                == "completed"
-            )
-    finally:
-        engine.dispose()
-
-
-def test_an_unleased_running_job_is_a_legal_state(guarded_database) -> None:
-    """IngestionPipeline run directly, as the corpus loader runs it, writes this row."""
-    engine = create_engine(guarded_database.migration_database_url)
-    try:
-        source_id = _seed_source(engine)
-        inline = _job_values(source_id, status="running")
-        with engine.connect() as conn:
-            conn.execute(_INSERT_JOB, inline)
-            conn.commit()
-            assert (
-                conn.execute(
-                    text("SELECT lease_expires_at FROM ingestion_jobs WHERE id = :id"),
-                    {"id": inline["id"]},
-                ).scalar_one()
-                is None
-            )
-    finally:
-        engine.dispose()
+    assert actors and set(actors) == {"ingestion-worker"}

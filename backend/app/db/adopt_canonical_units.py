@@ -126,7 +126,7 @@ def adopt_canonical_units(
             return {"apply": apply, "skipped": True}
         plan = narrowed
     if apply:
-        if db.scalar(select(IngestionJob.id).where(IngestionJob.status == "running").limit(1)):
+        if db.scalar(select(IngestionJob.id).where(IngestionJob.live_status == "running").limit(1)):
             raise ValueError("Drain running ingestion attempts before canonical-unit adoption")
     resolver = load_unit_resolver(db)
     header_parser = CSVProcessor(require_db=False, allow_metric_creation=False)

@@ -1,19 +1,20 @@
-"""Tests for remap_metric curation actions queued by the service and run by the worker."""
+"""Tests for remap_metric curation actions: what the service refuses to queue and what applies."""
 
 from uuid import UUID, uuid4
 
 import pytest
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+from app.models.domain import IngestionJob
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
-from app.services.curation.remap_handler import RemapTarget
+from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_errors import (
     CurationNotFoundError,
     CurationValidationError,
     RemapMetricError,
 )
-from app.workers.ingestion import IngestionWorker
+from app.services.initiating_authority import host_operator
 from tests.db_doubles import FakePipeline, remap_fixture
 
 CTX = AuditContext(actor_name="curator", source="test")
@@ -26,26 +27,45 @@ def _reset_pipeline():
 
 def _fixture(workspace_id=LEGACY_QUARANTINE_ID):
     fixture = remap_fixture(workspace_id)
+    fixture.workspace_id = workspace_id
     fixture.service = CorrectionService(fixture.db, workspace_id=workspace_id)
+    fixture.handler = RemapHandler(fixture.db, pipeline_cls=FakePipeline, workspace_id=workspace_id)
     return fixture
 
 
-def _run(fixture, job):
-    return IngestionWorker(fixture.db, pipeline_cls=FakePipeline).run_job(job, actor="worker")
+def _claimed_job(fixture):
+    job = IngestionJob(
+        id=uuid4(),
+        data_source_id=fixture.data_source.id,
+        status="running",
+        current_step="claimed",
+        step_details={},
+        actor="curator",
+    )
+    fixture.db.add(job)
+    return job
 
 
 def _remap(fixture, reason="Column was OD 600", **target):
-    job = fixture.service.queue_remap(
+    job = _claimed_job(fixture)
+    action = fixture.handler.apply(
         fixture.mapping,
         ctx=CTX,
         reason=reason,
+        job=job,
         target=RemapTarget(
             measurement_type_code=target.pop("measurement_type_code", "new_metric"),
             selection_query={"metric_mapping_id": str(fixture.mapping.id)},
             **target,
         ),
     )
-    return job, _run(fixture, job)
+    return job, action
+
+
+def _reverse(fixture, action):
+    return fixture.handler.reverse(
+        action, ctx=CTX, reason="Wrong target metric", job=_claimed_job(fixture)
+    )
 
 
 @pytest.mark.parametrize(
@@ -65,6 +85,7 @@ def test_queueing_refuses_a_remap_the_job_would_fail_on(target, refusal):
             ctx=CTX,
             reason="Review",
             target=RemapTarget(measurement_type_code="new_metric", **target),
+            queued_by=host_operator("curator", fixture.workspace_id),
         )
 
     assert fixture.db.jobs == {}
@@ -112,26 +133,16 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source(monkeypatch):
         "raw_rows": 3,
         "curated_rows": 3,
     }
-    assert job.step_details["worker"]["curation_action_id"] == str(action.id)
     assert FakePipeline.calls[0]["data_source_id"] == str(fixture.data_source.id)
 
 
-def test_remap_records_action_and_job_in_the_service_workspace():
+def test_remap_records_its_action_in_the_service_workspace():
     workspace_id = uuid4()
     fixture = _fixture(workspace_id)
 
-    job, action = _remap(fixture, reason="Owner inheritance")
+    _, action = _remap(fixture, reason="Owner inheritance")
 
     assert action.workspace_id == workspace_id
-    assert job.step_details["worker"]["workspace_id"] == str(workspace_id)
-
-
-def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
-    fixture = _fixture()
-    job, action = _remap(fixture)
-
-    assert _run(fixture, job) is job
-    assert list(fixture.db.actions.values()) == [action]
 
 
 def test_remap_metric_failure_records_failed_action_without_silent_success(monkeypatch):
@@ -149,14 +160,8 @@ def test_remap_metric_failure_records_failed_action_without_silent_success(monke
     assert "source file missing" not in str(action.after_state)
     assert "source file missing" not in str(exc_info.value)
     assert action.after_state["mapping"]["measurement_type_code"] == "old_metric"
-    failed_job_id = UUID(action.after_state["reprocess_job"]["id"])
-    failed_job = fixture.db.jobs[failed_job_id]
-    assert failed_job.status == "dead_letter"
-    assert failed_job.failure_kind == "permanent"
-    assert failed_job.terminal_failure is True
-    assert failed_job.error_detail["mapping_id"] == str(fixture.mapping.id)
-    assert failed_job.error_detail["column_name"] == fixture.mapping.column_name
-    assert failed_job.error_detail["worker_failure"]["error_type"] == "RemapMetricError"
+    assert action.after_state is not None
+    assert UUID(action.after_state["reprocess_job"]["id"]) in fixture.db.jobs
     assert len(fixture.db.jobs) == 1
     assert fixture.mapping.measurement_type_id == fixture.old_metric.id
     assert fixture.db.rollback_count == 0
@@ -167,11 +172,8 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     fixture = _fixture()
     _, remap_action = _remap(fixture, unit_symbol="AU")
 
-    job = fixture.service.reverse_action(remap_action.id, ctx=CTX, reason="Wrong target metric")
-    assert remap_action.status == "applied"
-    reversal = _run(fixture, job)
+    reversal = _reverse(fixture, remap_action)
 
-    assert (job.max_attempts, job.step_details["worker"]["kind"]) == (1, "reverse_remap")
     assert fixture.mapping.measurement_type_id == fixture.old_metric.id
     assert fixture.mapping.unit_id is None
     assert fixture.mapping.unit_origin is None
@@ -187,11 +189,10 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
 def test_reverse_remap_metric_failure_records_failed_reversal(monkeypatch):
     fixture = _fixture()
     _, remap_action = _remap(fixture, unit_symbol="AU")
-    job = fixture.service.reverse_action(remap_action.id, ctx=CTX, reason="Wrong target metric")
     monkeypatch.setattr(FakePipeline, "should_fail", True)
 
     with pytest.raises(RemapMetricError) as exc_info:
-        _run(fixture, job)
+        _reverse(fixture, remap_action)
 
     failed_reversal = exc_info.value.action
     assert failed_reversal.action_type == "reverse_action"

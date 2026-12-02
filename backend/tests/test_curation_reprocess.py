@@ -24,6 +24,7 @@ from app.models.domain import (
     CurationAction,
     DataSource,
     IngestionJob,
+    Job,
     MeasurementChannel,
     MeasurementPointOverride,
     MeasurementType,
@@ -43,6 +44,7 @@ from app.services.curation_errors import (
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.curation_target_identity import SourceCell, cell_target_identities
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
+from app.services.initiating_authority import host_operator
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
 
@@ -151,9 +153,9 @@ def _enqueue_reprocess(source_id: str | UUID) -> UUID:
     with SessionLocal() as db:
         job = enqueue_reprocess_job(
             db,
+            host_operator("tester", INGEST_WORKSPACE_ID),
             data_source_id=str(source_id),
             actor="curation-reprocess-test",
-            workspace_id=INGEST_WORKSPACE_ID,
         )
         job_id = job.id
         db.commit()
@@ -220,6 +222,7 @@ def _remap_column(source_id: str | UUID, reason: str) -> CurationAction:
             ctx=_ctx(),
             reason=reason,
             target=RemapTarget(measurement_type_code="temperature"),
+            queued_by=host_operator("curator", INGEST_WORKSPACE_ID),
         )
         db.commit()
         job_id = job.id
@@ -1029,7 +1032,6 @@ def test_correction_committed_before_replay_lock_is_replayed(
                     result = IngestionWorker(
                         worker_db,
                         pipeline_cls=LockObservedPipeline,
-                        lease_seconds=300,
                     ).run_once()
                     assert isinstance(result, IngestionJob)
                     return result.id, result.status
@@ -1095,7 +1097,6 @@ def test_correction_waiting_behind_reprocess_applies_to_the_new_generation(
                 result = IngestionWorker(
                     worker_db,
                     pipeline_cls=CommitHeldPipeline,
-                    lease_seconds=300,
                 ).run_once()
                 assert isinstance(result, IngestionJob)
                 return result.id, result.status
@@ -1163,6 +1164,7 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
             remap_id,
             ctx=_ctx(),
             reason="Restore the original pH mapping",
+            queued_by=host_operator("curator", INGEST_WORKSPACE_ID),
         )
         db.commit()
         queued_id = queued.id
@@ -1216,11 +1218,11 @@ def test_initial_ingestion_without_parsed_rows_is_terminal(
 ):
     payload = _upload_and_ingest(client, monkeypatch, tmp_path, content=content)
     with SessionLocal() as db:
-        job = db.get(IngestionJob, UUID(payload["job_id"]))
+        job = db.get_one(IngestionJob, UUID(payload["job_id"]))
         run = db.get(Run, UUID(payload["run_id"]))
         uploaded = db.get(UploadedFile, UUID(payload["file_id"]))
         assert job.status == "dead_letter"
-        assert job.terminal_failure is True
+        assert db.get_one(Job, job.id).state == "failed"
         assert job.error_detail["code"] == "no_rows_parsed"
         assert job.error_detail["rows_parsed"] == 0
         assert {"total_rows", "original_columns"} <= job.error_detail.keys()

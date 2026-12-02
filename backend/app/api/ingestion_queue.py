@@ -150,7 +150,7 @@ def accepted_job(db: Session, principal: Principal, job_id: UUID) -> IngestionAc
         id=str(job.id),
         data_source_id=str(job.data_source_id),
         run_id=str(run_id),
-        status=job.status,
+        status=job.live_status,
         current_step=job.current_step,
         created_at=job.created_at,
         completed_at=job.completed_at,

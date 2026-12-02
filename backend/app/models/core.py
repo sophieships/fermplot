@@ -23,16 +23,20 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
+    case,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
-from sqlalchemy.ext.hybrid import hybrid_method
-from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
-from sqlalchemy.sql import text
+from sqlalchemy.ext.hybrid import hybrid_property
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship, validates
+from sqlalchemy.sql import column as table_column
+from sqlalchemy.sql import select, text
+from sqlalchemy.sql import table as bare_table
 
-from app.core.attempt_policies import ingestion_attempt_ceiling
 from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
-from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
+from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE, IngestionJobStatus
+from app.core.job_status import JobState
 from app.core.quality import ValidationFlag, validate_quality_value, validate_validation_flags
 from app.core.run_event_limits import (
     EVENT_TS_RAW_MAX,
@@ -1734,27 +1738,28 @@ class AcquisitionSourceSegment(Base):
     )
 
 
+# The queue's own model imports this module, so the subject row reads its job's attempt
+# count and state through a bare table clause.
+_JOBS = bare_table(
+    "jobs",
+    table_column("id", UUID(as_uuid=True)),
+    table_column("attempt_count", SmallInteger),
+    table_column("state", String(12)),
+)
+
+
 class IngestionJob(Base):
     """Tracks a single ingestion pipeline execution for a data source.
 
     Attributes:
         id: Primary key UUID.
         data_source_id: Reference to the data source being ingested.
-        status: Job status (pending, running, completed, failed, superseded, dead_letter).
+        status: Stored status (pending, running, completed, failed, superseded,
+            dead_letter). A queued generation stays ``pending`` until its job ends.
         current_step: Current pipeline step (intake, parse, normalize, validate, curate).
         step_details: Per-step status, timing, and row counts.
         error_message: Human-readable error summary on failure.
         error_detail: Structured error detail on failure.
-        job_attempt: Number of worker claims attempted for this job.
-        lease_owner: Identity of the worker holding the committed lease.
-        lease_token: Identity of the attempt holding the lease; every fenced
-            write matches it so a reclaimed job cannot accept a stale attempt.
-        claimed_at: Time the current attempt was claimed.
-        lease_expires_at: Time after which another worker may recover the job.
-        heartbeat_at: Most recent independently committed lease renewal.
-        available_at: Earliest time the job may be claimed.
-        max_attempts: Automatic attempt ceiling before dead-lettering.
-        terminal_failure: Whether automatic claims are permanently disabled.
         failure_kind: Permanent, transient, expired-lease, or exhausted category.
         last_error_at: Most recent worker failure timestamp.
         last_error_type: Exception class name from the latest failure.
@@ -1766,29 +1771,24 @@ class IngestionJob(Base):
         completed_at: When the job finished (success or failure).
         created_at: Record creation timestamp.
         updated_at: Record last-modified timestamp.
+        job_attempt: Claims the generation's job has made, read from ``jobs``; 0 for a
+            generation run inline, which has no job.
+        job_state: State of the generation's job, read from ``jobs``; null for a
+            generation run inline.
+        live_status: ``status``, with ``running`` for a pending generation whose job an
+            attempt holds.
     """
 
     __tablename__ = "ingestion_jobs"
     __table_args__ = (
         CheckConstraint(
-            "job_attempt >= 0 AND max_attempts > 0",
-            name="chk_ingestion_jobs_attempts_nonnegative",
-        ),
-        CheckConstraint(
             "status IN ('pending', 'running', 'completed', 'failed', 'superseded', 'dead_letter')",
             name="chk_ingestion_jobs_status",
-        ),
-        CheckConstraint(
-            "(lease_owner IS NULL) = (lease_token IS NULL)"
-            " AND (lease_owner IS NULL) = (lease_expires_at IS NULL)"
-            " AND (lease_owner IS NULL) = (heartbeat_at IS NULL)",
-            name="chk_ingestion_jobs_lease_fields_together",
         ),
         CheckConstraint(
             "status NOT IN ('completed', 'failed', 'dead_letter') OR completed_at IS NOT NULL",
             name="chk_ingestion_jobs_terminal_completed_at",
         ),
-        Index("idx_ingestion_jobs_claim", "status", "available_at", "created_at"),
         UniqueConstraint("id", "data_source_id", name="uq_ingestion_jobs_id_source"),
         Index("idx_ingestion_jobs_ds", "data_source_id"),
         Index("idx_ingestion_jobs_status", "status"),
@@ -1813,21 +1813,6 @@ class IngestionJob(Base):
     step_details: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_detail: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
-    job_attempt: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
-    lease_owner: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    lease_token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    claimed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    lease_expires_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    available_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-    )
-    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="5")
-    terminal_failure: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     failure_kind: Mapped[str | None] = mapped_column(String(30), nullable=True)
     last_error_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     last_error_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -1849,17 +1834,39 @@ class IngestionJob(Base):
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
     )
+    job_attempt: Mapped[int] = column_property(
+        func.coalesce(
+            select(_JOBS.c.attempt_count)
+            .where(_JOBS.c.id == id)
+            .correlate_except(_JOBS)
+            .scalar_subquery(),
+            0,
+        )
+    )
+    job_state: Mapped[str | None] = column_property(
+        select(_JOBS.c.state).where(_JOBS.c.id == id).correlate_except(_JOBS).scalar_subquery()
+    )
 
-    @hybrid_method
-    def attempts_exhausted(self, code: str | None = None) -> bool:
-        """Return whether the job has used its attempts, after a failure with ``code`` if given."""
-        ceiling = ingestion_attempt_ceiling(code)
-        return (self.job_attempt or 0) >= min(ceiling, self.max_attempts or ceiling)
+    @hybrid_property
+    def live_status(self) -> str:
+        """Return the status a reader sees, with a running attempt read from the job."""
+        if self.status == IngestionJobStatus.PENDING and self.job_state == JobState.RUNNING:
+            return IngestionJobStatus.RUNNING
+        return self.status
 
-    @attempts_exhausted.expression
-    def attempts_exhausted(cls, code: str | None = None) -> ColumnElement[bool]:
-        """Return the SQL form of the attempt ceiling check."""
-        return cls.job_attempt >= func.least(cls.max_attempts, ingestion_attempt_ceiling(code))
+    @live_status.inplace.expression
+    @classmethod
+    def _live_status_expression(cls) -> ColumnElement[str]:
+        return case(
+            (
+                and_(
+                    cls.status == IngestionJobStatus.PENDING,
+                    cls.job_state == JobState.RUNNING,
+                ),
+                IngestionJobStatus.RUNNING.value,
+            ),
+            else_=cls.status,
+        )
 
 
 guard_state_column(IngestionJob.status, INGESTION_JOB)

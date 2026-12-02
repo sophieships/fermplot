@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.sql import operators
+from sqlalchemy.sql.elements import Case
 
 from app.api.endpoints.ingestion import (
     _retry_allowed,
@@ -68,9 +69,12 @@ BASE_TIME = datetime(2026, 8, 16, 12, 0, tzinfo=timezone.utc)
 def _matches(row: dict, criterion) -> bool:
     column = criterion.left
     expected = criterion.right.value
-    actual = (
-        row[column.key] if column.table.name == "data_sources" else getattr(row["job"], column.key)
-    )
+    if isinstance(column, Case):
+        actual = row["job"].live_status
+    elif column.table.name == "data_sources":
+        actual = row[column.key]
+    else:
+        actual = getattr(row["job"], column.key)
     if criterion.operator is operators.in_op:
         return actual in expected
     return criterion.operator(actual, expected)

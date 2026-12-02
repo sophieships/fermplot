@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import pytest
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import ingestion as ingestion_endpoint
@@ -30,9 +30,12 @@ from app.models.domain import (
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job
+from app.services.initiating_authority import host_operator
+from app.services.jobs import NewJob, enqueue_unreceipted
+from app.workers import job_queue
+from app.workers.ingestion import INGESTION_KIND, IngestionWorker, enqueue_ingestion_job
+from tests.ingestion_job_fixtures import expire_ingestion_lease, make_ingestion_job_due
 from tests.response_fixtures import skewed_application_clock
-from tests.upload_fixtures import backdate_ingestion_job
 
 
 @pytest.mark.integration
@@ -78,12 +81,12 @@ def test_crash_boundaries_replay_to_one_complete_generation(
             db.commit()
             job = enqueue_ingestion_job(
                 db,
+                host_operator("tester", LEGACY_QUARANTINE_ID),
                 file_path="/retained/recovery.csv",
                 data_source_id=str(source_id),
                 run_id=str(run_id),
                 timezone_name="UTC",
                 actor="recovery-test",
-                workspace_id=LEGACY_QUARANTINE_ID,
             )
             job_id = job.id
 
@@ -201,8 +204,7 @@ def test_crash_boundaries_replay_to_one_complete_generation(
                 ).all()
                 == []
             )
-            failed_attempt.available_at = func.statement_timestamp() - timedelta(seconds=1)
-            db.commit()
+            make_ingestion_job_due(engine, job_id)
             CrashPipeline.boundary = None
             completed = IngestionWorker(
                 db,
@@ -245,8 +247,8 @@ def test_crash_boundaries_replay_to_one_complete_generation(
         engine.dispose()
 
 
-def _seed_leased_job(engine, *, attempt: int, max_attempts: int):
-    """Create one running generation whose lease has already expired on the database clock."""
+def _seed_leased_job(engine, guarded_database, *, max_attempts: int):
+    """Claim one generation's job and expire its lease on the database clock."""
     workspace_id = uuid4()
     job_id = uuid4()
     uploaded_file_id = uuid4()
@@ -296,20 +298,23 @@ def _seed_leased_job(engine, *, attempt: int, max_attempts: int):
             IngestionJob(
                 id=job_id,
                 data_source_id=source_id,
-                status="running",
-                current_step="parse",
+                status="pending",
+                current_step="queued",
                 step_details={"worker": {"kind": "ingest"}},
-                job_attempt=attempt,
-                max_attempts=max_attempts,
-                lease_owner="dead-worker",
-                lease_token=uuid4(),
-                claimed_at=func.statement_timestamp() - timedelta(seconds=31),
-                heartbeat_at=func.statement_timestamp() - timedelta(seconds=31),
-                lease_expires_at=func.statement_timestamp() + timedelta(hours=1),
             )
         )
+        db.flush()
+        enqueue_unreceipted(
+            db,
+            host_operator("reaper-test", workspace_id),
+            NewJob(kind="ingestion", max_attempts=max_attempts, id=job_id),
+        )
         db.commit()
-    backdate_ingestion_job(engine, job_id, "lease_expires_at")
+        claim = job_queue.claim(db, INGESTION_KIND, owner="dead-worker")
+        assert claim is not None and claim.job_id == job_id
+        db.get_one(IngestionJob, job_id).current_step = "parse"
+        db.commit()
+    expire_ingestion_lease(guarded_database, job_id)
     return workspace_id, job_id, uploaded_file_id
 
 
@@ -337,10 +342,13 @@ def test_an_exhausted_lease_dead_letters_with_its_code_on_both_surfaces(
     """#650: the reaper's own cause reaches the job resource and the upload."""
     engine = create_engine(guarded_database.database_url)
     try:
-        workspace_id, job_id, uploaded_file_id = _seed_leased_job(engine, attempt=3, max_attempts=3)
+        workspace_id, job_id, uploaded_file_id = _seed_leased_job(
+            engine, guarded_database, max_attempts=1
+        )
 
         with Session(engine) as db:
-            assert IngestionWorker(db).reap_expired_leases() == 1
+            assert job_queue.reap(db) == 1
+            db.commit()
 
         with Session(engine) as db:
             job = db.get(IngestionJob, job_id)
@@ -372,10 +380,11 @@ def test_a_requeued_lease_leaves_the_upload_alone(guarded_database):
     """#650: the next attempt's cause is not hidden behind an expired lease."""
     engine = create_engine(guarded_database.database_url)
     try:
-        _, job_id, uploaded_file_id = _seed_leased_job(engine, attempt=1, max_attempts=3)
+        _, job_id, uploaded_file_id = _seed_leased_job(engine, guarded_database, max_attempts=3)
 
         with Session(engine) as db:
-            assert IngestionWorker(db).reap_expired_leases() == 1
+            assert job_queue.reap(db) == 1
+            db.commit()
 
         with Session(engine) as db:
             job = db.get(IngestionJob, job_id)
@@ -394,11 +403,12 @@ def test_a_lease_past_its_database_deadline_is_reaped_while_the_application_cloc
 ):
     engine = create_engine(guarded_database.database_url)
     try:
-        _, job_id, _ = _seed_leased_job(engine, attempt=1, max_attempts=3)
+        _, job_id, _ = _seed_leased_job(engine, guarded_database, max_attempts=3)
         skewed_application_clock(monkeypatch, skew=-timedelta(hours=1))
 
         with Session(engine) as db:
-            assert IngestionWorker(db).reap_expired_leases() == 1
+            assert job_queue.reap(db) == 1
+            db.commit()
 
         with Session(engine) as db:
             assert db.get(IngestionJob, job_id).status == "pending"

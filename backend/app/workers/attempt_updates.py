@@ -11,6 +11,7 @@ from app.core.attempt_policies import TERMINATE_WAIT_SECONDS
 
 CONTROL_LOCK_TIMEOUT_MS = 2_000
 CONTROL_STATEMENT_TIMEOUT_MS = 5_000
+NO_BACKEND = {"backend_pid": None, "backend_start": None, "backend_application_name": None}
 
 
 class RegisteredBackend(Protocol):
