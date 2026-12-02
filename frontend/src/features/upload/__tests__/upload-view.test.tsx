@@ -22,7 +22,6 @@ vi.mock(
       apiClient: {
         get: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
         post: vi.fn(),
-        upload: vi.fn(),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api')>
 );

@@ -1,13 +1,5 @@
 import { z } from 'zod';
 
-const FileKindSchema = z.enum(['timeseries', 'assay']);
-
-export type FileKind = z.infer<typeof FileKindSchema>;
-
-export const FileKindInferenceSchema = z.object({ file_kind: FileKindSchema.nullable() });
-
-export type FileKindInference = z.infer<typeof FileKindInferenceSchema>;
-
 const NAIVE_TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,7}))?)?$/;
 const NAIVE_TIME_FORMAT = 'Use YYYY-MM-DDTHH:MM, seconds optional, with no zone.';
 
