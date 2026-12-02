@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import stuck_states
 from app.services.scientific_admission import admit_preparation
-from app.workers import job_queue
+from app.workers import job_backends, job_queue
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
@@ -61,7 +61,7 @@ def test_a_job_past_its_lease_and_an_ended_job_with_a_backend_are_listed(
     backdate_row("jobs", lapsed.job_id, HOUR_AGO, "claimed_at", "lease_expires_at")
     with engine.connect() as held:
         assert job_queue.transact(
-            engine, lambda db: job_queue.register_backend(db, ended, held, "stuck-backend")
+            engine, lambda db: job_backends.register_backend(db, ended, held, "stuck-backend")
         )
         assert (
             release_materialization(engine, ended, "internal_error", backend_confirmed=False)

@@ -2,12 +2,22 @@
 
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Literal
 
 from app.core.state_machine import Move, Predicate, StateMachine
 
+WorkerJobKind = Literal["ingest", "reprocess", "remap_metric", "reverse_remap", "assay"]
+"""What a queued ingestion job's worker payload asks the attempt to do."""
+
 
 class IngestionJobStatus(StrEnum):
-    """Lifecycle statuses of one ingestion generation."""
+    """Lifecycle statuses of one ingestion generation.
+
+    A queued generation is stored ``pending`` until its job ends; its job's state says
+    whether an attempt is running (``IngestionJob.live_status``). ``running`` is stored
+    only for a generation run inline, which has no job; the database refuses it for a
+    generation that has one.
+    """
 
     PENDING = "pending"
     RUNNING = "running"
@@ -56,7 +66,6 @@ _CLEAR_FAILURE = MappingProxyType(
     {
         "error_message": lambda _entity: None,
         "error_detail": lambda _entity: None,
-        "terminal_failure": lambda _entity: False,
         "failure_kind": lambda _entity: None,
     }
 )
@@ -65,15 +74,14 @@ INGESTION_JOB = StateMachine(
     name="ingestion_job",
     states=frozenset(IngestionJobStatus),
     moves=(
-        Move(IngestionJobStatus.PENDING, IngestionJobStatus.RUNNING, _WORKER),
-        Move(IngestionJobStatus.FAILED, IngestionJobStatus.RUNNING, _WORKER),
+        Move(IngestionJobStatus.PENDING, IngestionJobStatus.RUNNING, _PIPELINE),
+        Move(IngestionJobStatus.PENDING, IngestionJobStatus.COMPLETED, _PIPELINE),
+        Move(IngestionJobStatus.PENDING, IngestionJobStatus.SUPERSEDED, _PIPELINE),
+        Move(IngestionJobStatus.PENDING, IngestionJobStatus.DEAD_LETTER, _WORKER),
         Move(IngestionJobStatus.RUNNING, IngestionJobStatus.COMPLETED, _PIPELINE),
         Move(IngestionJobStatus.RUNNING, IngestionJobStatus.FAILED, _PIPELINE),
         Move(IngestionJobStatus.RUNNING, IngestionJobStatus.SUPERSEDED, _PIPELINE),
-        Move(IngestionJobStatus.RUNNING, IngestionJobStatus.PENDING, _WORKER),
-        Move(IngestionJobStatus.RUNNING, IngestionJobStatus.DEAD_LETTER, _WORKER),
-        Move(IngestionJobStatus.FAILED, IngestionJobStatus.DEAD_LETTER, _WORKER),
-        Move(IngestionJobStatus.FAILED, IngestionJobStatus.PENDING, _WORKER | _OPERATOR),
+        Move(IngestionJobStatus.FAILED, IngestionJobStatus.PENDING, _OPERATOR),
         Move(IngestionJobStatus.DEAD_LETTER, IngestionJobStatus.PENDING, _OPERATOR),
         *(
             Move(source, IngestionJobStatus.SUPERSEDED, _PIPELINE, _CLEAR_FAILURE)

@@ -25,13 +25,13 @@ def collect_worker_diagnostics(
     full_activity_visibility = cast(tuple[bool], cursor.fetchone())[0]
     cursor.execute(
         """
-        SELECT id::text, current_step, job_attempt, lease_owner,
-               EXTRACT(EPOCH FROM clock_timestamp() - claimed_at)::double precision,
-               EXTRACT(EPOCH FROM clock_timestamp() - heartbeat_at)::double precision,
-               lease_expires_at <= clock_timestamp(), lease_expires_at, claimed_at
-        FROM ingestion_jobs
-        WHERE status = 'running' AND lease_owner IS NOT NULL
-        ORDER BY claimed_at, id
+        SELECT j.id::text, g.current_step, j.attempt_count, j.lease_owner,
+               EXTRACT(EPOCH FROM clock_timestamp() - j.claimed_at)::double precision,
+               j.lease_expires_at <= clock_timestamp(), j.lease_expires_at, j.claimed_at
+        FROM jobs AS j
+        JOIN ingestion_jobs AS g ON g.id = j.id
+        WHERE j.kind = 'ingestion' AND j.state = 'running'
+        ORDER BY j.claimed_at, j.id
         """
     )
     jobs = [
@@ -40,23 +40,12 @@ def collect_worker_diagnostics(
             "step": step,
             "attempt": attempt,
             "lease_owner": owner,
-            "attempt_claimed_at": claimed.isoformat() if claimed else None,
+            "attempt_claimed_at": claimed.isoformat(),
             "attempt_age_seconds": age,
-            "heartbeat_age_seconds": heartbeat_age,
             "lease_expired": expired,
             "lease_expires_at": expires.isoformat(),
         }
-        for (
-            job_id,
-            step,
-            attempt,
-            owner,
-            age,
-            heartbeat_age,
-            expired,
-            expires,
-            claimed,
-        ) in cursor.fetchall()
+        for job_id, step, attempt, owner, age, expired, expires, claimed in cursor.fetchall()
     ]
     cursor.execute(
         """
@@ -121,7 +110,7 @@ def collect_worker_diagnostics(
         for pid, application, age, blockers in cursor.fetchall()
     ]
     return {
-        "report_version": 1,
+        "report_version": 2,
         "captured_at_utc": utc_now().isoformat(),
         "warning_seconds": warning_seconds,
         "full_activity_visibility": full_activity_visibility,

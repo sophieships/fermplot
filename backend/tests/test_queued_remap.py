@@ -1,7 +1,6 @@
 """Remaps and remap reversals answer a receipt and are applied once by the worker (#1340)."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -27,7 +26,9 @@ from app.models.domain import (
 from app.services import audit_snapshots, metric_mapping_commands
 from app.services.curation_errors import RemapMetricError
 from app.services.ingestion_pipeline import IngestionPipeline
-from app.workers.ingestion import IngestionWorker
+from app.workers import job_queue
+from app.workers.ingestion import INGESTION_KIND, IngestionWorker
+from tests.ingestion_job_fixtures import expire_ingestion_lease
 from tests.unit_resolution_support import (
     create_run,
     curated_codes,
@@ -439,11 +440,7 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
         with pytest.raises((RemapMetricError, SQLAlchemyError)):
             _run_worker()
     with SessionLocal() as db:
-        polls = iter([False, False, True])
-        IngestionWorker(db, heartbeat_session_factory=None).run_until_stopped(
-            lambda: next(polls),
-            poll_seconds=0.01,
-        )
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is None
 
     job = _job(env, remap)
     retry = env.client.post(f"/api/ingestions/{job_id}/retry", headers=keyed(env.headers))
@@ -483,19 +480,19 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
         assert failed_audit == (0 if in_savepoint else 1)
 
 
-def test_a_remap_dead_lettered_by_lease_expiry_cannot_be_retried(remap_env):
+def test_a_remap_dead_lettered_by_lease_expiry_cannot_be_retried(remap_env, guarded_database):
     env = remap_env
     before = _state(env)
     remap = env.client.post(env.remap_path, json=REMAP, headers=keyed(env.headers))
     job_id = _accepted(remap)
     with SessionLocal() as db:
-        worker = IngestionWorker(db, heartbeat_session_factory=None, worker_id=f"lost-{uuid4()}")
-        assert worker.claim_next().id == job_id
-        db.get(IngestionJob, job_id).lease_expires_at = datetime.now(timezone.utc) - timedelta(
-            seconds=1
-        )
+        claim = job_queue.claim(db, INGESTION_KIND, owner=f"lost-{uuid4()}")
         db.commit()
-        assert worker.reap_expired_leases() == 1
+    assert claim is not None and claim.job_id == UUID(str(job_id))
+    expire_ingestion_lease(guarded_database, job_id)
+    with SessionLocal() as db:
+        assert job_queue.reap(db) == 1
+        db.commit()
 
     job = _job(env, remap)
     retry = env.client.post(f"/api/ingestions/{job_id}/retry", headers=keyed(env.headers))

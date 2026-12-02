@@ -125,7 +125,7 @@ def test_fresh_airflow_records_a_header_check_and_reads_in_molar_flow(
 ):
     with SessionLocal() as db:
         assert _airflow_channel(db, fresh_airflow).unit_evidence.get("gas_flow_check") == {
-            "version": 1,
+            "version": 2,
             "role": "inlet_gas_flow",
             "unit_origin": "header",
         }
@@ -178,7 +178,7 @@ def test_normalization_keeps_the_binding_check_evidence(
 
 
 @pytest.mark.parametrize(
-    ("version", "role"), [(0, "inlet_gas_flow"), (1, "inlet_gas_flow_setpoint")]
+    ("version", "role"), [(1, "inlet_gas_flow"), (2, "inlet_gas_flow_setpoint")]
 )
 def test_scientific_read_withholds_airflow_with_a_stale_check(
     gas_flow_ingest_env, client, fresh_airflow, version, role

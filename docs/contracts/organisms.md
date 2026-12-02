@@ -77,7 +77,7 @@ revision (`run-data.md`). The run detail's entity tag includes the named organis
 - When the pair `(organism_code, strain)` changes, the run's data revision moves once,
   also when the same command renames the run or moves its origin. See
   [Data revision](run-data.md#data-revision). The computed responses and saved tables
-  of a study that reads the run become stale. A command that sends the current values
+  of an experiment that reads the run become stale. A command that sends the current values
   moves nothing and writes no audit row.
 - The audit row's `before` and `after` carry both fields.
 - An archived run takes the command, as it takes a rename.

@@ -1,7 +1,8 @@
 # Reactor closure
 
-**Status:** Pure module, 2026-11-27. Nothing calls it yet; no route, job or stored result
-uses it.
+**Status:** Pure module, 2026-11-27. `services/scientific_closure.py` calls it for a
+`closure:v1` spec (`scientific-specifications.md`, "Closures"); no route, job or stored
+result uses it.
 
 `backend/app/services/reactor_elements.py` closes carbon, nitrogen and electrons over one
 run. It reads the species balances of `services/reactor_balance.py` (`reactor-balance.md`)

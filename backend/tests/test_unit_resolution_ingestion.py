@@ -123,13 +123,13 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
 
 @pytest.mark.integration
 def test_capitalization_is_not_folded_into_a_match(ingest_env, client):
-    lower_run = create_run("lowercase-unit-run")
+    mixed_run = create_run("mixed-case-unit-run")
     ingest(
         client,
         ingest_env,
-        "lower.csv",
-        "Time (h),Agitation (rpm)\n0,150\n",
-        lower_run,
+        "mixed.csv",
+        "Time (h),Agitation (Rpm)\n0,150\n",
+        mixed_run,
     )
     upper_run = create_run("uppercase-unit-run")
     ingest(
@@ -140,7 +140,7 @@ def test_capitalization_is_not_folded_into_a_match(ingest_env, client):
         upper_run,
     )
 
-    assert mapping_for(lower_run, "Agitation (rpm)").unit_resolution == "explicit_unresolved"
+    assert mapping_for(mixed_run, "Agitation (Rpm)").unit_resolution == "explicit_unresolved"
     upper = mapping_for(upper_run, "Agitation (RPM)")
     assert upper.unit_resolution == "resolved"
     with SessionLocal() as db:

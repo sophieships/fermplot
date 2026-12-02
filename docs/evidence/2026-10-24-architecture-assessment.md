@@ -50,8 +50,8 @@ An **invariant** is a rule the data must always keep. A **probe** is a read-only
 that counts the rows breaking one invariant; zero is the expected answer. **Enforced** says
 what keeps the rule today: `db` means a constraint, unique index or trigger in PostgreSQL;
 `app` means application code only; `none` means nothing does. The probe SQL was not
-committed; each row states the rule in words so it can be asked again. Rows that say
-"experiment" mean a study; `experiments` is the table name.
+committed; each row states the rule in words so it can be asked again. The table name
+is `experiments`.
 
 Two probes found violations. A4 is the assay lineage fault ADR-0007 addresses. AU7 is the
 audit id gaps ADR-0009 addresses.

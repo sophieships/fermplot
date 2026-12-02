@@ -43,10 +43,6 @@ ruleTester.run('no-handwritten-response-schema', rule, {
       errors: [{ messageId: 'responseSchema' }],
     },
     {
-      code: "apiClient.upload('/files', formData, { schema: FileReceiptSchema });",
-      errors: [{ messageId: 'responseSchema' }],
-    },
-    {
       code: "apiClient.request('/runs/1', { schema: RunSchema });",
       errors: [{ messageId: 'responseSchema' }],
     },

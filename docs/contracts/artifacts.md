@@ -33,7 +33,7 @@ Parent chains are relational, not advisory.
   the rest null, so one composite foreign key per kind is the only chain that can be
   satisfied: an acquisition edge names its own run, a response-result edge names the
   execution, that execution's own result, that execution's own retained scalar manifest
-  and the exact spec version of its own response in its own study.
+  and the exact spec version of its own response in its own experiment.
 - A `data_source` edge always carries `source_sha256`. The column is nullable because
   the edge table is one discriminated shape, but the shape check requires the digest for
   this kind, so a pinned source is always verifiable evidence rather than a bare row
@@ -68,7 +68,7 @@ state, heads, title and version count are frozen. Every artifact update must adv
 `If-Match` ETag.
 
 Every dependency edge references its domain row `ON DELETE RESTRICT`, so a run,
-acquisition, source, study or immutable execution that an artifact still cites cannot be
+acquisition, source, experiment or immutable execution that an artifact still cites cannot be
 removed. These edges introduce **no storage key of their own**: the retention chain is
 edge → `data_sources`/`uploaded_files` row → path, and the existing
 `retained_storage.assert_retained_paths_unpinned` and `retained_cleanup_referenced`
@@ -91,18 +91,18 @@ downgrade removes every table, trigger and function it added.
 | Kind | Definition | Saved evidence |
 | --- | --- | --- |
 | `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch |
-| `response_table:v1` | A `TableQuery` over the prepared study matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
+| `response_table:v1` | A `TableQuery` over the prepared experiment matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
 | `kpi:v1` | One approved summary statistic of one response, scoped by declared block and role | The named value, its unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
 
-There is no expression engine. `kpi:v1` names a statistic the prepared study summary
+There is no expression engine. `kpi:v1` names a statistic the prepared experiment summary
 already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
 `candidate_count`, `below_range_count`, `within_range_count`, `above_range_count`) and
 pins the scalars that produced it; it never evaluates a formula and never recomputes a
 scalar. `block_label` names exactly one block the summary reports, and leaving it unset
 names the unblocked cohort rather than every block; `candidate_count`, `eligible_count`
 and the exclusion counts describe that same declared scope, so a KPI's denominators
-always count the runs its contributors and its edges name. Table and KPI evidence is read through the prepared study reader only. Neither
+always count the runs its contributors and its edges name. Table and KPI evidence is read through the prepared experiment reader only. Neither
 kind touches `measurements`, `measurements_raw`, `measurements_normalized` or
 `assay_results`, which a SQL trap with a positive control asserts.
 
@@ -154,18 +154,22 @@ Payloads are validated on read as well as write, over the canonical bytes, becau
 closed payload schemas are strict and a stored UUID or timestamp is a JSON string. A
 payload that no longer validates, or that names an unknown renderer profile or payload
 build, is reported as `render_state=unsupported` and is still returned exactly as stored.
+A `kpi:v1` payload frozen before its contributors carried a run label, sample role and
+block has none of the three. It stays supported under `artifact-payload-1`, re-serializes
+to its stored hash, and the renderer names each such contributor by its run ID.
+
 Shared fixtures live in `docs/contracts/fixtures/artifact-payloads/`, with a supported
 example per kind, a supported series carrying every reason a discovered series can be
-missing, and refused examples for unequal sparse lengths, unordered times, miscounted
-points, an unsupported schema version, raw HTML, a remote asset and a callback
-attribute.
+missing, a supported KPI of that earlier contributor shape, and refused examples for
+unequal sparse lengths, unordered times, miscounted points, an unsupported schema
+version, raw HTML, a remote asset and a callback attribute.
 
 ## Freshness is three independent axes (2026-09-06)
 
 - `data_state` is `fresh`, `stale` or `unavailable`. It compares the frozen edges to the
-  current identities: a run's `data_revision`, a study's `context_revision`, a cited
+  current identities: a run's `data_revision`, an experiment's `context_revision`, a cited
   artifact's state and the catalogue epoch. A response cell of a table or KPI is judged
-  by `stale_reasons` (`services/response_dependencies.py`), the function the study
+  by `stale_reasons` (`services/response_dependencies.py`), the function the experiment
   matrix uses, so the artifact is stale exactly when a cell it shows is: `spec_changed`,
   `method_changed`, `resolver_changed`, `run_changed`, `catalogue_changed` or
   `plan_changed`. Every displayed cell is judged, computed or empty. So is the cell a
@@ -174,7 +178,7 @@ attribute.
   a `response_result` edge; a cell with no result has no execution to pin and is named
   in the manifest's `selection.uncomputed_cells`. A cell whose current result is not the
   pinned one, or that now has a first result, is `result_changed`. Archival makes
-  it `unavailable`: an archived run or study, a retired response, or a narrative whose
+  it `unavailable`: an archived run or experiment, a retired response, or a narrative whose
   cited evidence belongs to an archived artifact (`citation_removed`, the same sense in
   which a retired response is `source_removed`) blocks live refresh while the historical
   payload stays readable to an authorized member.
@@ -184,7 +188,7 @@ attribute.
   build and read-time payload validation. Renderer compatibility is not a scientific
   input change.
 
-Every current-state read uses bounded indexed lookups keyed by identity — runs, studies,
+Every current-state read uses bounded indexed lookups keyed by identity — runs, experiments,
 response spec versions, the result pointers of the pinned cells, the active plan and the
 single-row catalogue epoch. Nothing scans an observation
 table, and no read enqueues work or refreshes anything.
@@ -193,7 +197,7 @@ Reasons are reported only after the complete dependency chain is authorized, and
 authorization is relational rather than a second pass of visibility calls. Every edge
 reaches its manifest on `(manifest_id, workspace_id)` and its domain row on a composite
 key that carries the same `workspace_id`, so an edge naming a run, acquisition, source,
-study, response spec version or cited materialization outside its manifest's workspace is
+experiment, response spec version or cited materialization outside its manifest's workspace is
 unrepresentable — the insert is refused by the foreign key, not by a service check. A
 read resolves the artifact in the caller's active workspace first, so the pinned identity
 set it then compares is already inside that workspace. A caller in another workspace gets
@@ -221,9 +225,9 @@ Every mutation is one scoped command with a receipt.
    visibility, capability gate, then receipt replay.
 7. Only on first execution: assert `If-Match` against the artifact's current revision,
    re-read the frozen input vector under share locks taken in canonical identity order —
-   the pinned studies, then the pinned runs, then each pinned response with its newest
+   the pinned experiments, then the pinned runs, then each pinned response with its newest
    spec version, and last the single-row catalogue epoch — and refuse a changed vector
-   with `409 inputs_changed`, publishing nothing. Studies are locked before runs, which
+   with `409 inputs_changed`, publishing nothing. Experiments are locked before runs, which
    is the order `edit_reference` and `admit_recompute` already take them, so an artifact
    command and a membership edit queue behind each other instead of deadlocking.
    Every mutable identity the comparison reads is locked, so nothing it approved can be
@@ -373,14 +377,14 @@ and the publication's carry `request_id` `worker:<job id>` and the job's `princi
 Every artifact read carries `scope`, counted from its head definition: `run_count`,
 `metric_count`, `response_count` and `citation_count`. A count is `null` where the
 definition names none explicitly — a series that reads every metric of its runs, a table
-over every run or response of its study, a narrative without citations, or a kind the
+over every run or response of its experiment, a narrative without citations, or a kind the
 axis does not apply to. `scope` itself is `null` for an artifact without a definition.
 The listing reads every head definition of a page in one statement.
 
 ## Choosing a series' acquisitions (2026-10-11)
 
 A `timeseries:v1` definition may narrow its runs to named acquisitions. The form lists
-them per selected run from a run-scoped read that needs no study:
+them per selected run from a run-scoped read that needs no experiment:
 
 | Route | Role | Notes |
 | --- | --- | --- |
@@ -389,7 +393,7 @@ them per selected run from a run-scoped read that needs no study:
 A run outside the active workspace, or an `ids` entry that is not one of the run's
 acquisitions, is a generic `404 {"code": "not_found"}`. The response is `private,
 no-store` and is refused with `413 response_input_metadata_too_large` before rows are
-read when it would exceed 256 KiB, the same bound as the study-scoped acquisition
+read when it would exceed 256 KiB, the same bound as the experiment-scoped acquisition
 discovery it shares its query with.
 
 ## One encoder and SHA-256 primitive for every stored digest (2026-10-22)
@@ -402,15 +406,15 @@ stored before this module existed, byte for byte.
 
 | Profile | Spelling | Digests stored under it |
 | --- | --- | --- |
-| `ARTIFACT_V1` | `artifact-canonical-json-1` above | artifact definition, presentation, payload, input-vector and dedup hashes; publication manifest hash; artifact request digest; starter template hash; prepared-study treatment ids |
+| `ARTIFACT_V1` | `artifact-canonical-json-1` above | artifact definition, presentation, payload, input-vector and dedup hashes; publication manifest hash; artifact request digest; starter template hash; prepared experiment treatment ids |
 | `ASCII_COMPACT` | escaped non-ASCII, `,` `:`, NaN spelled out, no fallback | corpus entry and corpus fingerprints; series ids; scientific dataset fingerprint; response job request hash; retained backup file inventory lines |
 | `ASCII_COMPACT_STR` | as `ASCII_COMPACT`, unknown types as `str` | command receipt `request_hash`; scientific catalogue and unit evidence fingerprints; experiment change digest |
 | `ASCII_COMPACT_FINITE` | as `ASCII_COMPACT`, NaN and infinities refused | retained lines, root and context digests; preview input and context digests; response spec digest; readiness evidence digest; retained storage `document_digest`; response history input digest |
 | `ASCII_COMPACT_FINITE_STR` | finite, unknown types as `str` | catalogue snapshot `catalogue_digest` and pilot `plan_digest` |
-| `ASCII_SPACED` | escaped non-ASCII, `, ` `: `, NaN spelled out, no fallback | capability `schema_digest`; curation remap fingerprint; canonical-unit adoption hashes; study completion snapshot digest; MCP draft command identity; corpus source identity file |
+| `ASCII_SPACED` | escaped non-ASCII, `, ` `: `, NaN spelled out, no fallback | capability `schema_digest`; curation remap fingerprint; canonical-unit adoption hashes; experiment completion snapshot digest; MCP draft command identity; corpus source identity file |
 | `UTF8_COMPACT` | literal UTF-8, `,` `:`, NaN spelled out, no fallback | AMBR station `options_text` |
 
-A caller's own value mapping (readiness evidence, study context values, a model's JSON
+A caller's own value mapping (readiness evidence, experiment context values, a model's JSON
 dump) runs before encoding and stays with the caller. `sha256_hex` hashes bytes,
 `Sha256Stream` hashes content read in chunks, `short_fingerprint` is the first 16
 hex characters, and `signed_lock_key` is the one PostgreSQL advisory lock key

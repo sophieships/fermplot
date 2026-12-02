@@ -1,14 +1,14 @@
 """Durable asynchronous materialization: claims, reauthorization and publication fences."""
 
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from threading import Thread
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select, text
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
@@ -23,7 +23,6 @@ from app.models.domain import (
     ArtifactMaterializationRequest,
     ArtifactVersion,
     Job,
-    ScientificPreparationAdmission,
     WorkspaceMembership,
 )
 from app.services import scientific_queries
@@ -31,13 +30,13 @@ from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from app.workers import artifact_control, job_queue
 from app.workers.artifact_control import ARTIFACT_KIND
-from app.workers.attempt_updates import control_engine
 from app.workers.job_queue import transact
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
-    _database_url,
     _detail,
+    _held,
+    _job,
     _table_spec,
     _timeseries_spec,
     materialize,
@@ -59,28 +58,9 @@ from tests.response_fixtures import skewed_application_clock
 
 pytestmark = pytest.mark.integration
 
-_CLAIM_STAMPS = ("claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at")
-
 
 def _heartbeat(engine, claim):
     return transact(engine, lambda db: job_queue.heartbeat(db, claim))
-
-
-def _job(engine, request_id):
-    with Session(engine) as db:
-        return db.get(Job, request_id)
-
-
-def _held(db):
-    """Return the preparation admissions that claims of jobs hold."""
-    return (
-        db.query(ScientificPreparationAdmission)
-        .filter(
-            ScientificPreparationAdmission.job_id.is_not(None),
-            ScientificPreparationAdmission.finished_at.is_(None),
-        )
-        .all()
-    )
 
 
 def _async_version(series_study, artifact_id, spec, *, key=None):
@@ -638,75 +618,6 @@ def _held_slot(series_study):
         with Session(series_study.engine) as db:
             finish_preparation(db, token)
             db.commit()
-
-
-@contextmanager
-def _registered_backend(series_study, claim):
-    """Register a live scientific connection on the claimed job; yield its backend PID."""
-    science = control_engine(_database_url(series_study.engine), "fermplot-artifact-orphan")
-    connection = science.connect()
-    try:
-        assert transact(
-            series_study.engine,
-            lambda db: job_queue.register_backend(
-                db, claim, connection, "fermplot-artifact-orphan"
-            ),
-        )
-        yield _job(series_study.engine, claim.job_id).backend_pid
-    finally:
-        # The reaper proved this backend absent by terminating it, so closing the
-        # client side of that same connection reports the shutdown it caused.
-        with suppress(OperationalError):
-            connection.close()
-        science.dispose()
-
-
-def _backends(engine, pid):
-    with engine.connect() as connection:
-        return connection.execute(
-            text("SELECT count(*) FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}
-        ).scalar_one()
-
-
-def test_a_failed_claim_keeps_its_shared_slot_until_its_backend_is_gone(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    _async_refresh(series_study, artifact_id)
-    claim = _claim(series_study.engine)
-
-    with _registered_backend(series_study, claim) as backend_pid:
-        state = _release(series_study.engine, claim, "internal_error", backend_confirmed=False)
-        with Session(series_study.engine) as db:
-            assert state == "failed"
-            assert [row.job_id for row in _held(db)] == [claim.job_id]
-
-        assert transact(series_study.engine, job_queue.reap) == 1
-
-    with Session(series_study.engine) as db:
-        assert _held(db) == []
-    assert _backends(series_study.engine, backend_pid) == 0
-
-
-def test_the_reaper_requeues_an_orphaned_claim_and_ends_its_backend(series_study, backdate_row):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    head = _detail(series_study, artifact_id)["head_materialization"]["id"]
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    claim = _claim(series_study.engine)
-
-    with _registered_backend(series_study, claim) as backend_pid:
-        backdate_row("jobs", request_id, timedelta(seconds=121), *_CLAIM_STAMPS)
-        assert transact(series_study.engine, job_queue.reap) == 1
-
-    job = _job(series_study.engine, request_id)
-    assert (job.state, job.attempt_count, job.backend_pid) == ("queued", 1, None)
-    with Session(series_study.engine) as db:
-        assert _held(db) == []
-    assert _backends(series_study.engine, backend_pid) == 0, (
-        "the registered science backend must be proven absent"
-    )
-    assert materialize(claim, series_study.engine) == "lease_lost"
-    assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
-    assert materialize(_claim(series_study.engine), series_study.engine) is None
 
 
 def test_a_second_request_for_one_version_is_refused_not_a_server_error(series_study):

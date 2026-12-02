@@ -40,7 +40,7 @@ V6_MAP = {"ODB": "od_600", "AC2B": "acetate_conc", "GLC3B": None}
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    adopt_default_units({"od_600": "AU"})
+    adopt_default_units({"od_600": "AU", "product_concentration": "g/L"})
     return api_key
 
 
@@ -294,11 +294,12 @@ def test_the_same_export_under_a_changed_analyte_map_on_the_same_run_conflicts(i
     [
         (
             V6,
-            {**V6_MAP, "GLC3B": "glucose"},
+            {**V6_MAP, "GLC3B": "product_concentration"},
             "not convertible",
             "assay_unit_incompatible",
             (
-                "Row 3 reports glucose in mM, which cannot be converted to g/L. "
+                "Row 3 reports product_concentration in mM, which converts to g/L only "
+                "through a species formula, and species product has none. "
                 "Correct the unit and upload the file again."
             ),
         ),

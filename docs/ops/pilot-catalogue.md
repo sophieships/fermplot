@@ -2,11 +2,12 @@
 
 `make pilot-catalogue` reads the explicitly configured `MIGRATION_DATABASE_URL`
 in one bounded, repeatable-read, read-only transaction. It prints a JSON snapshot
-of the global metrics, units and aliases, with a stable `catalogue_digest`.
+of the global metrics, units, aliases, species and species parts, with a stable
+`catalogue_digest`.
 The command never changes catalogue definitions or workspace observations.
 
-Review the relevant metric meanings, basis and method together with their exact
-unit ratios and aliases. Supply a JSON plan with these fields:
+Review the relevant metric meanings, basis, method, exact unit ratios, aliases, and
+species definitions. Supply a JSON plan with these fields:
 
 - `schema_version`: integer `2`.
 - `expected_catalogue_digest`: the digest from the inspected snapshot.
@@ -30,7 +31,9 @@ registered and activated.
 Validate with `make pilot-catalogue CATALOGUE_ARGS='--plan /absolute/path/plan.json'`.
 The command reports the pinned definitions, approval digest and concrete issues,
 and exits nonzero when the supplied approval does not pass. Any change to metric,
-unit or alias content invalidates the inspected digest. Keep the snapshot, actual
+unit, alias, species or species part content invalidates the inspected digest. Plans
+reviewed against a digest that predates species definitions need a fresh inspection
+and review. Keep the snapshot, actual
 reviewed plan and validation report together outside the repository.
 
 Reviewer identity is an operator assertion, not an authentication grant. Passing

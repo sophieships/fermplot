@@ -54,10 +54,11 @@ from app.services.experiment_refusals import ExperimentRefused
 from app.services.initiating_authority import initiating_actor
 from app.services.scientific_admission import admit_job, release_job
 from app.services.scientific_queries import QueryRefused
-from app.workers import job_queue
+from app.workers import job_backends, job_queue
 from app.workers.attempt_updates import control_engine
+from app.workers.job_backends import SQL_DEADLINE_EXCEEDED
 from app.workers.job_kinds import JobKind, register_kind
-from app.workers.job_queue import SQL_DEADLINE_EXCEEDED, JobClaim, JobRefused, transact
+from app.workers.job_queue import JobClaim, JobRefused, transact
 
 logger = logging.getLogger(__name__)
 _POLICY = FAMILY_POLICIES["artifact"]
@@ -129,18 +130,18 @@ class _Fence:
         name = f"{BACKEND_APPLICATION_PREFIX}:{self._claim.token}"
         if not transact(
             self._control,
-            lambda db: job_queue.register_backend(db, self._claim, connection, name),
+            lambda db: job_backends.register_backend(db, self._claim, connection, name),
         ):
             raise JobRefused(JobRefusal.LEASE_LOST)
         self.check_active()
 
     def clear_backend(self) -> None:
         """Forget the backend once its snapshot connection has closed."""
-        transact(self._control, lambda db: job_queue.clear_backend(db, self._claim))
+        transact(self._control, lambda db: job_backends.clear_backend(db, self._claim))
 
     def ended_at_sql_deadline(self, exc: DBAPIError) -> bool:
         """Say whether ``exc`` from the registered snapshot ended it past the SQL deadline."""
-        return job_queue.ended_at_sql_deadline(self._control, self._claim, exc)
+        return job_backends.ended_at_sql_deadline(self._control, self._claim, exc)
 
 
 def publish_materialization(db: Session, claim: JobClaim, prepared: PreparedArtifact) -> UUID:

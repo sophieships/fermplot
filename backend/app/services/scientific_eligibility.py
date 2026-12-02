@@ -3,8 +3,9 @@
 from collections.abc import Iterable, Mapping
 from uuid import UUID
 
-from sqlalchemy import String, and_, case, cast, func, literal, null
+from sqlalchemy import String, and_, case, cast, func, literal, null, select
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case
 
 from app.core.gas_references import GAS_CHECK_VERSION
@@ -20,6 +21,7 @@ from app.models.domain import (
 from app.schemas.common import DIGEST_PATTERN
 from app.services.column_resolution import PROFILE_METHOD, ColumnResolution
 from app.services.gas_flow_check import GasFlowStamp
+from app.services.species_conversion import Formulas, SpeciesBasis
 from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import UnitResolver
 
@@ -37,6 +39,9 @@ class UnitFingerprints(dict[str, str]):
     ``adopt_canonical`` maps each metric whose active-plan approval says
     ``absent_unit: adopt_canonical`` to the canonical unit that approval names.
     ``gas_flow_metric_ids`` maps each gas-flow metric to its current role.
+    ``through_species`` holds, for each metric whose assays convert through its species,
+    the fingerprint that evidence of such a conversion records, and ``formulas`` the
+    species formulas it was read with.
     """
 
     def __init__(
@@ -44,10 +49,14 @@ class UnitFingerprints(dict[str, str]):
         fingerprints: Mapping[str, str] | Iterable[tuple[str, str]] = (),
         adopt_canonical: dict[str, str] | None = None,
         gas_flow_metric_ids: dict[str, str] | None = None,
+        through_species: dict[str, str] | None = None,
+        formulas: Formulas | None = None,
     ) -> None:
         super().__init__(fingerprints)
         self.adopt_canonical = dict(adopt_canonical or {})
         self.gas_flow_metric_ids = dict(gas_flow_metric_ids or {})
+        self.through_species = dict(through_species or {})
+        self.formulas = dict(formulas or {})
 
 
 def gas_flow_stamp_matches(stamp: object, role: str | None) -> bool:
@@ -67,12 +76,16 @@ def record_assay_unit_evidence(
     canonical_unit: Unit | None,
     *,
     catalogue_fingerprint: str,
+    basis: SpeciesBasis | None = None,
 ) -> None:
-    """Pin assay unit meaning even when a text result has no canonical numeric value."""
+    """Pin assay unit meaning even when a text result has no canonical numeric value.
+
+    A value converted through a species also pins the species and the molar mass used.
+    """
     metadata = dict(result.result_metadata or {})
     if EVIDENCE_KEY in metadata or REVIEW_KEY in metadata:
         raise ValueError("Scientific unit evidence is server-owned")
-    metadata[EVIDENCE_KEY] = {
+    evidence: dict[str, object] = {
         "schema_version": 1,
         "catalogue_fingerprint": catalogue_fingerprint,
         "assay_result_id": str(result.id),
@@ -86,10 +99,13 @@ def record_assay_unit_evidence(
             else "canonical_missing"
             if canonical_unit is None
             else "resolved"
-            if units_share_dimension(source_unit, canonical_unit)
+            if basis is not None or units_share_dimension(source_unit, canonical_unit)
             else "incompatible"
         ),
     }
+    if basis is not None:
+        evidence |= {"species": basis.species, "molar_mass": basis.molar_mass}
+    metadata[EVIDENCE_KEY] = evidence
     result.result_metadata = metadata
 
 
@@ -102,6 +118,17 @@ def assay_ineligibility_reason(
     evidence = result.result_metadata[EVIDENCE_KEY]
     review = result.result_metadata[REVIEW_KEY]
     fingerprints = literal(unit_fingerprints, type_=JSONB)
+    through_species = literal(
+        unit_fingerprints.through_species
+        if isinstance(unit_fingerprints, UnitFingerprints)
+        else {},
+        type_=JSONB,
+    )
+    metric_key = cast(result.measurement_type_id, String)
+    recorded_fingerprint = case(
+        (evidence["species"].astext.is_(None), fingerprints[metric_key].astext),
+        else_=through_species[metric_key].astext,
+    )
     one = cast(literal("1"), JSONB)
     target_matches = and_(
         review["schema_version"] == one,
@@ -117,8 +144,7 @@ def assay_ineligibility_reason(
     )
     recorded = and_(
         evidence["schema_version"] == one,
-        evidence["catalogue_fingerprint"].astext
-        == fingerprints[cast(result.measurement_type_id, String)].astext,
+        evidence["catalogue_fingerprint"].astext == recorded_fingerprint,
         evidence["assay_result_id"].astext == cast(result.id, String),
         evidence["metric_id"].astext == cast(result.measurement_type_id, String),
         evidence["metric_version"].astext == cast(result.measurement_type_version, String),
@@ -174,20 +200,49 @@ def run_assay_ineligibility_reason(
     )
 
 
+def retained_profile_revisions(
+    db: Session, source_id: UUID, mappings: Iterable[MetricMapping]
+) -> dict[UUID, str]:
+    """Return the binding revision of each retained profile mapping with prior evidence."""
+    mapping_ids = [
+        mapping.id for mapping in mappings if mapping.resolution_method == PROFILE_METHOD
+    ]
+    if not mapping_ids:
+        return {}
+    mapping_id = MeasurementNormalized.metric_mapping_id
+    revision_id = MeasurementNormalized.norm_metadata[EVIDENCE_KEY][
+        "source_profile_revision_id"
+    ].astext
+    return dict(
+        db.execute(
+            select(mapping_id, revision_id)
+            .where(
+                MeasurementNormalized.data_source_id == source_id,
+                mapping_id.in_(mapping_ids),
+                revision_id.is_not(None),
+            )
+            .distinct(mapping_id)
+            .order_by(mapping_id, MeasurementNormalized.id)
+        )
+        .tuples()
+        .all()
+    )
+
+
 def record_normalization_unit_evidence(
     normalized: MeasurementNormalized,
     mapping: MetricMapping,
     metric: MeasurementType,
     *,
     catalogue_fingerprint: str,
-    rules_revision_id: UUID | None = None,
+    rules_revision_id: UUID | str | None = None,
     gas_flow_stamp: GasFlowStamp | None = None,
 ) -> None:
     """Capture the actual mapping decision when a new normalization row is authored.
 
     This records source-unit meaning independently of numeric availability and quality.
     Catalogue approval and acquisition selection are separate scientific requirements.
-    A mapping a channel rule made names the source profile revision the rule came from.
+    Profile mappings also record the revision that authored their binding.
     """
     metadata = dict(normalized.norm_metadata or {})
     unit_origin = mapping.unit_origin

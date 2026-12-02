@@ -25,16 +25,17 @@ from app.models.domain import (
     Sample,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.initiating_authority import host_operator
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.run_time_frame_publication import RunOriginChanged, publish_run_time_frame
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from tests.ingestion_job_fixtures import make_ingestion_job_due
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     keyed,
     prepare_catalog,
     register_ingest_principal,
 )
-from tests.upload_fixtures import backdate_ingestion_job
 
 API_KEY = "run-origin-integration"
 T0 = datetime(2025, 1, 1, 8, tzinfo=UTC)
@@ -269,6 +270,7 @@ def test_reprocess_reproduces_identical_time_hours(
         assert [hours for hours, _ in before] == [0.0, 1.0]
         enqueue_reprocess_job(
             db,
+            host_operator("tester", INGEST_WORKSPACE_ID),
             data_source_id=str(source_id),
             actor="run-origin-test",
         )
@@ -428,7 +430,7 @@ def _retry_after_the_origin_moved(client, job_id: str) -> IngestionJob:
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
     waiting = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": API_KEY}).json()
     assert (waiting["status"], waiting["error_code"]) == ("pending", "run_origin_changed")
-    backdate_ingestion_job(engine, job_id, "available_at")
+    make_ingestion_job_due(engine, job_id)
     return _run_next_job()
 
 
@@ -687,7 +689,12 @@ def test_relative_duplicates_ingest_and_reprocess_under_a_declared_origin(
     source_id = UUID(payload["data_source_id"])
     with SessionLocal() as db:
         assert _relative_duplicates(db, source_id) == _duplicates("projected")
-        enqueue_reprocess_job(db, data_source_id=str(source_id), actor="run-origin-test")
+        enqueue_reprocess_job(
+            db,
+            host_operator("tester", INGEST_WORKSPACE_ID),
+            data_source_id=str(source_id),
+            actor="run-origin-test",
+        )
         db.commit()
 
     _run_next_job()

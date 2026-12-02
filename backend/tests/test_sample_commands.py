@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 
 from app.db.database import SessionLocal
 from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
@@ -17,7 +17,7 @@ from app.models.domain import (
     Sample,
     Workspace,
 )
-from app.services import sample_writes
+from app.services import sample_commands, sample_writes
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -364,3 +364,66 @@ def test_timestamp_samples_project_hours_only_when_the_run_has_an_origin(client,
     assert (
         client.get(f"/api/samples/{after_origin}", headers=headers).json()["sample_time_hours"] == 2
     )
+
+
+def test_a_change_to_the_reporting_species_during_resolution_returns_a_conflict(
+    client,
+    headers,
+    monkeypatch,
+):
+    adopt_default_units({"ammonia_conc": "mM"})
+    run_id = create_run("assay conversion catalog race")
+    sample_id = _sample(client, headers, run_id)
+    load = sample_commands.load_unit_resolver
+
+    def change_basis(db):
+        with SessionLocal() as writer:
+            writer.execute(
+                update(MeasurementType)
+                .where(MeasurementType.code == "ammonia_conc")
+                .values(reported_as="glutamine")
+            )
+            writer.commit()
+        return load(db)
+
+    monkeypatch.setattr(sample_commands, "load_unit_resolver", change_basis)
+    before = _receipts("assay_result.create")
+    refused = client.post(
+        f"/api/samples/{sample_id}/assay-results",
+        json={
+            "measurement_type_code": "ammonia_conc",
+            "unit_symbol": "mg/L",
+            "value_numeric": 170.31,
+        },
+        headers=keyed(headers),
+    )
+
+    assert (refused.status_code, refused.json()) == (
+        409,
+        {"detail": {"code": "scientific_catalogue_changed"}},
+    )
+    assert refused.headers["Retry-After"] == "1"
+    assert _rows(AssayResult, run_id) == 0
+    assert _receipts("assay_result.create") == before
+    assert _revision(run_id) == 1
+
+
+def test_an_unknown_assay_unit_lists_convertible_paired_units_only_with_a_valid_species(
+    client,
+    headers,
+):
+    adopt_default_units({"ammonia_conc": "mM", "product_concentration": "g/L"})
+    sample_id = _sample(client, headers, create_run("accepted assay units"))
+    accepted = {}
+    for metric in ("ammonia_conc", "product_concentration"):
+        response = client.post(
+            f"/api/samples/{sample_id}/assay-results",
+            json={"measurement_type_code": metric, "unit_symbol": "unknown", "value_numeric": 1},
+            headers=keyed(headers),
+        )
+        assert (response.status_code, response.json()["detail"]["code"]) == (422, "unknown_unit")
+        accepted[metric] = response.json()["detail"]["accepted_units"]
+
+    assert {"mM", "g/L", "mg/L"} <= set(accepted["ammonia_conc"])
+    assert "mM" not in accepted["product_concentration"]
+    assert "C" not in accepted["ammonia_conc"]

@@ -3,7 +3,7 @@
 from collections import defaultdict
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, RowMapping, func, select
 from sqlalchemy.orm import Session, attributes
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
@@ -15,11 +15,20 @@ from app.models.domain import (
     MeasurementType,
     PilotCatalogueRegistration,
     ScientificCatalogEpoch,
+    Species,
     Unit,
     Workspace,
 )
 from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION
 from app.services.scientific_eligibility import UnitFingerprints
+from app.services.species_conversion import (
+    Formulas,
+    SpeciesBasisMissing,
+    load_species_rows,
+    paired_root,
+    species_basis,
+)
+from app.services.species_rules import composition
 from app.services.unit_conversion import conversion_root
 
 _METRIC_FIELDS = (
@@ -100,9 +109,9 @@ def fence_catalog_epoch(db: Session, expected: int) -> None:
 def scientific_catalog_fingerprint(db: Session) -> str:
     """Hash catalog rows from the caller's scientific read snapshot."""
     catalog = {}
-    for model in (MeasurementType, Unit):
+    for model in (MeasurementType, Unit, Species):
         table = model.__table__
-        rows = db.execute(select(table).order_by(table.c.id)).mappings().all()
+        rows = db.execute(select(table).order_by(*table.primary_key.columns)).mappings().all()
         catalog[table.name] = [dict(row) for row in rows]
     return canonical_digest(catalog, ASCII_COMPACT_STR)
 
@@ -145,6 +154,10 @@ def _conversion_trees(db: Session) -> dict[UUID, list[dict]]:
     return {unit_id: trees[root] for unit_id, root in roots.items()}
 
 
+def _root_symbol(tree: list[dict]) -> str:
+    return next(row["symbol"] for row in tree if row["base_unit_id"] is None)
+
+
 def unit_tree_fingerprints(db: Session) -> dict[str, str]:
     """Hash each unit's conversion tree: every unit it converts to or from, as stored."""
     return {
@@ -160,39 +173,100 @@ def metric_row_fingerprints(db: Session) -> dict[str, str]:
     return {str(row["id"]): canonical_digest(dict(row), ASCII_COMPACT_STR) for row in rows}
 
 
+def _through_species(
+    metric: dict,
+    row: RowMapping,
+    units: list[dict],
+    paired_units: list[dict],
+    formulas: Formulas,
+    species_rows: dict[str, Species],
+) -> str | None:
+    try:
+        basis = species_basis(row["species"], row["reported_as"], formulas)
+    except SpeciesBasisMissing:
+        return None
+    definitions = {}
+    for code in (row["species"], basis.species):
+        species = species_rows[code]
+        definitions[code] = {
+            "formula": species.formula,
+            "formula_kind": species.formula_kind,
+            "charge": species.charge,
+            "ash_fraction": species.ash_fraction,
+        }
+    return canonical_digest(
+        {
+            "measurement_types": [metric],
+            "units": units,
+            "paired_units": paired_units,
+            "metric_species": row["species"],
+            "reported_as": row["reported_as"],
+            "species": basis.species,
+            "molar_mass": basis.molar_mass,
+            "definitions": definitions,
+        },
+        ASCII_COMPACT_STR,
+    )
+
+
 def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
-    """Return unit fingerprints with current gas-flow roles and canonical-unit adoptions."""
+    """Hash value and unit semantics for each metric and its default conversion tree.
+
+    The result also carries current gas-flow roles, active-plan canonical-unit
+    adoptions, and a fingerprint for each metric whose assays convert through its
+    species. That fingerprint includes the paired root's tree, the species definitions,
+    and the molar mass used to convert.
+    """
     metric_rows = (
         db.execute(
-            select(*(MeasurementType.__table__.c[field] for field in _METRIC_FIELDS)).order_by(
-                MeasurementType.id
-            )
+            select(
+                *(MeasurementType.__table__.c[field] for field in _METRIC_FIELDS),
+                MeasurementType.species,
+                MeasurementType.reported_as,
+                MeasurementType.quantity_kind,
+            ).order_by(MeasurementType.id)
         )
         .mappings()
         .all()
     )
     trees = _conversion_trees(db)
-    fingerprints = {
-        str(metric["id"]): canonical_digest(
-            {
-                "measurement_types": [dict(metric)],
-                "units": trees[metric["default_unit_id"]]
-                if metric["default_unit_id"] is not None
-                else [],
-            },
-            ASCII_COMPACT_STR,
+    by_root = {_root_symbol(tree): tree for tree in trees.values()}
+    fingerprints, pairing = {}, {}
+    for row in metric_rows:
+        metric = {field: row[field] for field in _METRIC_FIELDS}
+        unit_id = metric["default_unit_id"]
+        units = trees[unit_id] if unit_id is not None else []
+        fingerprints[str(metric["id"])] = canonical_digest(
+            {"measurement_types": [metric], "units": units}, ASCII_COMPACT_STR
         )
-        for metric in metric_rows
-    }
-    gas_metrics = db.execute(
-        select(MeasurementType.id, MeasurementType.quantity_kind).where(
-            MeasurementType.quantity_kind.in_(GAS_FLOW_KINDS)
-        )
+        paired = None if unit_id is None else by_root.get(paired_root(_root_symbol(units)))
+        if paired is not None:
+            pairing[str(metric["id"])] = (metric, row, units, paired)
+    species_rows = load_species_rows(
+        db,
+        {
+            code
+            for _, row, _, _ in pairing.values()
+            for code in (row["species"], row["reported_as"])
+            if code is not None
+        },
     )
+    formulas = {code: composition(row) for code, row in species_rows.items()}
+    through_species = {}
+    for metric_id, (metric, row, units, paired) in pairing.items():
+        digest = _through_species(metric, row, units, paired, formulas, species_rows)
+        if digest is not None:
+            through_species[metric_id] = digest
     return UnitFingerprints(
         fingerprints,
         adopt_canonical=_adopting_metrics(db),
-        gas_flow_metric_ids={str(metric_id): role for metric_id, role in gas_metrics if role},
+        through_species=through_species,
+        formulas=formulas,
+        gas_flow_metric_ids={
+            str(row["id"]): row["quantity_kind"]
+            for row in metric_rows
+            if row["quantity_kind"] in GAS_FLOW_KINDS
+        },
     )
 
 

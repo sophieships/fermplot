@@ -30,6 +30,12 @@ export default defineConfig({
         },
       },
     ],
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/**/__tests__/**', 'src/**/*.d.ts'],
+      reporter: ['text-summary', 'lcov'],
+    },
     globals: true,
     maxWorkers,
     setupFiles: ['./src/features/runs/__tests__/setup.ts'],

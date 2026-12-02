@@ -3,16 +3,18 @@
 import builtins
 import hashlib
 import io
-from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import ClassVar, cast
 from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import DataSource, IngestionJob, Run
 from app.services import ingestion_pipeline
 from app.services.audit_context import AuditContext
@@ -21,14 +23,20 @@ from app.services.ingestion_pipeline import (
     CodedIngestionInputError,
     IngestionPipeline,
 )
+from app.services.initiating_authority import host_operator
+from app.services.scientific_eligibility import UnitFingerprints
 from app.services.unit_resolution import UnitResolver
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
-from tests.db_doubles import OwnedSourceLeaseDB
 from tests.unit_resolution_support import (
     create_run,
     keyed,
     register_ingest_principal,
 )
+
+
+class _AnyMetricFingerprints(UnitFingerprints):
+    def __missing__(self, _metric_id: str) -> str:
+        return "0" * 64
 
 
 class _RecordingAssayPipeline:
@@ -52,42 +60,44 @@ def _reset_recording_pipeline():
     _RecordingAssayPipeline.calls = []
 
 
-def test_enqueue_assay_ingestion_job_sets_assay_payload():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_assay_ingestion_job(
-        db,
-        file_path="/tmp/assay.csv",
-        data_source_id=str(uuid4()),
-        run_id="run-1",
-        timezone_name="UTC",
-        actor="upload-user",
-    )
+@pytest.mark.integration
+def test_worker_routes_a_queued_assay_generation_to_run_assay(guarded_database):
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            run = Run(workspace_id=LEGACY_QUARANTINE_ID, name="assay routing", status="draft")
+            db.add(run)
+            db.flush()
+            source = DataSource(
+                workspace_id=LEGACY_QUARANTINE_ID, run_id=run.id, source_type="csv_upload"
+            )
+            db.add(source)
+            db.flush()
+            run_id = str(run.id)
+            job_id = enqueue_assay_ingestion_job(
+                db,
+                host_operator("upload-user", LEGACY_QUARANTINE_ID),
+                file_path="/tmp/assay.csv",
+                data_source_id=str(source.id),
+                run_id=run_id,
+                timezone_name="UTC",
+                actor="upload-user",
+            ).id
+            db.commit()
+        with Session(engine) as db:
+            result = IngestionWorker(
+                db, pipeline_cls=cast(type[IngestionPipeline], _RecordingAssayPipeline)
+            ).run_once(actor="worker")
+        with Session(engine) as db:
+            generation = db.get_one(IngestionJob, job_id)
+            status, attempt = generation.status, generation.job_attempt
+    finally:
+        engine.dispose()
 
-    assert job.status == "pending"
-    assert job.step_details["worker"]["kind"] == "assay"
-    assert job.step_details["worker"]["file_path"] == "/tmp/assay.csv"
-    assert job.step_details["worker"]["run_id"] == "run-1"
-
-
-def test_worker_routes_assay_job_to_run_assay():
-    db = OwnedSourceLeaseDB()
-    job = enqueue_assay_ingestion_job(
-        db,
-        file_path="/tmp/assay.csv",
-        data_source_id=str(uuid4()),
-        run_id=str(uuid4()),
-        timezone_name="UTC",
-        actor="upload-user",
-    )
-
-    result = IngestionWorker(db, pipeline_cls=_RecordingAssayPipeline).run_once(actor="worker")
-
-    assert result is job
-    assert job.status == "completed"
-    assert job.job_attempt == 1
-    assert len(_RecordingAssayPipeline.calls) == 1
-    assert _RecordingAssayPipeline.calls[0]["file_path"] == "/tmp/assay.csv"
-    assert _RecordingAssayPipeline.calls[0]["job"] is job
+    assert result is not None and result.id == job_id
+    assert (status, attempt) == ("completed", 1)
+    (call,) = _RecordingAssayPipeline.calls
+    assert (call["file_path"], call["run_id"]) == ("/tmp/assay.csv", run_id)
 
 
 def _fake_creators(monkeypatch):
@@ -105,7 +115,7 @@ def _fake_creators(monkeypatch):
     monkeypatch.setattr(
         ingestion_pipeline,
         "unit_evidence_fingerprints",
-        lambda _db: defaultdict(lambda: "0" * 64),
+        lambda _db: _AnyMetricFingerprints(),
     )
     monkeypatch.setattr(ingestion_pipeline, "create_sample", fake_create_sample)
     monkeypatch.setattr(ingestion_pipeline, "create_assay_result", fake_create_assay_result)

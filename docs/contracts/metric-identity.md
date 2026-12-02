@@ -144,9 +144,10 @@ belongs to a `bottle_mass` metric.
 The delivered-counter reader refuses a falling series with `decreasing_counter`.
 
 Measured flows and their setpoints have distinct kinds. Intake and reprocessing check
-for `SP` or `setpoint` in the channel label and withhold a measured flow binding for
-that channel. Mapping PATCH refuses the binding with
-`422 mapping_setpoint_requires_setpoint_metric`. Curation remap refuses it with
+for standalone `SP` or `setpoint` in the channel label and, for long tables, the value
+column header. They withhold a measured flow binding for that channel. Mapping PATCH
+refuses the binding with `422 mapping_setpoint_requires_setpoint_metric`, including
+an edit that clears the unit. Curation remap refuses it with
 `422 setpoint_needs_setpoint_metric`. A source profile can assign a setpoint metric
 or ignore the channel. A bare `Flow` waits for a metric choice.
 
@@ -164,8 +165,11 @@ candidates.
 
 The metric history records the classification and reporting basis. Changes to
 either advance the catalog epoch and change `scientific_catalog_fingerprint` and
-the `catalogue_digest` of a pilot catalog plan. They leave the metric's unit evidence
-fingerprint unchanged (`unit_evidence_fingerprints`, `services/scientific_catalog.py`).
+the `catalogue_digest` of a pilot catalog plan. Scientific reads check the current gas-flow
+role separately from the metric's unit evidence fingerprint. Assays converted through a
+species have their own fingerprint, which changes with the species, reporting basis, or
+formula used for conversion. The scientific catalog fingerprint includes species rows,
+and the pilot plan's catalog digest also includes species parts.
 
 `product` is the product mass in the vessel, concentration times volume. It falls when a
 person samples broth. "Cumulative product mass" is one of its alternative names, so a
@@ -375,6 +379,10 @@ The [gas reference rules](scientific-unit-evidence.md#gas-flow-2026-11-27) restr
   `μg/L` are one symbol.
 - It never folds case. `mS` and `ms`, `Pa` and `pA`, `RPM` and `rpm` are different symbols.
 
+Bundled workbook profiles resolve `rpm`, `Celsius`, and `%DO` through aliases to `RPM`,
+`C`, and `%` respectively. The workbook alias revision reuses matching aliases and refuses
+conflicting aliases or symbols. Its downgrade removes only the aliases it inserted.
+
 A column header gives its unit in parentheses or in square brackets: `pH [pH]` and
 `OD600 [AU]` give `pH` and `AU`. The first such text is the unit text of the column. The
 metric resolver drops a bracketed or parenthetical unit suffix. The CSV review slug
@@ -471,15 +479,18 @@ unit review can admit or withhold individual row ranges. See
 
 ## Assay units and canonical values
 
-Assay file ingestion and numeric manual assay writes refuse a unit whose root differs
-from the canonical unit's root. The refusal is `assay_unit_incompatible` and names the
-metric, reported unit and canonical unit.
+Assay file ingestion and numeric manual assay writes accept units that share the
+canonical unit's root or convert through the metric's species. The refusal
+`assay_unit_incompatible` names the metric, reported unit, and canonical unit.
 
 - File ingestion checks all parsed rows before it writes a sample or result. The
-  refusal names the row and leaves the run unchanged. The writer handles unknown
+  refusal names the row and leaves the run unchanged. Preflight uses the same refusal
+  when the catalog rejects a reported or canonical unit. The writer handles unknown
   analytes or units later, row by row.
 - The manual API returns `422` for an incompatible numeric result. A manual text
-  or JSON result can record an incompatible unit without a canonical value.
+  or JSON result can record an incompatible unit without a canonical value. If the
+  catalog rejects the canonical unit, the manual API returns `422 unknown_unit` with
+  the canonical symbol and an empty `accepted_units` list.
 - A metric with no canonical unit accepts any catalog unit and converts nothing.
 
 `assay_results.canonical_value_numeric` and `canonical_unit_id` hold the value in the
@@ -508,6 +519,29 @@ It reports `canonical_unit_missing` in place of `unit_evidence_unreviewed` when
 neither the result nor the metric has a canonical unit. Other unit reasons stand.
 The run page draws eligible assay results at their canonical value. The series
 descriptor gives the canonical unit for the axis.
+
+### Assays in moles and grams
+
+Numeric assays convert between the `mM` and `g/L` unit trees through the molar mass
+of the metric's species. One `mM` is 1/1000 mol/L. Each unit tree applies on its side,
+so a value in `mg/L` can also convert to `mM`. The conversion uses the binary64 molar
+mass as a rational value and rounds the final value to binary64.
+
+- Conversion uses the metric's `reported_as` if supplied, or its `species`. A reporting
+  basis requires one mole of the metric species per mole of the reporting species,
+  counting elements other than hydrogen and oxygen.
+- For the paired roots, `assay_unit_incompatible` names the reason and species if the
+  conversion basis is missing. The reason is `metric_species_missing` when the metric
+  names no species, `species_formula_missing` when either required formula is missing,
+  or `reported_as_not_convertible` when the reporting basis is incompatible.
+- A profiled `NH4+` header mapped to `ammonia_conc` refuses mass units with reason
+  `ammonium_mass_basis` unless the metric reports ammonium. The check runs even when
+  the metric has no canonical unit.
+- The manual API lists paired-root symbols for an unknown unit when the metric has a
+  valid conversion basis. Text results take no species.
+
+[Unit evidence for converted assays](scientific-unit-evidence.md#assays-converted-through-a-species-2026-11-27)
+records the species and molar mass.
 
 ### Censored assay results
 
@@ -589,15 +623,18 @@ Normalization gives each channel of a source its binding in this order:
    pins (`data_sources.channel_rules_revision_id`, `source-profiles.md`);
 3. the metric resolver.
 
-When normalization uses a profile metric rule, a nonblank file unit must resolve to the
-rule's unit. An unknown unit, text that reaches the 50-character lookup limit, or a unit
-that resolves to another catalog entry causes `layout_unit_conflict`. A kept mapping
-bypasses this check. See [Source profiles](source-profiles.md#channel-rules) for how
-preview reports the conflict.
+When normalization uses a profile metric rule that names a unit, the file's unit text
+must agree with the rule. An unknown unit, text that reaches the 50-character lookup
+limit, or a unit that resolves to another catalog entry causes `layout_unit_conflict`.
+The gas reference rules let a declared reference qualify an ambiguous gas spelling
+with a matching volume scale, time base, and any stated conditions. A kept mapping
+bypasses the profile comparison. A metric-only rule uses the normal unit binding check
+with the file's stated unit. See [Source profiles](source-profiles.md#channel-rules) for
+preview and approval.
 
 A rule becomes an ordinary unconfirmed `metric_mappings` row with `resolution_method =
-'profile'` (`bind_channel`, `services/channel_rules.py`). The mapping of a metric rule
-names the metric and unit of the rule, `resolved`, with confidence 100.
+'profile'` (`bind_channel`, `services/channel_rules.py`). A metric rule names the metric
+with confidence 100. The mapping stores the bound unit, resolution state, and unit origin.
 
 - A reprocess derives `profile` mappings again from the pinned revision unless
   a person confirmed the mapping or declared its unit. The API can confirm a
@@ -645,14 +682,16 @@ origin. A saved default or profile declaration keeps its origin. Recovery clears
 remaining ambiguous unit and returns it to unit review.
 
 `source_profile` names the profile and revision whose rule gives a `profile` mapping its
-binding. It names the revision that the source pins, under one condition. The rule of
-that revision for the channel gives the metric and unit of the mapping. Or the rule
-ignores the channel for the reason of the mapping.
+binding. The pinned revision's rule must reproduce the mapping's metric, unit,
+resolution state, and unit origin. An ignore rule must reproduce the stored reason.
 
 - It is null for a mapping of any other method.
 - It is null for a `profile` mapping that the pinned revision binds otherwise. That
   happens after a person applies newer rules and before a reprocess writes them. It also
   happens on a confirmed mapping, which a reprocess keeps.
+
+Normalization evidence for a retained profile mapping carries the original binding
+revision and uses the mapping's persisted unit origin.
 
 The panel offers no Confirm on an unconfirmed `profile` mapping. It shows the mapping as
 "From <profile>, revision <n>" when the row names a revision. A person approved the
@@ -738,7 +777,8 @@ requires all running ingestion attempts to finish first.
 - Each catalog change gets a metric revision and a global audit entry.
 - A second run of the same plan changes nothing.
 - A numeric assay result with no reported unit that converts makes the adoption refuse.
-  Thus no assay result leaves the canonical views without notice.
+  Adoption also refuses a reported unit on another root that requires a species conversion.
+  The adoption path does not record the required species evidence.
 - A plan replaces an existing canonical unit only where its `replaces` names that unit.
 
 The adoption can recover an absent reported unit for a finite numeric, source-owned

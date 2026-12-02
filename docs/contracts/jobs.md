@@ -6,14 +6,15 @@
 
 A job is one piece of background work a command asked for. Every job is one row of
 `jobs`, whatever its kind. `app/models/jobs.py` holds the table,
-`app/services/jobs.py` the request side (enqueue, cancel, read) and
-`app/workers/job_queue.py` the worker side (claim, heartbeat, finish, release, reap).
+`app/services/jobs.py` the request side (enqueue, cancel, read),
+`app/workers/job_queue.py` the worker side (claim, heartbeat, finish, release, reap) and
+`app/workers/job_backends.py` a claim's scientific backend (register, stop, checkpoint).
 `app/workers/job_kinds.py` registers what each kind runs and its limits, and
 `app/workers/job_loop.py` runs each kind on a worker thread. The kinds are artifact
 materialization ([artifacts](artifacts.md), "Typed asynchronous materialization"),
 scalar response jobs and response previews
-([scientific response jobs](scientific-response-jobs.md)); ingestion keeps its own table
-until it moves here.
+([scientific response jobs](scientific-response-jobs.md)), and ingestion
+([ingestion worker](ingestion-worker.md)).
 
 ## The row
 
@@ -37,8 +38,9 @@ until it moves here.
 job names the command's receipt, and that reference is checked at commit, so the job and
 the receipt commit together or neither exists. A job goes when its receipt goes.
 A job enqueued outside a command has no receipt: `enqueue_unreceipted` writes it for the
-caller's principal on the caller's transaction. A response preview is the one such kind,
-and the reaper deletes its ended jobs.
+caller's principal on the caller's transaction. A response preview is always such a job,
+and the reaper deletes its ended jobs. Ingestion that a service or an operator's host
+command queues is too; its ended jobs stay.
 
 ## States
 
@@ -74,9 +76,16 @@ and `release` all name it. After the job is requeued or claimed again the old to
 matches no row, so a superseded owner writes nothing: `heartbeat` answers `lease_lost`,
 and `finish` and `release` return nothing.
 
+Those writes lock the job row `FOR NO KEY UPDATE`, and `reap` locks the rows it takes
+`FOR UPDATE SKIP LOCKED`. A claim whose science transaction holds `FOR KEY SHARE` on its
+own job row therefore still renews its lease, while `reap` skips the job until that
+transaction ends. Ingestion holds that lock for the whole attempt.
+
 A claim also fixes the job's SQL and wall deadlines from the kind's policy. They are never
-renewed. `finish` refuses `succeeded` once the lease or the wall deadline has run out,
-and the kind publishes its result in the same transaction as `finish`, so a result is
+renewed. A kind may set neither; ingestion sets none, so only its lease and the worker
+session's own timeouts bound a claim of it. `finish` refuses `succeeded` once the lease or the wall deadline has run out,
+and the kind publishes its result in the same transaction as `finish` (or checks
+`publishable` first, as ingestion does), so a result is
 never published under a lost lease. `finish` reads the database clock when it runs and the
 job row stays locked until the commit, so `reap` cannot end the job in between; the commit
 lands after the wall deadline only by the time the transaction takes after `finish`.
@@ -105,7 +114,7 @@ run out and jobs that ended with a backend still registered:
 - the lease lapsed before the wall deadline and attempts remain: `queued`, once the
   backend is gone;
 - the lease lapsed at the attempt limit: `failed` with `lease_expired`;
-- the wall deadline passed: `failed` with `deadline_exceeded`.
+- the wall deadline passed, for a kind that sets one: `failed` with `deadline_exceeded`.
 
 A job past its SQL deadline with a backend still open has that backend cancelled, then
 terminated after the grace period; the job stays with its owner. A body that sees its
@@ -120,6 +129,8 @@ at a time and calls the kind's body in the worker process, with a watch thread b
 
 - The body publishes in the same transaction as `finish` and returns, or raises
   `JobRefused` with its failure code. The loop then calls `release` with that code.
+  Ingestion can end its claim in the transaction that records its failure. Its failure
+  envelope and the job's new state commit together.
 - The watch renews the lease every heartbeat interval. A refusal (`cancelled`,
   `lease_lost`, `lease_expired`, `deadline_exceeded`) sets the body's stop event and
   becomes the code of a body that did not publish.
@@ -133,22 +144,30 @@ at a time and calls the kind's body in the worker process, with a watch thread b
   lease requeues the job whatever the kind lists, and a passed wall deadline fails it with
   `deadline_exceeded`.
 - A body still running one grace period after its wall deadline ends the worker process
-  with exit code 70, and the reaper of the restarted worker recovers the job.
+  with exit code 70, and the reaper of the restarted worker recovers the job. A kind with
+  no wall deadline has no such timer; its worker process ends with exit code 70 when the
+  watch has not returned ten seconds after the body.
 - The reaper thread calls `reap` every pass, on its own connection, after its sweep of
   expired preparation admissions and ended preview jobs. It leaves the claims the loops
   of its own process are running.
 
 Each worker transaction goes through `transact` (`job_queue.py`), which runs it with the
 command statement and lock timeouts and commits it. A timeout skips that heartbeat or
-loop pass; the lease bounds what a missed heartbeat can cost.
+loop pass; the lease bounds what a missed heartbeat can cost. A kind that sets
+`heartbeat_failure_exits`, as ingestion does, ends the worker process with exit code 70 on
+a heartbeat that fails, and its heartbeat skips a beat that finds the job row held by
+another transaction, since the claim's own publication holds it from `finish` to its
+commit.
 
 A kind may say it is disabled; a claim then takes none of its jobs, and they wait
 `queued`. A kind may configure its policy and body from the environment when the worker
 starts, and a setting it refuses stops the worker from starting.
 
-A kind may register three hooks. `admit` runs in the claim's transaction with the locked
+A kind may register four hooks. `admit` runs in the claim's transaction with the locked
 job and may refuse it; the claim then tries the workspace's next due job, up to 16 of
-them. `release` runs in the transaction that frees the job's slot. `settled` runs in the
+them. `claimed` runs in the claim's transaction with the job it moved to `running`.
+`release` runs in the transaction that frees the job's slot. `settled` runs in the
 transaction that requeues, fails or cancels a claimed job, with the code the claim ended
-with. A kind names its poll interval and may name the environment variable that changes
+with. A kind's retryable codes may be any container, so ingestion's retry registry
+decides them. A kind names its poll interval and may name the environment variable that changes
 it.

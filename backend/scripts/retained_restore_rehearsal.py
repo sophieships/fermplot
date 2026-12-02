@@ -54,7 +54,6 @@ from app.models.domain import (
     ScientificStorageReservation,
     SessionRevocationReason,
     Unit,
-    UnitAlias,
     UploadedFile,
     User,
     UserSession,
@@ -65,7 +64,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.report_publication import parse_manifest
 from app.schemas.retained_storage_configuration import RestoreBindingPlan, RetainedStoragePlan
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.retained_backup import (
     MANIFEST_NAME,
@@ -83,7 +82,7 @@ from app.services.retained_storage import (
 )
 from app.services.retained_storage_operations import document_digest
 from app.services.sessions import start_session
-from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job, enqueue_reprocess_job
+from app.workers.ingestion import enqueue_ingestion_job, enqueue_reprocess_job, ingestion_loop
 from tests.retained_execution_fixtures import prepare, publish
 from tests.retained_replay import replay_retained_scalar
 
@@ -276,18 +275,18 @@ def source_phase(window: int) -> None:
             db.flush()
             job = enqueue_ingestion_job(
                 db,
+                authenticated_actor(engine, token),
                 file_path=str(path),
                 data_source_id=str(source_id),
                 run_id=str(run.id),
                 timezone_name="UTC",
                 actor="Synthetic restore rehearsal",
-                workspace_id=WORKSPACE,
             )
             job_id = job.id
             db.commit()
+        assert ingestion_loop(engine).run_once()
         with Session(engine) as db:
-            completed = IngestionWorker(db, worker_id="retained-restore-source").run_once()
-            assert isinstance(completed, IngestionJob) and completed.id == job_id
+            completed = db.get(IngestionJob, job_id)
             assert completed.status == "completed", completed.error_message
         actor = authenticated_actor(engine, token)
         os.environ["FEATURE_RESPONSES_ENABLED"] = "true"
@@ -341,11 +340,7 @@ def source_phase(window: int) -> None:
                 storage_root=root,
             )
         with Session(engine) as db:
-            snapshot = catalogue_snapshot(
-                list(db.scalars(select(MeasurementType))),
-                list(db.scalars(select(Unit))),
-                list(db.scalars(select(UnitAlias))),
-            )
+            snapshot = catalogue_snapshot(*load_bounded_catalogue(db))
             plan = PilotCataloguePlan.model_validate(
                 {
                     "schema_version": 2,
@@ -390,15 +385,15 @@ def source_phase(window: int) -> None:
         with Session(engine) as db:
             reprocess = enqueue_reprocess_job(
                 db,
+                authenticated_actor(engine, token),
                 data_source_id=str(source_id),
                 actor="Synthetic restore rehearsal",
-                workspace_id=WORKSPACE,
             )
             reprocess_id = reprocess.id
             db.commit()
+        assert ingestion_loop(engine).run_once()
         with Session(engine) as db:
-            completed = IngestionWorker(db, worker_id="retained-restore-reprocess").run_once()
-            assert isinstance(completed, IngestionJob) and completed.id == reprocess_id
+            completed = db.get(IngestionJob, reprocess_id)
             assert completed.status == "completed", completed.error_message
             assert db.get(Run, run_id).data_revision > original_revision
             current_ids = set(

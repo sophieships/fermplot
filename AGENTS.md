@@ -66,8 +66,8 @@ needs fixing.
   is deleted; if it still shows the parent's branch, run `gh pr edit <n> --base main`.
   Change the base before pushing a merge of main into the child, never after: a base
   change starts no `pull_request` run, so the run from that push measured the child
-  against the parent's branch (for #2738, 1,681 new lines, over the size block), and a
-  re-run reuses that base.
+  against the parent's branch (for one stacked pull request, 1,681 new lines, over the
+  size block), and a re-run reuses that base.
   `queue-priority` in place of `queue` puts a pull request at the front of the train; a
   suspect still rides first. A pull request that repairs the train or CI rides with
   `queue` and `queue-priority`. Merge one outside the train only when the train cannot
@@ -126,7 +126,7 @@ codemod, or a tracker issue that lists the remaining sites and the session that 
 Order a migration's steps by their dependencies, not by dates. A pull request that removes old
 sites lowers the baseline in the same commit.
 
-For #1996, `fermplot/no-handwritten-response-schema` rejects response schemas supplied to
+For #53, `fermplot/no-handwritten-response-schema` rejects response schemas supplied to
 the API client in `frontend/src/lib/api/`. After removing a site, run
 `cd frontend && bun run lint:prune-suppressions` and commit both updated baselines with the
 migration. Use the generated OpenAPI response type and keep checks for request data and
@@ -137,7 +137,7 @@ stored documents.
 `docs/contracts/` holds the rules the code keeps. Read the relevant contract before work on
 metrics, quality, curation, comparison or workspace ownership.
 `docs/contracts/conventions.md` sets the defaults for list pagination, service refusals,
-study and revision names, and timestamp column defaults.
+experiment and revision names, and timestamp column defaults.
 
 - A contract states the current rule. Change it in place, in the pull request that
   changes the behaviour; git is the history.
@@ -197,8 +197,9 @@ study and revision names, and timestamp column defaults.
   doubles and factories in `backend/tests/conftest.py` or an existing helper module.
 - TypeScript: no `any`. Zod validates user input and data
   that does not come from the project's own API. API responses take their types from
-  `frontend/src/lib/api/generated/openapi.d.ts`; a feature not yet moved still parses its
-  responses with Zod (ADR-0008). Name files the way their neighbours are named.
+  `frontend/src/lib/api/generated/openapi.d.ts`. Keep runtime checks for stored documents,
+  response transformations, and constraints OpenAPI does not express. Name files the way their
+  neighbors are named.
 - Plans and specs live in a GitHub issue labelled `spec`, or in a file on the feature
   branch that the last commit before merge deletes. `main` holds no plans; a delivered
   decision is recorded in the contract or guide it produced.

@@ -54,7 +54,6 @@ from app.models.domain import (
     ScientificStorageBudget,
     ScientificStorageReservation,
     Unit,
-    UnitAlias,
     User,
 )
 from app.schemas.analysis_results import AnalysisResultRead
@@ -67,7 +66,7 @@ from app.services import channel_cells, completion_responses, prepared_study, re
 from app.services import retained_execution as execution
 from app.services.acquisitions import create_manual_acquisition
 from app.services.audit_context import AuditContext
-from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -572,11 +571,7 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
                 row.value_numeric = 1e308
         rewrite_run_channels(db, fixture.run_id)
         db.commit()
-        definitions = catalogue_snapshot(
-            list(db.scalars(select(MeasurementType))),
-            list(db.scalars(select(Unit))),
-            list(db.scalars(select(UnitAlias))),
-        )
+        definitions = catalogue_snapshot(*load_bounded_catalogue(db))
         fixture.plan = fixture.plan.model_copy(
             update={"expected_catalogue_digest": definitions["catalogue_digest"]}
         )
@@ -1800,11 +1795,7 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
         rewrite_run_channels(db, fixture.run_id)
         db.get(Run, fixture.run_id).data_revision += 1
         db.flush()
-        digest = catalogue_snapshot(
-            list(db.scalars(select(MeasurementType))),
-            list(db.scalars(select(Unit))),
-            list(db.scalars(select(UnitAlias))),
-        )["catalogue_digest"]
+        digest = catalogue_snapshot(*load_bounded_catalogue(db))["catalogue_digest"]
         shifted_id, inverse_id = shifted.id, inverse.id
         db.commit()
     rate = RateApproval(

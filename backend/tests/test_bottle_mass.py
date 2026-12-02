@@ -7,12 +7,7 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import Measurement, MeasurementType
-from app.schemas.scientific_specs import (
-    BalanceRole,
-    MetricIdentity,
-    ScientificSpecV2,
-    balance_role_problems,
-)
+from app.schemas.balance_specs import MetricIdentity, ScientificSpecV2, balance_role_problems
 from app.services.reactor_balance import Refusal, species_balance
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from tests.unit_resolution_support import (
@@ -54,7 +49,7 @@ def _stored_kg(run_id: str, code: str) -> Series:
     return Series([time for time, _ in rows], [kilograms for _, kilograms in rows])
 
 
-def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[BalanceRole, str]:
+def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[str, str]:
     with SessionLocal() as db:
         metrics = {
             metric.code: metric

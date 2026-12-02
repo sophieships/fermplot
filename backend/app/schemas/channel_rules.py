@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from app.models.domain import ChannelIgnoreReason
 from app.schemas.common import Closed, Digest, ResponseModel
@@ -17,14 +17,22 @@ class MetricRule(Closed, ResponseModel):
 
     ``metric_fingerprint`` is the metric's row as stored and ``unit_fingerprint`` the
     unit's conversion tree. A request may leave either out, and the server pins it to the
-    catalogue as it stands; a revision's rule carries both.
+    catalogue as it stands; a revision's rule carries both. A rule with no ``unit_id``
+    binds the metric only: the channel takes the unit its header states, as a channel of
+    that metric with no rule does, and an unresolved unit waits at unit review.
     """
 
     action: Literal["metric"]
     metric_id: UUID
-    unit_id: UUID
+    unit_id: UUID | None = None
     metric_fingerprint: Digest | None = None
     unit_fingerprint: Digest | None = None
+
+    @model_validator(mode="after")
+    def _unit_fingerprint_pins_a_unit(self) -> "MetricRule":
+        if self.unit_id is None and self.unit_fingerprint is not None:
+            raise ValueError("unit_fingerprint pins a unit_id the rule does not name")
+        return self
 
 
 class IgnoreRule(Closed):

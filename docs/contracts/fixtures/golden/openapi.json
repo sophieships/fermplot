@@ -10966,7 +10966,7 @@
         "type": "string"
       },
       "IngestionJobStatus": {
-        "description": "Lifecycle statuses of one ingestion generation.",
+        "description": "Lifecycle statuses of one ingestion generation.\n\nA queued generation is stored ``pending`` until its job ends; its job's state says\nwhether an attempt is running (``IngestionJob.live_status``). ``running`` is stored\nonly for a generation run inline, which has no job; the database refuses it for a\ngeneration that has one.",
         "enum": [
           "pending",
           "running",
@@ -13749,7 +13749,7 @@
       },
       "MetricRule-Input": {
         "additionalProperties": false,
-        "description": "The channel is this metric in this unit, pinned to the catalogue entries reviewed.\n\n``metric_fingerprint`` is the metric's row as stored and ``unit_fingerprint`` the\nunit's conversion tree. A request may leave either out, and the server pins it to the\ncatalogue as it stands; a revision's rule carries both.",
+        "description": "The channel is this metric in this unit, pinned to the catalogue entries reviewed.\n\n``metric_fingerprint`` is the metric's row as stored and ``unit_fingerprint`` the\nunit's conversion tree. A request may leave either out, and the server pins it to the\ncatalogue as it stands; a revision's rule carries both. A rule with no ``unit_id``\nbinds the metric only: the channel takes the unit its header states, as a channel of\nthat metric with no rule does, and an unresolved unit waits at unit review.",
         "properties": {
           "action": {
             "const": "metric",
@@ -13786,22 +13786,28 @@
             "title": "Unit Fingerprint"
           },
           "unit_id": {
-            "format": "uuid",
-            "title": "Unit Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id"
           }
         },
         "required": [
           "action",
-          "metric_id",
-          "unit_id"
+          "metric_id"
         ],
         "title": "MetricRule",
         "type": "object"
       },
       "MetricRule-Output": {
         "additionalProperties": false,
-        "description": "The channel is this metric in this unit, pinned to the catalogue entries reviewed.\n\n``metric_fingerprint`` is the metric's row as stored and ``unit_fingerprint`` the\nunit's conversion tree. A request may leave either out, and the server pins it to the\ncatalogue as it stands; a revision's rule carries both.",
+        "description": "The channel is this metric in this unit, pinned to the catalogue entries reviewed.\n\n``metric_fingerprint`` is the metric's row as stored and ``unit_fingerprint`` the\nunit's conversion tree. A request may leave either out, and the server pins it to the\ncatalogue as it stands; a revision's rule carries both. A rule with no ``unit_id``\nbinds the metric only: the channel takes the unit its header states, as a channel of\nthat metric with no rule does, and an unresolved unit waits at unit review.",
         "properties": {
           "action": {
             "const": "metric",
@@ -13838,9 +13844,16 @@
             "title": "Unit Fingerprint"
           },
           "unit_id": {
-            "format": "uuid",
-            "title": "Unit Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id"
           }
         },
         "required": [

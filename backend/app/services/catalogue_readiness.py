@@ -11,7 +11,14 @@ from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
-from app.models.domain import MeasurementType, ScientificRateUnit, Unit, UnitAlias
+from app.models.domain import (
+    MeasurementType,
+    ScientificRateUnit,
+    Species,
+    SpeciesPart,
+    Unit,
+    UnitAlias,
+)
 from app.schemas.catalogue_readiness import PilotCataloguePlan, RateUnitPin
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import symbol_lookup_key
@@ -25,13 +32,13 @@ class CatalogueTooLarge(ValueError):
 
 def load_bounded_catalogue(
     db: Session, *, limit_bytes: int = MAX_CATALOGUE_BYTES
-) -> tuple[list[MeasurementType], list[Unit], list[UnitAlias]]:
+) -> tuple[list[MeasurementType], list[Unit], list[UnitAlias], list[Species], list[SpeciesPart]]:
     """Load the complete catalogue only after its serialized size passes the bound.
 
     Raises:
         CatalogueTooLarge: The database representation exceeds ``limit_bytes``.
     """
-    models = (MeasurementType, Unit, UnitAlias)
+    models = (MeasurementType, Unit, UnitAlias, Species, SpeciesPart)
     total = 0
     for model in models:
         total += db.execute(
@@ -48,21 +55,39 @@ def load_bounded_catalogue(
         ).scalar_one()
         if total > limit_bytes:
             raise CatalogueTooLarge(f"catalog exceeds {limit_bytes} serialized bytes")
-    metrics, units, aliases = [
-        list(db.scalars(select(model).order_by(model.id))) for model in models
+    metrics, units, aliases, species, parts = [
+        list(
+            db.scalars(
+                select(model)
+                .order_by(*model.__table__.primary_key.columns)
+                .execution_options(populate_existing=True)
+            )
+        )
+        for model in models
     ]
-    return metrics, units, aliases
+    return metrics, units, aliases, species, parts
 
 
 def catalogue_snapshot(
-    metrics: Sequence[MeasurementType], units: Sequence[Unit], aliases: Sequence[UnitAlias]
+    metrics: Sequence[MeasurementType],
+    units: Sequence[Unit],
+    aliases: Sequence[UnitAlias],
+    species: Sequence[Species],
+    parts: Sequence[SpeciesPart],
 ) -> dict:
-    """Capture metric meanings, exact unit ratios and aliases in stable identity order."""
+    """Capture metric, unit, alias and species definitions in stable identity order."""
     definitions = {}
-    for model, rows in ((MeasurementType, metrics), (Unit, units), (UnitAlias, aliases)):
+    for model, rows in (
+        (MeasurementType, metrics),
+        (Unit, units),
+        (UnitAlias, aliases),
+        (Species, species),
+        (SpeciesPart, parts),
+    ):
+        keys = tuple(column.name for column in model.__table__.primary_key.columns)
         definitions[model.__tablename__] = [
             {column.name: getattr(row, column.name) for column in model.__table__.columns}
-            for row in sorted(rows, key=lambda row: str(row.id))
+            for row in sorted(rows, key=lambda row: tuple(str(getattr(row, key)) for key in keys))
         ]
     return {
         "schema_version": 1,
@@ -134,6 +159,8 @@ def validate_pilot_catalogue(
     metrics: Sequence[MeasurementType],
     units: Sequence[Unit],
     aliases: Sequence[UnitAlias],
+    species: Sequence[Species],
+    parts: Sequence[SpeciesPart],
     *,
     rate_units: Sequence[ScientificRateUnit | RateUnitPin] = (),
 ) -> dict:
@@ -142,7 +169,7 @@ def validate_pilot_catalogue(
     Reviewer identity is a recorded operator assertion, not an authentication grant.
     A passing report does not repair or approve historical observation provenance.
     """
-    snapshot = catalogue_snapshot(metrics, units, aliases)
+    snapshot = catalogue_snapshot(metrics, units, aliases, species, parts)
     issues: list[CatalogueIssue] = []
     if plan.expected_catalogue_digest != snapshot["catalogue_digest"]:
         issues.append(

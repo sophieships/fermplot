@@ -33,7 +33,7 @@ A value that is not an `fp_` secret — a session JWT, a cookie value, a legacy 
 is refused at startup, before any request is built. The adapter never reads a cookie jar,
 never sends `Cookie`, never follows a redirect (a 3xx is a refusal), and never fetches a
 URL a response names: the human link is built from `FERMPLOT_APP_ORIGIN` and the board
-or study identity in the receipt, not from a `Location` header, and the Compare link from the same
+or experiment identity in the receipt, not from a `Location` header, and the Compare link from the same
 origin and the run ids and metric codes the agent passes.
 
 ## The nineteen tools
@@ -46,9 +46,9 @@ committed copies are stale.
 | Tool | Routes | Effect |
 | --- | --- | --- |
 | `get_capabilities` | `GET /api/capabilities` | Adapter build, pinned SDK and protocol, the API's live projection and a plain restriction sentence |
-| `find_experiments` | `GET /api/experiments` | Bounded study search; a fixed-run credential is refused with `delegated_resource_denied` and no counts |
-| `find_study_design` | `GET /api/experiments/{experiment_id}/factors`, `…/design-units`, `…/conditions`, `…/responses` | One page of one part of a study's authored design, with the ids the edit tools patch and retire by |
-| `find_runs` | `GET /api/runs` | Authorized runs by ids, study, text or status, with stable ids and `data_revision` |
+| `find_experiments` | `GET /api/experiments` | Bounded experiment search; a fixed-run credential is refused with `delegated_resource_denied` and no counts |
+| `find_study_design` | `GET /api/experiments/{experiment_id}/factors`, `…/design-units`, `…/conditions`, `…/responses` | One page of one part of an experiment's authored design, with the ids the edit tools patch and retire by |
+| `find_runs` | `GET /api/runs` | Authorized runs by ids, experiment, text or status, with stable ids and `data_revision` |
 | `list_templates` | `GET /api/templates` | Immutable starter templates and their typed slots |
 | `query_science` | `POST /api/scientific-queries[/estimate]` | One typed query or its estimate; no persistence |
 | `preview_evidence` | `POST /api/templates/{key}/preview` | Whole-template ephemeral evidence; 422 refusals become repair diagnostics |
@@ -58,7 +58,7 @@ committed copies are stale.
 | `create_draft_evidence` | `POST /api/templates/{key}/instantiate`, `GET /api/boards/{board_id}` | Idempotent draft board from a template under the caller's `draft_key`, the board with its attribution and the human link |
 | `create_draft_artifact` | `POST /api/artifacts` (inline preparation only), `GET /api/artifacts/{artifact_id}` | Idempotent draft artifact and its first materialization under the caller's `draft_key`, with its head evidence |
 | `create_draft_board` | `POST /api/boards`, `GET /api/boards/{board_id}` | Idempotent draft board, `grid` or `document`, with items, layout and narrative citations, the board and the human link |
-| `create_draft_study` | `POST /api/experiments` | Idempotent `planned` study under the caller's `draft_key`, owned by the credential holder, with its `record_revision` and the human link |
+| `create_draft_study` | `POST /api/experiments` | Idempotent `planned` experiment under the caller's `draft_key`, owned by the credential holder, with its `record_revision` and the human link |
 | `edit_study_factors` | `PUT /api/experiments/{experiment_id}/factors` | One atomic batch of factor upserts and retirements at a named `record_revision` |
 | `edit_study_design_units` | `PUT /api/experiments/{experiment_id}/design-units` | One atomic batch of planned-unit upserts and retirements at a named `record_revision` |
 | `edit_study_conditions` | `PUT /api/experiments/{experiment_id}/conditions` | One atomic batch of condition assignments and clears at a named `record_revision` |
@@ -67,10 +67,10 @@ committed copies are stale.
 
 The complete set of operations the adapter can ever issue is the `ROUTES` table in
 `app/mcp/client.py`; a unit test holds it equal to the delegated route policy. No
-tool publishes, exports, starts a study, assigns runs, mutates science, edits boards or
+tool publishes, exports, starts an experiment, assigns runs, mutates science, edits boards or
 manages credentials. The adapter never calls `PUT /api/boards/{board_id}`, artifact
-versions or refresh, any archive, publication or export route, `preparation: "async"`, a
-study transition, run assignment or response preview; an agent revises a board by
+versions or refresh, any archive, publication or export route, `preparation: "async"`, an
+experiment transition, run assignment or response preview; an agent revises a board by
 drafting new artifacts and a new board. `get_operation` and the four `edit_study_*` tools
 publish `destructiveHint: true`: an edit can retire a factor, unit or response, and
 `get_operation` repeats an edit whose first attempt may never have reached the API.
@@ -85,8 +85,8 @@ cross-field validators the API runs, including before-validators that fill a val
 is refused before any request is sent. `ExperimentCreate` keeps `owner_membership_id`;
 the API answers a delegated create that names an owner with
 `403 delegated_study_owner_fixed`. `app/mcp/schemas.py` holds only
-the arguments the API reads as query parameters, path segments or headers, including a
-study edit's `record_revision`. The adapter imports no
+the arguments the API reads as query parameters, path segments or headers, including an
+experiment edit's `record_revision`. The adapter imports no
 database model: the import-linter contract `mcp-models` forbids `app.models` at any
 depth, so a request model reaches the adapter only while its module imports none.
 Outputs are the API's own response bodies, unchanged, under the tool's structured content.
@@ -119,7 +119,7 @@ recorded operation and repeats the identical command, so the API replays its rec
 (`Command-Replayed: true`) and one key yields one write.
 
 Each operation is one `DraftKind` record in `app/mcp/drafts.py` (operation, tool, routes,
-sender, result); the study kinds are in `app/mcp/studies.py`. The tool route table and
+sender, result); the experiment kinds are in `app/mcp/studies.py`. The tool route table and
 `get_operation` are derived from those records.
 
 A refusal settles a command only on its first attempt: the API answered that request, so
@@ -150,14 +150,14 @@ and, from the artifact read that follows, `head_materialization_id`: the id a
 `markdown:v1` citation node and a board citation name. A refused read is reported as
 `artifact_refusal` beside the receipt, as `board_refusal` is for a board.
 
-## Study drafting
+## Experiment drafting
 
-`create_draft_study` sends the fields the agent gave; the API creates the study
+`create_draft_study` sends the fields the agent gave; the API creates the experiment
 `planned` and owned by the credential holder's membership. Each `edit_study_*` tool
 takes the API's batch for its part under `batch`, the `experiment_id` and the
 `record_revision` the batch was planned against, and the adapter sends
-`If-Match: "experiment:<experiment_id>:<record_revision>"`, the study ETag
-[study planning](study-planning.md) defines, built by the API's own `versioned_etag`. The
+`If-Match: "experiment:<experiment_id>:<record_revision>"`, the experiment ETag
+[experiment planning](study-planning.md) defines, built by the API's own `versioned_etag`. The
 journal records that revision with the batch, so `get_operation` repeats the same
 `If-Match` and the API replays the receipt before it checks the precondition. A person's
 change since that revision is `412 precondition_failed`, which releases the key.
@@ -166,8 +166,8 @@ An edit sends only the fields the agent set: a patch by `id` changes only the fi
 names, as the API's partial upsert reads them. A result carries the receipt,
 `experiment_id`, the `record_revision` the command produced (from the receipt's
 `result`) for the next edit and the human link
-`<FERMPLOT_APP_ORIGIN>/experiments/<experiment_id>`. No read follows a study command:
-`find_study_design` returns the ids an edit created, and `find_experiments` the study's
+`<FERMPLOT_APP_ORIGIN>/experiments/<experiment_id>`. No read follows an experiment command:
+`find_study_design` returns the ids an edit created, and `find_experiments` the experiment's
 status and current `record_revision`.
 
 The adapter offers no unit or metric catalogue, so a numeric factor or a response spec's
@@ -188,14 +188,14 @@ operations. The adapter needs `GET /api/templates`, `GET /api/templates/{key}`
 mode). The API also allows board editing with `artifacts:draft`; the adapter does not
 call it. See [delegated credentials](delegated-credentials.md#draft-evidence).
 
-For studies the adapter calls the four design reads, `GET …/factors`,
+For experiments the adapter calls the four design reads, `GET …/factors`,
 `GET …/design-units`, `GET …/conditions` and `GET …/responses` (`experiments:read`), and
 `POST /api/experiments` with the four design writes `PUT …/factors`,
 `PUT …/design-units`, `PUT …/conditions` and `PUT …/responses` (`experiments:draft`),
-all workspace mode. The API refuses an edit to a study that is not `planned` as
+all workspace mode. The API refuses an edit to an experiment that is not `planned` as
 `403 delegated_study_not_planned`, and keeps run assignment, transitions and response
 preview denied to every delegated credential. See
-[delegated credentials](delegated-credentials.md#study-drafting).
+[delegated credentials](delegated-credentials.md#experiment-drafting).
 
 The artifact and board authority checks admit `credential_kind = 'delegated' AND
 principal_type = 'user' AND session_id IS NULL AND credential_expires_at IS NOT NULL
@@ -216,10 +216,10 @@ idempotency_key_mismatch` on a reused key, and recovery through `get_operation`.
 holding only `artifacts:read` and `artifacts:draft`: an overlay of six runs, two KPIs, a
 response table and a narrative citing the overlay. It also recovers a lost artifact
 create and a lost board create through `get_operation` with no second row.
-`tests/test_mcp_study_drafting.py` drafts a whole planned study through MCP alone under
+`tests/test_mcp_study_drafting.py` drafts a whole planned experiment through MCP alone under
 a credential holding only `experiments:read` and `experiments:draft`, recovers a lost
 edit with no second change, refuses a stale `record_revision` and an edit after a
-person starts the study, and refuses a create that names an owner.
+person starts the experiment, and refuses a create that names an owner.
 
 ## Review amendments (2026-09-07)
 

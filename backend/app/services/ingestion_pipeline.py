@@ -118,7 +118,10 @@ from app.services.scientific_catalog import (
     read_catalog_epoch,
     unit_evidence_fingerprints,
 )
-from app.services.scientific_eligibility import record_normalization_unit_evidence
+from app.services.scientific_eligibility import (
+    record_normalization_unit_evidence,
+    retained_profile_revisions,
+)
 from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (
     ConversionOverflowError,
@@ -1013,7 +1016,7 @@ class IngestionPipeline:
         timezone: str | None,
         interpretation: SourceInterpretation,
     ) -> None:
-        """Resolve metrics via MetricResolver and create MeasurementNormalized rows."""
+        """Bind channels and write normalized rows."""
         step = "normalize"
         t0 = time.monotonic()
         self._enter_step(job, step)
@@ -1098,8 +1101,11 @@ class IngestionPipeline:
             mapping_cache[col_name] = mapping
             gas_flow_stamps[col_name] = resolved.gas_flow_stamp
 
-        # New mappings must be flushed before the Core inserts reference them.
         self._db.flush()
+
+        profile_revisions = retained_profile_revisions(
+            self._db, data_source.id, retained_mappings.values()
+        )
 
         measurement_type_ids = {
             mapping.measurement_type_id
@@ -1107,11 +1113,9 @@ class IngestionPipeline:
             if mapping.measurement_type_id is not None
         }
         measurement_types = (
-            (
-                self._db.query(MeasurementType)
-                .filter(MeasurementType.id.in_(measurement_type_ids))
-                .all()
-            )
+            self._db.scalars(
+                select(MeasurementType).where(MeasurementType.id.in_(measurement_type_ids))
+            ).all()
             if measurement_type_ids
             else []
         )
@@ -1184,7 +1188,8 @@ class IngestionPipeline:
                 mapping,
                 measurement_type,
                 catalogue_fingerprint=unit_fingerprints[str(measurement_type.id)],
-                rules_revision_id=data_source.channel_rules_revision_id,
+                rules_revision_id=profile_revisions.get(mapping.id)
+                or data_source.channel_rules_revision_id,
                 gas_flow_stamp=gas_flow_stamps.get(raw.column_name),
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
@@ -1195,14 +1200,7 @@ class IngestionPipeline:
             normalized_batch.append(norm_row)
 
         norm_count = len(normalized_batch)
-        if read_catalog_epoch(self._db) != catalogue_epoch:
-            self._fail_step(
-                job,
-                step,
-                "Scientific catalog changed during normalization",
-                code="scientific_catalogue_changed",
-            )
-            raise CatalogueEpochChanged("Scientific catalog changed during normalization")
+        self._check_catalogue_epoch(job, step, catalogue_epoch, "normalization")
         insert_models_in_batches(self._db, normalized_batch)
         ignored_columns = {
             column_name: mapping.ignore_reason
@@ -1579,11 +1577,13 @@ class IngestionPipeline:
         catalogue_epoch = read_catalog_epoch(self._db)
         metrics_by_code, resolver = self._resolve_assay_lookups(rows)
         unit_fingerprints = unit_evidence_fingerprints(self._db)
+        self._check_catalogue_epoch(job, step, catalogue_epoch, "assay conversion")
         try:
             refuse_incompatible_assay_units(
                 rows,
                 metrics_by_code=metrics_by_code,
                 resolver=resolver,
+                formulas=unit_fingerprints.formulas,
             )
         except AssayUnitIncompatibleError as exc:
             self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
@@ -1705,6 +1705,7 @@ class IngestionPipeline:
                     unit=unit,
                     resolver=resolver,
                     catalogue_fingerprint=unit_fingerprints[str(metric.id)],
+                    species_fingerprints=unit_fingerprints,
                     value_numeric=row.value,
                     censoring=row.censoring,
                     method=row.method,
@@ -1727,14 +1728,7 @@ class IngestionPipeline:
                 )
             result_count += 1
 
-        if read_catalog_epoch(self._db) != catalogue_epoch:
-            self._fail_step(
-                job,
-                step,
-                "Scientific catalog changed during assay conversion",
-                code="scientific_catalogue_changed",
-            )
-            raise CatalogueEpochChanged("Scientific catalog changed during assay conversion")
+        self._check_catalogue_epoch(job, step, catalogue_epoch, "assay conversion")
         stage_required_audit(
             self._db,
             ctx=ctx,
@@ -1810,6 +1804,14 @@ class IngestionPipeline:
                 workspace_id=self._job_workspace_id(job),
                 idempotency_key=self._worker_event_key(job, f"sample_metadata:{sample.id}"),
             )
+
+    def _check_catalogue_epoch(
+        self, job: IngestionJob, step: str, expected: int, operation: str
+    ) -> None:
+        if read_catalog_epoch(self._db) != expected:
+            message = f"Scientific catalog changed during {operation}"
+            self._fail_step(job, step, message, code="scientific_catalogue_changed")
+            raise CatalogueEpochChanged(message)
 
     def _resolve_assay_lookups(
         self,

@@ -20,7 +20,7 @@ from app.models.domain import (
     ScientificPreparationAdmission,
 )
 from app.services import artifact_requests
-from app.workers import artifact_control, job_queue
+from app.workers import artifact_control, job_backends, job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt
 from app.workers.attempt_updates import control_engine
 from app.workers.job_loop import KindLoop
@@ -245,13 +245,13 @@ def test_a_claim_holds_its_preparation_slot_until_an_unconfirmed_backend_is_gone
         assert _slots(engine) == [request_id]
         assert transact(
             engine,
-            lambda db: job_queue.register_backend(
+            lambda db: job_backends.register_backend(
                 db, claim, connection, "fermplot-artifact-unconfirmed"
             ),
         )
         raise JobRefused("busy_contention")
 
-    monkeypatch.setattr(job_queue, "stop_backend", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(job_backends, "stop_backend", lambda *_args, **_kwargs: False)
     try:
         assert _loop(series_study, body).run_once() is True
         assert _read(series_study, request_id)["state"] == "running"

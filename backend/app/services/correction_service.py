@@ -34,7 +34,7 @@ from app.services.curation_errors import (
 )
 from app.services.curation_target_identity import SourceCell
 from app.services.point_overrides import sets_quality, sets_value, write_point_overrides
-from app.workers.ingestion import enqueue_remap_metric_job, enqueue_reverse_remap_job
+from app.workers.ingestion import QueuedBy, enqueue_remap_metric_job, enqueue_reverse_remap_job
 
 
 class CorrectionService:
@@ -180,11 +180,13 @@ class CorrectionService:
         ctx: AuditContext,
         reason: str,
         target: RemapTarget,
+        queued_by: QueuedBy,
     ) -> IngestionJob:
         """Queue the single-attempt job that remaps one mapping and reprocesses its source."""
         RemapHandler(self._db, workspace_id=self._workspace_id).resolve_target(mapping, target)
         return enqueue_remap_metric_job(
             self._db,
+            queued_by,
             mapping=mapping,
             actor=ctx.actor_name,
             reason=reason,
@@ -194,7 +196,6 @@ class CorrectionService:
             clear_unit=target.clear_unit,
             confirm_mapping=target.confirm_mapping,
             selection_query=target.selection_query,
-            workspace_id=self._workspace_id,
         )
 
     def load_action(self, action_id: str | UUID, *, for_update: bool = False) -> CurationAction:
@@ -218,8 +219,13 @@ class CorrectionService:
         *,
         ctx: AuditContext,
         reason: str,
+        queued_by: QueuedBy | None = None,
     ) -> CurationAction | IngestionJob:
-        """Reverse a prior correction, or queue the single-attempt job that reverses a remap."""
+        """Reverse a prior correction, or queue the single-attempt job that reverses a remap.
+
+        Raises:
+            ValueError: The action is a remap and nothing names who queues its reversal.
+        """
         action = self.load_action(action_id, for_update=True)
         if action.action_type == "reverse_action":
             raise CurationConflictError(
@@ -231,12 +237,14 @@ class CorrectionService:
             )
         if action.action_type == "remap_metric":
             RemapHandler(self._db, workspace_id=self._workspace_id).reversal_target(action)
+            if queued_by is None:
+                raise ValueError("A remap reversal is queued, so it needs who queues it")
             return enqueue_reverse_remap_job(
                 self._db,
+                queued_by,
                 action=action,
                 actor=ctx.actor_name,
                 reason=reason,
-                workspace_id=self._workspace_id,
             )
 
         restores_quality = sets_quality(action.action_type)

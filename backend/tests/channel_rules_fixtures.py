@@ -49,12 +49,14 @@ def revision_channels(client, headers, profile_id, revision_id) -> dict:
     return response.json()["channels"]
 
 
-def rules_upload(client, headers, revision_id: str, content: bytes = CSV):
+def rules_upload(
+    client, headers, revision_id: str, content: bytes = CSV, *, filename: str = "reader.csv"
+):
     """Upload the rules file, or ``content``, under a revision, on a new run."""
     return client.post(
         "/api/upload",
         data={"timezone": "UTC", "source_profile_revision_id": revision_id},
-        files={"file": ("reader.csv", content, "text/csv")},
+        files={"file": (filename, content)},
         headers=keyed(headers),
     )
 

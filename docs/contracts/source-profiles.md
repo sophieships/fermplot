@@ -29,19 +29,25 @@ goes to the metric resolver. A rule is one of:
 - `{"action": "metric", "metric_id", "unit_id", "metric_fingerprint", "unit_fingerprint"}`:
   the channel is that metric in that unit. `metric_fingerprint` is the metric's row as
   stored (`metric_row_fingerprints`) and `unit_fingerprint` the unit's conversion tree
-  (`unit_tree_fingerprints`), both as they stood when the rule was reviewed.
+  (`unit_tree_fingerprints`), both as they stood when the rule was reviewed. A rule may
+  leave out `unit_id`, and then has no `unit_fingerprint`: it binds the metric only, and
+  the channel takes the unit its file states as a channel of that metric with no rule
+  does, so a unit the catalogue does not resolve waits at unit review. A rule that sends
+  a `unit_fingerprint` without a `unit_id` is a `422` validation error.
 - `{"action": "ignore", "reason"}`, with `reason` one of `setpoint`, `controller_output`
   and `not_wanted`: the channel keeps its raw rows and normalises to nothing.
 
-A metric rule can bind a channel that states no unit or resolves to the rule's unit.
+A metric-only rule uses the channel's reported unit. A rule that chooses a unit can bind
+a channel that states no unit or resolves to the chosen unit.
 A rule choosing a registered gas reference can also bind a header with a compatible
 liter scale, time base, and any stated temperature or absolute pressure. Gas-flow
 metrics require a unit admitted to the `mol/h` tree. A rule also checks for a gas-flow
 unit in a trailing bracketed or parenthesized header suffix when the layout reads the
 unit elsewhere or leaves it unspecified. A unit conflict refuses the read with
 `layout_unit_conflict`, naming the `column`, the file's unit (`value`) when present, and
-the rule's (`declared_unit`). A rule assigning measured gas flow to a setpoint refuses
-the read with `channel_rule_setpoint_mismatch` and leaves the channel unbound.
+the rule's (`declared_unit`). A setpoint marker in the channel label or the source value
+header prevents a rule from assigning measured gas flow. The read refuses with
+`channel_rule_setpoint_mismatch` and leaves the channel unbound.
 When extending a profile, review opens that channel's rule so the operator can choose a
 setpoint metric or ignore the channel.
 The preview carries the refusal with every channel listed. Ingestion under an approved
@@ -65,8 +71,8 @@ A rule is **stale** when the metric row or the unit tree it pins is no longer th
 catalogue's, and a revision with a stale rule is stale. A stale rule never falls back to
 the resolver: every place that would apply it refuses with `source_profile_rules_stale`
 and `rules`, one entry per stale rule, sorted by channel, naming its `channel`,
-`metric_id`, `unit_id` and which of `metric` and `unit` changed (`stale`). The repair is a
-new revision whose rules are pinned again.
+`metric_id`, `unit_id` (null for a rule that names no unit) and which of `metric` and
+`unit` changed (`stale`). The repair is a new revision whose rules are pinned again.
 
 ## Profiles and revisions
 
@@ -117,8 +123,11 @@ source_profile_rules_stale`, checked before the preview and again inside the com
 The server previews the file again under the revision's layout, rules and recorded zone,
 and refuses `409 preview_digest_mismatch` when the digest differs from the one sent, and
 `409 source_profile_preview_refused`, with the preview's refusal, when the preview
-carries one. Anything the digest covers can stale an approval, the rules and a bound
-metric's catalogue entry among them.
+carries one. Changing the rules, a bound metric's catalog entry, or the species
+definition of a bound metric or its reporting basis can stale an approval. The command
+rechecks the digest if the catalog
+changed after preview validation and holds the validated catalog epoch through the
+approval commit.
 
 Only a person on their own session approves: a principal that is not a user on a session
 credential is `403 session_credential_required`, whatever its role, checked before the
@@ -252,7 +261,8 @@ approved on, with URL, SHA-256, licence and attribution, the documentation that 
 the layout, and the export's `accounting`: the rows it reads, excludes, leaves unread and
 finds blank under the layout), `profile.json` (the layout part, and channel rules that name
 a metric `code` and a unit `symbol` or alias, never an id, because identities differ
-between deployments), a skeleton made by `scripts/layout_skeleton/` that holds no real
+between deployments; a rule may name no unit, as the gas flow columns do, whose spelling
+names no reference state and whose unit stays for unit review), a skeleton made by `scripts/layout_skeleton/` that holds no real
 value, and `records.json`, the records the layout reads from the skeleton. A workbook
 skeleton holds the one worksheet the layout reads, every blank row of it, and the first
 table rows that fit. `tests/test_profile_library.py` reads every skeleton under its entry,
@@ -271,7 +281,8 @@ revision proposes the entry, on the path of `POST /api/source-profiles`: the ser
 the rules, previews the caller's staged file under the entry's layout and rules, and records
 the file's SHA-256, the zone and the digest. The name defaults to the entry's, and a name
 the workspace has used is `409 source_profile_name_taken`. Each metric rule resolves its
-code to an active metric and its symbol to a catalogue unit or alias, pinned as they stand.
+code to an active metric and its symbol, when it names one, to a catalogue unit or alias,
+pinned as they stand.
 A code or symbol the catalogue lacks, or a unit that does not share the dimension of the
 metric's canonical unit, refuses the whole import with `422 library_rules_unresolved` and
 `rules`, one entry per problem sorted by channel, naming its `channel`, `field` (`metric`

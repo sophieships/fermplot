@@ -47,12 +47,11 @@ canonical unit is retained even for text results with no numeric conversion.
 quality or acquisition selection. Projection aliases remain one observation.
 Client metadata cannot supply either scientific evidence or historical review keys.
 
-Normalization and assay writers compare the transactional catalogue epoch before
-reading definitions and after conversion. An intervening change discards the
-generation with `scientific_catalogue_changed`, eligible for bounded worker retry.
-This proves which definitions were used; later edits invalidate the saved fingerprint.
-It takes no epoch lock ahead of subsequent run publication locks. Commands that
-publish a current scientific result instead retain the final shared epoch fence.
+Normalization and assay writers record the transactional catalog epoch before
+reading definitions. Assay writers check it before using the resolved catalog.
+The worker checks it again after conversion, and a change discards the generation
+with `scientific_catalogue_changed`, eligible for bounded worker retry. Manual
+assay commands hold the final shared epoch fence through publication.
 
 Historical assay reviews pin result/metric/version, reported and stored canonical
 unit identities, the independently verified declared target, catalogue fingerprint
@@ -267,9 +266,10 @@ dimension matches the latter. `mmol/L` and `mmol/l` are aliases of `mM`, so a Bi
 result in either is stored in `mM`. The migration that adds them reuses a row that
 already means the same, keeps a `mmol/L` or `mmol/l` unit that converts to `mM` by
 exactly 1 in place of the alias, and refuses to run while the catalogue gives one of
-these spellings another meaning. A result in a unit of another dimension than its
-metric's canonical unit, such as acetate in `mmol/L` against `g/L`, still refuses with
-`assay_unit_incompatible`. The new `cells/mL` and `mg/L` change the fingerprint of every
+these spellings another meaning. A result in `mmol/L` against a `g/L` metric converts
+only through the metric's species ("Assays converted through a species (2026-11-27)"); a
+result in a unit of any other dimension than its metric's canonical unit still refuses
+with `assay_unit_incompatible`. The new `cells/mL` and `mg/L` change the fingerprint of every
 metric whose canonical unit is in the `g/L` or `10^6 cells/mL` tree, so those metrics'
 existing evidence is stale until its source is reprocessed or the row restamped.
 
@@ -355,12 +355,14 @@ leave a malformed registered unit or an unregistered descendant of `mol/h` in th
 catalog, it returns `422 gas_catalog_invalid` with the offending symbols in `units`
 before storing the conversion or an audit record.
 
-For a gas-flow channel without a profile rule, the header resolves only when it states
+For a gas-flow channel without a chosen unit, the header resolves only when it states
 `mol/h` or the exact symbol of a registered reference unit. Volume-rate spellings such as `L/min`,
 `Nl/min`, `sL/hr@20°C` and `SL/min @ 20°C, 1 atm` require review even when they name a
 volumetric unit or alias in the catalog. The same spelling can mean different references
 in different instruments' manuals. The column is `explicit_unresolved` and its rows are
-withheld. The person mapping the channel chooses the reference unit
+withheld. The Infors and DASGIP library rules bind gas-flow columns to their metrics
+and use the same header resolution. They assign setpoint columns to setpoint metrics.
+The person mapping the channel chooses the reference unit
 once on the column mapping (unit origin `mapping`) or in the source
 profile's channel rule (unit origin `profile`). The mapping persists that decision and
 each new generation copies it into the unit evidence. A source-profile rule can supply a
@@ -446,3 +448,24 @@ The synthetic corpus states its airflow as `Airflow (vvm)`: liters of gas at 0 �
 101.325 kPa per liter of broth per minute (the generator takes 22.4 L/mol). `vvm` is not in
 the catalogue, so the column stays `explicit_unresolved`. A vvm becomes a molar flow only
 with the working volume at each time, which no unit factor carries.
+
+## Assays converted through a species (2026-11-27)
+
+An assay result that converts between `mM` and `g/L` through its metric's species
+(`metric-identity.md`, "Assays in moles and grams") records two more keys in its
+evidence: `species`, the code of the species it converted through, and `molar_mass`, the
+grams per mole used. Its `unit_resolution` is `resolved`. Its `catalogue_fingerprint` is
+the metric's species fingerprint (`UnitFingerprints.through_species`), which hashes the
+per-metric fields and tree, the tree of the paired root, the metric's species and
+`reported_as` codes, their stored formulas, kinds, charges and ash fractions, and the
+conversion basis code and molar mass. A metric has a
+species fingerprint only while its canonical root pairs with another
+and it has a species to convert through. `assay_ineligibility_reason` compares evidence
+that names a species with that fingerprint, and all other evidence with the per-metric
+one. A change to either formula definition, the metric's species or `reported_as`, or either
+tree stales the converted results of that metric until their source is reprocessed.
+Other results of that metric remain admitted.
+
+Same-root evidence and historical reviews use the per-metric fingerprint. A pilot plan
+cannot approve a source unit of another root (`incompatible_source_unit`), so readiness
+never admits a converted result, and retained inputs that apply a plan leave it out.

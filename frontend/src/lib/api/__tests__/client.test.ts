@@ -503,38 +503,6 @@ describe('APIClient', () => {
     });
   });
 
-  describe('file upload', () => {
-    it('should upload files with FormData', async () => {
-      const file = new File(['content'], 'test.txt', { type: 'text/plain' });
-      const formData = new FormData();
-      formData.append('file', file);
-
-      mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ fileId: '123' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      );
-
-      const result = await client.upload('/upload', formData, {
-        headers: { 'Idempotency-Key': 'ui-key' },
-      });
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://api.example.com/upload',
-        expect.objectContaining({
-          method: 'POST',
-          body: formData,
-        })
-      );
-      // fetch sets multipart/form-data with the boundary itself; a preset type breaks the body.
-      const sentHeaders = new Headers(mockFetch.mock.calls[0][1]?.headers);
-      expect(sentHeaders.has('Content-Type')).toBe(false);
-      expect(sentHeaders.get('Idempotency-Key')).toBe('ui-key');
-      expect(result).toEqual({ fileId: '123' });
-    });
-  });
-
   describe('blob download', () => {
     function zipResponse(disposition?: string): Response {
       return new Response(new Blob(['PK'], { type: 'application/zip' }), {

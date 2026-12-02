@@ -5,13 +5,11 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
 from time import monotonic
 from typing import cast
 from uuid import UUID
 
 import numpy as np
-from numpy.typing import NDArray
 from sqlalchemy import Select, select, tuple_, update
 from sqlalchemy.orm import Session
 
@@ -25,12 +23,9 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementChannel,
-    MeasurementType,
     MetricMapping,
     Run,
     TargetType,
-    Unit,
-    UnitAlias,
     UploadedFile,
     Workspace,
 )
@@ -38,11 +33,17 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricAppro
 from app.schemas.scientific_readiness import ObservationReadiness, ReadinessBatch
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.catalogue_readiness import validate_pilot_catalogue
+from app.services.catalogue_readiness import load_bounded_catalogue, validate_pilot_catalogue
 from app.services.channel_cells import point_reviews
 from app.services.channel_fetch import StoredChannel, fetch_stored_channels
 from app.services.channel_series import point_reasons
+from app.services.initiating_authority import host_operator
 from app.services.measurement_channels import with_point_reviews
+from app.services.readiness_records import (
+    AssayRecord,
+    ChannelLineage,
+    PointRecord,
+)
 from app.services.retained_source_state import retained_source_state
 from app.services.retained_unit_proof import reported_values_explain_channel
 from app.services.run_data_revisions import bump_run_data_revisions
@@ -111,86 +112,8 @@ def _same_number(left: float | None, right: float | None) -> bool:
     return left == right or (math.isnan(left) and math.isnan(right))
 
 
-@dataclass(frozen=True, eq=False)
-class ChannelLineage:
-    """One stored channel with the lineage and the reviews its points share.
-
-    Attributes:
-        stored: The channel row and its points.
-        chunks: Every row of the same channel in the same fetch, this one included.
-        mapping: Column mapping the generation was normalized by.
-        source: Source whose retained file holds the channel.
-        uploaded: Retained file of the source.
-        reasons: Unit-ineligibility reason of every point, None where admitted.
-        reviews: The channel's unit reviews.
-        review_of: Position in ``reviews`` of every point's review, -1 for none.
-    """
-
-    stored: StoredChannel
-    chunks: list[StoredChannel]
-    mapping: MetricMapping | None
-    source: DataSource
-    uploaded: UploadedFile | None
-    reasons: NDArray
-    reviews: tuple[dict, ...]
-    review_of: NDArray[np.intp]
-
-
-@dataclass(frozen=True, eq=False)
-class ReadinessRecord:
-    """One scoped observation with its retained lineage and current unit admission."""
-
-    run_id: UUID
-    run_revision: int
-    mapping: MetricMapping | None
-    source: DataSource | None
-    uploaded: UploadedFile | None
-    acquisition: Acquisition | None
-    unit_reason: str | None
-
-
-@dataclass(frozen=True, eq=False)
-class PointRecord(ReadinessRecord):
-    """A measurement: the point at ``position`` of a stored channel."""
-
-    lineage: ChannelLineage
-    position: int
-
-    @property
-    def metric_id(self) -> UUID:
-        """Return the metric the channel is stored under."""
-        return self.lineage.stored.channel.measurement_type_id
-
-    @property
-    def unit_id(self) -> UUID | None:
-        """Return the channel's stored unit."""
-        return self.lineage.stored.channel.unit_id
-
-
-@dataclass(frozen=True, eq=False)
-class AssayRecord(ReadinessRecord):
-    """An assay result."""
-
-    assay: AssayResult
-
-    @property
-    def metric_id(self) -> UUID:
-        """Return the metric the result is stored under."""
-        return self.assay.measurement_type_id
-
-    @property
-    def unit_id(self) -> UUID | None:
-        """Return the unit the source reported."""
-        return self.assay.unit_id
-
-
 type _ReadinessAssayColumns = tuple[
-    AssayResult,
-    int,
-    DataSource | None,
-    UploadedFile | None,
-    Acquisition | None,
-    str | None,
+    AssayResult, int, DataSource | None, UploadedFile | None, Acquisition | None, str | None
 ]
 
 
@@ -210,26 +133,15 @@ class ReadinessInventory:
         self.deadline = deadline
         if db.scalar(select(Workspace.id).where(Workspace.id == workspace_id)) is None:
             raise ValueError("Workspace not found")
-        metrics = db.scalars(
-            select(MeasurementType)
-            .order_by(MeasurementType.id)
-            .execution_options(populate_existing=True)
-        ).all()
-        units = db.scalars(
-            select(Unit).order_by(Unit.id).execution_options(populate_existing=True)
-        ).all()
-        aliases = db.scalars(
-            select(UnitAlias).order_by(UnitAlias.id).execution_options(populate_existing=True)
-        ).all()
-        report = validate_pilot_catalogue(
-            plan, metrics, units, aliases, rate_units=load_rate_units(db)
-        )
+        catalogue = load_bounded_catalogue(db)
+        report = validate_pilot_catalogue(plan, *catalogue, rate_units=load_rate_units(db))
         if not report["ready"]:
             raise ValueError("The pilot catalog approval does not match a valid current catalog")
         self.plan_digest = report["plan_digest"]
         self.catalogue_fingerprint = scientific_catalog_fingerprint(db)
         self.unit_fingerprints = unit_evidence_fingerprints(db)
         self.approvals = {approved.metric_id: approved for approved in plan.metrics}
+        metrics, units, aliases, *_ = catalogue
         self.metrics = {metric.id: metric for metric in metrics}
         self.units = {unit.id: unit for unit in units}
         self.resolver = UnitResolver(
@@ -800,13 +712,14 @@ def apply_readiness_batch(
     if repair_sources:
         from app.workers.ingestion import enqueue_reprocess_job
 
+        operator = host_operator(ctx.actor_name.strip(), batch.workspace_id)
         for source_id in sorted(repair_sources):
             inventory.check_budget()
             job = enqueue_reprocess_job(
                 db,
+                operator,
                 data_source_id=str(source_id),
-                actor=ctx.actor_name.strip(),
-                workspace_id=batch.workspace_id,
+                actor=operator.display_name,
             )
             queued.append(str(job.id))
     if not changed:

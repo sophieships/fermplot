@@ -2,6 +2,7 @@ import {
   createMemoryHistory,
   type RouteIds,
   RouterContextProvider,
+  RouterProvider,
   useRouterState,
 } from '@tanstack/react-router';
 import { type RenderOptions, type RenderResult, render } from '@testing-library/react';
@@ -11,9 +12,19 @@ import { createAppRouter } from '@/router';
 export type AppRouter = ReturnType<typeof createAppRouter>;
 type AppRouteId = RouteIds<AppRouter['routeTree']>;
 
+export function createTestRouter(url: string): AppRouter {
+  return createAppRouter(createMemoryHistory({ initialEntries: [url] }));
+}
+
+export function renderAppAt(url: string): AppRouter {
+  const router = createTestRouter(url);
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
 /** The app's router, loaded at `url`, with back and forward reloading it as the app's does. */
 export async function routerAt(url: string): Promise<AppRouter> {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [url] }));
+  const router = createTestRouter(url);
   router.history.subscribe(() => void router.load());
   await router.load();
   return router;

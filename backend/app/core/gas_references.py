@@ -8,7 +8,7 @@ from typing import Literal
 from app.core.quantity_kinds import GAS_FLOW_KINDS
 
 MOLAR_FLOW_ROOT = "mol/h"
-GAS_CHECK_VERSION = 1
+GAS_CHECK_VERSION = 2
 MEASURED_GAS_FLOW_KINDS = GAS_FLOW_KINDS - {"inlet_gas_flow_setpoint"}
 
 _TimeBase = Literal["min", "h"]
@@ -152,3 +152,10 @@ def spelling_admits(spelling: GasVolumeSpelling, reference: GasReference) -> boo
 def is_setpoint_label(label: str) -> bool:
     """Identify a channel label marked as a setpoint."""
     return _SETPOINT_TOKEN.search(label) is not None
+
+
+def excluded_quantity_kinds(label: str, source_header: str | None = None) -> frozenset[str]:
+    """Return the measured flow kinds a setpoint label or value header cannot bind."""
+    if is_setpoint_label(label) or (source_header is not None and is_setpoint_label(source_header)):
+        return MEASURED_GAS_FLOW_KINDS
+    return frozenset()

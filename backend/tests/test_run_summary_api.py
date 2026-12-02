@@ -763,7 +763,7 @@ def test_run_summary_cost_does_not_scale_with_the_page(
             )
         two_run_selects = _read_statements(two_runs)
 
-    assert len(one_run_selects) == 13
+    assert len(one_run_selects) == 12
     assert len(two_run_selects) == len(one_run_selects)
 
 

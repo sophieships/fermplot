@@ -30,13 +30,12 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
     Unit,
-    UnitAlias,
     UploadedFile,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan, RateUnitPin
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.measurement_channels import CHUNK_POINTS, write_generation_channels
 from app.services.scientific_rate_units import set_rate_unit
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
@@ -108,11 +107,7 @@ def seed_catalogue(engine) -> PreviewCatalogue:
         db.flush()
         pin = RateUnitPin(output_unit_id=inverse_hour.id, numerator_unit_id=None)
         set_rate_unit(db, pin, operator="Preview cost benchmark", rationale="Synthetic log rate")
-        digest = catalogue_snapshot(
-            list(db.scalars(select(MeasurementType))),
-            list(db.scalars(select(Unit))),
-            list(db.scalars(select(UnitAlias))),
-        )["catalogue_digest"]
+        digest = catalogue_snapshot(*load_bounded_catalogue(db))["catalogue_digest"]
         metric_id, unit_id, rate_unit_id = metric.id, metric.default_unit_id, inverse_hour.id
         db.commit()
     plan = PilotCataloguePlan.model_validate_json(

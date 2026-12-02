@@ -1,22 +1,15 @@
-import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
 import { setAuthMode } from '@/lib/auth-mode';
-import { createAppRouter } from '@/router';
+import { renderAppAt } from './memory-router';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({ authAPI: { me: vi.fn() } }));
 vi.mock('@/features/auth/components/login-form', () => ({ LoginForm: () => <p>Sign-in card</p> }));
 vi.mock('@/features/auth/components/accept-invite-form', () => ({
   AcceptInviteForm: () => <p>Invite card</p>,
 }));
-
-function renderAt(path: string) {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-  render(<RouterProvider router={router} />);
-  return router;
-}
 
 describe('private routes without a session', () => {
   beforeEach(() => {
@@ -29,7 +22,7 @@ describe('private routes without a session', () => {
 
   it('send the visitor to /login with the page they asked for under jwt mode', async () => {
     setAuthMode('jwt');
-    const router = renderAt('/runs/abc?tab=data');
+    const router = renderAppAt('/runs/abc?tab=data');
 
     expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
     expect(router.state.location.href).toBe('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
@@ -37,7 +30,7 @@ describe('private routes without a session', () => {
 
   it('leave a public route alone under jwt mode', async () => {
     setAuthMode('jwt');
-    const router = renderAt('/login?next=%2Fruns');
+    const router = renderAppAt('/login?next=%2Fruns');
 
     expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
     await waitFor(() => expect(authAPI.me).toHaveBeenCalled());
@@ -46,7 +39,7 @@ describe('private routes without a session', () => {
 
   it('send a visitor already known to be signed out to /login when they open one', async () => {
     setAuthMode('jwt');
-    const router = renderAt('/login');
+    const router = renderAppAt('/login');
     expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
     await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(1));
 
@@ -58,7 +51,7 @@ describe('private routes without a session', () => {
 
   it('stay put outside jwt mode', async () => {
     setAuthMode('disabled');
-    const router = renderAt('/runs');
+    const router = renderAppAt('/runs');
 
     await waitFor(() => expect(authAPI.me).toHaveBeenCalled());
     expect(await screen.findAllByText('Not signed in')).not.toHaveLength(0);
@@ -77,7 +70,7 @@ describe('token pages', () => {
 
   it('send no referrer when reached inside the app', async () => {
     setAuthMode('jwt');
-    const router = renderAt('/login');
+    const router = renderAppAt('/login');
     expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
 
     await act(() => router.navigate({ to: '/invite/accept', search: { token: 'secret' } }));
