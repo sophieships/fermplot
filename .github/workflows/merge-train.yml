@@ -37,7 +37,7 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: sophieships/repo-gates/train@7ceb41bbf8cabd3d606589fc3b3681da8bb18857
+      - uses: sophieships/repo-gates/train@21c76be3836265220c88a8bf7e6e31de08facb03
         with:
           workflow: ci.yml
           targeted-input: test_files
