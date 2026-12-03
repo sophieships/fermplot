@@ -121,7 +121,8 @@ untested operations scripts) run none. When the diff can change a scientific res
 full execution selects the backend lane, whose integration run executes the scientific
 profile and verifies it complete. The backend dependency audit runs on pull requests
 that change `backend/pyproject.toml` or `backend/uv.lock`, and weekly on main
-(`.github/workflows/dependency-audit.yml`). That weekly workflow also runs
+(`.github/workflows/dependency-audit.yml`). Run the same workflow on demand with
+`gh workflow run dependency-audit.yml --ref <branch>`. It also runs
 `bun audit --audit-level=high` in `frontend/`, which fails on a high or
 critical advisory in `frontend/bun.lock`. The synthetic-data
 tests run on pull requests that change them and nightly
