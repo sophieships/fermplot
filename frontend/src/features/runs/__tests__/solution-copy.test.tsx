@@ -24,6 +24,7 @@ function solution(id: string, declaration: DeclaredSolution['declaration']): Dec
     channel: null,
     holds: null,
     not_built: null,
+    additions: [],
     actor_name: 'Scientist',
     declared_at: '2026-12-02T09:00:00Z',
   };

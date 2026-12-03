@@ -24894,6 +24894,47 @@
         "title": "RunQualityExclusion",
         "type": "object"
       },
+      "RunSolutionAdditionRead": {
+        "description": "A stored addition with who added it and when.",
+        "properties": {
+          "actor_name": {
+            "title": "Actor Name",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "time_hours",
+          "amount",
+          "unit",
+          "actor_name",
+          "declared_at"
+        ],
+        "title": "RunSolutionAdditionRead",
+        "type": "object"
+      },
       "RunSolutionDeclare-Input": {
         "additionalProperties": false,
         "description": "A named recipe with optional delivery channel, density, lot and bottle scale.",
@@ -25065,11 +25106,18 @@
         "type": "object"
       },
       "RunSolutionRead": {
-        "description": "A stored declaration, its delivery metric, and its flattened strengths or refusal.",
+        "description": "A stored recipe with delivery details and either flattened strengths or a refusal.",
         "properties": {
           "actor_name": {
             "title": "Actor Name",
             "type": "string"
+          },
+          "additions": {
+            "items": {
+              "$ref": "#/components/schemas/RunSolutionAdditionRead"
+            },
+            "title": "Additions",
+            "type": "array"
           },
           "channel": {
             "anyOf": [
@@ -25121,6 +25169,7 @@
           "channel",
           "holds",
           "not_built",
+          "additions",
           "actor_name",
           "declared_at"
         ],
@@ -32863,6 +32912,7 @@
           "run_event",
           "run_volume_source",
           "run_solution",
+          "run_solution_addition",
           "sample",
           "scientific_rate_unit",
           "source_profile",
