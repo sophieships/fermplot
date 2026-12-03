@@ -73,6 +73,16 @@ VALIDATION_PINS = {
 }
 
 
+def _seed_solution(client, run_id, headers):
+    created = client.post(
+        f"/api/runs/{run_id}/solutions",
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+        json={"name": f"Conformance stock {uuid4()}", "lines": []},
+    )
+    assert created.status_code == 201, created.text
+    return created.json()["result"]["id"]
+
+
 @pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_runs(operation, series_study, authed_client, ids, principal_factory):
@@ -93,6 +103,9 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
         )
         assert phase.status_code == 201, phase.text
         identifiers.update(ids(series_study, phase_id=phase.json()["result"]["id"]))
+    if "{solution_id}" in operation.path:
+        solution_id = _seed_solution(client, series_study.run_ids[0], headers)
+        identifiers.update(ids(series_study, solution_id=solution_id))
 
     acquisition_ids = set()
     if operation.path == "/api/runs/{run_id}/acquisitions":
@@ -121,7 +134,11 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        if case.method == "DELETE":
+        if case.method == "DELETE" and "{solution_id}" in case.operation.path:
+            case.path_parameters["solution_id"] = _seed_solution(
+                client, case.path_parameters["run_id"], headers
+            )
+        elif case.method == "DELETE":
             with Session(series_study.engine) as db:
                 target = Run(
                     id=uuid4(),
@@ -247,6 +264,8 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
         assert created.status_code == 201, created.text
         parameters["phase_id"] = created.json()["result"]["id"]
         headers["Idempotency-Key"] = str(uuid4())
+    if "{solution_id}" in pin["path"]:
+        parameters["solution_id"] = str(uuid4())
     kwargs = {"path_parameters": parameters, "headers": headers, "query": dict(pin["query"])}
     if pin["body"] is not None:
         kwargs.update(body=pin["body"], media_type="application/json")

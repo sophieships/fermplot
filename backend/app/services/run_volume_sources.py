@@ -1,5 +1,6 @@
 """A run's declared volume source: declaring it, removing it and reading it."""
 
+from collections.abc import Callable, Collection
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
@@ -44,12 +45,21 @@ def _refuse(field: str, message: str) -> Refusal:
     return Refusal(RefusalKind.INVALID, VOLUME_SOURCE_INVALID, message=message, field=field)
 
 
-def _require_kind(db: Session, metric_id: UUID, kind: str, field: str) -> None:
+def require_metric_kind(
+    db: Session,
+    metric_id: UUID,
+    kinds: Collection[str],
+    field: str,
+    refuse: Callable[[str, str], Refusal],
+) -> MeasurementType:
+    """Return the metric or refuse a missing metric or a disallowed quantity kind."""
     metric = db.get(MeasurementType, metric_id)
     if metric is None:
-        raise _refuse(field, "No metric has this id.")
-    if metric.quantity_kind != kind:
-        raise _refuse(field, f"The metric {metric.code} is not a metric of kind {kind}.")
+        raise refuse(field, "No metric has this id.")
+    if metric.quantity_kind not in kinds:
+        expected = " or ".join(sorted(kinds))
+        raise refuse(field, f"The metric {metric.code} is not a metric of kind {expected}.")
+    return metric
 
 
 def _density_columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[str, object]:
@@ -66,7 +76,7 @@ def _density_columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[s
         case None:
             raise _refuse("density", "Weight over density needs a density.")
         case DensityFromSeries():
-            _require_kind(db, density.metric_id, "density", "density.metric_id")
+            require_metric_kind(db, density.metric_id, ("density",), "density.metric_id", _refuse)
             columns: dict[str, object] = {"density_metric_id": density.metric_id}
         case DensityFromValue():
             if density.end_hours < density.start_hours:
@@ -91,7 +101,9 @@ def _density_columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[s
 def _columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[str, object]:
     if (declaration.source == "measured") != (declaration.reading is not None):
         raise _refuse("reading", "A measured source, and only a measured one, has a reading.")
-    _require_kind(db, declaration.metric_id, _SERIES_KIND[declaration.source], "metric_id")
+    require_metric_kind(
+        db, declaration.metric_id, (_SERIES_KIND[declaration.source],), "metric_id", _refuse
+    )
     return {
         "source": declaration.source,
         "reading": declaration.reading,
