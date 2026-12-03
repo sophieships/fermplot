@@ -15,6 +15,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: sophieships/repo-gates/metrics-report@7ceb41bbf8cabd3d606589fc3b3681da8bb18857
+      - uses: sophieships/repo-gates/metrics-report@21c76be3836265220c88a8bf7e6e31de08facb03
         with:
           issue-title: Weekly metrics report
