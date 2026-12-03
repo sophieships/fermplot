@@ -484,5 +484,7 @@ mol/(L·h) for a rate per litre, mol/h for a rate of the vessel, g for a total. 
 input is online. The evaluator builds the totals (`scientific_gas.gas_totals`) and puts
 them in the record as oxygen delivered and carbon dioxide removed, both flow-only. A
 closure's `gas` holds those totals with their form, outlet-flow method and setpoint lines.
-A nitrogen closure builds no gas totals, so a gas refusal never refuses it. A carbon or
-electron closure whose gas form is refused has that refusal's code, with the input `gas`.
+A nitrogen closure accounts for gas observations and checks their context for caller
+errors. Unresolved gas context and non-finite gas readings do not refuse nitrogen, which
+builds no gas totals. A carbon or electron closure whose gas form is refused has that
+refusal's code, with the input `gas`.

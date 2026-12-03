@@ -21,6 +21,7 @@ from app.schemas.balance_specs import (
     balance_role_problems,
     entry_key,
 )
+from app.schemas.gas_specs import gas_inputs
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import (
@@ -175,6 +176,8 @@ def evaluate_closure(
         if code != REQUIRED_GAS.get(element) and element_weight(item.composition, element) == 0
         for role in spec.species[index].inputs
     }
+    if spec.gas is not None and element is Element.NITROGEN:
+        unused.update(gas_inputs(spec.gas))
     admitted = admit_inputs(
         empty, spec, inputs, offline=offline, unused=unused, calibrations=calibrations
     )

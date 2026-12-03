@@ -11,8 +11,10 @@ import pytest
 
 from app.schemas.balance_specs import (
     BalanceSelection,
+    MetricIdentity,
     ScientificSpecV2,
     SpeciesIdentity,
+    spec_inputs,
 )
 from app.services.reactor_balance import RefusalReason
 from app.services.reactor_elements import Basis, Coverage
@@ -388,4 +390,68 @@ def test_contradictory_binding_raises_whatever_the_unit(unit):
             inputs[role], values_unit_id=Unresolved(ReasonCode.OUTPUT_UNIT_INCOMPATIBLE)
         )
     with pytest.raises(ValueError, match="contradicts the explicit binding"):
+        evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+
+
+@pytest.mark.parametrize(
+    ("gas", "role", "outcome", "reason", "buckets"),
+    [
+        pytest.param(
+            _composition(),
+            "gas.outlet.oxygen",
+            Outcome.INCOMPATIBLE,
+            ReasonCode.NON_FINITE_VALUE,
+            ObservationAccounting(included=2, non_finite=1),
+            id="composition-infinity",
+        ),
+        pytest.param(
+            RATES,
+            "gas.oxygen_uptake.rate",
+            Outcome.MISSING,
+            ReasonCode.ACQUISITION_NONE_ELIGIBLE,
+            ObservationAccounting(),
+            id="rate-unresolved",
+        ),
+    ],
+)
+def test_nitrogen_uses_liquid_when_gas_readings_fail(gas, role, outcome, reason, buckets):
+    declaration, points = gas
+    spec = _closure_spec("nitrogen", NITROGEN, gas=declaration)
+    inputs = _run_inputs(NITROGEN, points)
+    if reason is ReasonCode.NON_FINITE_VALUE:
+        broken = _input([(0, 0.2095), (5, float("inf")), (10, 0.2095)])
+    else:
+        broken = replace(_input([]), acquisition=Unresolved(reason))
+
+    result = evaluate_closure(spec, inputs | {role: broken}, IDENTITIES, SPECIES)
+    assert (result.outcome, result.reason, result.role) == (Outcome.VALUE, None, None)
+    # Biomass retains 0.095 mol N of the 0.1 mol fed.
+    assert result.value == pytest.approx(0.95, abs=1e-9)
+    assert result.gas is None
+    assert result.accounting[role] == buckets
+
+    metric = spec_inputs(spec)[role].metric_id
+    with pytest.raises(ValueError, match=role):
+        evaluate_closure(
+            spec, inputs, IDENTITIES | {metric: MetricIdentity("volume", None)}, SPECIES
+        )
+    for element in ("carbon", "electrons"):
+        spec = _closure_spec(element, ANAEROBIC, gas=declaration)
+        control = evaluate_closure(
+            spec, _run_inputs(ANAEROBIC, points) | {role: broken}, IDENTITIES, SPECIES
+        )
+        assert (control.outcome, control.reason, control.role) == (outcome, reason, role)
+
+
+@pytest.mark.parametrize(
+    ("element", "run"), [("nitrogen", NITROGEN), ("carbon", ANAEROBIC), ("electrons", ANAEROBIC)]
+)
+def test_process_flow_requires_dimensioned_identity(element, run):
+    declaration, points = _composition()
+    spec = _closure_spec(element, run, gas=declaration)
+    inputs = _run_inputs(run, points)
+    role = "gas.outlet.flow"
+    inputs[role] = replace(inputs[role], values_unit_id=None, values_dimensionless=True)
+
+    with pytest.raises(ValueError, match=r"gas\.outlet\.flow values are in the input's basis"):
         evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
