@@ -11,6 +11,7 @@ from app.models.domain import (
     MeasurementType,
     Run,
     RunSolution,
+    RunSolutionAddition,
     RunSolutionLine,
     Species,
     Unit,
@@ -113,6 +114,7 @@ def test_the_read_shows_what_a_medium_holds(client, run_id):
     }
     assert medium["not_built"] is None
     assert medium["channel"]["code"] == "feed_delivered"
+    assert medium["additions"] == []
     assert medium["declaration"]["lot"] == "A-1"
     assert medium["declaration"]["density"] == {
         "form": "constant",
@@ -127,6 +129,47 @@ def test_the_read_shows_what_a_medium_holds(client, run_id):
     assert stock["declaration"]["lines"][0]["used_by_cells"] == "yes"
     assert medium["actor_name"] == "Lab technician"
     assert medium["declared_at"] == "2026-01-01T00:00:00Z"
+
+
+def test_the_read_lists_a_solutions_additions_in_time_order(client, run_id):
+    with SessionLocal() as db:
+        run = db.get_one(Run, run_id)
+        medium = _solution(db, run, "Batch medium")
+        _line(db, medium, value=10.0, symbol="g/L", species_code="glucose")
+        _line(db, medium, value=5.0, symbol="g/L", species_code="ethanol", position=1)
+        units = {
+            unit.symbol: unit.id
+            for unit in db.scalars(select(Unit).where(Unit.symbol.in_(("L", "mL"))))
+        }
+        for hour, amount, symbol, day in [(14, 50, "mL", 3), (0, 1, "L", 1), (14, 75, "mL", 2)]:
+            db.add(
+                RunSolutionAddition(
+                    id=uuid4(),
+                    solution_id=medium.id,
+                    run_id=run_id,
+                    time_hours=hour,
+                    amount=amount,
+                    unit_id=units[symbol],
+                    principal_id=uuid4(),
+                    actor_name="Lab technician",
+                    declared_at=datetime(2026, 1, day, tzinfo=UTC),
+                )
+            )
+        db.commit()
+
+    response = _get(client, run_id)
+
+    assert response.status_code == 200, response.text
+    (medium,) = response.json()["solutions"]
+    assert medium["holds"]["per_liter"] == {"glucose": 10.0, "ethanol": 5.0}
+    assert [
+        (row["time_hours"], row["amount"], row["unit"], row["actor_name"], row["declared_at"])
+        for row in medium["additions"]
+    ] == [
+        (0.0, 1.0, "L", "Lab technician", "2026-01-01T00:00:00Z"),
+        (14.0, 75.0, "mL", "Lab technician", "2026-01-02T00:00:00Z"),
+        (14.0, 50.0, "mL", "Lab technician", "2026-01-03T00:00:00Z"),
+    ]
 
 
 @pytest.mark.parametrize(

@@ -49,6 +49,7 @@ class RunSolution(Base):
         declared_at: Instant of the declaration.
         channel: Optional metric named by the declaration.
         lines: Composition in declared order.
+        additions: Stated additions in time order.
     """
 
     __tablename__ = "run_solutions"
@@ -100,6 +101,12 @@ class RunSolution(Base):
     lines: Mapped[list["RunSolutionLine"]] = relationship(
         foreign_keys="[RunSolutionLine.solution_id, RunSolutionLine.run_id]",
         order_by="RunSolutionLine.position",
+        passive_deletes="all",
+    )
+    additions: Mapped[list["RunSolutionAddition"]] = relationship(
+        foreign_keys="[RunSolutionAddition.solution_id, RunSolutionAddition.run_id]",
+        order_by="(RunSolutionAddition.time_hours, RunSolutionAddition.declared_at, "
+        "RunSolutionAddition.id)",
         passive_deletes="all",
     )
 
@@ -170,4 +177,50 @@ class RunSolutionLine(Base):
     used_by_cells: Mapped[Literal["yes", "no"] | None] = mapped_column(String(3))
     density_g_per_l: Mapped[float | None] = mapped_column(Float)
     density_source: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[Unit] = relationship()
+
+
+class RunSolutionAddition(Base):
+    """An amount of a run's solution put into the vessel at a stated elapsed hour.
+
+    Attributes:
+        id: Primary key UUID.
+        solution_id: Solution added to the vessel.
+        run_id: Run that owns the solution.
+        time_hours: Elapsed hour of the addition as stated.
+        amount: Positive amount in the stated unit.
+        unit_id: Catalog unit of the amount.
+        principal_id: Principal who declared the addition.
+        actor_name: That principal's audit name at the declaration.
+        declared_at: Instant of the declaration.
+        unit: Catalog unit named by the addition.
+    """
+
+    __tablename__ = "run_solution_additions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["solution_id", "run_id"],
+            ["run_solutions.id", "run_solutions.run_id"],
+            name="run_solution_additions_solution_id_fkey",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "time_hours > '-Infinity' AND time_hours < 'Infinity'",
+            name="chk_run_solution_additions_time",
+        ),
+        CheckConstraint(
+            "amount > 0 AND amount < 'Infinity'", name="chk_run_solution_additions_amount"
+        ),
+        Index("ix_run_solution_additions_solution_time", "solution_id", "time_hours"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    solution_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    time_hours: Mapped[float] = mapped_column(Float)
+    amount: Mapped[float] = mapped_column(Float)
+    unit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("units.id"))
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    actor_name: Mapped[str] = mapped_column(String(255))
+    declared_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
     unit: Mapped[Unit] = relationship()

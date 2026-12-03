@@ -280,6 +280,10 @@ remaining in the bottle.
 A quantity that enters the vessel at a stated time. A balance takes the mass of each
 species in the addition, such as the glucose in a bolus.
 
+**Stated addition**:
+An amount of a solution put into the vessel at a stated elapsed hour, for a solution
+delivered through additions instead of a channel.
+
 **Calibration**:
 A conversion from optical density to dry cell weight for one lab and instrument.
 

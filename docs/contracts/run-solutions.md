@@ -1,7 +1,8 @@
 # Run solutions
 
 A solution is a liquid added to the vessel with a stated composition. It belongs to
-one run and its workspace. Deleting a run deletes its solutions and their lines.
+one run and its workspace. Deleting a run deletes its solutions, their lines, and
+their stated additions.
 
 ## A declaration
 
@@ -28,6 +29,14 @@ elapsed hours as declared. The times do not move when the run's origin changes.
 The database stores null for no change times. Density, scale resolution, strength, value,
 and unit have no defaults.
 
+## Stated additions
+
+A solution is delivered through a channel or through stated additions. Each stated
+addition records a positive amount in a mass or volume unit and a finite elapsed hour.
+The hour may be negative and keeps its stated value when the run's origin is declared
+or changed. A batch medium or inoculum has one addition at the start of the run. An
+addition leaves the run's working-volume series unchanged.
+
 ## Read
 
 `GET /api/runs/{run_id}/solutions` is available to workspace viewers. It returns
@@ -35,6 +44,10 @@ and unit have no defaults.
 channel metric's ID, code, and name when present, and who declared it and when. A run
 without solutions returns an empty list. A run the caller cannot see returns the
 generic `404 not_found`.
+
+Each solution lists `additions` in elapsed-hour order, with ties ordered by declaration
+time and then ID. Each addition gives its amount, unit symbol, elapsed hour, ID, and who
+declared it and when. A solution with a channel has an empty list.
 
 `holds` gives the calculated strengths in grams of species per gram or liter of
 solution, and the names of recipes with no lines. When a recipe cannot build against
