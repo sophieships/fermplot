@@ -6,6 +6,7 @@ import {
   IconDots,
   IconFlask,
   IconPencil,
+  IconRulerMeasure,
   IconTestPipe,
 } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -34,12 +35,14 @@ import { RunStatus } from '@/lib/run-status';
 import { useRunCommand } from '../hooks/use-run-command';
 import {
   ARCHIVE_DENIED,
+  CALIBRATIONS_DENIED,
   ORGANISM_DENIED,
   RENAME_DENIED,
   SOLUTIONS_DENIED,
   VOLUME_DENIED,
 } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
+import { RunCalibrationsDialog } from './run-calibrations-dialog';
 import { RunOrganismDialog } from './run-organism-dialog';
 import { RunSolutionsDialog } from './run-solutions-dialog';
 import { RunVolumeDialog } from './run-volume-dialog';
@@ -60,6 +63,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const [renameOpen, setRenameOpen] = useState(false);
   const [organismOpen, setOrganismOpen] = useState(false);
   const [solutionsOpen, setSolutionsOpen] = useState(false);
+  const [calibrationsOpen, setCalibrationsOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [name, setName] = useState(run.name);
   const [description, setDescription] = useState(run.description ?? '');
@@ -207,6 +211,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconTestPipe aria-hidden="true" />
               Solutions
             </DropdownMenuItem>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setCalibrationsOpen(true)}>
+              <IconRulerMeasure aria-hidden="true" />
+              Calibrations
+            </DropdownMenuItem>
             {canArchive && (
               <DropdownMenuItem
                 // The default select behaviour would close the menu.
@@ -234,6 +242,9 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
                 </DropdownMenuLabel>
                 <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
                   {SOLUTIONS_DENIED}
+                </DropdownMenuLabel>
+                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                  {CALIBRATIONS_DENIED}
                 </DropdownMenuLabel>
               </>
             )}
@@ -287,6 +298,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
       <RunOrganismDialog run={run} open={organismOpen} onOpenChange={setOrganismOpen} />
       <RunVolumeDialog runId={run.id} open={volumeOpen} onOpenChange={setVolumeOpen} />
       <RunSolutionsDialog runId={run.id} open={solutionsOpen} onOpenChange={setSolutionsOpen} />
+      <RunCalibrationsDialog run={run} open={calibrationsOpen} onOpenChange={setCalibrationsOpen} />
     </>
   );
 }
