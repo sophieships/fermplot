@@ -13,6 +13,10 @@ export const runKeys = {
   events: (scopeKey: string, runId: string, dataRevision: DataRevision | undefined) =>
     ['run-events', scopeKey, runId, dataRevision] as const,
   samples: (scopeKey: string, runId: string) => ['run-samples', scopeKey, runId] as const,
+  solutions: (scopeKey: string, runId: string) => ['run-solutions', scopeKey, runId] as const,
+  solutionSourceRuns: (scopeKey: string, search: string, offset: number) =>
+    ['run-solution-source-runs', scopeKey, search, offset] as const,
+  solutionSpecies: (search: string) => ['run-solution-species', search] as const,
   volumeSource: (scopeKey: string, runId: string) =>
     ['run-volume-source', scopeKey, runId] as const,
   volumeMetrics: (scopeKey: string) => ['run-volume-metrics', scopeKey] as const,

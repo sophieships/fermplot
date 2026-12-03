@@ -1,6 +1,13 @@
 'use client';
 
-import { IconArchive, IconDna, IconDots, IconFlask, IconPencil } from '@tabler/icons-react';
+import {
+  IconArchive,
+  IconDna,
+  IconDots,
+  IconFlask,
+  IconPencil,
+  IconTestPipe,
+} from '@tabler/icons-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -25,9 +32,16 @@ import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
 import { useRunCommand } from '../hooks/use-run-command';
-import { ARCHIVE_DENIED, ORGANISM_DENIED, RENAME_DENIED, VOLUME_DENIED } from '../lib/run-write';
+import {
+  ARCHIVE_DENIED,
+  ORGANISM_DENIED,
+  RENAME_DENIED,
+  SOLUTIONS_DENIED,
+  VOLUME_DENIED,
+} from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { RunOrganismDialog } from './run-organism-dialog';
+import { RunSolutionsDialog } from './run-solutions-dialog';
 import { RunVolumeDialog } from './run-volume-dialog';
 
 interface RunActionsMenuProps {
@@ -45,6 +59,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
   const [organismOpen, setOrganismOpen] = useState(false);
+  const [solutionsOpen, setSolutionsOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [name, setName] = useState(run.name);
   const [description, setDescription] = useState(run.description ?? '');
@@ -188,6 +203,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconFlask aria-hidden="true" />
               Volume source
             </DropdownMenuItem>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setSolutionsOpen(true)}>
+              <IconTestPipe aria-hidden="true" />
+              Solutions
+            </DropdownMenuItem>
             {canArchive && (
               <DropdownMenuItem
                 // The default select behaviour would close the menu.
@@ -212,6 +231,9 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
                 </DropdownMenuLabel>
                 <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
                   {VOLUME_DENIED}
+                </DropdownMenuLabel>
+                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                  {SOLUTIONS_DENIED}
                 </DropdownMenuLabel>
               </>
             )}
@@ -264,6 +286,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
 
       <RunOrganismDialog run={run} open={organismOpen} onOpenChange={setOrganismOpen} />
       <RunVolumeDialog runId={run.id} open={volumeOpen} onOpenChange={setVolumeOpen} />
+      <RunSolutionsDialog runId={run.id} open={solutionsOpen} onOpenChange={setSolutionsOpen} />
     </>
   );
 }
