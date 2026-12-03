@@ -480,8 +480,9 @@ that:
 - oxygen and carbon dioxide have a formula in the catalogue, keyed `gas`.
 
 Each gas input's basis is fixed by its kind: a mole fraction, mol/h for a flow,
-mol/(L·h) for a rate per litre, mol/h for a rate of the vessel, g for a total. Every gas
-input is online. The evaluator builds the totals (`scientific_gas.gas_totals`) and puts
+mol/(L·h) for a rate per litre, mol/h for a rate of the vessel, g for a total. Inlet and
+outlet mole fractions accept an explicit dimensionless identity. Every gas input is
+online. The evaluator builds the totals (`scientific_gas.gas_totals`) and puts
 them in the record as oxygen delivered and carbon dioxide removed, both flow-only. A
 closure's `gas` holds those totals with their form, outlet-flow method and setpoint lines.
 A nitrogen closure accounts for gas observations and checks their context for caller

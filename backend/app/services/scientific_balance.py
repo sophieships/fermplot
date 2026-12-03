@@ -209,10 +209,15 @@ BALANCE_METHODS: Mapping[BalanceMethodName, BalanceMethodDefinition] = {
 
 
 def _context_reason(
-    spec_input: SpecInput, window: Window, key: str, run_input: RunEvaluationInput
+    spec_input: SpecInput,
+    window: Window,
+    key: str,
+    run_input: RunEvaluationInput,
+    *,
+    allows_dimensionless: bool,
 ) -> ReasonCode | None:
     unit = run_input.values_unit_id
-    if unit is None:
+    if unit is None and not allows_dimensionless:
         raise ValueError(f"{key} values are in the input's basis, never dimensionless")
     if isinstance(unit, Unresolved) and unit.reason not in UNIT_REASONS:
         raise ValueError(f"{unit.reason} is not a reason for values_unit_id")
@@ -269,6 +274,7 @@ def admit_inputs(
     *,
     offline: Collection[str],
     unused: Collection[str] = (),
+    dimensionless: Collection[str] = (),
     calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
     logged: str | None = None,
 ) -> BalanceResult | Admitted:
@@ -284,9 +290,9 @@ def admit_inputs(
     ``offline`` one keeps the readings that bracket the window.
 
     Raises:
-        ValueError: an input's values are dimensionless, its unit holds a reason of
-            another slot, an observation is from another acquisition, or the inputs carry
-            different phase instances.
+        ValueError: a dimensioned input's values are dimensionless, its unit holds a
+            reason of another slot, an observation is from another acquisition, or the
+            inputs carry different phase instances.
     """
     specified = spec_inputs(spec)
     result = replace(
@@ -312,7 +318,13 @@ def admit_inputs(
                 )
             used[key] = calibration
     for key, spec_input in active.items():
-        reason = _context_reason(spec_input, spec.selection.window, key, inputs[key])
+        reason = _context_reason(
+            spec_input,
+            spec.selection.window,
+            key,
+            inputs[key],
+            allows_dimensionless=key in dimensionless,
+        )
         if reason is not None and key not in unused:
             return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=key)
 

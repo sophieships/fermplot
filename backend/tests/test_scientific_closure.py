@@ -5,6 +5,7 @@ molar mass of its species' formula, and the vessel holds one litre throughout.
 """
 
 from dataclasses import replace
+from re import escape
 from uuid import UUID
 
 import pytest
@@ -33,11 +34,13 @@ from tests.scientific_closure_fixtures import (
     CARBON_DIOXIDE,
     GLUCOSE_FED,
     IDENTITIES,
+    LITRE,
     NITROGEN,
     RATES,
     SIX_PLACES,
     SPECIES,
     TOTALS,
+    VOLUME,
 )
 from tests.scientific_closure_fixtures import (
     close as _close,
@@ -47,6 +50,15 @@ from tests.scientific_closure_fixtures import (
 )
 from tests.scientific_closure_fixtures import (
     composition_gas as _composition,
+)
+from tests.scientific_closure_fixtures import (
+    constant_series as _flat,
+)
+from tests.scientific_closure_fixtures import (
+    grams as _g,
+)
+from tests.scientific_closure_fixtures import (
+    metric_ref as _ref,
 )
 from tests.scientific_closure_fixtures import (
     run_input as _input,
@@ -444,14 +456,56 @@ def test_nitrogen_uses_liquid_when_gas_readings_fail(gas, role, outcome, reason,
 
 
 @pytest.mark.parametrize(
-    ("element", "run"), [("nitrogen", NITROGEN), ("carbon", ANAEROBIC), ("electrons", ANAEROBIC)]
+    ("form", "dimensioned_role"),
+    [
+        pytest.param("composition", None, id="inlet-and-outlet-fractions"),
+        pytest.param("composition", "gas.lines.air.flow", id="inlet-flow"),
+        pytest.param("composition", "gas.outlet.flow", id="outlet-flow"),
+        pytest.param("rates", "gas.oxygen_uptake.rate", id="rate"),
+        pytest.param("rates", "gas.oxygen_uptake.divided_by", id="divisor-volume"),
+        pytest.param("totals", "gas.oxygen_uptake.total", id="total"),
+        pytest.param("composition", "volume", id="vessel-volume"),
+    ],
 )
-def test_process_flow_requires_dimensioned_identity(element, run):
-    declaration, points = _composition()
-    spec = _closure_spec(element, run, gas=declaration)
-    inputs = _run_inputs(run, points)
-    role = "gas.outlet.flow"
-    inputs[role] = replace(inputs[role], values_unit_id=None, values_dimensionless=True)
+def test_only_mole_fraction_inputs_accept_dimensionless_identity(form, dimensioned_role):
+    glucose = _g("glucose", 1.0)
+    run = {"glucose": {"concentration": [(0, glucose), (10, glucose)]}}
+    identities = IDENTITIES
+    if form == "rates":
+        gas, points = RATES
+        gas = gas | {"oxygen_uptake": gas["oxygen_uptake"] | {"divided_by": _ref(VOLUME)}}
+        points = points | {"gas.oxygen_uptake.divided_by": LITRE}
+    elif form == "totals":
+        gas, points = TOTALS
+    else:
+        gas, points = _composition()
+        inlet_co2 = UUID(int=300)
+        gas["lines"]["air"]["carbon_dioxide"] = _ref(inlet_co2)
+        points["gas.lines.air.carbon_dioxide"] = _flat(0.0)
+        identities = identities | {
+            inlet_co2: MetricIdentity("inlet_gas_fraction", "carbon_dioxide")
+        }
 
-    with pytest.raises(ValueError, match=r"gas\.outlet\.flow values are in the input's basis"):
-        evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+    spec = _closure_spec("carbon", run, gas=gas)
+    inputs = _run_inputs(run, points)
+    if form == "composition":
+        for flow in ("gas.lines.air.flow", "gas.outlet.flow"):
+            inputs[flow] = replace(inputs[flow], values_unit_id=UUID(int=301))
+
+    if dimensioned_role is not None:
+        inputs[dimensioned_role] = replace(
+            inputs[dimensioned_role], values_unit_id=None, values_dimensionless=True
+        )
+        with pytest.raises(ValueError, match=f"{escape(dimensioned_role)} values are in"):
+            evaluate_closure(spec, inputs, identities, SPECIES)
+        return
+
+    for fraction in (
+        "gas.lines.air.carbon_dioxide",
+        "gas.outlet.oxygen",
+        "gas.outlet.carbon_dioxide",
+    ):
+        inputs[fraction] = replace(inputs[fraction], values_unit_id=None, values_dimensionless=True)
+    result = evaluate_closure(spec, inputs, identities, SPECIES)
+    # The broth retains 6 mol C and the outlet adds 0.18 mol C/h for 10 h, over 6 mol in.
+    assert result.value == pytest.approx(1.30)

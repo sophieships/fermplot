@@ -398,3 +398,22 @@ def test_unavailable_outlet_water_only_refuses_if_the_method_reads_it(basis, flo
         assert result.gas is not None
         assert result.gas.outlet_flow_method == "measured"
     assert result.accounting[role] == ObservationAccounting()
+
+
+@pytest.mark.parametrize(
+    ("element", "run"),
+    [
+        ("nitrogen", closure.NITROGEN),
+        ("carbon", closure.ANAEROBIC),
+        ("electrons", closure.ANAEROBIC),
+    ],
+)
+def test_process_flow_requires_dimensioned_identity(element, run):
+    declaration, points = closure.composition_gas()
+    spec = closure.closure_spec(element, run, gas=declaration)
+    inputs = closure.run_inputs(run, points)
+    role = "gas.outlet.flow"
+    inputs[role] = replace(inputs[role], values_unit_id=None, values_dimensionless=True)
+
+    with pytest.raises(ValueError, match=r"gas\.outlet\.flow values are in the input's basis"):
+        evaluate_closure(spec, inputs, closure.IDENTITIES, closure.SPECIES)

@@ -176,12 +176,24 @@ def evaluate_closure(
         if code != REQUIRED_GAS.get(element) and element_weight(item.composition, element) == 0
         for role in spec.species[index].inputs
     }
-    if spec.gas is not None and element is Element.NITROGEN:
-        unused.update(gas_inputs(spec.gas))
+    gas_roles = gas_inputs(spec.gas) if spec.gas is not None else {}
+    if element is Element.NITROGEN:
+        unused.update(gas_roles)
     elif isinstance(spec.gas, CompositionGas):
         unused.update(unused_water_inputs(spec.gas))
+    dimensionless = {
+        key
+        for key, given in gas_roles.items()
+        if {"inlet_gas_fraction", "outlet_gas_fraction"}.intersection(given.kinds)
+    }
     admitted = admit_inputs(
-        empty, spec, inputs, offline=offline, unused=unused, calibrations=calibrations
+        empty,
+        spec,
+        inputs,
+        offline=offline,
+        unused=unused,
+        dimensionless=dimensionless,
+        calibrations=calibrations,
     )
     if isinstance(admitted, BalanceResult):
         return admitted
