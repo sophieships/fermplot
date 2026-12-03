@@ -112,6 +112,7 @@ class TargetType(StrEnum):
     RUN_VOLUME_SOURCE = "run_volume_source"
     RUN_SOLUTION = "run_solution"
     RUN_SOLUTION_ADDITION = "run_solution_addition"
+    RUN_CALIBRATION = "run_calibration"
     SAMPLE = "sample"
     SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
     SOURCE_PROFILE = "source_profile"
