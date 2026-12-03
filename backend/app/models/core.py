@@ -110,6 +110,7 @@ class TargetType(StrEnum):
     RUN = "run"
     RUN_EVENT = "run_event"
     RUN_VOLUME_SOURCE = "run_volume_source"
+    RUN_SOLUTION = "run_solution"
     SAMPLE = "sample"
     SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
     SOURCE_PROFILE = "source_profile"
