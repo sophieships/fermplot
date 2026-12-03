@@ -64,9 +64,26 @@ variable "cloudflare_zone_id" {
 }
 
 variable "dns_cutover" {
-  description = "Create the proxied A record. Leave false until the stack is healthy on the box; the existing tunnel CNAME for alpha must be deleted first."
+  description = "Manage the proxied application record after the origin is healthy."
   type        = bool
   default     = false
+}
+
+variable "origin_tunnel_id" {
+  description = "Cloudflare Tunnel ID to use instead of the direct origin. Set after testing the connector with a canary hostname."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.origin_tunnel_id == null ? true : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.origin_tunnel_id))
+    error_message = "The origin tunnel ID must be a Cloudflare Tunnel UUID."
+  }
+}
+
+variable "allow_direct_origin_https" {
+  description = "Keep the direct HTTPS ingress available during the tunnel cutover and while validating rollback."
+  type        = bool
+  default     = true
 }
 
 variable "ses_region" {
@@ -111,13 +128,24 @@ resource "aws_security_group" "alpha" {
     cidr_blocks = [var.operator_cidr]
   }
 
-  ingress {
-    description      = "https from Cloudflare"
-    from_port        = 443
-    to_port          = 443
-    protocol         = "tcp"
-    cidr_blocks      = data.cloudflare_ip_ranges.cloudflare.ipv4_cidr_blocks
-    ipv6_cidr_blocks = data.cloudflare_ip_ranges.cloudflare.ipv6_cidr_blocks
+  dynamic "ingress" {
+    for_each = var.allow_direct_origin_https ? [1] : []
+
+    content {
+      description      = "https from Cloudflare"
+      from_port        = 443
+      to_port          = 443
+      protocol         = "tcp"
+      cidr_blocks      = data.cloudflare_ip_ranges.cloudflare.ipv4_cidr_blocks
+      ipv6_cidr_blocks = data.cloudflare_ip_ranges.cloudflare.ipv6_cidr_blocks
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.allow_direct_origin_https || (var.dns_cutover && var.origin_tunnel_id != null)
+      error_message = "Keep direct HTTPS ingress until the managed application record points to a verified tunnel."
+    }
   }
 
   egress {
@@ -259,10 +287,10 @@ resource "cloudflare_record" "alpha" {
 
   zone_id = var.cloudflare_zone_id
   name    = "alpha"
-  type    = "A"
-  content = aws_eip.alpha.public_ip
+  type    = var.origin_tunnel_id == null ? "A" : "CNAME"
+  content = var.origin_tunnel_id == null ? aws_eip.alpha.public_ip : "${var.origin_tunnel_id}.cfargotunnel.com"
   proxied = true
-  comment = "fermPlot alpha EC2 host"
+  comment = var.origin_tunnel_id == null ? "fermPlot alpha EC2 host" : "fermPlot alpha Cloudflare Tunnel"
 }
 
 output "instance_id" {

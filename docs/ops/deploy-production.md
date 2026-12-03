@@ -566,6 +566,9 @@ lifetime.
 
 ## (f) TLS, vhost, DNS
 
+Use the [hybrid TLS rollout](hybrid-transport.md) to move the edge-to-origin path to
+Cloudflare Tunnel after verifying a canary.
+
 Order: certificate on the box, then vhost, then DNS, then flip the zone to Full
 (strict). DNS first serves a Cloudflare 5xx while the origin has no cert.
 
@@ -772,7 +775,9 @@ its credentials belong to; `FERMPLOT_BACKUP_BUCKET` overrides it, and
 `s3:GetObject`. Versioning keeps an overwritten object for 7 days; the lifecycle rule
 expires current objects at 35.
 
-Install (the script is synced to the box by (d)(2)):
+Install (the script is synced to the box by (d)(2)). Use the
+[backup client rollout](hybrid-transport.md#backup-uploads) to verify hybrid TLS on S3
+before switching the root cron entry:
 
 ```bash
 ssh fermplot-alpha

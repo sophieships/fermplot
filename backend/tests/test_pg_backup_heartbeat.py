@@ -21,6 +21,9 @@ echo "-- PostgreSQL database dump"
 
 STUB_AWS = """#!/bin/sh
 echo "$*" >> "$AWS_CALL_LOG"
+if [ "$1" = "--version" ]; then
+  echo "aws-cli/${STUB_AWS_VERSION:-2.34.54} Python/3.13.1 Linux"
+fi
 if [ "$1 $2" = "sts get-caller-identity" ]; then
   echo 123456789012
 fi
@@ -41,7 +44,9 @@ exit 0
 """
 
 
-def _run_backup(tmp_path: Path, failure: str | None) -> tuple[int, list[str]]:
+def _run_backup(
+    tmp_path: Path, failure: str | None, *, selected_version: str | None = None
+) -> tuple[int, list[str]]:
     stubs = tmp_path / "bin"
     stubs.mkdir()
     for name, body in (("docker", STUB_DOCKER), ("aws", STUB_AWS)):
@@ -61,6 +66,12 @@ def _run_backup(tmp_path: Path, failure: str | None) -> tuple[int, list[str]]:
         "FERMPLOT_BACKUP_LOG": str(tmp_path / "backup.log"),
         "FERMPLOT_BACKUP_PREFIX": "alpha",
     }
+    environment.pop("FERMPLOT_BACKUP_AWS", None)
+    if selected_version is not None:
+        selected_client = stubs / "aws-pq"
+        (stubs / "aws").rename(selected_client)
+        environment["FERMPLOT_BACKUP_AWS"] = str(selected_client)
+        environment["STUB_AWS_VERSION"] = selected_version
     if failure:
         environment["STUB_FAIL"] = failure
 
@@ -94,3 +105,21 @@ def test_a_failed_backup_publishes_no_heartbeat(tmp_path: Path, failure: str):
     assert returncode == 1
     assert not [call for call in calls if call.startswith("cloudwatch")]
     assert "FAILED" in (tmp_path / "backup.log").read_text()
+
+
+def test_backup_accepts_a_supported_explicit_aws_cli(tmp_path: Path):
+    returncode, calls = _run_backup(tmp_path, failure=None, selected_version="2.34.54")
+
+    assert returncode == 0
+    assert calls[0] == "--version"
+    assert any(call.startswith("s3 cp - ") for call in calls)
+    assert any(call.startswith("cloudwatch put-metric-data") for call in calls)
+
+
+@pytest.mark.parametrize("version", ["1.22.34", "2.33.99", "2.34.53"])
+def test_backup_rejects_an_unsupported_explicit_aws_cli(tmp_path: Path, version: str):
+    returncode, calls = _run_backup(tmp_path, failure=None, selected_version=version)
+
+    assert returncode == 1
+    assert calls == ["--version"]
+    assert "AWS CLI must be version 2.34.54" in (tmp_path / "backup.log").read_text()

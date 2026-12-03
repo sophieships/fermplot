@@ -1,0 +1,10 @@
+tunnel: <tunnel-id>
+credentials-file: /run/credentials/fermplot-cloudflared.service/tunnel.json
+ingress:
+  - hostname: alpha.fermplot.com
+    service: https://127.0.0.1:443
+    originRequest:
+      httpHostHeader: alpha.fermplot.com
+      originServerName: alpha.fermplot.com
+      caPool: /etc/cloudflared/fermplot/origin-ca.pem
+  - service: http_status:404
