@@ -6,6 +6,7 @@ export const RENAME_DENIED = 'Renaming a run needs the scientist role in this wo
 export const ORGANISM_DENIED = 'Setting the organism needs the scientist role in this workspace.';
 export const VOLUME_DENIED =
   'Declaring the volume source needs the scientist role in this workspace.';
+export const SOLUTIONS_DENIED = 'Editing solutions needs the scientist role in this workspace.';
 export const ARCHIVE_DENIED = 'Archiving a run needs the admin role in this workspace.';
 export const RESTORE_DENIED = 'Restoring a run needs the scientist role in this workspace.';
 export const CURATION_DENIED = 'Curating data quality needs the scientist role in this workspace.';
