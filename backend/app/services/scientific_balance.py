@@ -16,7 +16,6 @@ from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
 
-from app.core.quality import classify_reading
 from app.schemas.balance_specs import (
     OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
@@ -40,7 +39,11 @@ from app.services.reactor_balance import (
 )
 from app.services.reactor_elements import ElementClosure
 from app.services.reactor_gas import GasTotals
-from app.services.reactor_inputs import biomass_from_optical_density, optical_density_stand_downs
+from app.services.reactor_inputs import (
+    biomass_from_optical_density,
+    classify_balance_observations,
+    optical_density_stand_downs,
+)
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
@@ -53,7 +56,6 @@ from app.services.scientific_methods import (
     RateFitEvidence,
     RateObservationAccounting,
     ReasonCode,
-    ResolvedAcquisition,
     ResolvedInterval,
     RunEvaluationInput,
     Unresolved,
@@ -62,7 +64,6 @@ from app.services.scientific_methods import (
 
 IntervalCovers = Literal["scatter_about_fit"]
 IntervalWithheld = Literal["not_propagated_through_balance"]
-_Points = list[tuple[float, float]]
 NO_CALIBRATIONS: Mapping[UUID, RunCalibrationRead] = MappingProxyType({})
 
 
@@ -213,11 +214,10 @@ def _context_reason(
     unit = run_input.values_unit_id
     if unit is None:
         raise ValueError(f"{key} values are in the input's basis, never dimensionless")
-    if isinstance(unit, Unresolved):
-        if unit.reason not in UNIT_REASONS:
-            raise ValueError(f"{unit.reason} is not a reason for values_unit_id")
-        return unit.reason
-    return input_context_reason(spec_input, window, run_input)
+    if isinstance(unit, Unresolved) and unit.reason not in UNIT_REASONS:
+        raise ValueError(f"{unit.reason} is not a reason for values_unit_id")
+    context = input_context_reason(spec_input, window, run_input)
+    return unit.reason if isinstance(unit, Unresolved) else context
 
 
 def _bounds(spec: ScientificSpecV2, inputs: Sequence[RunEvaluationInput]) -> tuple[float, float]:
@@ -234,66 +234,14 @@ def _bounds(spec: ScientificSpecV2, inputs: Sequence[RunEvaluationInput]) -> tup
     return instance.start_hours, instance.end_hours
 
 
-def _classify(
-    run_input: RunEvaluationInput,
-    quality: frozenset[str],
-    bounds: tuple[float, float],
-    *,
-    online: bool,
-    logged: bool,
-) -> tuple[ObservationAccounting, _Points]:
-    """Bucket one input's observations and return the points the balance reads.
-
-    An online input keeps the readings that bracket the window's bounds as well as those
-    inside it. A logged input's points include those that are not positive, so the balance
-    can tell too few observations from too few positive ones.
-    """
-    acquisition = run_input.acquisition
-    assert isinstance(acquisition, ResolvedAcquisition), "checked by input_context_reason"
-    counts = dict.fromkeys(RateObservationAccounting.__dataclass_fields__, 0)
-    timed: _Points = []
-    for observation in run_input.observations:
-        if observation.acquisition_id != acquisition.acquisition_id:
-            raise ValueError(
-                f"observation {observation.origin_id} belongs to acquisition "
-                f"{observation.acquisition_id}, not the resolved {acquisition.acquisition_id}"
-            )
-        value, time = observation.value, observation.time_hours
-        if observation.quality not in quality:
-            counts["quality_excluded"] += 1
-        elif value is None or classify_reading(value) == "missing":
-            counts["missing_value"] += 1
-        elif time is None:
-            counts["untimed"] += 1
-        else:
-            timed.append((time, value))
-    low, high = bounds
-    if online:
-        low = max((time for time, _ in timed if time <= low), default=low)
-        high = min((time for time, _ in timed if time >= high), default=high)
-    points: _Points = []
-    for time, value in timed:
-        if not low <= time <= high:
-            counts["outside_window"] += 1
-        elif math.isinf(value):
-            counts["non_finite"] += 1
-        else:
-            counts["nonpositive" if logged and value <= 0 else "included"] += 1
-            points.append((time, value))
-    if logged:
-        return RateObservationAccounting(**counts), points
-    del counts["nonpositive"]
-    return ObservationAccounting(**counts), points
-
-
-def _series(points: _Points) -> Series:
+def _series(points: Sequence[tuple[float, float]]) -> Series:
     ordered = sorted(points, key=lambda point: point[0])
     return Series([time for time, _ in ordered], [value for _, value in ordered])
 
 
 @dataclass(frozen=True, slots=True)
 class Admitted:
-    """Every input's included readings as a series, on the bounds the window gives."""
+    """The balance's input series and the bounds of its selected window."""
 
     result: BalanceResult
     series: Mapping[str, Series]
@@ -320,17 +268,20 @@ def admit_inputs(
     inputs: Mapping[str, RunEvaluationInput],
     *,
     offline: Collection[str],
+    unused: Collection[str] = (),
     calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
     logged: str | None = None,
 ) -> BalanceResult | Admitted:
     """Bucket every input's observations and return the readings the balance reads.
 
-    ``result`` is the method's empty result on the run of ``one_run``. An input whose unit,
-    acquisition or phase did not resolve returns it with that reason and input, and no
-    input's observations read; a non-finite reading returns it with every input's buckets.
-    A read optical density input needs a calibration before context is checked. Its
-    included readings become broth concentrations. Skipped inputs keep empty buckets.
-    Every input but an ``offline`` one keeps the readings that bracket the window.
+    ``result`` is the method's empty result on the run of ``one_run``. A contributing input
+    with unresolved context returns it with that reason and role before bucketing.
+    A contributing non-finite reading returns it with every input's buckets.
+    An ``unused`` input still supplies context for caller-error checks and buckets for
+    a resolved acquisition. An optical density input being read needs a calibration
+    before context is checked. Its included readings become broth concentrations.
+    The alternate biomass input keeps empty buckets. Every input except an
+    ``offline`` one keeps the readings that bracket the window.
 
     Raises:
         ValueError: an input's values are dimensionless, its unit holds a reason of
@@ -350,7 +301,7 @@ def admit_inputs(
     active = {key: given for key, given in specified.items() if key not in down}
     used: dict[str, RunCalibrationRead] = {}
     for key in pairs:
-        if key in active:
+        if key in active and key not in unused:
             calibration = calibrations.get(specified[key].metric_id)
             if calibration is None:
                 return replace(
@@ -362,7 +313,7 @@ def admit_inputs(
             used[key] = calibration
     for key, spec_input in active.items():
         reason = _context_reason(spec_input, spec.selection.window, key, inputs[key])
-        if reason is not None:
+        if reason is not None and key not in unused:
             return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=key)
 
     bounds = _bounds(spec, [inputs[key] for key in active])
@@ -375,19 +326,26 @@ def admit_inputs(
         if entry.sort == "unassayed" and "delivered" in entry.inputs
     }
     for key in active:
+        run_input = inputs[key]
+        if key in unused and isinstance(run_input.acquisition, Unresolved):
+            continue
         observation_bounds = (-math.inf, bounds[1]) if key in unassayed_delivery else bounds
-        accounting[key], points = _classify(
-            inputs[key],
+        accounting[key], points = classify_balance_observations(
+            run_input,
             quality,
             observation_bounds,
             online=key not in offline,
             logged=key == logged,
         )
+        if key in unused:
+            continue
         if key in used:
             points = biomass_from_optical_density(points, used[key])
         series[pairs.get(key, key)] = _series(points)
     result = replace(result, accounting=accounting, calibrations=used)
-    non_finite = next((key for key in specified if accounting[key].non_finite), None)
+    non_finite = next(
+        (key for key in active if key not in unused and accounting[key].non_finite), None
+    )
     if non_finite is not None:
         reason = ReasonCode.NON_FINITE_VALUE
         return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=non_finite)

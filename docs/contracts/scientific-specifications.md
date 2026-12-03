@@ -418,7 +418,14 @@ them) and the facts of the role check. A spec whose metrics do not fit is a call
 The inputs are bucketed as above. An entry's concentration and optical density keep the
 requested window. Its delivered and removed inputs are online. An unassayed entry's
 delivered counter also includes pre-window observations so the balance can check the
-history that establishes opening inventory. The arithmetic is `element_closure`'s.
+history that establishes opening inventory.
+
+A zero-weight species supplies observation buckets for each resolved acquisition. Its
+unresolved context or non-finite readings do not refuse the closure, except for a gas
+term required for coverage. Explicit binding contradictions still raise, even when a
+unit is unresolved. Inputs, including zero-weight species, must share the phase
+instance when a phase window is selected. The alternate biomass input described above
+is skipped before these checks. The arithmetic is `element_closure`'s.
 
 A closure that lacks a term its element needs is `missing` with `partial_coverage`. It
 publishes no value. Its evidence still holds the ratio and the unaccounted amount over the

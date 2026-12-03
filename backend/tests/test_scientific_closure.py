@@ -4,17 +4,15 @@ Every expected value is worked out by hand in moles. An input's grams are moles 
 molar mass of its species' formula, and the vessel holds one litre throughout.
 """
 
-from itertools import product
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
 
-from app.core.composition import FormulaKind, molar_mass, read_formula
 from app.schemas.balance_specs import (
-    MetricIdentity,
+    BalanceSelection,
     ScientificSpecV2,
     SpeciesIdentity,
-    entry_key,
 )
 from app.services.reactor_balance import RefusalReason
 from app.services.reactor_elements import Basis, Coverage
@@ -22,193 +20,38 @@ from app.services.reactor_record import VolumeSource, WithdrawalSource
 from app.services.scientific_balance import BalanceReason, evaluate_balance
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import (
-    Observation,
     ObservationAccounting,
     Outcome,
-    ResolvedAcquisition,
-    RunEvaluationInput,
+    ReasonCode,
+    ResolvedInterval,
+    Unresolved,
 )
-
-RUN, ACQUISITION, VOLUME = (UUID(int=index) for index in range(1, 4))
-SIX_PLACES = 5e-7
-FORMULAS = {
-    "glucose": read_formula("C6H12O6", FormulaKind.MOLECULAR),
-    "ethanol": read_formula("C2H6O", FormulaKind.MOLECULAR),
-    "biomass": read_formula("CH1.8O0.5N0.2", FormulaKind.EMPIRICAL),
-    "ammonium": read_formula("NH4", FormulaKind.MOLECULAR, charge=1),
-    "carbon_dioxide": read_formula("CO2", FormulaKind.MOLECULAR),
-    "oxygen": read_formula("O2", FormulaKind.MOLECULAR),
-}
-SPECIES = {code: SpeciesIdentity(formula, "not_known") for code, formula in FORMULAS.items()}
-KINDS = {
-    "concentration": "concentration",
-    "delivered": "cumulative_amount_delivered",
-    "removed": "cumulative_amount_removed",
-}
-METRICS = {pair: UUID(int=100 + index) for index, pair in enumerate(product(FORMULAS, KINDS))}
-GAS_KINDS = {
-    "air": ("inlet_gas_flow", None),
-    "air_setpoint": ("inlet_gas_flow_setpoint", None),
-    "off_gas": ("outlet_gas_flow", None),
-    "o2_out": ("outlet_gas_fraction", "oxygen"),
-    "co2_out": ("outlet_gas_fraction", "carbon_dioxide"),
-    "o2_total": ("cumulative_net_gas_exchange", "oxygen"),
-    "co2_total": ("cumulative_net_gas_exchange", "carbon_dioxide"),
-    "our": ("volumetric_consumption_rate", "oxygen"),
-    "cer": ("volumetric_evolution_rate", "carbon_dioxide"),
-}
-GAS_METRICS = {name: UUID(int=200 + index) for index, name in enumerate(GAS_KINDS)}
-IDENTITIES = (
-    {VOLUME: MetricIdentity("volume", None)}
-    | {metric: MetricIdentity(KINDS[role], code) for (code, role), metric in METRICS.items()}
-    | {
-        GAS_METRICS[name]: MetricIdentity(
-            *kind, canonical_symbol="mol/h" if name in {"air", "air_setpoint", "off_gas"} else None
-        )
-        for name, kind in GAS_KINDS.items()
-    }
+from tests.scientific_closure_fixtures import (
+    ANAEROBIC,
+    CARBON_DIOXIDE,
+    GLUCOSE_FED,
+    IDENTITIES,
+    NITROGEN,
+    RATES,
+    SIX_PLACES,
+    SPECIES,
+    TOTALS,
 )
-LITRE = [(0, 1.0), (5, 1.0), (10, 1.0)]
-
-
-def _g(code, moles):
-    return moles * molar_mass(FORMULAS[code])
-
-
-def _counter(code, moles):
-    return [(0, 0.0), (5, _g(code, moles / 2)), (10, _g(code, moles))]
-
-
-GLUCOSE_FED = {"concentration": [(0, 0.0), (10, 0.0)], "delivered": _counter("glucose", 1.0)}
-ANAEROBIC = {
-    "glucose": GLUCOSE_FED,
-    "ethanol": {"concentration": [(0, 0.0), (10, _g("ethanol", 1.8))]},
-    "biomass": {"concentration": [(0, 0.0), (10, _g("biomass", 0.5))]},
-}
-CARBON_DIOXIDE = {"carbon_dioxide": {"removed": _counter("carbon_dioxide", 1.8)}}
-NITROGEN = {
-    "ammonium": {"concentration": [(0, 0.0), (10, 0.0)], "delivered": _counter("ammonium", 0.1)},
-    "biomass": {"concentration": [(0, 0.0), (10, _g("biomass", 0.475))]},
-}
-
-
-def _input(points):
-    return RunEvaluationInput(
-        run_id=RUN,
-        acquisition=ResolvedAcquisition(ACQUISITION),
-        values_unit_id=VOLUME,
-        observations=[
-            Observation(
-                origin_id=str(index),
-                acquisition_id=ACQUISITION,
-                quality="good",
-                value=value,
-                time_hours=time,
-            )
-            for index, (time, value) in enumerate(points)
-        ],
-    )
-
-
-def _ref(metric):
-    return {"metric_id": str(metric), "source_kind": "measurements"}
-
-
-def _flat(value):
-    return [(time, value) for time, _ in LITRE]
-
-
-def _composition(fraction_basis="dry", flow="air", off_gas=None):
-    line = {
-        "flow": _ref(GAS_METRICS[flow]),
-        "flow_basis": "dry",
-        "fraction_basis": "dry",
-        "oxygen": {"constant": 0.2095},
-        "carbon_dioxide": {"constant": 0.0},
-        "inert": None,
-        "water": None,
-    }
-    outlet = {
-        "fraction_basis": fraction_basis,
-        "oxygen": _ref(GAS_METRICS["o2_out"]),
-        "carbon_dioxide": _ref(GAS_METRICS["co2_out"]),
-        "inert": None,
-        "water": None,
-        "flow": {"flow": _ref(GAS_METRICS["off_gas"]), "basis": "dry"},
-    }
-    return {"form": "composition", "lines": {"air": line}, "outlet": outlet}, {
-        "gas.lines.air.flow": _flat(1.0),
-        "gas.outlet.oxygen": _flat(0.2095),
-        "gas.outlet.carbon_dioxide": _flat(0.18),
-        "gas.outlet.flow": off_gas or _flat(1.0),
-    }
-
-
-def _exchange(form, field, declared, **parts):
-    gas, series = {"form": form}, {}
-    for exchange, (metric, sign, points) in parts.items():
-        gas[exchange] = {field: _ref(GAS_METRICS[metric]), "sign": sign} | declared
-        series[f"gas.{exchange}.{field}"] = points
-    return gas, series
-
-
-TOTALS = _exchange(
-    "totals",
-    "total",
-    {},
-    oxygen_uptake=("o2_total", "as_named", _flat(0.0)),
-    carbon_dioxide_release=(
-        "co2_total",
-        "reversed",
-        [(t, -grams) for t, grams in _counter("carbon_dioxide", 1.8)],
-    ),
+from tests.scientific_closure_fixtures import (
+    close as _close,
 )
-RATES = _exchange(
-    "rates",
-    "rate",
-    {"divided_by": {"constant": 1.0}},
-    oxygen_uptake=("our", "as_named", _flat(0.0)),
-    carbon_dioxide_release=("cer", "as_named", _flat(0.18)),
+from tests.scientific_closure_fixtures import (
+    closure_spec as _closure_spec,
 )
-
-
-def _closure_spec(element, run, absent=(), gas=None):
-    species = []
-    for code, inputs in run.items():
-        entry = {"inputs": {role: _ref(METRICS[code, role]) for role in inputs}}
-        species.append(entry if "concentration" in inputs else entry | {"sort": "flow_only"})
-    return ScientificSpecV2.model_validate(
-        {
-            "schema_version": 2,
-            "inputs": {"volume": _ref(VOLUME)},
-            "species": species,
-            "absent_gases": list(absent),
-            "gas": gas,
-            "calculation": {
-                "method": "closure:v1",
-                "parameters": {"element": element, "max_bracket_gap_hours": 5},
-            },
-        }
-    )
-
-
-def _run_inputs(run, gas_series=None):
-    return (
-        {"volume": _input(LITRE)}
-        | {
-            entry_key(index, role): _input(points)
-            for index, inputs in enumerate(run.values())
-            for role, points in inputs.items()
-        }
-        | {key: _input(points) for key, points in (gas_series or {}).items()}
-    )
-
-
-def _close(element, run, absent=(), gas=(None, None)):
-    form, series = gas
-    return evaluate_closure(
-        _closure_spec(element, run, absent, form), _run_inputs(run, series), IDENTITIES, SPECIES
-    )
+from tests.scientific_closure_fixtures import (
+    composition_gas as _composition,
+)
+from tests.scientific_closure_fixtures import (
+    run_input as _input,
+)
+from tests.scientific_closure_fixtures import (
+    run_inputs as _run_inputs,
+)
 
 
 @pytest.mark.core
@@ -461,3 +304,88 @@ def test_unassayed_delivery_checks_opening_inventory_history(
             None,
         )
         assert result.accounting[role] == ObservationAccounting(included=included)
+
+
+@pytest.mark.parametrize(
+    ("code", "role", "defect"),
+    [
+        pytest.param("carbon_dioxide", "removed", "nonfinite", id="co2-infinity"),
+        pytest.param("ethanol", "concentration", "nonfinite", id="ethanol-infinity"),
+        pytest.param("carbon_dioxide", "removed", "acquisition", id="co2-unresolved"),
+    ],
+)
+def test_zero_weight_species_keeps_nitrogen_closure_and_accounting(code, role, defect):
+    points = {
+        "nonfinite": [(0, 0.0), (10, float("inf"))],
+        "acquisition": [],
+    }[defect]
+    run = NITROGEN | {code: {role: points}}
+    spec, inputs = _closure_spec("nitrogen", run), _run_inputs(run)
+    unused = f"species.2.{role}"
+    if defect == "acquisition":
+        inputs[unused] = replace(
+            inputs[unused], acquisition=Unresolved(ReasonCode.ACQUISITION_NONE_ELIGIBLE)
+        )
+
+    result = evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+    assert (result.outcome, result.reason, result.role) == (Outcome.VALUE, None, None)
+    # Biomass retains 0.475 × 0.2 = 0.095 mol N of the 0.1 mol fed.
+    assert result.value == pytest.approx(0.95, abs=1e-9)
+    assert (result.actual_start_hours, result.actual_end_hours) == (0, 10)
+    assert (
+        result.accounting[unused]
+        == {
+            "nonfinite": ObservationAccounting(included=1, non_finite=1),
+            "acquisition": ObservationAccounting(),
+        }[defect]
+    )
+
+    required = "species.1.concentration"
+    inputs[required] = inputs[unused]
+    control = evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+    assert (control.outcome, control.reason, control.role) == {
+        "nonfinite": (Outcome.INCOMPATIBLE, ReasonCode.NON_FINITE_VALUE, required),
+        "acquisition": (Outcome.MISSING, ReasonCode.ACQUISITION_NONE_ELIGIBLE, required),
+    }[defect]
+
+
+def test_zero_weight_species_must_share_the_phase_instance():
+    run = NITROGEN | {"ethanol": {"concentration": [(0, 0.0), (10, 1.0)]}}
+    spec = _closure_spec("nitrogen", run).model_copy(
+        update={
+            "selection": BalanceSelection.model_validate(
+                {
+                    "window": {
+                        "kind": "phase",
+                        "phase": {"policy": "unique_phase_type:v1", "phase_type": "batch"},
+                    }
+                }
+            )
+        }
+    )
+    phase = ResolvedInterval(UUID(int=500), 0, 10)
+    inputs = {key: replace(value, window_instance=phase) for key, value in _run_inputs(run).items()}
+    role = "species.2.concentration"
+    inputs[role] = replace(inputs[role], window_instance=ResolvedInterval(phase.phase_id, 1, 9))
+
+    with pytest.raises(ValueError, match="every input of one run carries the same phase instance"):
+        evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+
+
+@pytest.mark.parametrize("unit", ["resolved", "unresolved"])
+def test_contradictory_binding_raises_whatever_the_unit(unit):
+    run = NITROGEN | {"ethanol": {"concentration": [(0, 0.0), (10, 1.0)]}}
+    inputs = _run_inputs(run)
+    role = "species.2.concentration"
+    declaration = _closure_spec("nitrogen", run).model_dump()
+    declaration["species"][2]["inputs"]["concentration"]["acquisition_selection"] = {
+        "policy": "explicit_per_run:v1",
+        "bindings": [{"run_id": inputs[role].run_id, "acquisition_id": UUID(int=900)}],
+    }
+    spec = ScientificSpecV2.model_validate(declaration)
+    if unit == "unresolved":
+        inputs[role] = replace(
+            inputs[role], values_unit_id=Unresolved(ReasonCode.OUTPUT_UNIT_INCOMPATIBLE)
+        )
+    with pytest.raises(ValueError, match="contradicts the explicit binding"):
+        evaluate_closure(spec, inputs, IDENTITIES, SPECIES)

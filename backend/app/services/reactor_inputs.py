@@ -6,10 +6,11 @@ from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from math import isfinite
+from math import isfinite, isinf
 from operator import itemgetter
 from uuid import UUID
 
+from app.core.quality import classify_reading
 from app.kernel.refusals import CodedError
 from app.models.domain import Sample, Unit
 from app.schemas.run_calibrations import RunCalibrationRead
@@ -36,7 +37,14 @@ from app.services.reactor_record import (
     WithdrawalSource,
     WorkingVolume,
 )
-from app.services.scientific_methods import ReasonCode, RunEvaluationInput, Unresolved
+from app.services.scientific_methods import (
+    ObservationAccounting,
+    RateObservationAccounting,
+    ReasonCode,
+    ResolvedAcquisition,
+    RunEvaluationInput,
+    Unresolved,
+)
 from app.services.solution_strengths import (
     SOLUTION_DELIVERIES_DISJOINT,
     SOLUTION_DENSITY_MISSING,
@@ -49,6 +57,58 @@ from app.services.unit_conversion import conversion_root, normalize_value
 BOTTLE_REVERSAL = "bottle_reversal"
 
 _ML_PER_L = 1000.0
+
+
+def classify_balance_observations(
+    run_input: RunEvaluationInput,
+    quality: frozenset[str],
+    bounds: tuple[float, float],
+    *,
+    online: bool,
+    logged: bool,
+) -> tuple[ObservationAccounting, list[tuple[float, float]]]:
+    """Bucket one input's observations and return the points the balance reads.
+
+    An online input keeps the readings that bracket the window's bounds as well as those
+    inside it. A logged input's points include those that are not positive, so the balance
+    can tell too few observations from too few positive ones.
+    """
+    acquisition = run_input.acquisition
+    assert isinstance(acquisition, ResolvedAcquisition), "checked by input_context_reason"
+    counts = dict.fromkeys(RateObservationAccounting.__dataclass_fields__, 0)
+    timed: list[tuple[float, float]] = []
+    for observation in run_input.observations:
+        if observation.acquisition_id != acquisition.acquisition_id:
+            raise ValueError(
+                f"observation {observation.origin_id} belongs to acquisition "
+                f"{observation.acquisition_id}, not the resolved {acquisition.acquisition_id}"
+            )
+        value, time = observation.value, observation.time_hours
+        if observation.quality not in quality:
+            counts["quality_excluded"] += 1
+        elif value is None or classify_reading(value) == "missing":
+            counts["missing_value"] += 1
+        elif time is None:
+            counts["untimed"] += 1
+        else:
+            timed.append((time, value))
+    low, high = bounds
+    if online:
+        low = max((time for time, _ in timed if time <= low), default=low)
+        high = min((time for time, _ in timed if time >= high), default=high)
+    points: list[tuple[float, float]] = []
+    for time, value in timed:
+        if not low <= time <= high:
+            counts["outside_window"] += 1
+        elif isinf(value):
+            counts["non_finite"] += 1
+        else:
+            counts["nonpositive" if logged and value <= 0 else "included"] += 1
+            points.append((time, value))
+    if logged:
+        return RateObservationAccounting(**counts), points
+    del counts["nonpositive"]
+    return ObservationAccounting(**counts), points
 
 
 def optical_density_stand_downs(
