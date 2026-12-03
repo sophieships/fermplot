@@ -13,6 +13,9 @@ export const runKeys = {
   events: (scopeKey: string, runId: string, dataRevision: DataRevision | undefined) =>
     ['run-events', scopeKey, runId, dataRevision] as const,
   samples: (scopeKey: string, runId: string) => ['run-samples', scopeKey, runId] as const,
+  volumeSource: (scopeKey: string, runId: string) =>
+    ['run-volume-source', scopeKey, runId] as const,
+  volumeMetrics: (scopeKey: string) => ['run-volume-metrics', scopeKey] as const,
   assayResults: (scopeKey: string, runId: string) =>
     ['run-assay-results', scopeKey, runId] as const,
   assayCount: (scopeKey: string, runId: string) => ['run-assay-count', scopeKey, runId] as const,
