@@ -285,7 +285,8 @@ An amount of a solution put into the vessel at a stated elapsed hour, for a solu
 delivered through additions instead of a channel.
 
 **Calibration**:
-A conversion from optical density to dry cell weight for one lab and instrument.
+A factor a run declares for one optical density metric. It gives grams of dry cell
+weight per liter of broth for each unit of the reading.
 
 **Species balance**:
 An account of one species over an interval. The terms are the amounts at the start and
