@@ -645,6 +645,33 @@
         "title": "ActivityResponse",
         "type": "object"
       },
+      "AdditionDeclare": {
+        "additionalProperties": false,
+        "description": "An amount of the solution put into the vessel at an elapsed hour.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time_hours",
+          "amount",
+          "unit"
+        ],
+        "title": "AdditionDeclare",
+        "type": "object"
+      },
       "AllWindow-Input": {
         "additionalProperties": false,
         "description": "Every selected observation, timed or not.",
@@ -22347,7 +22374,8 @@
               "sample",
               "assay_result",
               "data_source",
-              "run_solution"
+              "run_solution",
+              "run_solution_addition"
             ],
             "title": "Kind",
             "type": "string"
@@ -24894,6 +24922,47 @@
         "title": "RunQualityExclusion",
         "type": "object"
       },
+      "RunSolutionAdditionRead": {
+        "description": "A stored addition with who added it and when.",
+        "properties": {
+          "actor_name": {
+            "title": "Actor Name",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "time_hours",
+          "amount",
+          "unit",
+          "actor_name",
+          "declared_at"
+        ],
+        "title": "RunSolutionAdditionRead",
+        "type": "object"
+      },
       "RunSolutionDeclare-Input": {
         "additionalProperties": false,
         "description": "A named recipe with optional delivery channel, density, lot and bottle scale.",
@@ -25065,11 +25134,18 @@
         "type": "object"
       },
       "RunSolutionRead": {
-        "description": "A stored declaration, its delivery metric, and its flattened strengths or refusal.",
+        "description": "A stored recipe with delivery details and either flattened strengths or a refusal.",
         "properties": {
           "actor_name": {
             "title": "Actor Name",
             "type": "string"
+          },
+          "additions": {
+            "items": {
+              "$ref": "#/components/schemas/RunSolutionAdditionRead"
+            },
+            "title": "Additions",
+            "type": "array"
           },
           "channel": {
             "anyOf": [
@@ -25121,6 +25197,7 @@
           "channel",
           "holds",
           "not_built",
+          "additions",
           "actor_name",
           "declared_at"
         ],
@@ -32863,6 +32940,7 @@
           "run_event",
           "run_volume_source",
           "run_solution",
+          "run_solution_addition",
           "sample",
           "scientific_rate_unit",
           "source_profile",
@@ -60369,6 +60447,462 @@
           }
         },
         "summary": "Replace Run Solution",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/solutions/{solution_id}/additions": {
+      "post": {
+        "description": "Add a stated delivery amount to a solution.",
+        "operationId": "add_run_solution_addition_api_runs__run_id__solutions__solution_id__additions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "solution_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Solution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdditionDeclare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run or solution in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "solution_has_channel",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "solution_has_channel"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The solution is delivered by its channel",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "addition_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "addition_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Run Solution Addition",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/solutions/{solution_id}/additions/{addition_id}": {
+      "delete": {
+        "description": "Remove a stated delivery amount from a solution.",
+        "operationId": "remove_run_solution_addition_api_runs__run_id__solutions__solution_id__additions__addition_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "solution_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Solution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "addition_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Addition Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run, solution or addition in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Run Solution Addition",
         "tags": [
           "runs"
         ]

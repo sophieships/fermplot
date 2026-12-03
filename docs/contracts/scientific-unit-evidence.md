@@ -287,6 +287,18 @@ canonical unit is in the `g/L` or `mM` tree. Existing evidence reads
 restamped. Alpha needs a corpus reload. The catalog digest changes, so a registered
 pilot plan answers `catalogue_changed` until it is registered again.
 
+## Addition units (2026-12-02)
+
+`g` converts to `kg` and `mL` to `L`, each by 1/1000. The migration reuses a row
+with the same symbol and meaning and refuses when a unit or alias claims the spelling
+with another meaning. Uploaded columns labeled `g` or `mL` can now resolve.
+
+The new units change the unit-evidence fingerprint of every metric whose canonical
+unit is in the `kg` or `L` tree. Existing evidence reads `unit_evidence_unreviewed`
+until the source is reprocessed or normalized evidence is restamped. Alpha needs
+a corpus reload. The catalog digest changes, so a registered pilot plan answers
+`catalogue_changed` until it is registered again.
+
 ## Readiness reads stored channels (2026-11-16)
 
 The readiness inventory, its reviewed apply, the evidence restamp and the stale-evidence

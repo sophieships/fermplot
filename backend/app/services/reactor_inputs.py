@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from math import isfinite
+from operator import itemgetter
 from uuid import UUID
 
-from app.models.domain import Sample
+from app.kernel.refusals import CodedError
+from app.models.domain import Sample, Unit
+from app.schemas.run_solutions import AdditionDeclare, RunSolutionDeclare
 from app.schemas.run_volumes import (
     DensityFromConstant,
     DensityFromSeries,
     DensityFromValue,
     RunVolumeSourceDeclare,
 )
+from app.services.reactor_reading import knots, linear
 from app.services.reactor_record import (
     ControllerVolume,
     Density,
@@ -28,6 +35,16 @@ from app.services.reactor_record import (
     WithdrawalSource,
     WorkingVolume,
 )
+from app.services.solution_strengths import (
+    SOLUTION_DELIVERIES_DISJOINT,
+    SOLUTION_DENSITY_MISSING,
+    SOLUTION_UNIT_NOT_AMOUNT,
+    SolutionRefused,
+    Strengths,
+)
+from app.services.unit_conversion import conversion_root, normalize_value
+
+BOTTLE_REVERSAL = "bottle_reversal"
 
 _ML_PER_L = 1000.0
 
@@ -120,3 +137,163 @@ def working_volume(
             return ReconstructedVolume(series)
     density = _density(declaration, channels)
     return None if density is None else WeightOverDensity(series, density)
+
+
+class BottleReversal(CodedError, ValueError):
+    """A bottle gained at least the stated resolution between declared changes."""
+
+    def __init__(self, solution: str, time_hours: float, size_g: float) -> None:
+        super().__init__(
+            f"Bottle scale for {solution!r} gained {size_g:g} g at {time_hours:g} h",
+            code=BOTTLE_REVERSAL,
+            context={"solution": solution, "time_hours": time_hours, "size_g": size_g},
+        )
+
+
+def bottle_delivered(
+    readings_g: Series, *, change_hours: Sequence[float], resolution_g: float, solution: str
+) -> Series:
+    """Count grams lost by the bottles, using the ordered change times and stated resolution."""
+    if not isfinite(resolution_g) or resolution_g <= 0:
+        raise ValueError(f"Bottle scale for {solution!r} needs a positive, finite resolution")
+    if not readings_g.values:
+        return readings_g
+
+    first = lowest = readings_g.values[0]
+    offset = 0.0
+    applied_changes = 0
+    amounts: list[float] = []
+    for time, weight in zip(readings_g.times_hours, readings_g.values, strict=True):
+        reached_changes = bisect_right(change_hours, time, lo=applied_changes)
+        if reached_changes > applied_changes:
+            applied_changes = reached_changes
+            if amounts:
+                offset = amounts[-1]
+            first = lowest = weight
+        reversal = weight - lowest
+        if reversal >= resolution_g:
+            raise BottleReversal(solution, time, reversal)
+        lowest = min(lowest, weight)
+        amounts.append(offset + (first - lowest))
+    return Series(readings_g.times_hours, amounts)
+
+
+@dataclass(frozen=True, slots=True)
+class Delivery:
+    """A named solution's cumulative delivery, in grams when weighed or liters when pumped."""
+
+    solution: str
+    amount: Series
+    weighed: bool
+
+
+def delivery(declaration: RunSolutionDeclare, kind: str, series: Series) -> Delivery:
+    """Build delivery from a channel read in grams for scales or liters for pumps."""
+    match kind:
+        case "cumulative_mass_delivered":
+            return Delivery(declaration.name, series, True)
+        case "cumulative_volume_delivered":
+            return Delivery(declaration.name, series, False)
+        case "bottle_mass":
+            bottle = declaration.bottle
+            if bottle is None:
+                raise ValueError(f"Bottle scale for {declaration.name!r} needs a stated resolution")
+            amount = bottle_delivered(
+                series,
+                change_hours=bottle.change_hours,
+                resolution_g=bottle.resolution_g,
+                solution=declaration.name,
+            )
+            return Delivery(declaration.name, amount, True)
+    raise ValueError(f"{kind!r} is not a delivery channel kind for {declaration.name!r}")
+
+
+def strengths_on_basis(solution: str, weighed: bool, recipe: Strengths) -> Mapping[str, float]:
+    """Return grams of species per gram of weighed solution or per liter of solution."""
+    mass, volume = recipe.per_gram, recipe.per_liter
+    same, other = (mass, volume) if weighed else (volume, mass)
+    if not other:
+        return same
+    density = recipe.density
+    if density is None:
+        raise SolutionRefused(
+            SOLUTION_DENSITY_MISSING,
+            f"Delivery of {solution!r} needs its density to convert between mass and volume",
+            solution=solution,
+        )
+    combined = dict(same)
+    for species, strength in other.items():
+        converted = strength / density.g_per_l if weighed else strength * density.g_per_l
+        combined[species] = same.get(species, 0.0) + converted
+    return combined
+
+
+def _sum_deliveries(species: str, contributions: Sequence[tuple[Delivery, float]]) -> Series:
+    if len(contributions) == 1:
+        item, strength = contributions[0]
+        return Series(item.amount.times_hours, [strength * value for value in item.amount.values])
+
+    clocks = [item.amount.times_hours for item, _ in contributions]
+    if all(clocks):
+        start = max(clock[0] for clock in clocks)
+        end = min(clock[-1] for clock in clocks)
+        if start <= end:
+            times = [start] if start == end else knots(start, end, *clocks)
+            return Series(
+                times,
+                [
+                    sum(linear(item.amount, time) * strength for item, strength in contributions)
+                    for time in times
+                ],
+            )
+    names = [item.solution for item, _ in contributions]
+    raise SolutionRefused(
+        SOLUTION_DELIVERIES_DISJOINT,
+        f"Deliveries for {species!r} have no shared time: {', '.join(names)}",
+        solution=names[0],
+    )
+
+
+def delivered_species(
+    deliveries: Sequence[Delivery], strengths: Mapping[str, Strengths]
+) -> dict[str, Series]:
+    """Return cumulative grams per species, summing its deliveries on their shared span."""
+    by_species: defaultdict[str, list[tuple[Delivery, float]]] = defaultdict(list)
+    for item in deliveries:
+        recipe = strengths_on_basis(item.solution, item.weighed, strengths[item.solution])
+        for species, strength in recipe.items():
+            by_species[species].append((item, strength))
+    return {species: _sum_deliveries(species, parts) for species, parts in by_species.items()}
+
+
+def amount_basis(unit: Unit) -> bool | None:
+    """Identify weighed amounts as true and volumetric amounts as false."""
+    return {"kg": True, "L": False}.get(conversion_root(unit).symbol)
+
+
+def added_species(
+    additions: Mapping[str, Sequence[AdditionDeclare]],
+    strengths: Mapping[str, Strengths],
+    units: Mapping[str, Unit],
+) -> dict[str, Pairs]:
+    """Return each species' elapsed-hour and gram pairs in time order."""
+    by_species: defaultdict[str, list[tuple[float, float]]] = defaultdict(list)
+    for solution, entries in additions.items():
+        for addition in entries:
+            unit = units[addition.unit]
+            weighed = amount_basis(unit)
+            if weighed is None:
+                raise SolutionRefused(
+                    SOLUTION_UNIT_NOT_AMOUNT,
+                    f"{addition.unit!r} is not a unit of mass or volume",
+                    solution=solution,
+                )
+            amount = normalize_value(addition.amount, unit, units["g" if weighed else "L"])
+            assert amount is not None
+            for species, strength in strengths_on_basis(
+                solution, weighed, strengths[solution]
+            ).items():
+                by_species[species].append((addition.time_hours, strength * amount))
+    return {
+        species: tuple(sorted(pairs, key=itemgetter(0))) for species, pairs in by_species.items()
+    }

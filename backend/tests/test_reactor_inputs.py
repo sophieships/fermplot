@@ -1,4 +1,4 @@
-"""The withdrawal list and the working volume a run gives the reactor balance (#134).
+"""The withdrawal list, working volume, and delivered mass a run gives the balance.
 
 Expected values are written out by hand from the samples each test builds.
 """
@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import Sample
+from app.schemas.run_solutions import BottleScale, RunSolutionDeclare
 from app.schemas.run_volumes import RunVolumeSourceDeclare
 from app.services.reactor_balance import (
     Refusal,
@@ -15,7 +16,14 @@ from app.services.reactor_balance import (
     SpeciesBalance,
     species_balance,
 )
-from app.services.reactor_inputs import sample_withdrawals, working_volume
+from app.services.reactor_inputs import (
+    BottleReversal,
+    bottle_delivered,
+    delivered_species,
+    delivery,
+    sample_withdrawals,
+    working_volume,
+)
 from app.services.reactor_record import (
     ControllerVolume,
     DensityConstant,
@@ -28,6 +36,7 @@ from app.services.reactor_record import (
     WeightOverDensity,
     WithdrawalSource,
 )
+from app.services.solution_strengths import SolutionRefused, Strengths
 
 HOURS = [float(t) for t in range(11)]
 
@@ -162,3 +171,178 @@ def test_no_declaration_or_a_missing_channel_gives_no_volume_and_the_balance_ref
     assert working_volume(controller, {MASS: Series(HOURS, [1.0] * 11)}) is None
     assert working_volume(None, {VOLUME: Series(HOURS, [2.0] * 11)}) is None
     assert _balance(None) == Refusal(RefusalReason.NO_VOLUME_CHANNEL)
+
+
+def test_a_bottle_scale_counts_what_left_its_bottles():
+    readings = Series([0, 1, 2, 3, 4], [1000, 990, 980, 1500, 1490])
+
+    built = bottle_delivered(readings, change_hours=[3.0], resolution_g=2.0, solution="Feed")
+
+    assert built == Series([0, 1, 2, 3, 4], [0, 10, 20, 20, 30])
+
+
+def test_a_reversal_below_the_resolution_holds():
+    readings = Series([0, 1, 2, 3, 4], [1000, 990, 980, 981, 979])
+
+    built = bottle_delivered(readings, change_hours=[], resolution_g=2.0, solution="Feed")
+
+    assert built == Series([0, 1, 2, 3, 4], [0, 10, 20, 20, 21])
+
+
+@pytest.mark.parametrize(("last_g", "size_g"), [(982, 2.0), (983, 3.0)])
+def test_a_reversal_at_or_above_the_resolution_is_refused(last_g, size_g):
+    readings = Series([0, 1, 2, 3], [1000, 990, 980, last_g])
+
+    with pytest.raises(BottleReversal) as error:
+        bottle_delivered(readings, change_hours=[], resolution_g=2.0, solution="Feed")
+
+    assert error.value.code == "bottle_reversal"
+    assert error.value.context == {"solution": "Feed", "time_hours": 3.0, "size_g": size_g}
+
+
+def test_the_raw_readings_are_unchanged():
+    noisy = Series([0, 1, 2, 3, 4], [1000, 990, 980, 981, 979])
+    reversed_scale = Series([0, 1], [980, 983])
+    noisy_copy = Series(list(noisy.times_hours), list(noisy.values))
+    reversed_copy = Series(list(reversed_scale.times_hours), list(reversed_scale.values))
+
+    bottle_delivered(noisy, change_hours=[], resolution_g=2.0, solution="Feed")
+    with pytest.raises(BottleReversal):
+        bottle_delivered(reversed_scale, change_hours=[], resolution_g=2.0, solution="Feed")
+
+    assert noisy == noisy_copy
+    assert reversed_scale == reversed_copy
+
+
+def test_a_jump_without_a_stated_change_is_refused():
+    readings = Series([0, 1, 2], [1000, 990, 25356])
+
+    with pytest.raises(BottleReversal) as error:
+        bottle_delivered(readings, change_hours=[], resolution_g=2.0, solution="Feed")
+
+    assert error.value.code == "bottle_reversal"
+    assert error.value.context == {"solution": "Feed", "time_hours": 2.0, "size_g": 24366.0}
+
+
+def test_a_change_between_readings_starts_at_the_next_reading():
+    readings = Series([0, 1, 2, 3, 4], [1000, 990, 980, 1500, 1490])
+
+    built = bottle_delivered(readings, change_hours=[2.5], resolution_g=2.0, solution="Feed")
+
+    assert built == Series([0, 1, 2, 3, 4], [0, 10, 20, 20, 30])
+
+
+def test_a_weighed_mass_fraction_feed_delivers_its_glucose():
+    feed = delivery(
+        RunSolutionDeclare(name="Feed", lines=[]),
+        "cumulative_mass_delivered",
+        Series([0, 1], [0, 488]),
+    )
+
+    built = delivered_species([feed], {"Feed": Strengths({"glucose": 0.55}, {}, None, (), {})})
+
+    assert built["glucose"].values == pytest.approx((0, 268.4))
+
+
+def test_a_weighed_per_volume_feed_needs_its_density():
+    feed = delivery(
+        RunSolutionDeclare(name="Feed", lines=[]),
+        "cumulative_mass_delivered",
+        Series([0, 1], [0, 1000]),
+    )
+    density = DensityConstant(1186.45, "Lab measurement")
+
+    built = delivered_species([feed], {"Feed": Strengths({}, {"glucose": 500}, density, (), {})})
+    with pytest.raises(SolutionRefused) as error:
+        delivered_species([feed], {"Feed": Strengths({}, {"glucose": 500}, None, (), {})})
+
+    assert round(built["glucose"].values[-1], 1) == 421.4
+    assert error.value.code == "solution_density_missing"
+    assert error.value.context["solution"] == "Feed"
+
+
+def test_a_pumped_per_volume_feed_needs_no_density():
+    feed = delivery(
+        RunSolutionDeclare(name="Feed", lines=[]),
+        "cumulative_volume_delivered",
+        Series([0, 1], [0, 0.1]),
+    )
+
+    built = delivered_species([feed], {"Feed": Strengths({}, {"glucose": 500}, None, (), {})})
+
+    assert built == {"glucose": Series([0, 1], [0, 50.0])}
+
+
+def test_pumped_ammonia_is_weighed_through_its_density():
+    base = delivery(
+        RunSolutionDeclare(name="Base", lines=[]),
+        "cumulative_volume_delivered",
+        Series([0, 1], [0, 0.1]),
+    )
+    density = DensityConstant(898.0, "International Critical Tables")
+
+    built = delivered_species([base], {"Base": Strengths({"ammonia": 0.28}, {}, density, (), {})})
+
+    assert round(built["ammonia"].values[-1], 2) == 25.14
+
+
+@pytest.mark.parametrize(
+    ("second_hours", "expected"),
+    [
+        ([0, 2], Series([0, 1, 2], [0, 52.5, 105])),
+        ([0.5, 1.5], Series([0.5, 1, 1.5], [25, 52.5, 80])),
+        ([2, 3], Series([2], [100])),
+    ],
+)
+def test_two_solutions_that_carry_one_species_add(second_hours, expected):
+    first = delivery(
+        RunSolutionDeclare(name="A", lines=[]),
+        "cumulative_mass_delivered",
+        Series([0, 1, 2], [0, 100, 200]),
+    )
+    second = delivery(
+        RunSolutionDeclare(name="B", lines=[]),
+        "cumulative_mass_delivered",
+        Series(second_hours, [0, 50]),
+    )
+    strengths = {
+        "A": Strengths({"glucose": 0.5}, {}, None, (), {}),
+        "B": Strengths({"glucose": 0.1}, {}, None, (), {}),
+    }
+
+    assert delivered_species([first, second], strengths) == {"glucose": expected}
+
+
+def test_deliveries_for_one_species_with_no_shared_time_are_refused():
+    first = delivery(
+        RunSolutionDeclare(name="A", lines=[]),
+        "cumulative_mass_delivered",
+        Series([0, 1], [0, 100]),
+    )
+    second = delivery(
+        RunSolutionDeclare(name="B", lines=[]),
+        "cumulative_mass_delivered",
+        Series([2, 3], [0, 50]),
+    )
+    strengths = {
+        "A": Strengths({"glucose": 0.5}, {}, None, (), {}),
+        "B": Strengths({"glucose": 0.1}, {}, None, (), {}),
+    }
+
+    with pytest.raises(SolutionRefused) as error:
+        delivered_species([first, second], strengths)
+
+    assert error.value.code == "solution_deliveries_disjoint"
+    assert "glucose" in str(error.value)
+
+
+def test_a_bottle_scale_delivery_runs_the_bottle_builder():
+    declaration = RunSolutionDeclare(
+        name="Feed", lines=[], bottle=BottleScale(resolution_g=2.0, change_hours=[3.0])
+    )
+    readings = Series([0, 1, 2, 3, 4], [1000, 990, 980, 1500, 1490])
+
+    built = delivery(declaration, "bottle_mass", readings)
+
+    assert built.weighed
+    assert built.amount == Series([0, 1, 2, 3, 4], [0, 10, 20, 20, 30])

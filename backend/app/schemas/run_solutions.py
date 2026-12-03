@@ -60,6 +60,25 @@ class RunSolutionDeclare(Closed):
     bottle: BottleScale | None = None
 
 
+class AdditionDeclare(Closed):
+    """An amount of the solution put into the vessel at an elapsed hour."""
+
+    time_hours: FiniteNumber
+    amount: FiniteNumber
+    unit: UnitSymbol
+
+
+class RunSolutionAdditionRead(BaseModel):
+    """A stored addition with who added it and when."""
+
+    id: UUID
+    time_hours: float
+    amount: float
+    unit: str
+    actor_name: str
+    declared_at: datetime
+
+
 class SolutionHolds(BaseModel):
     """Species strengths on their stated bases and names of stocks without recipes."""
 
@@ -76,13 +95,14 @@ class SolutionNotBuilt(BaseModel):
 
 
 class RunSolutionRead(BaseModel):
-    """A stored declaration, its delivery metric, and its flattened strengths or refusal."""
+    """A stored recipe with delivery details and either flattened strengths or a refusal."""
 
     id: UUID
     declaration: RunSolutionDeclare
     channel: MetricReference | None
     holds: SolutionHolds | None
     not_built: SolutionNotBuilt | None
+    additions: list[RunSolutionAdditionRead]
     actor_name: str
     declared_at: datetime
 

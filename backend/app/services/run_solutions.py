@@ -1,12 +1,12 @@
 """Read and change run recipes validated against the current catalog."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from itertools import pairwise
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 from sqlalchemy import delete, func, select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.authorization import workspace_not_found
 from app.core.clock import transaction_now
@@ -15,18 +15,16 @@ from app.models.domain import (
     AuditAction,
     Run,
     RunSolution,
+    RunSolutionAddition,
     RunSolutionLine,
-    Species,
     TargetType,
     Unit,
 )
 from app.schemas.run_solutions import (
-    BottleScale,
     RunSolutionDeclare,
     RunSolutionRead,
     RunSolutionsResponse,
     SolutionHolds,
-    SolutionLineDeclaration,
     SolutionNotBuilt,
     SpeciesLineDeclaration,
     StockLineDeclaration,
@@ -36,7 +34,14 @@ from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_solution_additions import addition_read, require_additions_convert
 from app.services.run_volume_sources import require_metric_kind
+from app.services.solution_recipes import (
+    SpeciesCatalog,
+    locked_solutions,
+    recipe_catalogs,
+    solution_declaration,
+)
 from app.services.solution_strengths import (
     SOLUTION_CYCLE,
     SOLUTION_DENSITY_MISSING,
@@ -50,7 +55,7 @@ from app.services.solution_strengths import (
     Strengths,
     solution_strengths,
 )
-from app.services.species import SpeciesNumbers, numbers
+from app.services.species import SpeciesNumbers
 from app.services.unit_resolution import load_unit_resolver
 
 SOLUTION_INVALID = "solution_invalid"
@@ -68,83 +73,6 @@ _LINE_FIELDS = {
 }
 
 
-class _SpeciesCatalog(Mapping[str, SpeciesNumbers]):
-    """Resolve each referenced species on demand so a bad formula affects only its recipes."""
-
-    def __init__(self, db: Session, species_codes: set[str]) -> None:
-        self._db = db
-        self._rows = {
-            row.code: row
-            for row in db.scalars(select(Species).where(Species.code.in_(species_codes)))
-        }
-        self._computed: dict[str, SpeciesNumbers] = {}
-
-    def __getitem__(self, code: str) -> SpeciesNumbers:
-        if code not in self._computed:
-            row = self._rows[code]
-            try:
-                self._computed.update(numbers(self._db, [row]))
-            except ValueError as error:
-                raise Refusal(
-                    RefusalKind.INVALID, "solution_species_numbers_invalid", message=str(error)
-                ) from error
-        return self._computed[code]
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(self._rows)
-
-    def __len__(self) -> int:
-        return len(self._rows)
-
-
-def _density(value: float | None, source: str | None) -> DensityFromConstant | None:
-    if value is None:
-        return None
-    assert source is not None
-    return DensityFromConstant(form="constant", g_per_l=value, source=source)
-
-
-def solution_declaration(row: RunSolution) -> RunSolutionDeclare:
-    """Return the stored recipe in the form accepted for declaration."""
-    lines: list[SolutionLineDeclaration] = []
-    for line in row.lines:
-        if line.species_code is not None:
-            lines.append(
-                SpeciesLineDeclaration(
-                    kind="species",
-                    species=line.species_code,
-                    value=line.value,
-                    unit=line.unit.symbol,
-                    used_by_cells=line.used_by_cells,
-                    density=_density(line.density_g_per_l, line.density_source),
-                )
-            )
-        else:
-            assert line.nested_solution_id is not None
-            lines.append(
-                StockLineDeclaration(
-                    kind="solution",
-                    solution_id=line.nested_solution_id,
-                    value=line.value,
-                    unit=line.unit.symbol,
-                )
-            )
-    return RunSolutionDeclare(
-        name=row.name,
-        channel_metric_id=row.channel_metric_id,
-        lines=lines,
-        density=_density(row.density_g_per_l, row.density_source),
-        lot=row.lot,
-        bottle=(
-            None
-            if row.resolution_g is None
-            else BottleScale(
-                resolution_g=row.resolution_g, change_hours=row.bottle_change_hours or []
-            )
-        ),
-    )
-
-
 def read_solutions(db: Session, workspace_id: UUID, run_id: UUID) -> RunSolutionsResponse:
     """Return a visible run's solutions in name order, with strengths or a refusal for each."""
     run = visible_run(db, workspace_id, run_id)
@@ -152,7 +80,11 @@ def read_solutions(db: Session, workspace_id: UUID, run_id: UUID) -> RunSolution
         db.scalars(
             select(RunSolution)
             .where(RunSolution.run_id == run.id, RunSolution.workspace_id == workspace_id)
-            .options(joinedload(RunSolution.channel), joinedload(RunSolution.lines))
+            .options(
+                joinedload(RunSolution.channel),
+                joinedload(RunSolution.lines),
+                joinedload(RunSolution.additions).joinedload(RunSolutionAddition.unit),
+            )
         )
         .unique()
         .all()
@@ -168,7 +100,7 @@ def read_solutions(db: Session, workspace_id: UUID, run_id: UUID) -> RunSolution
         if (unit := resolver.by_id(line.unit_id)) is not None
     }
     declarations = {row.id: solution_declaration(row) for row in rows}
-    catalog = _SpeciesCatalog(
+    catalog = SpeciesCatalog(
         db,
         {line.species_code for row in rows for line in row.lines if line.species_code is not None},
     )
@@ -201,6 +133,7 @@ def read_solutions(db: Session, workspace_id: UUID, run_id: UUID) -> RunSolution
                 ),
                 holds=holds,
                 not_built=not_built,
+                additions=[addition_read(item) for item in row.additions],
                 actor_name=row.actor_name,
                 declared_at=row.declared_at,
             )
@@ -210,16 +143,6 @@ def read_solutions(db: Session, workspace_id: UUID, run_id: UUID) -> RunSolution
 
 def _refuse(field: str, message: str) -> Refusal:
     return Refusal(RefusalKind.INVALID, SOLUTION_INVALID, message=message, field=field)
-
-
-def _locked_solutions(db: Session, run: Run) -> dict[UUID, RunSolution]:
-    rows = db.scalars(
-        select(RunSolution)
-        .where(RunSolution.run_id == run.id, RunSolution.workspace_id == run.workspace_id)
-        .options(selectinload(RunSolution.lines).joinedload(RunSolutionLine.unit))
-        .with_for_update()
-    )
-    return {row.id: row for row in rows}
 
 
 def _validate_density(density: DensityFromConstant | None, field: str) -> None:
@@ -294,20 +217,7 @@ def _validate_strengths(
     recipes.update(
         {key: solution_declaration(row) for key, row in rows.items() if key != solution_id}
     )
-    resolver = load_unit_resolver(db)
-    symbols = {line.unit for recipe in recipes.values() for line in recipe.lines}
-    units = {
-        symbol: unit for symbol in symbols if (unit := resolver.resolve(symbol).unit) is not None
-    }
-    catalog = _SpeciesCatalog(
-        db,
-        {
-            line.species
-            for recipe in recipes.values()
-            for line in recipe.lines
-            if isinstance(line, SpeciesLineDeclaration)
-        },
-    )
+    units, catalog = recipe_catalogs(db, recipes, load_unit_resolver(db))
     strengths: dict[UUID, Strengths] = {}
     for key, recipe in recipes.items():
         kind = channel_kind
@@ -325,6 +235,8 @@ def _validate_strengths(
                     f"A {kind} channel needs the solution's density for its composition.",
                     solution=recipe.name,
                 )
+            if key in rows:
+                require_additions_convert(rows[key].additions, built, recipe.name)
         except SolutionRefused as error:
             raise _strength_refusal(error, declaration) from error
         except Refusal as error:
@@ -424,6 +336,7 @@ def _store_recipe(
 def _evidence(row: RunSolution) -> dict[str, JsonValue]:
     return {
         **solution_declaration(row).model_dump(mode="json"),
+        "additions": [addition_read(item).model_dump(mode="json") for item in row.additions],
         "id": str(row.id),
         "actor_name": row.actor_name,
         "declared_at": row.declared_at.isoformat(),
@@ -470,7 +383,7 @@ def declare_solution(
 ) -> CommandResult:
     """Declare a recipe and move the run's data revision once."""
     run = locked_run(db, context, run_id)
-    rows = _locked_solutions(db, run)
+    rows = locked_solutions(db, run)
     solution_id = uuid4()
     kind = _validate_declaration(db, run, solution_id, declaration)
     units = _validate_strengths(db, rows, solution_id, declaration, kind)
@@ -489,10 +402,15 @@ def replace_solution(
 ) -> CommandResult:
     """Replace changed evidence under the same solution ID."""
     run = locked_run(db, context, run_id)
-    rows = _locked_solutions(db, run)
+    rows = locked_solutions(db, run)
     row = rows.get(solution_id)
     if row is None:
         raise workspace_not_found()
+    if declaration.channel_metric_id is not None and row.additions:
+        raise _refuse(
+            "channel_metric_id",
+            f"Solution {row.name!r} has stated additions. Remove them before naming a channel.",
+        )
     kind = _validate_declaration(db, run, solution_id, declaration)
     units = _validate_strengths(db, rows, solution_id, declaration, kind)
     canonical = declaration.model_copy(
@@ -516,7 +434,7 @@ def remove_solution(
 ) -> CommandResult:
     """Remove a recipe that no other solution references."""
     run = locked_run(db, context, run_id)
-    rows = _locked_solutions(db, run)
+    rows = locked_solutions(db, run)
     row = rows.get(solution_id)
     if row is None:
         raise workspace_not_found()
