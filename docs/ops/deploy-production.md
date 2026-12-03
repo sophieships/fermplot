@@ -1001,6 +1001,8 @@ does not arrive. `EMAIL_BACKEND=console` writes messages to the backend log
 
 ### Sending through SES
 
+See [SES recipient TLS](ses-delivery.md) for the delivery policy and rollout.
+
 `EMAIL_BACKEND=ses` sends through Amazon SES with the instance profile's credentials, no
 AWS keys on the box. The instance role carries a policy granting `ses:SendEmail` on the
 `fermplot.com` identity **and** on the configuration set below (Terraform, PR #866), and
