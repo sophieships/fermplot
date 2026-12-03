@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import tempfile
+from ipaddress import ip_address
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,6 +146,11 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
 
     shared = verify_shared_storage(config)
     if not production:
+        for name, service in config["services"].items():
+            for port in service.get("ports", []):
+                assert ip_address(port.get("host_ip", "0.0.0.0")).is_loopback, (
+                    f"{name} publishes port {port['published']} outside loopback"
+                )
         return f"Development compose workers verified: storage parent={shared}."
     unrestarted = sorted(
         name
