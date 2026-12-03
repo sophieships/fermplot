@@ -291,6 +291,10 @@ resource "cloudflare_record" "alpha" {
   content = var.origin_tunnel_id == null ? aws_eip.alpha.public_ip : "${var.origin_tunnel_id}.cfargotunnel.com"
   proxied = true
   comment = var.origin_tunnel_id == null ? "fermPlot alpha EC2 host" : "fermPlot alpha Cloudflare Tunnel"
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 output "instance_id" {
