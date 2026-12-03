@@ -72,11 +72,12 @@ shared source ranges once that path is closed.
    terraform plan
    ```
 
-   Require the plan to show no change to the application DNS record before
-   resuming Terraform runs. If import fails, keep other Terraform runs paused
-   and reconcile the observed record ID. The resource's `prevent_destroy`
-   guard blocks replacement and also blocks turning `dns_cutover` off
-   while the record is managed.
+   If the provider proposes an in-place update after import, verify that every
+   planned value matches the live record. Apply only that reconciliation, then
+   require a plan with no DNS changes before resuming other Terraform runs. If
+   import fails, leave other runs paused and reconcile the observed record ID.
+   The resource's `prevent_destroy` guard blocks replacement and also blocks
+   turning `dns_cutover` off while the record is managed.
 7. Verify the normal hostname after propagation, including sign-in. Set
    `allow_direct_origin_https = false` in a separate plan. Require the plan to
    remove only the HTTPS ingress rule. Verify application health again before
@@ -88,9 +89,9 @@ If ingress was closed, reopen it first with `allow_direct_origin_https = true`
 and verify the direct origin is healthy. Keep the tunnel running. Submit a DNS
 batch that deletes the live CNAME by its current ID and posts the A record with
 its saved settings. Verify propagation and application health on the direct
-path. Clear `origin_tunnel_id`, back up the current state, then repeat the
-state removal and import using the returned A record ID. Require a plan with
-no DNS change before stopping the connector.
+path. Clear `origin_tunnel_id`, back up the current state, then remove any old
+binding and import the returned A record ID. Follow the same reconciliation
+checks and require a plan with no DNS changes before stopping the connector.
 
 ## Backup uploads
 
