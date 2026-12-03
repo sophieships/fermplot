@@ -5,6 +5,7 @@ import type { RequestConfig } from '../types';
 type Schemas = components['schemas'];
 export type SolutionDeclaration = Schemas['RunSolutionDeclare-Input'];
 export type DeclaredSolution = Schemas['RunSolutionRead'];
+export type SolutionAddition = Schemas['AdditionDeclare'];
 
 export const runSolutionsAPI = {
   list: (runId: string, config: RequestConfig = {}) =>
@@ -34,6 +35,23 @@ export const runSolutionsAPI = {
     openapiRequest('delete', '/api/runs/{run_id}/solutions/{solution_id}', {
       params: {
         path: { run_id: runId, solution_id: solutionId },
+        header: { 'Idempotency-Key': key },
+      },
+    }),
+
+  addAddition: (runId: string, solutionId: string, body: SolutionAddition, key: string) =>
+    openapiRequest('post', '/api/runs/{run_id}/solutions/{solution_id}/additions', {
+      params: {
+        path: { run_id: runId, solution_id: solutionId },
+        header: { 'Idempotency-Key': key },
+      },
+      body,
+    }),
+
+  removeAddition: (runId: string, solutionId: string, additionId: string, key: string) =>
+    openapiRequest('delete', '/api/runs/{run_id}/solutions/{solution_id}/additions/{addition_id}', {
+      params: {
+        path: { run_id: runId, solution_id: solutionId, addition_id: additionId },
         header: { 'Idempotency-Key': key },
       },
     }),
