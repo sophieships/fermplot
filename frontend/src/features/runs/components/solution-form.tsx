@@ -31,6 +31,7 @@ import {
   lineDraft,
   MASS_UNITS,
   SolutionLineFields,
+  type StockSolution,
 } from './solution-line-fields';
 
 const NO_CHANNEL = '__none__';
@@ -96,7 +97,7 @@ const declaration = z.object({
     .max(100),
 });
 
-function draftFrom(solution?: SolutionDeclaration) {
+function draftFrom(solution?: SolutionDeclaration, unresolvedStocks?: ReadonlyMap<string, string>) {
   return {
     name: solution?.name ?? '',
     lot: solution?.lot ?? '',
@@ -104,7 +105,13 @@ function draftFrom(solution?: SolutionDeclaration) {
     density: densityDraft(solution?.density),
     resolution_g: text(solution?.bottle?.resolution_g),
     change_hours: solution?.bottle?.change_hours?.join(', ') ?? '',
-    lines: solution?.lines.map((line) => lineDraft(line)) ?? [],
+    lines:
+      solution?.lines.map((line) =>
+        lineDraft(
+          line,
+          line.kind === 'solution' ? unresolvedStocks?.get(line.solution_id) : undefined
+        )
+      ) ?? [],
   };
 }
 
@@ -113,15 +120,23 @@ export function SolutionForm({
   existing,
   solutions,
   onClose,
+  copy,
 }: {
   runId: string;
   existing: DeclaredSolution | null;
-  solutions: readonly DeclaredSolution[];
+  solutions: readonly StockSolution[];
   onClose: () => void;
+  copy?: {
+    declaration: SolutionDeclaration;
+    unresolvedStocks: ReadonlyMap<string, string>;
+    onSaved: (id: string, declaration: SolutionDeclaration) => void;
+  };
 }) {
   const { scopeKey } = useCurrentUser();
   const form = useRef<HTMLFormElement>(null);
-  const [draft, setDraft] = useState(() => draftFrom(existing?.declaration));
+  const [draft, setDraft] = useState(() =>
+    draftFrom(copy?.declaration ?? existing?.declaration, copy?.unresolvedStocks)
+  );
   const [error, setError] = useState<{ field: string; message: string } | null>(null);
   const metrics = useQuery({
     queryKey: runKeys.volumeMetrics(scopeKey),
@@ -207,7 +222,9 @@ export function SolutionForm({
       : await command.run(commandSignature('run.solution.declare', [runId, body]), (key) =>
           runSolutionsAPI.declare(runId, body, key)
         );
-    if (receipt) onClose();
+    if (!receipt) return;
+    if (!copy) onClose();
+    else if (receipt.result.kind === 'run_solution') copy.onSaved(receipt.result.id, body);
   }
 
   return (
