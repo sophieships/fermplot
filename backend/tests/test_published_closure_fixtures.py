@@ -9,6 +9,7 @@ import pytest
 
 from tests.published_closure_fixtures import (
     FIXTURE_ROOT,
+    ElementTerm,
     FixtureRefused,
     GroupedTerms,
     closure_fixture,
@@ -20,7 +21,12 @@ from tests.published_closure_fixtures import (
 
 def _weighted(terms, shift=Decimal(0)):
     return sum(
-        ((term.amount + shift * term.half_digit) * term.coefficient for term in terms), Decimal(0)
+        (
+            (term.amount + shift * term.half_digit * Decimal(1).copy_sign(term.coefficient))
+            * term.coefficient
+            for term in terms
+        ),
+        Decimal(0),
     )
 
 
@@ -71,6 +77,19 @@ def test_every_arithmetic_recovery_has_hand_checked_numbers():
         for recovery in fixture.recoveries
     }
     assert loaded == set(ARITHMETIC)
+
+
+def test_last_digit_envelope_includes_rounding_of_subtracted_terms():
+    grouped = GroupedTerms(
+        going_in=(ElementTerm("input", Decimal("10"), Decimal("1"), Decimal("0"), "mmol C"),),
+        stayed_and_left=(
+            ElementTerm("output", Decimal("1.2"), Decimal("2"), Decimal("0.05"), "mmol"),
+            ElementTerm("deduction", Decimal("0.3"), Decimal("-3"), Decimal("0.05"), "mmol"),
+        ),
+        oxygen=(),
+    )
+    # (1.2 * 2 - 0.3 * 3) / 10 = 0.15, with radius 0.05 * (2 + 3) / 10 = 0.025.
+    assert _envelope(grouped) == (Decimal("0.125"), Decimal("0.175"))
 
 
 @pytest.mark.parametrize(("fixture_id", "element"), sorted(ARITHMETIC))
@@ -134,7 +153,7 @@ def test_kerkhof_sst9_gives_each_printed_number_under_its_own_carbon_dioxide_con
     output = fixture.grouped(_recovery(fixture, "carbon", "output"))
     assert _weighted(output.stayed_and_left) == Decimal("0.571462")
     assert _weighted(output.going_in) == Decimal("0.481473")
-    assert _ratio(netted) == pytest.approx(Decimal("126.9317675085369") / 100, abs=Decimal("1e-9"))
+    assert _ratio(netted) == pytest.approx(Decimal("1.269317675085369"), abs=Decimal("1e-9"))
     assert _ratio(output) == pytest.approx(Decimal("1.186904"), abs=Decimal("5e-7"))
 
 
