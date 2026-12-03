@@ -1,3 +1,4 @@
+import type { ComponentProps, ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -27,58 +28,125 @@ export function text(value: number | undefined) {
   return value === undefined ? '' : String(value);
 }
 
-export function MetricSelect({
-  id,
-  label,
-  value,
-  metrics,
-  onChange,
-}: {
+interface FieldLabel {
   id: string;
   label: string;
-  value: string;
-  metrics: readonly MetricListItem[];
-  onChange: (value: string) => void;
-}) {
+  error?: string;
+  required?: boolean;
+}
+
+function feedback(id: string, error?: string) {
+  return {
+    id,
+    'aria-invalid': error ? true : undefined,
+    'aria-describedby': error ? `${id}-error` : undefined,
+  };
+}
+
+export function Field({
+  id,
+  label,
+  error,
+  required,
+  children,
+}: FieldLabel & { children: (props: ReturnType<typeof feedback>) => ReactNode }) {
   return (
-    <div className="grid gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id={id} className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {metrics.map((metric) => (
-            <SelectItem key={metric.id} value={metric.id}>
-              {metric.display_name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+    <div className="grid min-w-0 content-start gap-2">
+      <Label htmlFor={id}>
+        {label}
+        {required && <span aria-hidden="true">*</span>}
+      </Label>
+      {children(feedback(id, error))}
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
 
-export function NumberField({
-  id,
-  label,
-  value,
-  onChange,
-}: {
-  id: string;
-  label: string;
+interface SelectFieldProps extends FieldLabel {
   value: string;
   onChange: (value: string) => void;
+  placeholder?: string;
+  children: ReactNode;
+}
+
+export function SelectField({
+  value,
+  onChange,
+  placeholder,
+  children,
+  ...field
+}: SelectFieldProps) {
+  return (
+    <Field {...field}>
+      {(props) => (
+        <Select value={value} onValueChange={onChange}>
+          <SelectTrigger {...props} className="w-full min-w-0">
+            <SelectValue placeholder={placeholder} />
+          </SelectTrigger>
+          <SelectContent>{children}</SelectContent>
+        </Select>
+      )}
+    </Field>
+  );
+}
+
+export function MetricSelect({
+  metrics,
+  noneValue,
+  ...field
+}: Omit<SelectFieldProps, 'children'> & {
+  metrics: readonly MetricListItem[];
+  noneValue?: string;
 }) {
   return (
-    <div className="grid gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        inputMode="decimal"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
+    <SelectField {...field}>
+      {noneValue && <SelectItem value={noneValue}>None</SelectItem>}
+      {metrics.map((metric) => (
+        <SelectItem key={metric.id} value={metric.id}>
+          {metric.display_name}
+        </SelectItem>
+      ))}
+    </SelectField>
   );
+}
+
+type TextFieldProps = FieldLabel &
+  Omit<ComponentProps<typeof Input>, 'onChange'> & { onChange: (value: string) => void };
+
+export function TextField({ id, label, error, required, onChange, ...input }: TextFieldProps) {
+  return (
+    <Field id={id} label={label} error={error} required={required}>
+      {(props) => (
+        <Input
+          {...input}
+          {...props}
+          required={required}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
+  );
+}
+
+export function NumberField(props: TextFieldProps) {
+  return <TextField {...props} inputMode="decimal" />;
+}
+
+export function bindFields<Draft>(
+  id: string,
+  draft: Draft,
+  onChange: (draft: Draft) => void,
+  errorAt: (field: string) => string | undefined
+) {
+  return <Key extends string & keyof Draft>(key: Key, label: string, error = errorAt(key)) => ({
+    id: `${id}-${key}`,
+    label,
+    value: draft[key],
+    error,
+    onChange: (value: Draft[Key]) => onChange({ ...draft, [key]: value }),
+  });
 }
