@@ -299,3 +299,56 @@ def test_a_gas_form_gives_both_gases_and_nothing_else_does():
     ):
         with pytest.raises(ValidationError, match=message):
             ScientificSpecV2.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("oxygen", "carbon_dioxide", "inert", "error"),
+    [
+        pytest.param(
+            {"constant": 0.21},
+            -0.1,
+            0.0,
+            "inlet line blend carbon_dioxide",
+            id="negative-fraction",
+        ),
+        pytest.param(
+            {"constant": 1.01},
+            0.0,
+            0.0,
+            "inlet line blend oxygen",
+            id="fraction-above-one",
+        ),
+        pytest.param(
+            {"constant": 0.95},
+            0.18,
+            0.0,
+            "inlet line blend static mole fractions",
+            id="static-total-above-one",
+        ),
+        pytest.param(
+            _ref("o2_in"),
+            0.95,
+            0.18,
+            "inlet line blend static mole fractions",
+            id="mixed-static-subtotal-above-one",
+        ),
+        pytest.param({"constant": 0.09}, 0.32, 0.59, None, id="rounded-total-of-one"),
+        pytest.param(_ref("o2_in"), 0.05, 0.70, None, id="valid-mixed-line"),
+    ],
+)
+def test_static_inlet_fractions_fit_their_named_line(oxygen, carbon_dioxide, inert, error):
+    gas = _composition(
+        _air(inert={"constant": 0.70}),
+        _outlet(inert={"gas": "nitrogen", "fraction": _ref("n2_out")}),
+    )
+    gas["lines"]["blend"] = _air(
+        oxygen=oxygen,
+        carbon_dioxide={"constant": carbon_dioxide},
+        inert={"constant": inert},
+    )
+    payload = _payload(gas)
+    if error is None:
+        ScientificSpecV2.model_validate(payload)
+    else:
+        with pytest.raises(ValidationError, match=error):
+            ScientificSpecV2.model_validate(payload)

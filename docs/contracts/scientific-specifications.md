@@ -452,8 +452,9 @@ error names the stream: `outlet`, the inlet line's name, `oxygen_uptake` or
 - `totals`: for each, the total metric and its sign.
 
 A flow is always a metric. An inlet fraction and a rate's volume can be a declared
-constant (`{"constant": 0.2095}`); every other value is a metric. Whether a line's flow
-is a setpoint comes from its metric's kind.
+constant (`{"constant": 0.2095}`). Each declared mole fraction must be in `[0, 1]`,
+and the sum of declared constants on an inlet line must be at most 1. Whether a line's
+flow is a setpoint comes from its metric's kind.
 
 `balance_role_problems` keys each gas input's problem `gas.<path>`, as
 `gas.lines.air.flow`, `gas.outlet.water` or `gas.oxygen_uptake.divided_by`. It checks
