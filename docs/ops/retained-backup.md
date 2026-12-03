@@ -5,6 +5,9 @@ The backup and restore commands for the retained volume that
 
 ## Backup bundle
 
+For alpha's scheduled volume snapshots and deployment recovery evidence, see
+[Data-volume snapshots and recovery](data-volume-recovery.md).
+
 ```sh
 make retained-backup BACKUP_ARGS='--output /private/bundle-new --window-seconds 3600'
 ```

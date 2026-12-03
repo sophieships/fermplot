@@ -68,12 +68,16 @@ Root's crontab (`sudo crontab -e`) carries:
 7,22,37,52 * * * * FERMPLOT_DEPLOY_DIR=/srv/fermplot/deploy /srv/fermplot/deploy/scripts/ops/stuck-states-to-cloudwatch.sh
 ```
 
-From the Mac, run the topic-policy command in
-[Backups and restore](deploy-production.md#i-backups-and-restore) first (it names both
-alarms), then create or replace them. `<aws-account-id>` is the output of
+From the Mac, update the SNS topic policy to admit both alarms, then create or
+replace them. `<aws-account-id>` is the output of
 `aws sts get-caller-identity --query Account --output text`.
 
 ```bash
+aws sns set-topic-attributes --region us-east-1 \
+  --topic-arn arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events --attribute-name Policy \
+  --attribute-value '{"Version":"2012-10-17","Statement":[
+    {"Sid":"AllowSESPublish","Effect":"Allow","Principal":{"Service":"ses.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events","Condition":{"StringEquals":{"AWS:SourceAccount":"<aws-account-id>"}}},
+    {"Sid":"AllowAlarms","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":["arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states-missed"]}}}]}'
 aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-stuck-states \
   --alarm-description "Alpha stuck-state rows for 30 minutes (docs/ops/stuck-states.md)" \
   --namespace fermplot/capacity --metric-name stuck_rows \
