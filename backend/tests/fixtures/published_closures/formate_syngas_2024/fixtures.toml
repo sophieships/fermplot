@@ -1,0 +1,174 @@
+publication = "Schwarz, I.; Angelina, A.; Hambrock, P.; Weuster-Botz, D. (2024). Simultaneous Formate and Syngas Conversion Boosts Growth and Product Formation by Clostridium ragsdalei. Molecules 29(11), 2661."
+link = "https://doi.org/10.3390/molecules29112661"
+
+[[fixture]]
+id = "formate_syngas_2024_t1_co50_rpm800_carbon"
+use = "arithmetic"
+organism = "Clostridium ragsdalei DSM 15248"
+condition = "50 mbar initial CO, 800 min^-1, continuous syngas, batch"
+locator = "Table 1 p. 7, 800 min^-1 column"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "106"
+unit = "%"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 1, p. 7, row Carbon recovery, %, column 800 min^-1 (molecules-29-02661-t001, table/tbody/tr[8]/td[3])"
+going_in = "CO and yeast extract consumed"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "co consumed"
+printed = "505"
+unit = "mmol C"
+role = "delivered"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 1, p. 7, row CO, column 800 min^-1 (molecules-29-02661-t001, table/tbody/tr[1]/td[4])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "medium carbon consumed"
+printed = "9"
+unit = "mmol C"
+role = "delivered"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 1, p. 7, row Yeast extract, column 800 min^-1 (molecules-29-02661-t001, table/tbody/tr[2]/td[3])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "biomass final carbon"
+printed = "18"
+unit = "mmol C"
+role = "accumulated"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 1, p. 7, row Biomass, column 800 min^-1 (molecules-29-02661-t001, table/tbody/tr[3]/td[4])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "ethanol final carbon"
+printed = "62"
+unit = "mmol C"
+role = "accumulated"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 1, p. 7, row Ethanol, column 800 min^-1 (molecules-29-02661-t001, table/tbody/tr[4]/td[3])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "butanediol final carbon"
+printed = "2"
+unit = "mmol C"
+role = "accumulated"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 1, p. 7, row 2,3-Butanediol, column 800 min^-1 (molecules-29-02661-t001, table/tbody/tr[5]/td[3])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "acetate final carbon"
+printed = "231"
+unit = "mmol C"
+role = "accumulated"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 1, p. 7, row Acetate, column 800 min^-1 (molecules-29-02661-t001, table/tbody/tr[6]/td[3])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "co2 net released carbon"
+printed = "230"
+unit = "mmol C"
+role = "carbon_dioxide"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 1, p. 7, row CO2, column 800 min^-1 (molecules-29-02661-t001, table/tbody/tr[7]/td[3])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture]]
+id = "formate_syngas_2024_t2_co50_control_carbon"
+use = "arithmetic"
+organism = "Clostridium ragsdalei DSM 15248"
+condition = "50 mbar initial CO, 800 min^-1, continuous syngas, without formate feed"
+locator = "Table 2 p. 8, left, no formate, Figure 4 control"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "105"
+unit = "%"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 2, p. 8, row Carbonrecovery, %, column no formate (left) (molecules-29-02661-t002, table/tbody/tr[10]/td[2])"
+going_in = "CO, medium (yeast extract in Section 4.5), and zero formate consumed"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "formate consumed"
+printed = "0"
+unit = "mmol C"
+role = "delivered"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 2, p. 8, row Formate, column no formate (left) (molecules-29-02661-t002, table/tbody/tr[1]/td[3])"
+exact = true
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "co consumed"
+printed = "401"
+unit = "mmol C"
+role = "delivered"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 2, p. 8, row CO, column no formate (left) (molecules-29-02661-t002, table/tbody/tr[2]/td[2])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "medium carbon consumed"
+printed = "9"
+unit = "mmol C"
+role = "delivered"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 2, p. 8, row Medium, column no formate (left) (molecules-29-02661-t002, table/tbody/tr[3]/td[2])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "biomass final carbon"
+printed = "18"
+unit = "mmol C"
+role = "accumulated"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 2, p. 8, row Biomass, column no formate (left) (molecules-29-02661-t002, table/tbody/tr[4]/td[3])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "ethanol final carbon"
+printed = "43"
+unit = "mmol C"
+role = "accumulated"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 2, p. 8, row Ethanol, column no formate (left) (molecules-29-02661-t002, table/tbody/tr[5]/td[2])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "butanediol final carbon"
+printed = "2"
+unit = "mmol C"
+role = "accumulated"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 2, p. 8, row 2,3-Butanediol, column no formate (left) (molecules-29-02661-t002, table/tbody/tr[6]/td[2])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "acetate final carbon"
+printed = "190"
+unit = "mmol C"
+role = "accumulated"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 2, p. 8, row Acetate, column no formate (left) (molecules-29-02661-t002, table/tbody/tr[7]/td[2])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
+
+[[fixture.term]]
+name = "co2 net released carbon"
+printed = "179"
+unit = "mmol C"
+role = "carbon_dioxide"
+stage = "not_stated"
+locator = "article-epmc.xml, Table 2, p. 8, row CO2, column no formate (left) (molecules-29-02661-t002, table/tbody/tr[8]/td[2])"
+carbon = { coefficient = "1", kind = "element_unit", source = "Printed in mmol C in the cited table row group" }
