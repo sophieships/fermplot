@@ -42,8 +42,7 @@ returns an empty list. An invisible run returns the generic `404 not_found`.
 
 ## Use in balances
 
-Balances do not currently read run calibrations. The evaluation rules are documented
-in [Scientific specifications](scientific-specifications.md).
+Yield and closure evaluators read calibrations for [biomass from optical density](scientific-specifications.md#biomass-from-optical-density-2026-12-02).
 
 ## Out of scope
 

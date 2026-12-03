@@ -12,18 +12,22 @@ import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
 
 from app.core.quality import classify_reading
 from app.schemas.balance_specs import (
+    OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
     BalanceMethodName,
     BalanceRole,
     ClosureMethodName,
     ScientificSpecV2,
+    optical_density_keys,
     spec_inputs,
 )
+from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
 from app.services.reactor_balance import (
     Channel,
@@ -35,6 +39,7 @@ from app.services.reactor_balance import (
 )
 from app.services.reactor_elements import ElementClosure
 from app.services.reactor_gas import GasTotals
+from app.services.reactor_inputs import biomass_from_optical_density, optical_density_stand_downs
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
@@ -57,12 +62,14 @@ from app.services.scientific_methods import (
 IntervalCovers = Literal["scatter_about_fit"]
 IntervalWithheld = Literal["not_propagated_through_balance"]
 _Points = list[tuple[float, float]]
+NO_CALIBRATIONS: Mapping[UUID, RunCalibrationRead] = MappingProxyType({})
 
 
 class BalanceReason(StrEnum):
     """A no-result reason of a balance quantity that no balance refusal gives."""
 
     PARTIAL_COVERAGE = "partial_coverage"
+    CALIBRATION_MISSING = "calibration_missing"
 
 
 _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
@@ -99,7 +106,7 @@ class BalanceResult:
     error (``interval_covers``); net formation, yield and closure have no interval and say
     why in ``interval_withheld``. A closure's ``closure`` holds every term it counted, and
     a partial one is ``partial_coverage`` with no value; ``gas`` holds the totals its gas
-    form gave.
+    form gave. ``calibrations`` holds each calibration used, by optical density input key.
     """
 
     run_id: UUID
@@ -121,6 +128,7 @@ class BalanceResult:
     interval_withheld: IntervalWithheld | None = None
     evaluator_version: int = EVALUATOR_VERSION
     implementation_digest: str = IMPLEMENTATION_DIGEST
+    calibrations: Mapping[str, RunCalibrationRead] = MappingProxyType({})
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,6 +319,7 @@ def admit_inputs(
     inputs: Mapping[str, RunEvaluationInput],
     *,
     offline: Collection[str],
+    calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
     logged: str | None = None,
 ) -> BalanceResult | Admitted:
     """Bucket every input's observations and return the readings the balance reads.
@@ -318,6 +327,8 @@ def admit_inputs(
     ``result`` is the method's empty result on the run of ``one_run``. An input whose unit,
     acquisition or phase did not resolve returns it with that reason and input, and no
     input's observations read; a non-finite reading returns it with every input's buckets.
+    A read optical density input needs a calibration before context is checked. Its
+    included readings become broth concentrations. Skipped inputs keep empty buckets.
     Every input but an ``offline`` one keeps the readings that bracket the window.
 
     Raises:
@@ -333,21 +344,38 @@ def admit_inputs(
             for key in specified
         },
     )
-    for key, spec_input in specified.items():
+    pairs = optical_density_keys(spec)
+    down = optical_density_stand_downs(pairs, inputs)
+    active = {key: given for key, given in specified.items() if key not in down}
+    used: dict[str, RunCalibrationRead] = {}
+    for key in pairs:
+        if key in active:
+            calibration = calibrations.get(specified[key].metric_id)
+            if calibration is None:
+                return replace(
+                    result,
+                    outcome=Outcome.MISSING,
+                    reason=BalanceReason.CALIBRATION_MISSING,
+                    role=key,
+                )
+            used[key] = calibration
+    for key, spec_input in active.items():
         reason = _context_reason(spec_input, spec.selection.window, key, inputs[key])
         if reason is not None:
             return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=key)
 
-    bounds = _bounds(spec, [inputs[key] for key in specified])
+    bounds = _bounds(spec, [inputs[key] for key in active])
     quality = frozenset(spec.selection.quality)
-    accounting: dict[str, ObservationAccounting] = {}
+    accounting = dict(result.accounting)
     series: dict[str, Series] = {}
-    for key in specified:
+    for key in active:
         accounting[key], points = _classify(
             inputs[key], quality, bounds, online=key not in offline, logged=key == logged
         )
-        series[key] = _series(points)
-    result = replace(result, accounting=accounting)
+        if key in used:
+            points = biomass_from_optical_density(points, used[key])
+        series[pairs.get(key, key)] = _series(points)
+    result = replace(result, accounting=accounting, calibrations=used)
     non_finite = next((key for key in specified if accounting[key].non_finite), None)
     if non_finite is not None:
         reason = ReasonCode.NON_FINITE_VALUE
@@ -381,7 +409,7 @@ def _record(series: Mapping[str, Series]) -> ReactorRecord:
     )
 
 
-def _refusal_role(refusal: Refusal) -> BalanceRole | None:
+def _refusal_role(refusal: Refusal, result: BalanceResult) -> BalanceRole | None:
     if refusal.reason is RefusalReason.NO_VOLUME_CHANNEL or refusal.channel is Channel.VOLUME:
         return "volume"
     if refusal.channel is Channel.SAMPLED_VOLUME:
@@ -389,17 +417,23 @@ def _refusal_role(refusal: Refusal) -> BalanceRole | None:
     species = next((role for role in SPECIES_ROLES if role == refusal.species), None)
     if species is not None and refusal.channel is Channel.DELIVERED:
         return SPECIES_ROLES[species]
+    if species == "formed_concentration" and "formed_optical_density" in result.calibrations:
+        return "formed_optical_density"
     return species
 
 
 def evaluate_balance(
-    spec: ScientificSpecV2, inputs: Mapping[BalanceRole, RunEvaluationInput]
+    spec: ScientificSpecV2,
+    inputs: Mapping[BalanceRole, RunEvaluationInput],
+    *,
+    calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
 ) -> BalanceResult:
     """Evaluate one run's balance quantity from one resolved input per role.
 
     The inputs must already be on one clock: the balance places online readings at
     observation times, and nothing here checks a source or an origin. Each input's values
-    are in its role's basis (g/L, g or L), which the caller converted to. Every input's
+    are in its role's basis (g/L, g or L), which the caller converted to. Optical density
+    values are in the metric's canonical unit. Every input's
     observations land in the evaluator's buckets in their order; an online reading outside
     the readings that bracket the window is ``outside_window``. A balance refusal is a
     no-result reason of the same name, with the role and the time or segment that decided it.
@@ -425,14 +459,19 @@ def evaluate_balance(
         interval_withheld=definition.interval_withheld,
     )
     admitted = admit_inputs(
-        empty, spec, keyed, offline=SPECIES_ROLES.keys(), logged=definition.logged_role
+        empty,
+        spec,
+        keyed,
+        offline=SPECIES_ROLES.keys() | OPTICAL_DENSITY_ROLES.keys(),
+        calibrations=calibrations,
+        logged=definition.logged_role,
     )
     if isinstance(admitted, BalanceResult):
         return admitted
     gap = spec.calculation.parameters.max_bracket_gap_hours
     reduced = definition.reduce(_record(admitted.series), *admitted.bounds, gap)
     if isinstance(reduced, Refusal):
-        return refused(admitted.result, reduced, _refusal_role(reduced))
+        return refused(admitted.result, reduced, _refusal_role(reduced, admitted.result))
     return replace(
         admitted.result,
         outcome=reduced.outcome,

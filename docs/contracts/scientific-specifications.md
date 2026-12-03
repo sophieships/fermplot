@@ -270,8 +270,8 @@ stored spec keep their meaning. No route, job, stored result or API schema accep
 version 2 spec yet; the pure evaluators and the scoring harness are its only readers.
 
 A version 2 spec dumps no key for an optional field left at its default: `species`,
-`absent_gases` and `gas` on a spec that declares none, and `sort` on an entry with a
-concentration. Each later optional field follows the same rule, and a new method arrives
+`absent_gases` and `gas` on a spec that declares none, and `sort` on a measured entry.
+Each later optional field follows the same rule, and a new method arrives
 as a new member of the `calculation` union. A spec stored before either change then dumps
 the same JSON after it, which response history, the stored-spec triggers and response edits
 compare with the stored spec.
@@ -285,7 +285,7 @@ Only `closure:v1` also reads a species list ("Closures" below).
 | Method | Required roles | Optional roles | Result |
 | --- | --- | --- | --- |
 | `net_formation:v1` | `volume`, `concentration` | `sampled_volume`, `delivered` | g |
-| `yield:v1` | `volume`, `formed_concentration`, `consumed_concentration` | `sampled_volume`, `formed_delivered`, `consumed_delivered` | g/g |
+| `yield:v1` | `volume`, `formed_concentration` (or `formed_optical_density`), `consumed_concentration` | `sampled_volume`, `formed_optical_density`, `formed_delivered`, `consumed_delivered` | g/g |
 | `growth_rate_on_amounts:v1` | `volume`, `concentration` | `sampled_volume` | 1/h |
 | `closure:v1` | `volume` | `sampled_volume` | mol/mol |
 
@@ -293,12 +293,15 @@ A role names its metric; nothing is chosen by name or sort order. `balance_role_
 checks the catalogue facts its caller passes in, and queries nothing: each role's metric
 has the role's quantity kind (`volume` for `volume`, `cumulative_volume_withdrawn` for
 `sampled_volume`, `concentration` for a concentration role, `cumulative_amount_delivered`
-for a delivered role), a species' concentration and delivered metrics carry one species
-code, and a yield's formed and consumed species differ. It returns the problem of each
-role that does not fit, and nothing when every role fits.
+for a delivered role, `optical_density` for `formed_optical_density`). A species'
+concentration and delivered metrics carry one species code. The formed optical density
+metric also names that species when either formed role is present. A yield's formed and
+consumed species differ. The role check returns each input problem and is empty when
+every role fits.
 
 Each role's basis is fixed by its kind: g/L for a concentration, g for a delivered or
-removed mass, L for both volumes. The resolver converts to it as it does to
+removed mass, L for both volumes, and the metric's canonical unit for optical density.
+The resolver converts to that basis as it does to
 `input_basis`; a metric that cannot convert is `output_unit_incompatible`. A metric held
 in a molar unit fits only when its species has a formula, and the caller converts it to
 grams with `mass_from_amount` (`core/composition.py`). The role check names a molar
@@ -319,9 +322,9 @@ inputs arrive on the run's clock: deciding that they share one (same source, an 
 a declared alignment) belongs to the resolver that produces them, and the evaluator checks
 no source or origin.
 
-Every input reports the evaluator's buckets in the evaluator's order, so for each input
-the buckets add up to the observations it was given. Every role needs a native time. A
-concentration's window is the requested one. An online input (volume, sampled volume,
+Every input reports the evaluator's buckets in the evaluator's order. For each input
+read, the buckets add up to the observations it was given. Every role needs a native time.
+Concentration and optical density use the requested window. An online input (volume, sampled volume,
 delivered mass) also keeps the latest reading at or before the window's start and the
 earliest at or after its end, because observations at the window's edges are interpolated
 between them; every other reading outside the window is `outside_window`.
@@ -336,11 +339,10 @@ time that decided it; `bracket_too_wide` carries the segment's bounds
 
 | Outcome | Reasons |
 | --- | --- |
-| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage` |
+| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage`, `calibration_missing` |
 | `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input` |
 | `ambiguous` | `repeated_time` |
 
-`partial_coverage` is the one balance reason that is not a refusal ("Closures" below).
 The input that decided a non-value is a role or an entry key, never a species code: the
 metric carries the species in the caller's catalogue.
 
@@ -354,16 +356,36 @@ assay error. `net_formation:v1` and `yield:v1` report no interval and say why
 is a later step of #2066. Adding the methods moved no baseline: `EVALUATOR_VERSION` and
 the version 1 methods are unchanged.
 
+### Biomass from optical density (2026-12-02)
+
+A yield's formed species or a closure species entry can name dry weight, optical density
+or both. When both are named, the evaluator reads dry weight if its acquisition resolved
+or carries any reason other than `acquisition_none_eligible`. It reads optical density
+when no dry weight acquisition is eligible. The skipped input has empty observation
+buckets and contributes neither context nor readings.
+
+For each optical density input it reads, the evaluator looks up the run's
+[calibration](run-calibrations.md) by metric ID before checking input context. A missing
+calibration gives `outcome=missing`, `reason=calibration_missing` and the optical density
+input key as `role`. The evaluator classifies the readings in the optical density metric's
+canonical unit, then multiplies each included value by `g_per_l_per_unit`. The result is
+grams of dry weight per liter of broth and is used as the species' concentration. No
+liquid fraction applies.
+
+`calibrations` in the result holds each calibration used, including its ID and factor,
+keyed by its optical density input. Observation buckets and any refusal that identifies
+the calibrated concentration use that same key.
+
 ### Closures
 
 `closure:v1` closes one element over the run (`contracts/reactor-closure.md`). Its
 parameters are `max_bracket_gap_hours` and the required `element`: `carbon`, `nitrogen`
 or `electrons`. The result is the ratio of what stayed and left to what went in.
 
-`species` lists the species the closure weighs. Each entry has up to three inputs:
-`concentration`, `delivered` and `removed`. An entry with no concentration declares its
-sort, `flow_only` or `unassayed`, and an entry with a concentration declares none;
-neither sort is a default, and a spec that breaks this fails validation. The spec states
+`species` lists the species the closure weighs. An entry can name `concentration`,
+`optical_density`, `delivered` and `removed`. An entry with a concentration or optical
+density is measured and declares no sort. An unmeasured entry declares `flow_only` or
+`unassayed`. Validation enforces these requirements. The spec states
 no species code and no formula. An entry's species is the one its metrics name, and its
 formula comes from the catalogue. Another method with a species list fails validation,
 and so does a closure with none.
@@ -376,7 +398,7 @@ electrons need oxygen's delivered input. A nitrogen closure needs no gas.
 For each entry, `balance_role_problems` also takes the catalogue's species facts: formula
 and whether the cells use it. It checks that:
 
-- each input's metric has the input's kind: `concentration`,
+- each input's metric has the input's kind: `concentration`, `optical_density`,
   `cumulative_amount_delivered` or `cumulative_amount_removed`;
 - the entry's metrics name one species, and that species has a formula;
 - no species is listed twice, and none is a gas the spec declares absent or the gas form
@@ -392,8 +414,9 @@ and the evidence says so for each species.
 `evaluate_closure` (`services/scientific_closure.py`) evaluates one run. It takes the spec,
 one input per role and per entry input (keyed by role or entry key, as `spec_inputs` keys
 them) and the facts of the role check. A spec whose metrics do not fit is a caller defect.
-The inputs are bucketed as above: an entry's concentration keeps the requested window, and
-its delivered and removed inputs are online. The arithmetic is `element_closure`'s.
+The inputs are bucketed as above. An entry's concentration and optical density keep the
+requested window. Its delivered and removed inputs are online. The arithmetic is
+`element_closure`'s.
 
 A closure that lacks a term its element needs is `missing` with `partial_coverage`. It
 publishes no value. Its evidence still holds the ratio and the unaccounted amount over the
