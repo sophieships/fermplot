@@ -24,6 +24,7 @@ from app.schemas.balance_specs import (
     BalanceRole,
     ClosureMethodName,
     ScientificSpecV2,
+    entry_key,
     optical_density_keys,
     spec_inputs,
 )
@@ -368,9 +369,19 @@ def admit_inputs(
     quality = frozenset(spec.selection.quality)
     accounting = dict(result.accounting)
     series: dict[str, Series] = {}
+    unassayed_delivery = {
+        entry_key(index, "delivered")
+        for index, entry in enumerate(spec.species)
+        if entry.sort == "unassayed" and "delivered" in entry.inputs
+    }
     for key in active:
+        observation_bounds = (-math.inf, bounds[1]) if key in unassayed_delivery else bounds
         accounting[key], points = _classify(
-            inputs[key], quality, bounds, online=key not in offline, logged=key == logged
+            inputs[key],
+            quality,
+            observation_bounds,
+            online=key not in offline,
+            logged=key == logged,
         )
         if key in used:
             points = biomass_from_optical_density(points, used[key])

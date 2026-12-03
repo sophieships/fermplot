@@ -416,8 +416,9 @@ and the evidence says so for each species.
 one input per role and per entry input (keyed by role or entry key, as `spec_inputs` keys
 them) and the facts of the role check. A spec whose metrics do not fit is a caller defect.
 The inputs are bucketed as above. An entry's concentration and optical density keep the
-requested window. Its delivered and removed inputs are online. The arithmetic is
-`element_closure`'s.
+requested window. Its delivered and removed inputs are online. An unassayed entry's
+delivered counter also includes pre-window observations so the balance can check the
+history that establishes opening inventory. The arithmetic is `element_closure`'s.
 
 A closure that lacks a term its element needs is `missing` with `partial_coverage`. It
 publishes no value. Its evidence still holds the ratio and the unaccounted amount over the

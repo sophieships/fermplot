@@ -399,3 +399,65 @@ def test_carbon_dioxide_removal_requires_flow_only(sort):
         # The 6 mol C fed leave 3.6 in ethanol, 0.5 in biomass, and 1.8 as CO2.
         assert result.value == pytest.approx(0.9833333333333333)
         assert result.closure.terms["carbon_dioxide"].removed_mol == pytest.approx(1.8)
+
+
+@pytest.mark.parametrize(
+    ("element", "feed", "run", "absent", "window", "role", "hour", "included"),
+    [
+        # The counter drops from 18.0156 to 9.0078 between hours 0 and 1.
+        pytest.param(
+            "carbon",
+            "glucose",
+            {
+                "biomass": {"concentration": [(2, 0.0), (3, 12.31315)]},
+                "glucose": {"delivered": [(0, 18.0156), (1, 9.0078), (2, 18.0156), (3, 18.0156)]},
+            },
+            ("carbon_dioxide",),
+            (2, 3),
+            "species.1.delivered",
+            0,
+            4,
+            id="glucose",
+        ),
+        # The counter drops from 3 to 1 between hours 1 and 2.
+        pytest.param(
+            "nitrogen",
+            "ammonium",
+            {
+                "ammonium": {"delivered": [(0, 0), (1, 3), (2, 1), (5, 1), (10, 1)]},
+                "biomass": {"concentration": [(0, 0), (5, 1), (10, 1)]},
+            },
+            (),
+            (5, 10),
+            "species.0.delivered",
+            1,
+            5,
+            id="ammonium",
+        ),
+    ],
+)
+def test_unassayed_delivery_checks_opening_inventory_history(
+    element, feed, run, absent, window, role, hour, included
+):
+    payload = _closure_spec(element, run, absent).model_dump()
+    payload["species"][list(run).index(feed)]["sort"] = "unassayed"
+    catalogue = SPECIES | {feed: SpeciesIdentity(SPECIES[feed].formula, "yes")}
+    volume = [(time, 1.0) for time, _ in run["biomass"]["concentration"]]
+    inputs = _run_inputs(run) | {"volume": _input(volume)}
+
+    start, end = window
+    for selection in (
+        {"kind": "all"},
+        {"kind": "interval", "start_hours": start, "end_hours": end},
+    ):
+        payload["selection"]["window"] = selection
+        spec = ScientificSpecV2.model_validate(payload)
+        result = evaluate_closure(spec, inputs, IDENTITIES, catalogue)
+        assert (result.outcome, result.reason, result.role, result.time_hours, result.value) == (
+            "incompatible",
+            "decreasing_counter",
+            role,
+            hour,
+            None,
+        )
+        assert result.accounting[role] == ObservationAccounting(included=included)
