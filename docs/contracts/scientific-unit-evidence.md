@@ -273,6 +273,20 @@ with `assay_unit_incompatible`. The new `cells/mL` and `mg/L` change the fingerp
 metric whose canonical unit is in the `g/L` or `10^6 cells/mL` tree, so those metrics'
 existing evidence is stale until its source is reprocessed or the row restamped.
 
+## Solution strength units (2026-12-02)
+
+The catalog holds `g/kg` as the root for mass fractions and `mL/L` as the root for
+volume fractions. `% w/w` converts to `g/kg` by 10, `% w/v` to `g/L` by 10, `M` to
+`mM` by 1000, and `% v/v` to `mL/L` by 10. Each fraction root is a separate conversion
+tree from bare `%`. The migration reuses a row with the same symbol and meaning and
+refuses when a unit or alias gives one of these spellings another meaning.
+
+The new `% w/v` and `M` change the unit-evidence fingerprint of every metric whose
+canonical unit is in the `g/L` or `mM` tree. Existing evidence reads
+`unit_evidence_unreviewed` until the source is reprocessed or normalized evidence is
+restamped. Alpha needs a corpus reload. The catalog digest changes, so a registered
+pilot plan answers `catalogue_changed` until it is registered again.
+
 ## Readiness reads stored channels (2026-11-16)
 
 The readiness inventory, its reviewed apply, the evidence restamp and the stale-evidence
