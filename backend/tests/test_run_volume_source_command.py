@@ -1,0 +1,245 @@
+"""A run's declared volume source, declared, replaced, removed and read on the real database."""
+
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select
+
+from app.db.database import SessionLocal
+from app.models.domain import AuditLog, MeasurementType, Run, RunVolumeSource, Workspace
+from tests.unit_resolution_support import authorize_ingest_api_key, create_run
+
+pytestmark = pytest.mark.integration
+
+API_KEY = "run-volume-source-command"
+PATH = "/api/runs/{}/volume-source"
+
+
+def _put(client, run_id, body):
+    return client.put(
+        PATH.format(run_id),
+        json=body,
+        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"volume-{uuid4()}"},
+    )
+
+
+def _delete(client, run_id):
+    return client.delete(
+        PATH.format(run_id),
+        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"volume-{uuid4()}"},
+    )
+
+
+def _metric(code: str) -> str:
+    with SessionLocal() as db:
+        return str(db.scalar(select(MeasurementType.id).where(MeasurementType.code == code)))
+
+
+def _density_metric() -> str:
+    with SessionLocal() as db:
+        metric = MeasurementType(
+            code=f"broth_density_{uuid4().hex[:8]}", name="Broth density", quantity_kind="density"
+        )
+        db.add(metric)
+        db.commit()
+        return str(metric.id)
+
+
+def _revision(run_id) -> int | None:
+    with SessionLocal() as db:
+        return db.scalar(select(Run.data_revision).where(Run.id == run_id))
+
+
+def _rows(run_id) -> list[RunVolumeSource]:
+    with SessionLocal() as db:
+        return list(db.scalars(select(RunVolumeSource).where(RunVolumeSource.run_id == run_id)))
+
+
+def _audits(run_id) -> list[str]:
+    with SessionLocal() as db:
+        return list(
+            db.scalars(
+                select(AuditLog.action)
+                .where(
+                    AuditLog.target_type == "run_volume_source",
+                    AuditLog.target_id == str(run_id),
+                )
+                .order_by(AuditLog.id)
+            )
+        )
+
+
+CONSTANT = {"form": "constant", "g_per_l": 1070.0, "source": "Supplier sheet"}
+
+
+def _weight_over_density(density: dict | None = CONSTANT, **fields: object) -> dict:
+    return {
+        "source": "weight_over_density",
+        "metric_id": _metric("vessel_weight"),
+        "broth_mass_tared": True,
+        "density": density,
+        **fields,
+    }
+
+
+@pytest.fixture
+def run_id(requires_postgres, monkeypatch) -> UUID:
+    authorize_ingest_api_key(monkeypatch, API_KEY, role="scientist")
+    return UUID(create_run("Volume source command"))
+
+
+def test_a_declaration_is_stored_read_back_and_moves_the_revision_once(client, run_id):
+    body = _weight_over_density()
+
+    first = _put(client, run_id, body)
+    again = _put(client, run_id, body)
+    read = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY})
+
+    assert first.status_code == 200, first.text
+    assert first.json()["result"]["data_revision"] == "1"
+    assert again.json()["result"]["data_revision"] == "1"
+    (row,) = _rows(run_id)
+    assert (row.source, row.broth_mass_tared, row.density_form) == (
+        "weight_over_density",
+        True,
+        "constant",
+    )
+    assert (row.density_g_per_l, row.density_source) == (1070.0, "Supplier sheet")
+    assert _audits(run_id) == ["create"]
+    declared = read.json()["volume_source"]
+    assert declared["metric"]["code"] == "vessel_weight"
+    assert declared["density"] == {
+        "form": "constant",
+        "g_per_l": 1070.0,
+        "source": "Supplier sheet",
+    }
+
+
+def test_a_changed_source_replaces_the_row_and_removing_it_leaves_none(client, run_id):
+    _put(client, run_id, _weight_over_density())
+    (first,) = _rows(run_id)
+
+    changed = _put(
+        client,
+        run_id,
+        {"source": "measured", "metric_id": _metric("vessel_volume"), "reading": "gassed_level"},
+    )
+    (second,) = _rows(run_id)
+    removed = _delete(client, run_id)
+    removed_again = _delete(client, run_id)
+    read = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY})
+
+    assert changed.status_code == 200, changed.text
+    assert second.id != first.id
+    assert (second.source, second.reading, second.density_form) == (
+        "measured",
+        "gassed_level",
+        None,
+    )
+    assert removed.json()["result"]["data_revision"] == "3"
+    assert removed_again.json()["result"]["data_revision"] == "3"
+    assert _rows(run_id) == []
+    assert _audits(run_id) == ["create", "update", "delete"]
+    assert read.json() == {"run_id": str(run_id), "volume_source": None}
+
+
+def test_a_density_series_and_a_density_value_are_stored_in_their_forms(client, run_id):
+    density_metric = _density_metric()
+
+    series = _put(
+        client, run_id, _weight_over_density({"form": "series", "metric_id": density_metric})
+    )
+    stored_series = _rows(run_id)[0]
+    value = _put(
+        client,
+        run_id,
+        _weight_over_density(
+            {"form": "value", "g_per_l": 1050.0, "start_hours": 0, "end_hours": 0}
+        ),
+    )
+    (stored_value,) = _rows(run_id)
+
+    assert (series.status_code, value.status_code) == (200, 200)
+    assert str(stored_series.density_metric_id) == density_metric
+    assert stored_series.density_g_per_l is None
+    assert (
+        stored_value.density_g_per_l,
+        stored_value.density_start_hours,
+        stored_value.density_end_hours,
+    ) == (1050.0, 0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("body", "field"),
+    [
+        (lambda: {"source": "measured", "metric_id": _metric("vessel_volume")}, "reading"),
+        (lambda: _weight_over_density(None), "density"),
+        (lambda: _weight_over_density(broth_mass_tared=False), "broth_mass_tared"),
+        (lambda: _weight_over_density({**CONSTANT, "source": "  "}), "density.source"),
+        (
+            lambda: _weight_over_density(
+                {"form": "value", "g_per_l": 1050.0, "start_hours": 5, "end_hours": 4}
+            ),
+            "density.end_hours",
+        ),
+        (lambda: _weight_over_density(metric_id=_metric("vessel_volume")), "metric_id"),
+        (
+            lambda: _weight_over_density({"form": "series", "metric_id": _metric("vessel_volume")}),
+            "density.metric_id",
+        ),
+        (lambda: {"source": "controller", "metric_id": str(uuid4())}, "metric_id"),
+    ],
+    ids=[
+        "measured-without-reading",
+        "no-density",
+        "not-tared",
+        "blank-constant-source",
+        "value-ends-before-start",
+        "volume-metric-for-broth-mass",
+        "volume-metric-for-density",
+        "unknown-metric",
+    ],
+)
+def test_a_refused_declaration_names_its_field_and_changes_nothing(client, run_id, body, field):
+    refused = _put(client, run_id, body())
+
+    assert refused.status_code == 422, refused.text
+    detail = refused.json()["detail"]
+    assert (detail["code"], detail["field"]) == ("volume_source_invalid", field)
+    assert _rows(run_id) == []
+    assert _revision(run_id) == 0
+
+
+def test_a_viewer_reads_but_cannot_declare(requires_postgres, client, monkeypatch):
+    authorize_ingest_api_key(monkeypatch, API_KEY, role="viewer")
+    run_id = UUID(create_run("Read only"))
+
+    refused = _put(client, run_id, _weight_over_density())
+    read = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY})
+
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"]["code"] == "workspace_permission_denied"
+    assert read.json() == {"run_id": str(run_id), "volume_source": None}
+    assert _rows(run_id) == []
+
+
+def test_a_run_in_another_workspace_is_not_found(client, run_id):
+    with SessionLocal() as db:
+        other = Workspace(id=uuid4(), slug=f"other-{uuid4().hex[:8]}", name="Other")
+        db.add(other)
+        db.flush()
+        hidden = Run(workspace_id=other.id, name="hidden", status="completed", timezone="UTC")
+        db.add(hidden)
+        db.commit()
+        hidden_id = hidden.id
+
+    responses = [
+        _put(client, hidden_id, _weight_over_density()),
+        _delete(client, hidden_id),
+        client.get(PATH.format(hidden_id), headers={"X-Api-Key": API_KEY}),
+    ]
+
+    assert [(r.status_code, r.json()) for r in responses] == [
+        (404, {"detail": {"code": "not_found"}})
+    ] * 3
+    assert _rows(hidden_id) == []

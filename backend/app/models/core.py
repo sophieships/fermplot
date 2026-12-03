@@ -109,6 +109,7 @@ class TargetType(StrEnum):
     RETAINED_STORAGE = "retained_storage"
     RUN = "run"
     RUN_EVENT = "run_event"
+    RUN_VOLUME_SOURCE = "run_volume_source"
     SAMPLE = "sample"
     SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
     SOURCE_PROFILE = "source_profile"

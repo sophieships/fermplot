@@ -63,6 +63,7 @@ def test_domain_aggregate_exposes_every_partition_model():
         "channels",
         "metrics",
         "clock_alignment",
+        "run_volumes",
         "staged_sources",
         "corpus",
         "source_profiles",
