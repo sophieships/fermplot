@@ -47,4 +47,26 @@ Declaration, replacement, and removal commands come in PR 3.
 
 ## The balance input
 
-The bottle-scale and delivered-species builders come in PR 4.
+The run retains its raw channel readings. `reactor_inputs.py` computes cumulative
+delivered grams when the balance needs them. The reader supplies bottle weights
+and cumulative weighed amounts in grams, and cumulative pumped amounts in liters.
+
+A bottle scale counts mass lost since its first reading. At the first reading at
+or after a stated change, the delivered amount holds and that reading becomes the
+new bottle's tare. Within one bottle, a reading above its lowest earlier reading
+is a reversal. A reversal below the stated resolution holds the delivered amount.
+A reversal at or above the resolution raises `bottle_reversal` with the solution,
+elapsed time in hours, and size in grams. A jump alone never starts a new bottle.
+
+Delivered species mass is the delivered amount times the species strength on the
+delivery's basis. For weighed delivery, divide per-liter strength by the solution's
+density in g/L and add it to per-gram strength. For pumped delivery, multiply
+per-gram strength by that density and add it to per-liter strength. A conversion
+between bases that needs missing density raises `solution_density_missing` and
+names the solution.
+
+Deliveries that carry one species add over the span all of them cover, using
+linear interpolation at the merged reading times in that span. A species with
+disjoint deliveries raises `solution_deliveries_disjoint`. A delivered species
+with no assay is unassayed in the balance. The run reader uses these builders
+in #64 slice 2.
