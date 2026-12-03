@@ -376,17 +376,14 @@ Artifacts, boards, templates and reports run inside the seven containers.
 Mint agent credentials with short
 lifetimes. `EMAIL_BACKEND=ses` sends mail through SES in us-east-1 (m).
 
-The owner's credentials (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `MIGRATION_DATABASE_URL`)
-reach the backend and worker containers through `env_file`, but neither application
-process keeps them. `backend/docker-entrypoint.sh` migrates, repairs the application
-role and seeds the metric catalogue with them, then starts the server through
-`backend/drop-owner-credentials.sh`, which unsets the three names and `exec`s the
-command. The worker skips the entrypoint and starts through the same script. So the
-server and the worker hold only `DATABASE_URL`, the restricted `fermplot_app` role that
-cannot change the audit ledger. The code and the start scripts in the image are owned by
-root, so the application user cannot change what runs with the owner credentials. A command run with `docker exec` gets the container's
-configured environment, owner credentials included. `make ci-compose` refuses a compose
-file in which either service skips the script.
+The API container reads `.env.prod`, including the session signing key and the database
+owner's credentials. `backend/docker-entrypoint.sh` uses those credentials to migrate,
+repair the application role and seed the metric catalogue, then removes them from the
+API process through `backend/drop-owner-credentials.sh`. A command run with `docker exec`
+in the API container receives its configured environment, including the owner credentials.
+The worker receives the restricted application `DATABASE_URL` and its runtime settings.
+PostgreSQL receives its initialization settings. Keep additions to the worker
+and database environments scoped to the settings each service uses.
 
 Five values fail without naming themselves when wrong:
 

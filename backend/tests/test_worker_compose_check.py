@@ -46,11 +46,17 @@ def rendered() -> dict[str, Any]:
         "mem_limit": "2147483648",
         "memswap_limit": "2147483648",
     }
+    backend = _service(["python", "-m", "uvicorn", "app.main:app"])
+    backend["entrypoint"] = ["/app/docker-entrypoint.sh"]
+    backend["environment"]["JWT_SECRET"] = "fixture-session-key"
     config = {
         "services": {
-            "backend": _service(["python", "-m", "uvicorn", "app.main:app"])
-            | {"entrypoint": ["/app/docker-entrypoint.sh"]},
+            "backend": backend,
             "worker": worker,
+            "db": {
+                "environment": {"POSTGRES_PASSWORD": "fixture-owner-password"},
+                "restart": "unless-stopped",
+            },
             "frontend": {
                 "image": "ghcr.io/example/fermplot-frontend:pinned",
                 "restart": "unless-stopped",
@@ -112,6 +118,13 @@ def test_a_missing_backend_service_is_refused(rendered: dict[str, Any], service:
 def test_the_connection_budget_is_enforced(rendered: dict[str, Any]):
     rendered["services"]["backend"]["environment"]["POOL_SIZE"] = "80"
     with pytest.raises(AssertionError, match="available after the operator reserve"):
+        check_worker_compose.verify(rendered)
+
+
+@pytest.mark.parametrize("service, name", [("worker", "worker"), ("db", "database")])
+def test_services_that_receive_the_api_signing_key_are_refused(rendered, service, name):
+    rendered["services"][service]["environment"]["JWT_SECRET"] = "fixture-session-key"
+    with pytest.raises(AssertionError, match=rf"the {name} received"):
         check_worker_compose.verify(rendered)
 
 
