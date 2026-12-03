@@ -121,6 +121,34 @@ describe('Copy solutions from another run', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('copies a recipe without its source run additions', async () => {
+    const feed = {
+      ...solution('cccccccc-cccc-4ccc-8ccc-cccccccccccc', { name: 'Feed', lines: [] }),
+      additions: [
+        {
+          id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+          time_hours: 14,
+          amount: 50,
+          unit: 'mL',
+          actor_name: 'Scientist',
+          declared_at: '2026-12-02T09:00:00Z',
+        },
+      ],
+    };
+    const user = await review({ recipes: [feed], selected: ['Feed'] });
+
+    expect(screen.queryByRole('region', { name: 'Stated additions' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('heading', { name: 'Solutions' })).toBeVisible();
+    expect(writes()).toEqual([
+      {
+        path: '/api/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/solutions',
+        method: 'POST',
+        body: { name: 'Feed', lines: [] },
+      },
+    ]);
+  });
+
   it('prefills editable recipe fields and keeps the scale resolution while dropping bottle events', async () => {
     const feed = solution('cccccccc-cccc-4ccc-8ccc-cccccccccccc', {
       name: 'Bottle feed',
