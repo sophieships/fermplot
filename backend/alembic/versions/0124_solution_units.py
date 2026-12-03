@@ -86,9 +86,7 @@ def _claim(bind, symbol: str, unit_type: str):
                 )
             existing = unit
     for alias in aliases:
-        if _key(alias.alias) == _key(symbol) and (
-            existing is None or alias.unit_id != existing.id
-        ):
+        if _key(alias.alias) == _key(symbol) and (existing is None or alias.unit_id != existing.id):
             raise RuntimeError(f"Alias {alias.alias!r} already names unit {alias.unit_id}")
     return existing
 
@@ -127,9 +125,7 @@ def _ensure_root(bind, symbol: str, name: str, unit_type: str) -> None:
     existing = _claim(bind, symbol, unit_type)
     if existing is None:
         _insert(bind, symbol, name, unit_type)
-    elif not (
-        _converts(existing, None, None, None) or _converts(existing, None, 1, 1)
-    ):
+    elif not (_converts(existing, None, None, None) or _converts(existing, None, 1, 1)):
         raise RuntimeError(f"Existing unit {symbol!r} ({existing.id}) is not an identity root")
 
 
