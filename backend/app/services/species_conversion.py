@@ -34,6 +34,10 @@ class RootPair:
     moles_per_molar_unit: Fraction
     to_mass: bool
 
+    def grams_per_molar_unit(self, molar_mass: float) -> Fraction:
+        """Return grams in one unit of the molar root for the given molar mass."""
+        return Fraction(molar_mass) * self.moles_per_molar_unit
+
 
 @dataclass(frozen=True)
 class SpeciesBasis:
