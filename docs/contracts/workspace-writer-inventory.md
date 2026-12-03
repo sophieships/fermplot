@@ -239,6 +239,7 @@ primitives never increment on their own; they return the affected run IDs to the
 | Sample commands (`app/services/sample_commands.py`) | A sample or assay result is created. |
 | Clock alignment commands (`app/services/clock_alignment.py`) | A data source's clock alignment is declared or withdrawn. Declaring an aligned source and withdrawing from an unaligned one do not. |
 | Run volume-source commands (`app/services/run_volume_sources.py`) | A run's volume source is declared, replaced or removed (`run-volume.md`). Declaring the same source again and removing from a run with none do not. |
+| Run solution commands (`app/services/run_solutions.py`) | A run's solution is declared, replaced or removed (`run-solutions.md`). Replacing it with the same composition does not move the revision. |
 | Operator commands (`db/corpus/loader.py`, `db/reprocess_uploads.py`, `db/adopt_canonical_units.py`, `services/scientific_readiness.py`, `services/unit_evidence_restamp.py`) | Once per changed run, in the transaction that commits that run's change. A dry run, an unchanged run and an already completed corpus entry do not increment. |
 
 Queue and job state, mapping edits without reprocessing, deviation notes, audit or

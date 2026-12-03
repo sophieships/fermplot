@@ -43,7 +43,38 @@ the current catalog, its declaration still appears with `holds: null` and a
 
 ## Commands
 
-Declaration, replacement, and removal commands come in PR 3.
+Workspace scientists can declare a solution with `POST /api/runs/{run_id}/solutions`
+and replace or remove it with `PUT` or `DELETE` at
+`/api/runs/{run_id}/solutions/{solution_id}`. Each command requires `Idempotency-Key`.
+Declare returns `201`, and replace and remove return `200`. The receipt gives kind
+`run_solution`, the solution ID, and the run's resulting data revision. A run or
+solution outside the active scope returns `404 not_found`.
+
+Replacing a declaration keeps its ID so existing stock references still point to it.
+Each change writes one audit row with the recipe evidence and moves the run's data
+revision once. Replacing a declaration with the same evidence writes only a receipt.
+Matching retries replay the first receipt.
+
+The command checks the declared recipe and the other recipes on the run. On a mass
+or bottle-weight channel, per-liter strengths need the solution's density. On a volume
+channel, per-gram strengths need it. Recipes on the same run must agree on any stated
+`used_by_cells` answers for a species, including species credited by ingredients and
+stocks.
+
+| Status and code | Field or context | Reason |
+| --- | --- | --- |
+| `422 solution_invalid` | `name` | The run already has a solution with this name, ignoring case. |
+| `422 solution_invalid` | `channel_metric_id` | The metric is missing or has a disallowed quantity kind. |
+| `422 solution_invalid` | `bottle` | A bottle-mass channel requires bottle settings. Other channels and recipes without a channel cannot use them. |
+| `422 solution_invalid` | `bottle.resolution_g`, `bottle.change_hours` | Resolution must be positive and change times must strictly increase. |
+| `422 solution_invalid` | `density.g_per_l`, `density.source`, `lines[i].density.g_per_l`, `lines[i].density.source` | A stated density must be positive and have a source. |
+| `422 solution_invalid` | `density`, `lines[i].density` | Conversion between bases needs a density. |
+| `422 solution_invalid` | `lines[i].unit` | The unit is unknown or unsuitable for the line, or a molarity lacks a formula. |
+| `422 solution_invalid` | `lines[i].value`, `lines` | A strength is outside its range or mass fractions sum to more than one. |
+| `422 solution_invalid` | `lines[i].species` | The species is unknown. |
+| `422 solution_invalid` | `lines[i].solution_id` | The stock is missing, the recipe forms a cycle, or a nested recipe cannot build. |
+| `422 solution_invalid` | `lines[i].used_by_cells`, `lines[i].solution_id`, `lines` | Recipes disagree on whether the cells use a species. |
+| `409 solution_in_use` | `named_by` | Other solutions name this stock. The response lists their names. |
 
 ## The balance input
 
