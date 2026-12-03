@@ -60,6 +60,14 @@ class RunSolutionDeclare(Closed):
     bottle: BottleScale | None = None
 
 
+class AdditionDeclare(Closed):
+    """An amount of the solution put into the vessel at an elapsed hour."""
+
+    time_hours: FiniteNumber
+    amount: FiniteNumber
+    unit: UnitSymbol
+
+
 class RunSolutionAdditionRead(BaseModel):
     """A stored addition with who added it and when."""
 

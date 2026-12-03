@@ -1,12 +1,13 @@
 """Read stored solution recipes in declaration form and resolve their species."""
 
 from collections.abc import Iterator, Mapping
+from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import RunSolution, Species
+from app.models.domain import Run, RunSolution, RunSolutionAddition, RunSolutionLine, Species, Unit
 from app.schemas.run_solutions import (
     BottleScale,
     RunSolutionDeclare,
@@ -16,6 +17,21 @@ from app.schemas.run_solutions import (
 )
 from app.schemas.run_volumes import DensityFromConstant
 from app.services.species import SpeciesNumbers, numbers
+from app.services.unit_resolution import UnitResolver
+
+
+def locked_solutions(db: Session, run: Run) -> dict[UUID, RunSolution]:
+    """Lock the run's solutions and load their lines and additions."""
+    rows = db.scalars(
+        select(RunSolution)
+        .where(RunSolution.run_id == run.id, RunSolution.workspace_id == run.workspace_id)
+        .options(
+            selectinload(RunSolution.lines).joinedload(RunSolutionLine.unit),
+            selectinload(RunSolution.additions).joinedload(RunSolutionAddition.unit),
+        )
+        .with_for_update()
+    )
+    return {row.id: row for row in rows}
 
 
 class SpeciesCatalog(Mapping[str, SpeciesNumbers]):
@@ -48,6 +64,26 @@ class SpeciesCatalog(Mapping[str, SpeciesNumbers]):
     def __len__(self) -> int:
         """Count the referenced species found in the catalog."""
         return len(self._rows)
+
+
+def recipe_catalogs(
+    db: Session, recipes: Mapping[UUID, RunSolutionDeclare], resolver: UnitResolver
+) -> tuple[dict[str, Unit], SpeciesCatalog]:
+    """Resolve catalog units and species for the lines in the given recipes."""
+    symbols = {line.unit for recipe in recipes.values() for line in recipe.lines}
+    units = {
+        symbol: unit for symbol in symbols if (unit := resolver.resolve(symbol).unit) is not None
+    }
+    catalog = SpeciesCatalog(
+        db,
+        {
+            line.species
+            for recipe in recipes.values()
+            for line in recipe.lines
+            if isinstance(line, SpeciesLineDeclaration)
+        },
+    )
+    return units, catalog
 
 
 def _density(value: float | None, source: str | None) -> DensityFromConstant | None:

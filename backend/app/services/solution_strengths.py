@@ -30,6 +30,7 @@ SOLUTION_DENSITY_MISSING = "solution_density_missing"
 SOLUTION_DELIVERIES_DISJOINT = "solution_deliveries_disjoint"
 SOLUTION_SPECIES_UNKNOWN = "solution_species_unknown"
 SOLUTION_USED_BY_CELLS_CONFLICT = "solution_used_by_cells_conflict"
+SOLUTION_UNIT_NOT_AMOUNT = "solution_unit_not_amount"
 
 _STRENGTH_ROOTS = {"g/L", "g/kg", "mL/L", *MOLAR_ROOTS}
 

@@ -83,6 +83,16 @@ def _seed_solution(client, run_id, headers):
     return created.json()["result"]["id"]
 
 
+def _seed_addition(client, run_id, solution_id, headers):
+    created = client.post(
+        f"/api/runs/{run_id}/solutions/{solution_id}/additions",
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+        json={"time_hours": 0, "amount": 1, "unit": "L"},
+    )
+    assert created.status_code == 201, created.text
+    return created.json()["result"]["id"]
+
+
 @pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_runs(operation, series_study, authed_client, ids, principal_factory):
@@ -106,6 +116,9 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     if "{solution_id}" in operation.path:
         solution_id = _seed_solution(client, series_study.run_ids[0], headers)
         identifiers.update(ids(series_study, solution_id=solution_id))
+        if "{addition_id}" in operation.path:
+            addition_id = _seed_addition(client, series_study.run_ids[0], solution_id, headers)
+            identifiers.update(ids(series_study, solution_id=solution_id, addition_id=addition_id))
 
     acquisition_ids = set()
     if operation.path == "/api/runs/{run_id}/acquisitions":
@@ -134,7 +147,11 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        if case.method == "DELETE" and "{solution_id}" in case.operation.path:
+        if case.method == "DELETE" and "{addition_id}" in case.operation.path:
+            case.path_parameters["addition_id"] = _seed_addition(
+                client, case.path_parameters["run_id"], case.path_parameters["solution_id"], headers
+            )
+        elif case.method == "DELETE" and "{solution_id}" in case.operation.path:
             case.path_parameters["solution_id"] = _seed_solution(
                 client, case.path_parameters["run_id"], headers
             )
@@ -266,6 +283,8 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
         headers["Idempotency-Key"] = str(uuid4())
     if "{solution_id}" in pin["path"]:
         parameters["solution_id"] = str(uuid4())
+    if "{addition_id}" in pin["path"]:
+        parameters["addition_id"] = str(uuid4())
     kwargs = {"path_parameters": parameters, "headers": headers, "query": dict(pin["query"])}
     if pin["body"] is not None:
         kwargs.update(body=pin["body"], media_type="application/json")

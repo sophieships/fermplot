@@ -1,4 +1,4 @@
-"""Golden-contract requests on a real run, paired with missing-run pins 86 to 89."""
+"""Golden-contract requests on a real run, paired with missing-run pins 86 to 91."""
 
 from uuid import uuid4
 
@@ -12,6 +12,8 @@ pytestmark = pytest.mark.integration
 
 PATH = "/api/runs/{run_id}/solutions"
 SOLUTION_PATH = PATH + "/{solution_id}"
+ADDITIONS_PATH = SOLUTION_PATH + "/additions"
+ADDITION_PATH = ADDITIONS_PATH + "/{addition_id}"
 
 
 @pytest.fixture
@@ -39,11 +41,7 @@ def test_pin_solutions(solution_client):
     assert (response.status_code, response.json()) == (200, {"run_id": run_id, "solutions": []})
 
 
-def _write(client, headers, method, run_id, *, solution_id=None, body=None):
-    path = PATH if solution_id is None else SOLUTION_PATH
-    parameters = {"run_id": run_id}
-    if solution_id is not None:
-        parameters["solution_id"] = solution_id
+def _write(client, headers, method, path, *, body=None, **parameters):
     return check_case(
         schema[path][method].Case(
             path_parameters=parameters,
@@ -57,18 +55,23 @@ def _write(client, headers, method, run_id, *, solution_id=None, body=None):
 
 def test_pin_solution_commands(solution_client):
     client, headers, run_id = solution_client
-    declared = _write(client, headers, "post", run_id, body={"name": "Feed", "lines": []})
+    declared = _write(
+        client, headers, "post", PATH, run_id=run_id, body={"name": "Feed", "lines": []}
+    )
     assert declared.status_code == 201, declared.text
     solution_id = declared.json()["result"]["id"]
     replaced = _write(
         client,
         headers,
         "put",
-        run_id,
+        SOLUTION_PATH,
+        run_id=run_id,
         solution_id=solution_id,
         body={"name": "Feed lot 2", "lines": []},
     )
-    removed = _write(client, headers, "delete", run_id, solution_id=solution_id)
+    removed = _write(
+        client, headers, "delete", SOLUTION_PATH, run_id=run_id, solution_id=solution_id
+    )
 
     for response, status, revision in (
         (declared, 201, "1"),
@@ -90,9 +93,53 @@ def test_pin_missing_solution(solution_client, method):
         client,
         headers,
         method,
-        run_id,
+        SOLUTION_PATH,
+        run_id=run_id,
         solution_id=str(uuid4()),
         body={"name": "Feed", "lines": []} if method == "put" else None,
     )
 
     assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
+
+
+def test_pin_addition_commands(solution_client):
+    client, headers, run_id = solution_client
+    declared = _write(
+        client, headers, "post", PATH, run_id=run_id, body={"name": "Batch medium", "lines": []}
+    )
+    assert declared.status_code == 201, declared.text
+    assert declared.json()["result"]["data_revision"] == "1"
+    solution_id = declared.json()["result"]["id"]
+    added = _write(
+        client,
+        headers,
+        "post",
+        ADDITIONS_PATH,
+        run_id=run_id,
+        solution_id=solution_id,
+        body={"time_hours": 0, "amount": 1, "unit": "L"},
+    )
+    assert added.status_code == 201, added.text
+    addition_id = added.json()["result"]["id"]
+    assert added.json()["result"] == {
+        "kind": "run_solution_addition",
+        "id": addition_id,
+        "data_revision": "2",
+    }
+
+    removed = _write(
+        client,
+        headers,
+        "delete",
+        ADDITION_PATH,
+        run_id=run_id,
+        solution_id=solution_id,
+        addition_id=addition_id,
+    )
+
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["result"] == {
+        "kind": "run_solution_addition",
+        "id": addition_id,
+        "data_revision": "3",
+    }
