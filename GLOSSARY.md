@@ -269,7 +269,12 @@ Cl contribute by their fixed valence. Element fractions and formulas with other 
 have no degree of reduction here.
 
 **Solution**:
-A liquid a lab makes for a run, such as a medium, feed, base or inoculum.
+A liquid added to the vessel with a stated composition, such as a medium, feed, base
+or inoculum. A declaration belongs to one run.
+
+**Bottle scale**:
+A scale that weighs the bottle a pump draws solution from. Its readings give the mass
+remaining in the bottle.
 
 **Addition**:
 A quantity that enters the vessel at a stated time. A balance takes the mass of each

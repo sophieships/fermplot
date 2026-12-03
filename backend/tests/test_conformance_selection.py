@@ -20,6 +20,7 @@ def test_a_route_helper_change_runs_the_conformance_pins_for_its_route(cached_ba
     )
 
     assert any("exceed the cap" in note for note in notes)
+    assert CONFORMANCE + "test_run_solutions.py" in selected
     assert CONFORMANCE + "test_runs.py" in selected
     assert CONFORMANCE + "test_mappings_ingestion.py" not in selected
 
@@ -39,20 +40,17 @@ def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(cached_back
     )
 
 
-def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(cached_backend_graph):
+def test_an_upload_route_change_over_the_conformance_cap_runs_all_pins(cached_backend_graph):
     _, selected, _, notes, _ = test_changed.gate_plan(
         ["backend/app/api/endpoints/upload.py"], cached_backend_graph(), {}
     )
 
-    assert _conformance(selected) == [
-        CONFORMANCE + "test_curation.py",
-        CONFORMANCE + "test_mappings_ingestion.py",
-        CONFORMANCE + "test_run_volumes.py",
-        CONFORMANCE + "test_runs.py",
-        CONFORMANCE + "test_upload.py",
-        CONFORMANCE + "test_users_access.py",
-    ]
-    assert not any("conformance" in note for note in notes)
+    assert _conformance(selected) == sorted(
+        str(path.relative_to(REPO_ROOT)) for path in (REPO_ROOT / CONFORMANCE).glob("test_*.py")
+    )
+    assert any(
+        "conformance modules cover the changed routes, over the cap" in note for note in notes
+    )
 
 
 def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why(

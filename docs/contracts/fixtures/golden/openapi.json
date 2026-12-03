@@ -4663,6 +4663,29 @@
         "title": "Body_upload_file_api_upload_post",
         "type": "object"
       },
+      "BottleScale": {
+        "additionalProperties": false,
+        "description": "A bottle scale's resolution in grams and the elapsed hours of declared bottle changes.",
+        "properties": {
+          "change_hours": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 500,
+            "title": "Change Hours",
+            "type": "array"
+          },
+          "resolution_g": {
+            "title": "Resolution G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "resolution_g"
+        ],
+        "title": "BottleScale",
+        "type": "object"
+      },
       "BoundUnitCreate": {
         "additionalProperties": false,
         "description": "A newly authored planned slot supplied with an execution binding.",
@@ -24870,6 +24893,177 @@
         "title": "RunQualityExclusion",
         "type": "object"
       },
+      "RunSolutionDeclare": {
+        "additionalProperties": false,
+        "description": "A named recipe with optional delivery channel, density, lot and bottle scale.",
+        "properties": {
+          "bottle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BottleScale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel_metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Metric Id"
+          },
+          "density": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DensityFromConstant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "solution": "#/components/schemas/StockLineDeclaration",
+                  "species": "#/components/schemas/SpeciesLineDeclaration"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SpeciesLineDeclaration"
+                },
+                {
+                  "$ref": "#/components/schemas/StockLineDeclaration"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "title": "Lines",
+            "type": "array"
+          },
+          "lot": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "lines"
+        ],
+        "title": "RunSolutionDeclare",
+        "type": "object"
+      },
+      "RunSolutionRead": {
+        "description": "A stored declaration, its delivery metric, and its flattened strengths or refusal.",
+        "properties": {
+          "actor_name": {
+            "title": "Actor Name",
+            "type": "string"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "declaration": {
+            "$ref": "#/components/schemas/RunSolutionDeclare"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "holds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolutionHolds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "not_built": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolutionNotBuilt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "declaration",
+          "channel",
+          "holds",
+          "not_built",
+          "actor_name",
+          "declared_at"
+        ],
+        "title": "RunSolutionRead",
+        "type": "object"
+      },
+      "RunSolutionsResponse": {
+        "description": "The visible run's solutions, ordered by name.",
+        "properties": {
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "solutions": {
+            "items": {
+              "$ref": "#/components/schemas/RunSolutionRead"
+            },
+            "title": "Solutions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "solutions"
+        ],
+        "title": "RunSolutionsResponse",
+        "type": "object"
+      },
       "RunStatistics": {
         "additionalProperties": false,
         "description": "Finite descriptive values, with one retained scalar per eligible run.",
@@ -27862,6 +28056,58 @@
         "title": "SheetRead",
         "type": "object"
       },
+      "SolutionHolds": {
+        "description": "Species strengths on their stated bases and names of stocks without recipes.",
+        "properties": {
+          "per_gram": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Per Gram",
+            "type": "object"
+          },
+          "per_liter": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Per Liter",
+            "type": "object"
+          },
+          "without_recipe": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Without Recipe",
+            "type": "array"
+          }
+        },
+        "required": [
+          "per_gram",
+          "per_liter",
+          "without_recipe"
+        ],
+        "title": "SolutionHolds",
+        "type": "object"
+      },
+      "SolutionNotBuilt": {
+        "description": "The code and message for a recipe that cannot build against the current catalog.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "SolutionNotBuilt",
+        "type": "object"
+      },
       "SourceCellOrigin": {
         "additionalProperties": false,
         "description": "A parser row and channel within one retained source.",
@@ -30261,6 +30507,66 @@
         "title": "SpeciesCreate",
         "type": "object"
       },
+      "SpeciesLineDeclaration": {
+        "additionalProperties": false,
+        "description": "The strength of a species or ingredient, with its density for a volume fraction.",
+        "properties": {
+          "density": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DensityFromConstant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "const": "species",
+            "title": "Kind",
+            "type": "string"
+          },
+          "species": {
+            "maxLength": 50,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Species",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "used_by_cells": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used By Cells"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "species",
+          "value",
+          "unit"
+        ],
+        "title": "SpeciesLineDeclaration",
+        "type": "object"
+      },
       "SpeciesListResponse": {
         "description": "One offset page of the catalogue, ordered by name.",
         "properties": {
@@ -31001,6 +31307,40 @@
           "channels"
         ],
         "title": "StationChannelsRead",
+        "type": "object"
+      },
+      "StockLineDeclaration": {
+        "additionalProperties": false,
+        "description": "A dose of another solution on the same run, stated per volume of the containing solution.",
+        "properties": {
+          "kind": {
+            "const": "solution",
+            "title": "Kind",
+            "type": "string"
+          },
+          "solution_id": {
+            "format": "uuid",
+            "title": "Solution Id",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "solution_id",
+          "value",
+          "unit"
+        ],
+        "title": "StockLineDeclaration",
         "type": "object"
       },
       "StoredPointRead": {
@@ -32436,6 +32776,7 @@
           "run",
           "run_event",
           "run_volume_source",
+          "run_solution",
           "sample",
           "scientific_rate_unit",
           "source_profile",
@@ -59150,6 +59491,128 @@
         "summary": "Create Run Sample",
         "tags": [
           "samples"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/solutions": {
+      "get": {
+        "description": "Return the run's declared solutions and the strengths each holds.",
+        "operationId": "get_run_solutions_api_runs__run_id__solutions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSolutionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Solutions",
+        "tags": [
+          "runs"
         ]
       }
     },

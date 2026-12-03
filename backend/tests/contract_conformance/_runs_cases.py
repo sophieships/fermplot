@@ -605,4 +605,14 @@ PINS = [
         "response": {"detail": {"code": "not_found"}},
         "missing": True,
     },
+    {
+        "id": "runs-86",
+        "method": "GET",
+        "path": "/api/runs/{run_id}/solutions",
+        "query": [],
+        "body": None,
+        "status": 404,
+        "response": {"detail": {"code": "not_found"}},
+        "missing": True,
+    },
 ]

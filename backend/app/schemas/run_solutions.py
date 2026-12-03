@@ -1,12 +1,13 @@
-"""Request models for declaring a run's solutions and their composition."""
+"""Declarations and read models for a run's solutions and their composition."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.schemas.common import Closed, FiniteNumber
-from app.schemas.run_volumes import DensityFromConstant
+from app.schemas.run_volumes import DensityFromConstant, MetricReference
 from app.schemas.species import SpeciesCode
 
 SolutionName = Annotated[
@@ -57,3 +58,37 @@ class RunSolutionDeclare(Closed):
     density: DensityFromConstant | None = None
     lot: LotText | None = None
     bottle: BottleScale | None = None
+
+
+class SolutionHolds(BaseModel):
+    """Species strengths on their stated bases and names of stocks without recipes."""
+
+    per_gram: dict[str, float]
+    per_liter: dict[str, float]
+    without_recipe: list[str]
+
+
+class SolutionNotBuilt(BaseModel):
+    """The code and message for a recipe that cannot build against the current catalog."""
+
+    code: str
+    message: str
+
+
+class RunSolutionRead(BaseModel):
+    """A stored declaration, its delivery metric, and its flattened strengths or refusal."""
+
+    id: UUID
+    declaration: RunSolutionDeclare
+    channel: MetricReference | None
+    holds: SolutionHolds | None
+    not_built: SolutionNotBuilt | None
+    actor_name: str
+    declared_at: datetime
+
+
+class RunSolutionsResponse(BaseModel):
+    """The visible run's solutions, ordered by name."""
+
+    run_id: UUID
+    solutions: list[RunSolutionRead]
