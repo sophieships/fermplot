@@ -340,26 +340,6 @@ def test_a_reading_too_large_for_the_metric_unit_fails_the_job_naming_the_cell(i
 
 
 @pytest.mark.integration
-def test_a_seeded_alias_resolves_a_spelling_the_catalog_does_not_hold(ingest_env, client):
-    run_id = create_run("alias-unit-run")
-    ingest(
-        client,
-        ingest_env,
-        "alias.csv",
-        "Time (h),Temperature (°C)\n0,37\n",
-        run_id,
-    )
-
-    mapping = mapping_for(run_id, "Temperature (°C)")
-    assert mapping.unit_resolution == "resolved"
-    assert mapping.unit_symbol_raw == "°C"
-    with SessionLocal() as db:
-        # The built-in catalog spells Celsius `C`; `°C` reaches it only through the alias.
-        assert db.query(Unit).filter(Unit.symbol == "°C").first() is None
-        assert db.get(Unit, mapping.unit_id).symbol == "C"
-
-
-@pytest.mark.integration
 def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
     run_id = create_run("operator-unit-run")
     detail = ingest(

@@ -63,6 +63,28 @@ def test_ph_and_absorbance_headers_resolve_and_record_the_header_as_origin(
     assert evidence["unit_origin"] == "header"
 
 
+@pytest.mark.parametrize(
+    ("header", "reported", "canonical"),
+    [
+        ("Temperature (°C)", "°C", "C"),
+        ("Agitation [rpm]", "rpm", "RPM"),
+        ("Dissolved oxygen [%DO]", "%DO", "%"),
+    ],
+)
+def test_a_seeded_alias_resolves_a_spelling_the_catalog_does_not_hold(
+    ingest_env, client, header, reported, canonical
+):
+    run_id = create_run("alias-unit-run")
+    ingest(client, ingest_env, "alias.csv", f"Time (h),{header}\n0,37\n", run_id)
+
+    mapping = mapping_for(run_id, header)
+    assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "header")
+    assert mapping.unit_symbol_raw == reported
+    assert _symbol(mapping.unit_id) == canonical
+    with SessionLocal() as db:
+        assert db.query(Unit).filter(Unit.symbol == reported).first() is None
+
+
 def test_a_dash_is_no_unit_and_records_no_origin(ingest_env, client):
     run_id = create_run("dash-unit")
     ingest(client, ingest_env, "dash.csv", "Time (h),Glucose (-)\n0,13.0\n", run_id)
