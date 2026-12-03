@@ -15,6 +15,7 @@ import { bindFields, Field, NumberField, SelectField, TextField, text } from './
 type Line = SolutionDeclaration['lines'][number];
 type Density = SolutionDeclaration['density'];
 type ErrorAt = (field: string) => string | undefined;
+export type StockSolution = Pick<DeclaredSolution, 'id' | 'declaration'>;
 
 export const MASS_UNITS: readonly string[] = ['g/kg', '% w/w'];
 const VOLUME_FRACTION_UNITS: readonly string[] = ['mL/L', '% v/v'];
@@ -32,14 +33,15 @@ export function densityDraft(density?: Density) {
   };
 }
 
-export function lineDraft(line?: Line) {
+export function lineDraft(line?: Line, unresolvedStock?: string) {
   const species = line?.kind === 'species' ? line : null;
   return {
     key: crypto.randomUUID(),
     kind: line?.kind ?? 'species',
     species: species?.species ?? '',
     speciesName: species?.species ?? '',
-    solution_id: line?.kind === 'solution' ? line.solution_id : '',
+    solution_id: line?.kind === 'solution' && !unresolvedStock ? line.solution_id : '',
+    unresolvedStock,
     used_by_cells: species?.used_by_cells ?? 'default',
     density: densityDraft(species?.density),
     value: text(line?.value),
@@ -161,7 +163,7 @@ export function SolutionLineFields({
   errorAt,
 }: {
   line: ReturnType<typeof lineDraft>;
-  solutions: readonly DeclaredSolution[];
+  solutions: readonly StockSolution[];
   index: number;
   onChange: (value: ReturnType<typeof lineDraft>) => void;
   onRemove: () => void;
@@ -192,7 +194,11 @@ export function SolutionLineFields({
         {stock ? (
           <SelectField
             {...field('solution_id', 'Stock solution')}
-            placeholder="Choose stock solution"
+            placeholder={
+              line.unresolvedStock
+                ? `Choose a replacement for ${line.unresolvedStock}`
+                : 'Choose stock solution'
+            }
           >
             {solutions.map((solution) => (
               <SelectItem key={solution.id} value={solution.id}>

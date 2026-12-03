@@ -21,6 +21,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { commandRefusal, SOLUTIONS_DENIED } from '../lib/run-write';
+import { SolutionCopy } from './solution-copy';
 import { SolutionForm } from './solution-form';
 
 const stockInUse = z.object({
@@ -78,6 +79,7 @@ export function RunSolutionsDialog({
   const { scopeKey } = useCurrentUser();
   const [editing, setEditing] = useState<DeclaredSolution | 'new' | null>(null);
   const [removing, setRemoving] = useState<DeclaredSolution | null>(null);
+  const [copying, setCopying] = useState(false);
   const queryKey = runKeys.solutions(scopeKey, runId);
   const declared = useQuery({
     queryKey,
@@ -93,6 +95,7 @@ export function RunSolutionsDialog({
     if (command.busy) return;
     setEditing(null);
     setRemoving(null);
+    setCopying(false);
     command.reset();
     onOpenChange(next);
   }
@@ -108,6 +111,7 @@ export function RunSolutionsDialog({
   let title = 'Solutions';
   if (removing) title = `Remove ${removing.declaration.name}?`;
   if (editing) title = editing === 'new' ? 'Declare solution' : 'Edit solution';
+  if (copying) title = 'Copy solutions from another run';
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
@@ -119,7 +123,13 @@ export function RunSolutionsDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="-m-1 overflow-y-auto p-1">
-          {editing && declared.data ? (
+          {copying && declared.data ? (
+            <SolutionCopy
+              runId={runId}
+              solutions={declared.data.solutions}
+              onClose={() => setCopying(false)}
+            />
+          ) : editing && declared.data ? (
             <SolutionForm
               runId={runId}
               existing={editing === 'new' ? null : editing}
@@ -191,6 +201,9 @@ export function RunSolutionsDialog({
                 <p className="text-sm text-muted-foreground">No solutions declared.</p>
               )}
               <DialogFooter>
+                <Button variant="outline" onClick={() => setCopying(true)}>
+                  Copy from another run
+                </Button>
                 <Button onClick={() => setEditing('new')}>Declare solution</Button>
               </DialogFooter>
             </>
