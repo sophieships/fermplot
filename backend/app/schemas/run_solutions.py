@@ -1,0 +1,59 @@
+"""Request models for declaring a run's solutions and their composition."""
+
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field, StringConstraints
+
+from app.schemas.common import Closed, FiniteNumber
+from app.schemas.run_volumes import DensityFromConstant
+from app.schemas.species import SpeciesCode
+
+SolutionName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+UnitSymbol = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+LotText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class SpeciesLineDeclaration(Closed):
+    """The strength of a species or ingredient, with its density for a volume fraction."""
+
+    kind: Literal["species"]
+    species: SpeciesCode
+    value: FiniteNumber
+    unit: UnitSymbol
+    used_by_cells: Literal["yes", "no"] | None = None
+    density: DensityFromConstant | None = None
+
+
+class StockLineDeclaration(Closed):
+    """A dose of another solution on the same run, stated per volume of the containing solution."""
+
+    kind: Literal["solution"]
+    solution_id: UUID
+    value: FiniteNumber
+    unit: UnitSymbol
+
+
+SolutionLineDeclaration = Annotated[
+    SpeciesLineDeclaration | StockLineDeclaration, Field(discriminator="kind")
+]
+
+
+class BottleScale(Closed):
+    """A bottle scale's resolution in grams and the elapsed hours of declared bottle changes."""
+
+    resolution_g: FiniteNumber
+    change_hours: Annotated[list[FiniteNumber], Field(max_length=500)] = Field(default_factory=list)
+
+
+class RunSolutionDeclare(Closed):
+    """A named recipe with optional delivery channel, density, lot and bottle scale."""
+
+    name: SolutionName
+    channel_metric_id: UUID | None = None
+    lines: Annotated[list[SolutionLineDeclaration], Field(max_length=100)]
+    density: DensityFromConstant | None = None
+    lot: LotText | None = None
+    bottle: BottleScale | None = None

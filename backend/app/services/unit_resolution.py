@@ -10,7 +10,6 @@ import logging
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from fractions import Fraction
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -453,7 +452,7 @@ def assay_canonical_value(
             unit_symbol=unit.symbol,
             canonical_symbol=canonical_unit.symbol,
         )
-    grams_per_molar_unit = Fraction(basis.molar_mass) * pair.moles_per_molar_unit
+    grams_per_molar_unit = pair.grams_per_molar_unit(basis.molar_mass)
     return normalize_value(
         value,
         unit,
