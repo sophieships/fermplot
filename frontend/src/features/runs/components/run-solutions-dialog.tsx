@@ -21,6 +21,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { commandRefusal, SOLUTIONS_DENIED } from '../lib/run-write';
+import { SolutionForm } from './solution-form';
 
 const stockInUse = z.object({
   code: z.literal('solution_in_use'),
@@ -75,6 +76,7 @@ export function RunSolutionsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { scopeKey } = useCurrentUser();
+  const [editing, setEditing] = useState<DeclaredSolution | 'new' | null>(null);
   const [removing, setRemoving] = useState<DeclaredSolution | null>(null);
   const queryKey = runKeys.solutions(scopeKey, runId);
   const declared = useQuery({
@@ -89,6 +91,7 @@ export function RunSolutionsDialog({
 
   function changeOpen(next: boolean) {
     if (command.busy) return;
+    setEditing(null);
     setRemoving(null);
     command.reset();
     onOpenChange(next);
@@ -102,75 +105,101 @@ export function RunSolutionsDialog({
     if (receipt) setRemoving(null);
   }
 
+  let title = 'Solutions';
+  if (removing) title = `Remove ${removing.declaration.name}?`;
+  if (editing) title = editing === 'new' ? 'Declare solution' : 'Edit solution';
+
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>
-            {removing ? `Remove ${removing.declaration.name}?` : 'Solutions'}
-          </DialogTitle>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden sm:max-w-2xl">
+        <DialogHeader className="px-6 sm:pl-0">
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">
             View or change the declared solutions for this run.
           </DialogDescription>
         </DialogHeader>
-        {removing ? (
-          <>
-            {command.error && (
-              <p role="alert" className="text-sm text-destructive">
-                {command.error}
-              </p>
-            )}
-            <DialogFooter>
-              <Button variant="outline" disabled={command.busy} onClick={() => setRemoving(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={command.busy}
-                onClick={() => void remove(removing.id)}
-              >
-                Remove solution
-              </Button>
-            </DialogFooter>
-          </>
-        ) : declared.error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {getApiErrorMessage(declared.error)}
-          </p>
-        ) : declared.data ? (
-          declared.data.solutions.length > 0 ? (
-            <ul className="grid gap-3">
-              {declared.data.solutions.map((solution) => (
-                <li key={solution.id} className="grid gap-2 rounded-md border p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-medium">{solution.declaration.name}</h3>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={`Remove ${solution.declaration.name}`}
-                      onClick={() => {
-                        command.reset();
-                        setRemoving(solution);
-                      }}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                  {solution.channel && (
-                    <p className="text-sm text-muted-foreground">{solution.channel.name}</p>
-                  )}
-                  <SolutionContents {...solution} />
-                </li>
-              ))}
-            </ul>
+        <div className="-m-1 overflow-y-auto p-1">
+          {editing && declared.data ? (
+            <SolutionForm
+              runId={runId}
+              existing={editing === 'new' ? null : editing}
+              solutions={declared.data.solutions}
+              onClose={() => setEditing(null)}
+            />
+          ) : removing ? (
+            <>
+              {command.error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {command.error}
+                </p>
+              )}
+              <DialogFooter>
+                <Button variant="outline" disabled={command.busy} onClick={() => setRemoving(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={command.busy}
+                  onClick={() => void remove(removing.id)}
+                >
+                  Remove solution
+                </Button>
+              </DialogFooter>
+            </>
+          ) : declared.error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {getApiErrorMessage(declared.error)}
+            </p>
+          ) : declared.data ? (
+            <>
+              {declared.data.solutions.length > 0 ? (
+                <ul className="grid gap-3">
+                  {declared.data.solutions.map((solution) => (
+                    <li key={solution.id} className="grid gap-2 rounded-md border p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-medium">{solution.declaration.name}</h3>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label={`Edit ${solution.declaration.name}`}
+                            onClick={() => setEditing(solution)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label={`Remove ${solution.declaration.name}`}
+                            onClick={() => {
+                              command.reset();
+                              setRemoving(solution);
+                            }}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      </div>
+                      {solution.channel && (
+                        <p className="text-sm text-muted-foreground">{solution.channel.name}</p>
+                      )}
+                      <SolutionContents {...solution} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">No solutions declared.</p>
+              )}
+              <DialogFooter>
+                <Button onClick={() => setEditing('new')}>Declare solution</Button>
+              </DialogFooter>
+            </>
           ) : (
-            <p className="text-sm text-muted-foreground">No solutions declared.</p>
-          )
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground">
-            Loading solutions…
-          </p>
-        )}
+            <p role="status" className="text-sm text-muted-foreground">
+              Loading solutions…
+            </p>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );
