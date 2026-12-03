@@ -49,31 +49,31 @@ def rendered() -> dict[str, Any]:
     backend = _service(["python", "-m", "uvicorn", "app.main:app"])
     backend["entrypoint"] = ["/app/docker-entrypoint.sh"]
     backend["environment"]["JWT_SECRET"] = "fixture-session-key"
-    config = {
-        "services": {
-            "backend": backend,
-            "worker": worker,
-            "db": {
-                "environment": {"POSTGRES_PASSWORD": "fixture-owner-password"},
-                "restart": "unless-stopped",
-            },
-            "frontend": {
-                "image": "ghcr.io/example/fermplot-frontend:pinned",
-                "restart": "unless-stopped",
-                "networks": {"frontend_network": None},
-            },
+    services: dict[str, dict[str, Any]] = {
+        "backend": backend,
+        "worker": worker,
+        "db": {
+            "environment": {"POSTGRES_PASSWORD": "fixture-owner-password"},
+            "restart": "unless-stopped",
         },
+        "frontend": {
+            "image": "ghcr.io/example/fermplot-frontend:pinned",
+            "restart": "unless-stopped",
+            "networks": {"frontend_network": None},
+        },
+    }
+    for service in services.values():
+        service["logging"] = {
+            "driver": "json-file",
+            "options": {"max-size": "10m", "max-file": "3"},
+        }
+    return {
+        "services": services,
         "networks": {
             "fermplot_network": {"name": "fermplot_fermplot_network"},
             "frontend_network": {"name": "fermplot_frontend_network", "internal": True},
         },
     }
-    for service in config["services"].values():
-        service["logging"] = {
-            "driver": "json-file",
-            "options": {"max-size": "10m", "max-file": "3"},
-        }
-    return config
 
 
 def test_a_shared_storage_parent_passes_and_is_reported(rendered: dict[str, Any]):
