@@ -20,6 +20,12 @@ from tests.contract_conformance._harness import (
     schema,
     settings,
 )
+from tests.contract_conformance._run_calibrations_cases import (
+    CALIBRATION,
+    optical_density_metric,
+    seed_calibration,
+)
+from tests.contract_conformance._run_calibrations_cases import PINS as CALIBRATION_PINS
 from tests.contract_conformance._runs_cases import PINS as RESPONSE_PINS
 from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_PINS
 from tests.contract_conformance._runs_nul_cases import PINS as NUL_PINS
@@ -29,6 +35,7 @@ PINS = sorted(
         *RESPONSE_PINS,
         *NUL_PINS,
         *INVALID_BODY_PINS,
+        *CALIBRATION_PINS,
         {
             "id": "runs-75",
             "method": "GET",
@@ -105,6 +112,8 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     client = authed_client(series_study, actor)
     headers = authorized_headers(actor)
     identifiers = ids(series_study)
+    if operation.path == CALIBRATION:
+        identifiers.update(ids(series_study, metric_id=optical_density_metric(series_study)))
     if any(parameter.name == "phase_id" for parameter in operation.path_parameters):
         phase = client.post(
             f"/api/runs/{series_study.run_ids[0]}/phases",
@@ -155,6 +164,8 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
             case.path_parameters["solution_id"] = _seed_solution(
                 client, case.path_parameters["run_id"], headers
             )
+        elif case.method == "DELETE" and case.operation.path == CALIBRATION:
+            seed_calibration(client, case.path_parameters, headers)
         elif case.method == "DELETE":
             with Session(series_study.engine) as db:
                 target = Run(
@@ -285,6 +296,8 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
         parameters["solution_id"] = str(uuid4())
     if "{addition_id}" in pin["path"]:
         parameters["addition_id"] = str(uuid4())
+    if pin["path"] == CALIBRATION:
+        parameters["metric_id"] = str(uuid4())
     kwargs = {"path_parameters": parameters, "headers": headers, "query": dict(pin["query"])}
     if pin["body"] is not None:
         kwargs.update(body=pin["body"], media_type="application/json")

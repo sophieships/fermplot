@@ -41,6 +41,8 @@ UNGATED_OPERATIONS = frozenset(
         "run.event.create",
         "run.phase.create",
         "run.phase.update",
+        "run.calibration.declare",
+        "run.calibration.remove",
         "run.solution.declare",
         "run.solution.replace",
         "run.solution.remove",
