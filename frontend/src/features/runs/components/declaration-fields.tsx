@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
+import { z } from 'zod';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -9,6 +10,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { type MetricListItem, metricsAPI } from '@/lib/api/endpoints/metrics';
+import { isAPIError } from '@/lib/api/errors';
+import { problemDetail } from '@/lib/api/problem';
 
 const PAGE_LIMIT = 200;
 
@@ -28,6 +31,23 @@ export function text(value: number | undefined) {
   return value === undefined ? '' : String(value);
 }
 
+export function statedNumber(message: string) {
+  return z
+    .string()
+    .trim()
+    .min(1, message)
+    .transform(Number)
+    .pipe(z.number({ error: message }));
+}
+
+const fieldRefusal = z.object({ code: z.string(), field: z.string(), message: z.string() });
+
+export function readFieldRefusal(failure: unknown, code: string) {
+  if (!isAPIError(failure) || failure.status !== 422) return null;
+  const detail = problemDetail(failure.body, fieldRefusal);
+  return detail?.code === code ? detail : null;
+}
+
 interface FieldLabel {
   id: string;
   label: string;
@@ -35,11 +55,13 @@ interface FieldLabel {
   required?: boolean;
 }
 
-function feedback(id: string, error?: string) {
+function feedback(id: string, error?: string, description?: string) {
   return {
     id,
     'aria-invalid': error ? true : undefined,
-    'aria-describedby': error ? `${id}-error` : undefined,
+    'aria-describedby':
+      [error && `${id}-error`, description && `${id}-description`].filter(Boolean).join(' ') ||
+      undefined,
   };
 }
 
@@ -48,15 +70,24 @@ export function Field({
   label,
   error,
   required,
+  description,
   children,
-}: FieldLabel & { children: (props: ReturnType<typeof feedback>) => ReactNode }) {
+}: FieldLabel & {
+  description?: string;
+  children: (props: ReturnType<typeof feedback>) => ReactNode;
+}) {
   return (
     <div className="grid min-w-0 content-start gap-2">
       <Label htmlFor={id}>
         {label}
         {required && <span aria-hidden="true">*</span>}
       </Label>
-      {children(feedback(id, error))}
+      {children(feedback(id, error, description))}
+      {description && (
+        <p id={`${id}-description`} className="text-sm text-muted-foreground">
+          {description}
+        </p>
+      )}
       {error && (
         <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
           {error}
@@ -70,6 +101,8 @@ interface SelectFieldProps extends FieldLabel {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  disabled?: boolean;
+  description?: string;
   children: ReactNode;
 }
 
@@ -77,13 +110,14 @@ export function SelectField({
   value,
   onChange,
   placeholder,
+  disabled,
   children,
   ...field
 }: SelectFieldProps) {
   return (
     <Field {...field}>
       {(props) => (
-        <Select value={value} onValueChange={onChange}>
+        <Select value={value} onValueChange={onChange} disabled={disabled}>
           <SelectTrigger {...props} className="w-full min-w-0">
             <SelectValue placeholder={placeholder} />
           </SelectTrigger>

@@ -10,8 +10,6 @@ import {
   runSolutionsAPI,
   type SolutionDeclaration,
 } from '@/lib/api/endpoints/run-solutions';
-import { isAPIError } from '@/lib/api/errors';
-import { problemDetail } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
@@ -21,9 +19,12 @@ import {
   listAllMetrics,
   MetricSelect,
   NumberField,
+  readFieldRefusal,
+  statedNumber,
   TextField,
   text,
 } from './declaration-fields';
+import { SolutionAdditions } from './solution-additions';
 import {
   DensityFields,
   densityDraft,
@@ -36,21 +37,6 @@ import {
 
 const NO_CHANNEL = '__none__';
 const CHANNEL_KINDS = ['cumulative_mass_delivered', 'cumulative_volume_delivered', 'bottle_mass'];
-const fieldRefusal = z.object({
-  code: z.literal('solution_invalid'),
-  field: z.string(),
-  message: z.string(),
-});
-
-function statedNumber(message: string) {
-  return z
-    .string()
-    .trim()
-    .min(1, message)
-    .transform(Number)
-    .pipe(z.number({ error: message }));
-}
-
 const density = z.object({
   form: z.literal('constant'),
   g_per_l: statedNumber('Enter a density in g/L.'),
@@ -137,6 +123,8 @@ export function SolutionForm({
   const [draft, setDraft] = useState(() =>
     draftFrom(copy?.declaration ?? existing?.declaration, copy?.unresolvedStocks)
   );
+  const [savedChannel] = useState(existing?.declaration.channel_metric_id);
+  const [additionBusy, setAdditionBusy] = useState(false);
   const [error, setError] = useState<{ field: string; message: string } | null>(null);
   const metrics = useQuery({
     queryKey: runKeys.volumeMetrics(scopeKey),
@@ -146,10 +134,7 @@ export function SolutionForm({
   const command = useReceiptCommand({
     invalidate: [runKeys.solutions(scopeKey, runId), runKeys.detail(scopeKey, runId)],
     refusal: (failure) => {
-      const detail =
-        isAPIError(failure) && failure.status === 422
-          ? problemDetail(failure.body, fieldRefusal)
-          : null;
+      const detail = readFieldRefusal(failure, 'solution_invalid');
       if (!detail) return commandRefusal(SOLUTIONS_DENIED)(failure);
       setError(detail);
       return { error: '' };
@@ -171,6 +156,8 @@ export function SolutionForm({
   const hasDensity =
     densityRequired || Boolean(draft.density.g_per_l.trim() || draft.density.source.trim());
   const stocks = solutions.filter(({ id }) => id !== existing?.id);
+  const hasAdditions = Boolean(existing?.additions.length);
+  const busy = command.busy || additionBusy;
   const errorAt = (...fields: string[]) =>
     error && fields.includes(error.field) ? error.message : undefined;
 
@@ -188,6 +175,7 @@ export function SolutionForm({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const parsed = declaration.safeParse({
       name: draft.name,
       lot: draft.lot,
@@ -229,12 +217,15 @@ export function SolutionForm({
 
   return (
     <form ref={form} onSubmit={(event) => void save(event)} noValidate className="grid gap-4">
-      <fieldset className="grid min-w-0 gap-4" disabled={command.busy}>
+      <fieldset className="grid min-w-0 gap-4" disabled={busy}>
         <TextField {...field('name', 'Name')} autoFocus required maxLength={200} />
         <MetricSelect
           {...field('channel_metric_id', 'Delivery channel')}
+          id="solution-channel"
           metrics={channels}
           noneValue={NO_CHANNEL}
+          disabled={hasAdditions}
+          description={hasAdditions ? 'Remove the stated additions to name a channel.' : undefined}
         />
         {bottle && (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -298,6 +289,9 @@ export function SolutionForm({
             />
           ))}
         </section>
+        {existing && !savedChannel && draft.channel_metric_id === NO_CHANNEL && (
+          <SolutionAdditions runId={runId} solution={existing} onBusyChange={setAdditionBusy} />
+        )}
         {metrics.error && (
           <p role="alert" className="text-sm text-destructive">
             {getApiErrorMessage(metrics.error)}
@@ -310,12 +304,12 @@ export function SolutionForm({
         )}
       </fieldset>
       <DialogFooter>
-        <Button type="button" variant="outline" disabled={command.busy} onClick={onClose}>
+        <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
           Cancel
         </Button>
         <Button
           type="submit"
-          disabled={command.busy || (draft.channel_metric_id !== NO_CHANNEL && !metrics.data)}
+          disabled={busy || (draft.channel_metric_id !== NO_CHANNEL && !metrics.data)}
         >
           Save
         </Button>

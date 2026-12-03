@@ -28,6 +28,7 @@ const stock: DeclaredSolution = {
   channel: null,
   holds: { per_gram: { glucose: 0.55 }, per_liter: { glycerol: 20 }, without_recipe: ['Stock B'] },
   not_built: null,
+  additions: [],
   actor_name: 'Scientist',
   declared_at: '2026-12-02T09:00:00Z',
 };

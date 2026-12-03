@@ -38,10 +38,9 @@ function removeRefusal(failure: unknown) {
   return refusal;
 }
 
-function SolutionContents({ holds, not_built }: DeclaredSolution) {
+function SolutionStrengths({ holds, not_built }: DeclaredSolution) {
   if (not_built) return <p className="text-sm text-destructive">{not_built.message}</p>;
   if (!holds) return null;
-
   return (
     <>
       <ul className="space-y-1 text-sm">
@@ -67,6 +66,20 @@ function SolutionContents({ holds, not_built }: DeclaredSolution) {
   );
 }
 
+function SolutionContents(solution: DeclaredSolution) {
+  const count = solution.additions.length;
+  return (
+    <>
+      {count > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {count} stated {count === 1 ? 'addition' : 'additions'}
+        </p>
+      )}
+      <SolutionStrengths {...solution} />
+    </>
+  );
+}
+
 export function RunSolutionsDialog({
   runId,
   open,
@@ -77,7 +90,7 @@ export function RunSolutionsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { scopeKey } = useCurrentUser();
-  const [editing, setEditing] = useState<DeclaredSolution | 'new' | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<DeclaredSolution | null>(null);
   const [copying, setCopying] = useState(false);
   const queryKey = runKeys.solutions(scopeKey, runId);
@@ -86,6 +99,7 @@ export function RunSolutionsDialog({
     queryFn: ({ signal }) => runSolutionsAPI.list(runId, { signal }),
     enabled: open,
   });
+  const editedSolution = declared.data?.solutions.find(({ id }) => id === editing);
   const command = useReceiptCommand({
     invalidate: [queryKey, runKeys.detail(scopeKey, runId)],
     refusal: removeRefusal,
@@ -110,7 +124,8 @@ export function RunSolutionsDialog({
 
   let title = 'Solutions';
   if (removing) title = `Remove ${removing.declaration.name}?`;
-  if (editing) title = editing === 'new' ? 'Declare solution' : 'Edit solution';
+  if (editing === 'new') title = 'Declare solution';
+  else if (editedSolution) title = 'Edit solution';
   if (copying) title = 'Copy solutions from another run';
 
   return (
@@ -129,10 +144,10 @@ export function RunSolutionsDialog({
               solutions={declared.data.solutions}
               onClose={() => setCopying(false)}
             />
-          ) : editing && declared.data ? (
+          ) : (editing === 'new' || editedSolution) && declared.data ? (
             <SolutionForm
               runId={runId}
-              existing={editing === 'new' ? null : editing}
+              existing={editedSolution ?? null}
               solutions={declared.data.solutions}
               onClose={() => setEditing(null)}
             />
@@ -173,7 +188,7 @@ export function RunSolutionsDialog({
                             size="sm"
                             variant="outline"
                             aria-label={`Edit ${solution.declaration.name}`}
-                            onClick={() => setEditing(solution)}
+                            onClick={() => setEditing(solution.id)}
                           >
                             Edit
                           </Button>
