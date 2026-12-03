@@ -25,6 +25,7 @@ from app.services.reactor_gas import (
     gas_totals_from_composition,
     gas_totals_from_rates,
     gas_totals_from_totals,
+    uses_water,
 )
 from app.services.reactor_gas_record import (
     ControllerRate,
@@ -117,3 +118,19 @@ def gas_totals(
         ControllerTotal(series["gas.oxygen_uptake.total"], Sign(uptake.sign)),
         ControllerTotal(series["gas.carbon_dioxide_release.total"], Sign(release.sign)),
     )
+
+
+def unused_water_inputs(gas: CompositionGas) -> set[str]:
+    """Return declared water inputs unused by basis conversion or wet remainder."""
+    outlet = gas.outlet
+    remainder = outlet.flow is None and outlet.inert is None
+    outlet_basis = outlet.fraction_basis if outlet.flow is None else outlet.flow.basis
+    streams = [(f"gas.lines.{name}", line, line.flow_basis) for name, line in gas.lines.items()]
+    return {
+        f"{key}.water"
+        for key, stream, flow_basis in (*streams, ("gas.outlet", outlet, outlet_basis))
+        if stream.water is not None
+        and not uses_water(
+            GasBasis(flow_basis), GasBasis(stream.fraction_basis), remainder=remainder
+        )
+    }

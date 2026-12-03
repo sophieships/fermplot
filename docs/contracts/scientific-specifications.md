@@ -487,4 +487,6 @@ closure's `gas` holds those totals with their form, outlet-flow method and setpo
 A nitrogen closure accounts for gas observations and checks their context for caller
 errors. Unresolved gas context and non-finite gas readings do not refuse nitrogen, which
 builds no gas totals. A carbon or electron closure whose gas form is refused has that
-refusal's code, with the input `gas`.
+refusal's code, with the input `gas`. A declared water input supplies buckets for a
+resolved acquisition and can refuse the closure only if basis conversion or a wet
+remainder uses its readings.

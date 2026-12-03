@@ -21,7 +21,7 @@ from app.schemas.balance_specs import (
     balance_role_problems,
     entry_key,
 )
-from app.schemas.gas_specs import gas_inputs
+from app.schemas.gas_specs import CompositionGas, gas_inputs
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import (
@@ -51,7 +51,7 @@ from app.services.scientific_balance import (
     one_run,
     refused,
 )
-from app.services.scientific_gas import gas_totals
+from app.services.scientific_gas import gas_totals, unused_water_inputs
 from app.services.scientific_methods import Outcome, RunEvaluationInput
 
 _CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
@@ -178,6 +178,8 @@ def evaluate_closure(
     }
     if spec.gas is not None and element is Element.NITROGEN:
         unused.update(gas_inputs(spec.gas))
+    elif isinstance(spec.gas, CompositionGas):
+        unused.update(unused_water_inputs(spec.gas))
     admitted = admit_inputs(
         empty, spec, inputs, offline=offline, unused=unused, calibrations=calibrations
     )

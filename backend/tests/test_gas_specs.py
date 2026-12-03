@@ -4,6 +4,7 @@ The composition is the wet outlet of the gas-basis checks: one ``air`` line and 
 with a measured water fraction and a measured outlet flow.
 """
 
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -16,6 +17,9 @@ from app.schemas.balance_specs import (
     SpeciesIdentity,
     balance_role_problems,
 )
+from app.services.scientific_closure import evaluate_closure
+from app.services.scientific_methods import ObservationAccounting, Outcome, ReasonCode, Unresolved
+from tests import scientific_closure_fixtures as closure
 
 KINDS = {
     "volume": ("volume", None),
@@ -352,3 +356,45 @@ def test_static_inlet_fractions_fit_their_named_line(oxygen, carbon_dioxide, ine
     else:
         with pytest.raises(ValidationError, match=error):
             ScientificSpecV2.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("basis", "flow_basis", "required"),
+    [
+        pytest.param("dry", "dry", False, id="dry-measured"),
+        pytest.param("wet", "wet", False, id="wet-measured"),
+        pytest.param("wet", "dry", True, id="basis-conversion"),
+        pytest.param("wet", None, True, id="wet-remainder"),
+    ],
+)
+def test_unavailable_outlet_water_only_refuses_if_the_method_reads_it(basis, flow_basis, required):
+    form, points = closure.composition_gas(fraction_basis=basis)
+    outlet = form["outlet"]
+    if flow_basis is None:
+        outlet["flow"] = None
+        del points["gas.outlet.flow"]
+    else:
+        outlet["flow"]["basis"] = flow_basis
+    metric = UUID(int=500)
+    outlet["water"] = closure.metric_ref(metric)
+    identities = closure.IDENTITIES | {metric: MetricIdentity("outlet_gas_fraction", "water")}
+    spec = closure.closure_spec("carbon", closure.ANAEROBIC, gas=form)
+    role = "gas.outlet.water"
+    reason = ReasonCode.ACQUISITION_NONE_ELIGIBLE
+    water = replace(closure.run_input([]), acquisition=Unresolved(reason))
+
+    result = evaluate_closure(
+        spec,
+        closure.run_inputs(closure.ANAEROBIC, points) | {role: water},
+        identities,
+        closure.SPECIES,
+    )
+    if required:
+        assert (result.outcome, result.reason, result.role) == (Outcome.MISSING, reason, role)
+    else:
+        assert (result.outcome, result.reason, result.role) == (Outcome.VALUE, None, None)
+        # Ethanol, biomass and CO2 account for 5.9 mol C of the 6 mol fed.
+        assert result.value == pytest.approx(0.9833333333333333, abs=1e-9)
+        assert result.gas is not None
+        assert result.gas.outlet_flow_method == "measured"
+    assert result.accounting[role] == ObservationAccounting()

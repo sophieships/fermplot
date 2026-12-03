@@ -247,13 +247,19 @@ def _method(lines: Sequence[_Stream], outlet: _Stream, measured: bool) -> Outlet
     return None
 
 
+def uses_water(flow_basis: GasBasis, fraction_basis: GasBasis, *, remainder: bool) -> bool:
+    """Return whether converting fractions or deriving a wet remainder uses water."""
+    return flow_basis is not fraction_basis or (remainder and flow_basis is GasBasis.WET)
+
+
 def _used(stream: _Stream, method: OutletFlowMethod) -> _Stream:
-    wet_remainder = method is OutletFlowMethod.REMAINDER and stream.flow_basis is GasBasis.WET
-    converted = stream.flow_basis is not stream.fraction_basis
+    water_used = uses_water(
+        stream.flow_basis, stream.fraction_basis, remainder=method is OutletFlowMethod.REMAINDER
+    )
     return replace(
         stream,
         inert=stream.inert if method is OutletFlowMethod.INERT_RATIO else None,
-        water=stream.water if converted or wet_remainder else None,
+        water=stream.water if water_used else None,
     )
 
 
