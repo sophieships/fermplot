@@ -403,7 +403,8 @@ and whether the cells use it. It checks that:
 - the entry's metrics name one species, and that species has a formula;
 - no species is listed twice, and none is a gas the spec declares absent or the gas form
   gives;
-- carbon dioxide has no delivered input, because its removed term is net of the inlet.
+- carbon dioxide has no delivered input, because its removed term is net of the inlet,
+  and an unmeasured carbon dioxide entry must be `flow_only`.
 
 An entry's problem is keyed `species.<index>`, counting from 0, and an input's problem
 `species.<index>.<input>`.

@@ -17,7 +17,7 @@ from app.schemas.balance_specs import (
     entry_key,
 )
 from app.services.reactor_balance import RefusalReason
-from app.services.reactor_elements import Basis
+from app.services.reactor_elements import Basis, Coverage
 from app.services.reactor_record import VolumeSource, WithdrawalSource
 from app.services.scientific_balance import BalanceReason, evaluate_balance
 from app.services.scientific_closure import evaluate_closure
@@ -371,3 +371,31 @@ def test_a_setpoint_line_is_named_and_a_gas_gap_is_refused_as_the_gas_form():
         RefusalReason.BRACKET_TOO_WIDE,
         "gas",
     )
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("sort", ["flow_only", "unassayed"])
+def test_carbon_dioxide_removal_requires_flow_only(sort):
+    run = ANAEROBIC | CARBON_DIOXIDE
+    payload = _closure_spec("carbon", run).model_dump(mode="json")
+    payload["species"][3]["sort"] = sort
+    spec = ScientificSpecV2.model_validate(payload)
+    inputs = _run_inputs(run)
+
+    if sort == "unassayed":
+        with pytest.raises(
+            ValueError, match="carbon dioxide removal requires the flow_only sort"
+        ) as refused:
+            evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+        assert str(refused.value) == (
+            "the metrics do not fit the spec: "
+            "{'species.3': 'carbon dioxide removal requires the flow_only sort'}"
+        )
+    else:
+        result = evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+        assert result.outcome is Outcome.VALUE
+        assert result.closure is not None
+        assert result.closure.coverage is Coverage.COMPLETE
+        # The 6 mol C fed leave 3.6 in ethanol, 0.5 in biomass, and 1.8 as CO2.
+        assert result.value == pytest.approx(0.9833333333333333)
+        assert result.closure.terms["carbon_dioxide"].removed_mol == pytest.approx(1.8)
