@@ -44,6 +44,8 @@ UNGATED_OPERATIONS = frozenset(
         "run.solution.declare",
         "run.solution.replace",
         "run.solution.remove",
+        "run.solution.addition.add",
+        "run.solution.addition.remove",
         "run.volume_source.declare",
         "run.volume_source.remove",
         "data_source.clock_alignment.declare",

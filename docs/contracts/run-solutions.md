@@ -68,9 +68,21 @@ Each change writes one audit row with the recipe evidence and moves the run's da
 revision once. Replacing a declaration with the same evidence writes only a receipt.
 Matching retries replay the first receipt.
 
+Add a stated addition with `POST /api/runs/{run_id}/solutions/{solution_id}/additions`
+and remove it with `DELETE /api/runs/{run_id}/solutions/{solution_id}/additions/{addition_id}`.
+Both require a workspace scientist and `Idempotency-Key`. Add returns `201` and
+remove returns `200`. The receipt gives kind `run_solution_addition`, the addition ID,
+and the run's resulting data revision. A run, solution, or addition outside the active
+scope returns `404 not_found`.
+
+Each add or remove writes one audit row and moves the run's data revision once.
+To correct an addition, remove it and add a new one. Removing a solution also
+deletes its additions and lists them in the solution's DELETE audit evidence.
+
 The command checks the declared recipe and the other recipes on the run. On a mass
 or bottle-weight channel, per-liter strengths need the solution's density. On a volume
-channel, per-gram strengths need it. Recipes on the same run must agree on any stated
+channel, per-gram strengths need it. An addition uses the same density rule for its
+mass or volume basis. Recipes on the same run must agree on any stated
 `used_by_cells` answers for a species, including species credited by ingredients and
 stocks.
 
@@ -87,7 +99,12 @@ stocks.
 | `422 solution_invalid` | `lines[i].species` | The species is unknown. |
 | `422 solution_invalid` | `lines[i].solution_id` | The stock is missing, the recipe forms a cycle, or a nested recipe cannot build. |
 | `422 solution_invalid` | `lines[i].used_by_cells`, `lines[i].solution_id`, `lines` | Recipes disagree on whether the cells use a species. |
+| `422 solution_invalid` (PUT) | `channel_metric_id` | The solution has stated additions. |
+| `422 solution_invalid` (PUT) | `density` | A stored addition of this or another solution needs a density after the proposed replacement. |
 | `409 solution_in_use` | `named_by` | Other solutions name this stock. The response lists their names. |
+| `422 addition_invalid` | `amount` | The amount is at or below 0. |
+| `422 addition_invalid` | `unit` | The unit must be a known mass or volume unit, and converting to its basis must have the required density. |
+| `409 solution_has_channel` | | The solution names a delivery channel. |
 
 ## The balance input
 
@@ -112,5 +129,12 @@ names the solution.
 Deliveries that carry one species add over the span all of them cover, using
 linear interpolation at the merged reading times in that span. A species with
 disjoint deliveries raises `solution_deliveries_disjoint`. A delivered species
-with no assay is unassayed in the balance. The run reader uses these builders
-in #64 slice 2.
+with no assay is unassayed in the balance.
+
+Stated additions give the balance elapsed-hour and gram pairs for each species.
+The builder converts each amount to grams or liters, applies the strength on that
+basis, and puts the pairs in time order. The balance counts the pairs as steps.
+For an assayed species, the measured start amount already accounts for additions
+at or before the first shared observation. For an unassayed species, all delivered
+mass through the end of the interval counts in the unassayed share. The run reader
+uses the builders in #64 slice 2.

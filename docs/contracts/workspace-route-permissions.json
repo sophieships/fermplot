@@ -120,6 +120,8 @@
   "POST /api/runs/{run_id}/solutions": "workspace_scientist",
   "PUT /api/runs/{run_id}/solutions/{solution_id}": "workspace_scientist",
   "DELETE /api/runs/{run_id}/solutions/{solution_id}": "workspace_scientist",
+  "POST /api/runs/{run_id}/solutions/{solution_id}/additions": "workspace_scientist",
+  "DELETE /api/runs/{run_id}/solutions/{solution_id}/additions/{addition_id}": "workspace_scientist",
   "PUT /api/runs/{run_id}/volume-source": "workspace_scientist",
   "DELETE /api/runs/{run_id}/volume-source": "workspace_scientist",
   "GET /api/runs/{run_id}/acquisitions": "workspace_viewer",

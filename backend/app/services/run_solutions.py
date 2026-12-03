@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 from sqlalchemy import delete, func, select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.authorization import workspace_not_found
 from app.core.clock import transaction_now
@@ -34,9 +34,14 @@ from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
-from app.services.run_solution_additions import addition_read
+from app.services.run_solution_additions import addition_read, require_additions_convert
 from app.services.run_volume_sources import require_metric_kind
-from app.services.solution_recipes import SpeciesCatalog, solution_declaration
+from app.services.solution_recipes import (
+    SpeciesCatalog,
+    locked_solutions,
+    recipe_catalogs,
+    solution_declaration,
+)
 from app.services.solution_strengths import (
     SOLUTION_CYCLE,
     SOLUTION_DENSITY_MISSING,
@@ -140,16 +145,6 @@ def _refuse(field: str, message: str) -> Refusal:
     return Refusal(RefusalKind.INVALID, SOLUTION_INVALID, message=message, field=field)
 
 
-def _locked_solutions(db: Session, run: Run) -> dict[UUID, RunSolution]:
-    rows = db.scalars(
-        select(RunSolution)
-        .where(RunSolution.run_id == run.id, RunSolution.workspace_id == run.workspace_id)
-        .options(selectinload(RunSolution.lines).joinedload(RunSolutionLine.unit))
-        .with_for_update()
-    )
-    return {row.id: row for row in rows}
-
-
 def _validate_density(density: DensityFromConstant | None, field: str) -> None:
     if density is None:
         return
@@ -222,20 +217,7 @@ def _validate_strengths(
     recipes.update(
         {key: solution_declaration(row) for key, row in rows.items() if key != solution_id}
     )
-    resolver = load_unit_resolver(db)
-    symbols = {line.unit for recipe in recipes.values() for line in recipe.lines}
-    units = {
-        symbol: unit for symbol in symbols if (unit := resolver.resolve(symbol).unit) is not None
-    }
-    catalog = SpeciesCatalog(
-        db,
-        {
-            line.species
-            for recipe in recipes.values()
-            for line in recipe.lines
-            if isinstance(line, SpeciesLineDeclaration)
-        },
-    )
+    units, catalog = recipe_catalogs(db, recipes, load_unit_resolver(db))
     strengths: dict[UUID, Strengths] = {}
     for key, recipe in recipes.items():
         kind = channel_kind
@@ -253,6 +235,8 @@ def _validate_strengths(
                     f"A {kind} channel needs the solution's density for its composition.",
                     solution=recipe.name,
                 )
+            if key in rows:
+                require_additions_convert(rows[key].additions, built, recipe.name)
         except SolutionRefused as error:
             raise _strength_refusal(error, declaration) from error
         except Refusal as error:
@@ -352,6 +336,7 @@ def _store_recipe(
 def _evidence(row: RunSolution) -> dict[str, JsonValue]:
     return {
         **solution_declaration(row).model_dump(mode="json"),
+        "additions": [addition_read(item).model_dump(mode="json") for item in row.additions],
         "id": str(row.id),
         "actor_name": row.actor_name,
         "declared_at": row.declared_at.isoformat(),
@@ -398,7 +383,7 @@ def declare_solution(
 ) -> CommandResult:
     """Declare a recipe and move the run's data revision once."""
     run = locked_run(db, context, run_id)
-    rows = _locked_solutions(db, run)
+    rows = locked_solutions(db, run)
     solution_id = uuid4()
     kind = _validate_declaration(db, run, solution_id, declaration)
     units = _validate_strengths(db, rows, solution_id, declaration, kind)
@@ -417,10 +402,15 @@ def replace_solution(
 ) -> CommandResult:
     """Replace changed evidence under the same solution ID."""
     run = locked_run(db, context, run_id)
-    rows = _locked_solutions(db, run)
+    rows = locked_solutions(db, run)
     row = rows.get(solution_id)
     if row is None:
         raise workspace_not_found()
+    if declaration.channel_metric_id is not None and row.additions:
+        raise _refuse(
+            "channel_metric_id",
+            f"Solution {row.name!r} has stated additions. Remove them before naming a channel.",
+        )
     kind = _validate_declaration(db, run, solution_id, declaration)
     units = _validate_strengths(db, rows, solution_id, declaration, kind)
     canonical = declaration.model_copy(
@@ -444,7 +434,7 @@ def remove_solution(
 ) -> CommandResult:
     """Remove a recipe that no other solution references."""
     run = locked_run(db, context, run_id)
-    rows = _locked_solutions(db, run)
+    rows = locked_solutions(db, run)
     row = rows.get(solution_id)
     if row is None:
         raise workspace_not_found()

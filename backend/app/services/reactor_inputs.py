@@ -7,11 +7,12 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
+from operator import itemgetter
 from uuid import UUID
 
 from app.kernel.refusals import CodedError
-from app.models.domain import Sample
-from app.schemas.run_solutions import RunSolutionDeclare
+from app.models.domain import Sample, Unit
+from app.schemas.run_solutions import AdditionDeclare, RunSolutionDeclare
 from app.schemas.run_volumes import (
     DensityFromConstant,
     DensityFromSeries,
@@ -37,9 +38,11 @@ from app.services.reactor_record import (
 from app.services.solution_strengths import (
     SOLUTION_DELIVERIES_DISJOINT,
     SOLUTION_DENSITY_MISSING,
+    SOLUTION_UNIT_NOT_AMOUNT,
     SolutionRefused,
     Strengths,
 )
+from app.services.unit_conversion import conversion_root, normalize_value
 
 BOTTLE_REVERSAL = "bottle_reversal"
 
@@ -205,21 +208,22 @@ def delivery(declaration: RunSolutionDeclare, kind: str, series: Series) -> Deli
     raise ValueError(f"{kind!r} is not a delivery channel kind for {declaration.name!r}")
 
 
-def _strengths_on_delivery_basis(item: Delivery, recipe: Strengths) -> Mapping[str, float]:
+def strengths_on_basis(solution: str, weighed: bool, recipe: Strengths) -> Mapping[str, float]:
+    """Return grams of species per gram of weighed solution or per liter of solution."""
     mass, volume = recipe.per_gram, recipe.per_liter
-    same, other = (mass, volume) if item.weighed else (volume, mass)
+    same, other = (mass, volume) if weighed else (volume, mass)
     if not other:
         return same
     density = recipe.density
     if density is None:
         raise SolutionRefused(
             SOLUTION_DENSITY_MISSING,
-            f"Delivery of {item.solution!r} needs its density to convert between mass and volume",
-            solution=item.solution,
+            f"Delivery of {solution!r} needs its density to convert between mass and volume",
+            solution=solution,
         )
     combined = dict(same)
     for species, strength in other.items():
-        converted = strength / density.g_per_l if item.weighed else strength * density.g_per_l
+        converted = strength / density.g_per_l if weighed else strength * density.g_per_l
         combined[species] = same.get(species, 0.0) + converted
     return combined
 
@@ -256,7 +260,40 @@ def delivered_species(
     """Return cumulative grams per species, summing its deliveries on their shared span."""
     by_species: defaultdict[str, list[tuple[Delivery, float]]] = defaultdict(list)
     for item in deliveries:
-        recipe = _strengths_on_delivery_basis(item, strengths[item.solution])
+        recipe = strengths_on_basis(item.solution, item.weighed, strengths[item.solution])
         for species, strength in recipe.items():
             by_species[species].append((item, strength))
     return {species: _sum_deliveries(species, parts) for species, parts in by_species.items()}
+
+
+def amount_basis(unit: Unit) -> bool | None:
+    """Identify weighed amounts as true and volumetric amounts as false."""
+    return {"kg": True, "L": False}.get(conversion_root(unit).symbol)
+
+
+def added_species(
+    additions: Mapping[str, Sequence[AdditionDeclare]],
+    strengths: Mapping[str, Strengths],
+    units: Mapping[str, Unit],
+) -> dict[str, Pairs]:
+    """Return each species' elapsed-hour and gram pairs in time order."""
+    by_species: defaultdict[str, list[tuple[float, float]]] = defaultdict(list)
+    for solution, entries in additions.items():
+        for addition in entries:
+            unit = units[addition.unit]
+            weighed = amount_basis(unit)
+            if weighed is None:
+                raise SolutionRefused(
+                    SOLUTION_UNIT_NOT_AMOUNT,
+                    f"{addition.unit!r} is not a unit of mass or volume",
+                    solution=solution,
+                )
+            amount = normalize_value(addition.amount, unit, units["g" if weighed else "L"])
+            assert amount is not None
+            for species, strength in strengths_on_basis(
+                solution, weighed, strengths[solution]
+            ).items():
+                by_species[species].append((addition.time_hours, strength * amount))
+    return {
+        species: tuple(sorted(pairs, key=itemgetter(0))) for species, pairs in by_species.items()
+    }
