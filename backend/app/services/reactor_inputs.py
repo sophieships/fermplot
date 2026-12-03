@@ -12,6 +12,7 @@ from uuid import UUID
 
 from app.kernel.refusals import CodedError
 from app.models.domain import Sample, Unit
+from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_solutions import AdditionDeclare, RunSolutionDeclare
 from app.schemas.run_volumes import (
     DensityFromConstant,
@@ -35,6 +36,7 @@ from app.services.reactor_record import (
     WithdrawalSource,
     WorkingVolume,
 )
+from app.services.scientific_methods import ReasonCode, RunEvaluationInput, Unresolved
 from app.services.solution_strengths import (
     SOLUTION_DELIVERIES_DISJOINT,
     SOLUTION_DENSITY_MISSING,
@@ -47,6 +49,31 @@ from app.services.unit_conversion import conversion_root, normalize_value
 BOTTLE_REVERSAL = "bottle_reversal"
 
 _ML_PER_L = 1000.0
+
+
+def optical_density_stand_downs(
+    pairs: Mapping[str, str], inputs: Mapping[str, RunEvaluationInput]
+) -> frozenset[str]:
+    """Choose which named inputs to skip, preferring a dry weight acquisition."""
+    skipped: set[str] = set()
+    for optical_density, concentration in pairs.items():
+        if optical_density in inputs and concentration in inputs:
+            acquisition = inputs[concentration].acquisition
+            if (
+                isinstance(acquisition, Unresolved)
+                and acquisition.reason is ReasonCode.ACQUISITION_NONE_ELIGIBLE
+            ):
+                skipped.add(concentration)
+            else:
+                skipped.add(optical_density)
+    return frozenset(skipped)
+
+
+def biomass_from_optical_density(
+    points: Sequence[tuple[float, float]], calibration: RunCalibrationRead
+) -> list[tuple[float, float]]:
+    """Convert optical density to grams of dry weight per liter of broth."""
+    return [(time, value * calibration.g_per_l_per_unit) for time, value in points]
 
 
 @dataclass(frozen=True, slots=True)

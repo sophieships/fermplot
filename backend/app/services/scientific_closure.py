@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import get_args
 from uuid import UUID
 
 from app.schemas.balance_specs import (
@@ -22,6 +21,7 @@ from app.schemas.balance_specs import (
     balance_role_problems,
     entry_key,
 )
+from app.schemas.run_calibrations import RunCalibrationRead
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import (
     CARBON_DIOXIDE,
@@ -41,6 +41,7 @@ from app.services.reactor_record import (
     VolumeReading,
 )
 from app.services.scientific_balance import (
+    NO_CALIBRATIONS,
     BalanceReason,
     BalanceResult,
     admit_inputs,
@@ -77,11 +78,12 @@ def _record(
     series: Mapping[str, Series],
     gas: GasTotals | None,
 ) -> ReactorRecord:
-    held: dict[EntryRole, dict[str, Series]] = {role: {} for role in get_args(EntryRole)}
+    held: dict[EntryRole, dict[str, Series]] = {"concentration": {}, "delivered": {}, "removed": {}}
     sorts: dict[str, SpeciesSort] = {}
     for index, (code, entry) in enumerate(zip(codes, spec.species, strict=True)):
-        for role in entry.inputs:
-            held[role][code] = series[entry_key(index, role)]
+        for role, by_species in held.items():
+            if (channel := series.get(entry_key(index, role))) is not None:
+                by_species[code] = channel
         if entry.sort is not None:
             sorts[code] = SpeciesSort(entry.sort)
     if gas is not None:
@@ -98,7 +100,9 @@ def _record(
     )
 
 
-def _refusal_input(refusal: Refusal, codes: Sequence[str], gas: GasTotals | None) -> str | None:
+def _refusal_input(
+    refusal: Refusal, codes: Sequence[str], gas: GasTotals | None, result: BalanceResult
+) -> str | None:
     if refusal.reason is RefusalReason.NO_VOLUME_CHANNEL or refusal.channel is Channel.VOLUME:
         return "volume"
     if refusal.channel is Channel.SAMPLED_VOLUME:
@@ -109,7 +113,11 @@ def _refusal_input(refusal: Refusal, codes: Sequence[str], gas: GasTotals | None
         return None
     channel = refusal.channel
     role = "concentration" if channel is None else _CHANNEL_ROLES.get(channel, "concentration")
-    return entry_key(codes.index(refusal.species), role)
+    index = codes.index(refusal.species)
+    optical_density = entry_key(index, "optical_density")
+    if role == "concentration" and optical_density in result.calibrations:
+        return optical_density
+    return entry_key(index, role)
 
 
 def evaluate_closure(
@@ -117,13 +125,16 @@ def evaluate_closure(
     inputs: Mapping[str, RunEvaluationInput],
     identities: Mapping[UUID, MetricIdentity],
     species: Mapping[str, SpeciesIdentity],
+    *,
+    calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
 ) -> BalanceResult:
     """Evaluate one run's closure of one element from the spec's roles and species entries.
 
     ``identities`` and ``species`` are the catalogue facts ``balance_role_problems`` reads,
     and each entry is the species its metrics name. The inputs are keyed as ``spec_inputs``
     keys them, on one clock and in their basis (g/L, g or L), as for ``evaluate_balance``;
-    a concentration is read per litre of broth. A gas form gives oxygen's delivered and
+    a concentration is read per liter of broth. Optical density is in the metric's
+    canonical unit. A gas form gives oxygen's delivered and
     carbon dioxide's removed series, except to a nitrogen closure, which reads no gas. A
     closure that lacks a term its element requires is ``partial_coverage`` and keeps its
     terms; a refusal is a no-result reason of the same name, with the input that decided
@@ -149,8 +160,12 @@ def evaluate_closure(
         accounting={},
         interval_withheld="not_propagated_through_balance",
     )
-    offline = {entry_key(index, "concentration") for index in range(len(codes))}
-    admitted = admit_inputs(empty, spec, inputs, offline=offline)
+    offline = {
+        entry_key(index, role)
+        for index in range(len(codes))
+        for role in ("concentration", "optical_density")
+    }
+    admitted = admit_inputs(empty, spec, inputs, offline=offline, calibrations=calibrations)
     if isinstance(admitted, BalanceResult):
         return admitted
     element, gap = calculation.parameters.element, calculation.parameters.max_bracket_gap_hours
@@ -172,7 +187,9 @@ def evaluate_closure(
         max_bracket_gap_hours=gap,
     )
     if isinstance(closure, Refusal):
-        return refused(admitted.result, closure, _refusal_input(closure, codes, gas))
+        return refused(
+            admitted.result, closure, _refusal_input(closure, codes, gas, admitted.result)
+        )
     result = replace(
         admitted.result,
         actual_start_hours=closure.start_hours,

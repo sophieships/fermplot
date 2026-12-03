@@ -25,7 +25,7 @@ from app.schemas.species import UsedByCells
 
 BalanceMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1"]
 ClosureMethodName = Literal["closure:v1"]
-EntryRole = Literal["concentration", "delivered", "removed"]
+EntryRole = Literal["concentration", "optical_density", "delivered", "removed"]
 Gas = Literal["oxygen", "carbon_dioxide"]
 BalanceRole = Literal[
     "volume",
@@ -33,6 +33,7 @@ BalanceRole = Literal[
     "concentration",
     "delivered",
     "formed_concentration",
+    "formed_optical_density",
     "formed_delivered",
     "consumed_concentration",
     "consumed_delivered",
@@ -48,7 +49,9 @@ _REQUIRED_ROLES: Mapping[BalanceMethodName | ClosureMethodName, frozenset[Balanc
 }
 _OPTIONAL_ROLES: Mapping[BalanceMethodName | ClosureMethodName, frozenset[BalanceRole]] = {
     "net_formation:v1": frozenset({"sampled_volume", "delivered"}),
-    "yield:v1": frozenset({"sampled_volume", "formed_delivered", "consumed_delivered"}),
+    "yield:v1": frozenset(
+        {"sampled_volume", "formed_optical_density", "formed_delivered", "consumed_delivered"}
+    ),
     "growth_rate_on_amounts:v1": frozenset({"sampled_volume"}),
     "closure:v1": frozenset({"sampled_volume"}),
 }
@@ -58,6 +61,7 @@ _ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
     "concentration": "concentration",
     "delivered": "cumulative_amount_delivered",
     "formed_concentration": "concentration",
+    "formed_optical_density": "optical_density",
     "formed_delivered": "cumulative_amount_delivered",
     "consumed_concentration": "concentration",
     "consumed_delivered": "cumulative_amount_delivered",
@@ -67,8 +71,12 @@ SPECIES_ROLES: Mapping[BalanceRole, BalanceRole] = {
     "formed_concentration": "formed_delivered",
     "consumed_concentration": "consumed_delivered",
 }
+OPTICAL_DENSITY_ROLES: Mapping[BalanceRole, BalanceRole] = {
+    "formed_optical_density": "formed_concentration",
+}
 _ENTRY_QUANTITY_KINDS: Mapping[EntryRole, str] = {
     "concentration": "concentration",
+    "optical_density": "optical_density",
     "delivered": "cumulative_amount_delivered",
     "removed": "cumulative_amount_removed",
 }
@@ -114,10 +122,10 @@ class ClosureCalculation(Closed):
 
 
 class SpeciesEntry(Closed):
-    """One species of a closure: up to three inputs, whose metrics name the species.
+    """Inputs whose metrics name one species of a closure.
 
-    An entry with no concentration declares its sort, ``flow_only`` or ``unassayed``;
-    neither is assumed, and an entry with a concentration declares none.
+    A concentration or optical density measures the species. An unmeasured entry
+    declares its sort, ``flow_only`` or ``unassayed``. A measured entry declares no sort.
     """
 
     inputs: dict[EntryRole, SpecInput] = Field(min_length=1)
@@ -127,9 +135,11 @@ class SpeciesEntry(Closed):
 
     @model_validator(mode="after")
     def _sort_fits_the_inputs(self) -> SpeciesEntry:
-        if "concentration" in self.inputs and self.sort is not None:
-            raise ValueError("an entry with a concentration declares no sort")
-        if "concentration" not in self.inputs and self.sort is None:
+        measured = bool({"concentration", "optical_density"} & self.inputs.keys())
+        if measured and self.sort is not None:
+            measurement = "a concentration" if "concentration" in self.inputs else "optical density"
+            raise ValueError(f"an entry with {measurement} declares no sort")
+        if not measured and self.sort is None:
             raise ValueError("an entry with no concentration declares flow_only or unassayed")
         return self
 
@@ -161,7 +171,12 @@ class ScientificSpecV2(Closed):
     @model_validator(mode="after")
     def _roles_fit_the_method(self) -> ScientificSpecV2:
         method = self.calculation.method
-        missing = sorted(_REQUIRED_ROLES[method] - self.inputs.keys())
+        substituted = {
+            concentration
+            for role, concentration in OPTICAL_DENSITY_ROLES.items()
+            if role in self.inputs
+        }
+        missing = sorted(_REQUIRED_ROLES[method] - self.inputs.keys() - substituted)
         if missing:
             raise ValueError(f"{method} needs the roles {', '.join(missing)}")
         unread = sorted(self.inputs.keys() - _REQUIRED_ROLES[method] - _OPTIONAL_ROLES[method])
@@ -195,6 +210,21 @@ def spec_inputs(spec: ScientificSpecV2) -> dict[str, SpecInput]:
     if spec.gas is not None:
         keyed |= {key: given.spec_input for key, given in gas_inputs(spec.gas).items()}
     return keyed
+
+
+def optical_density_keys(spec: ScientificSpecV2) -> dict[str, str]:
+    """Map each optical density input to the key of its calibrated concentration."""
+    pairs: dict[str, str] = {
+        role: concentration
+        for role, concentration in OPTICAL_DENSITY_ROLES.items()
+        if role in spec.inputs
+    }
+    pairs.update(
+        (entry_key(index, "optical_density"), entry_key(index, "concentration"))
+        for index, entry in enumerate(spec.species)
+        if "optical_density" in entry.inputs
+    )
+    return pairs
 
 
 class MetricIdentity(NamedTuple):
@@ -241,10 +271,11 @@ def balance_role_problems(
 ) -> dict[str, str]:
     """Return why each input's metric does not fit; empty when every input fits.
 
-    A role needs a metric of its quantity kind, a species' concentration and delivered
-    metrics name one species, and a yield's formed and consumed species differ. A metric
-    held in a molar unit needs a species with a formula. The species entries are checked
-    by ``_entry_problems`` and the gas form by ``_gas_problems``.
+    A role needs a metric of its quantity kind. A yield's formed optical density,
+    concentration and delivery name one species, and its consumed species differs.
+    Other concentration and delivery pairs also name one species. A metric held in a
+    molar unit needs a species with a formula. The species entries are checked by
+    ``_entry_problems`` and the gas form by ``_gas_problems``.
 
     Raises:
         KeyError: ``identities`` lacks a metric the spec names, or ``species`` a species
@@ -266,6 +297,20 @@ def balance_role_problems(
         formed = found["formed_concentration"].species
         if found["consumed_concentration"].species == formed:
             problems["consumed_concentration"] = f"is species {formed}, the species formed"
+    if "formed_optical_density" in fitting:
+        formed = found["formed_optical_density"].species
+        for paired in ("formed_concentration", "formed_delivered"):
+            if paired in fitting and (expected := found[paired].species) != formed:
+                problems["formed_optical_density"] = (
+                    f"is species {formed}, but {paired} is {expected}"
+                )
+                break
+        else:
+            if (
+                "consumed_concentration" in fitting
+                and found["consumed_concentration"].species == formed
+            ):
+                problems["formed_optical_density"] = f"is species {formed}, the species consumed"
     for role in fitting - problems.keys():
         if found[role].molar and (problem := _formula_problem(found[role].species, species)):
             problems[role] = f"is held in a molar unit, and {problem}"
