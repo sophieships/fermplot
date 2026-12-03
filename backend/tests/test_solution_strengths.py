@@ -112,7 +112,7 @@ def test_a_mass_fraction_line_is_grams_per_gram(build):
     built = build(_species("glucose", 550, "g/kg"))
 
     assert built.per_gram == {"glucose": 0.55}
-    assert built.per_litre == {}
+    assert built.per_liter == {}
     assert built.density is None
 
 
@@ -133,7 +133,7 @@ def test_a_nested_stock_is_flattened_at_its_dose(build, dose, unit):
 
     built = build(_stock(stock_id, dose, unit), stocks={stock_id: stock})
 
-    assert built.per_litre == {"glucose": 4.0}
+    assert built.per_liter == {"glucose": 4.0}
     assert built.per_gram == {}
 
 
@@ -184,7 +184,7 @@ def test_mass_fractions_above_one_in_sum_are_refused(build):
 def test_a_molarity_converts_through_the_formula(build):
     built = build(_species("glucose", 0.5, "M"))
 
-    assert built.per_litre == {"glucose": pytest.approx(90.078)}
+    assert built.per_liter == {"glucose": pytest.approx(90.078)}
 
 
 def test_a_molarity_of_a_row_without_a_formula_is_refused(build):
@@ -201,7 +201,7 @@ def test_a_volume_fraction_line_needs_the_density_of_what_was_diluted(build):
     assert error.value.code == "solution_density_missing"
     assert error.value.context["line"] == 0
     built = build(_species("glycerol", 10, "mL/L", density=_density(1261)))
-    assert built.per_litre == {"glycerol": pytest.approx(12.61)}
+    assert built.per_liter == {"glycerol": pytest.approx(12.61)}
 
 
 def test_a_nested_mass_fraction_stock_needs_its_density(build):
@@ -217,7 +217,7 @@ def test_a_nested_mass_fraction_stock_needs_its_density(build):
     assert error.value.context["entry"] == 1
     stock = RunSolutionDeclare(name="Glucose stock", lines=[line], density=_density(1230))
     built = build(_stock(stock_id, 10), stocks={stock_id: stock})
-    assert built.per_litre == {"glucose": pytest.approx(6.15)}
+    assert built.per_liter == {"glucose": pytest.approx(6.15)}
 
 
 def test_a_solution_without_lines_is_named(build):
@@ -227,7 +227,7 @@ def test_a_solution_without_lines_is_named(build):
     built = build(_stock(stock_id, 1), stocks={stock_id: stock})
 
     assert built.without_recipe == ("Trace elements",)
-    assert built.per_litre == built.per_gram == {}
+    assert built.per_liter == built.per_gram == {}
     assert build(name="Acid").without_recipe == ("Acid",)
 
 
@@ -261,7 +261,7 @@ def test_ammonia_and_ammonium_hydroxide_carry_different_nitrogen(build, formulas
 
 
 def test_a_biomass_line_is_a_strength_like_any_other(build):
-    assert build(_species("biomass", 5, "g/L")).per_litre == {"biomass": 5.0}
+    assert build(_species("biomass", 5, "g/L")).per_liter == {"biomass": 5.0}
 
 
 def test_a_solution_has_no_amount():

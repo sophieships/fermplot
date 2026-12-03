@@ -65,7 +65,7 @@ class Strengths:
     """Species grams per gram or liter of solution, with declared density and recipe evidence."""
 
     per_gram: Mapping[str, float]
-    per_litre: Mapping[str, float]
+    per_liter: Mapping[str, float]
     density: DensityConstant | None
     without_recipe: tuple[str, ...]
     used_by_cells: Mapping[str, str]
@@ -152,7 +152,7 @@ def solution_strengths(
         solution = solutions[current]
         path = (*path, current)
         per_gram: defaultdict[str, float] = defaultdict(float)
-        per_litre: defaultdict[str, float] = defaultdict(float)
+        per_liter: defaultdict[str, float] = defaultdict(float)
         without_recipe = [] if solution.lines else [solution.name]
         used_by_cells: dict[str, str] = {}
         fractions: list[float] = []
@@ -174,8 +174,8 @@ def solution_strengths(
                     )
                 stock = build(stock_id, path, root_entry)
                 dose = value / 1000
-                for species, strength in stock.per_litre.items():
-                    per_litre[species] += strength * dose
+                for species, strength in stock.per_liter.items():
+                    per_liter[species] += strength * dose
                 if stock.per_gram:
                     if stock.density is None:
                         stock_name = solutions[stock_id].name
@@ -185,9 +185,9 @@ def solution_strengths(
                             solution=stock_name,
                             line=None,
                         )
-                    grams_per_litre = stock.density.g_per_l * dose
+                    grams_per_liter = stock.density.g_per_l * dose
                     for species, strength in stock.per_gram.items():
-                        per_litre[species] += strength * grams_per_litre
+                        per_liter[species] += strength * grams_per_liter
                 without_recipe.extend(stock.without_recipe)
                 for species, answer in stock.used_by_cells.items():
                     _merge_usage(used_by_cells, species, answer, refusal)
@@ -197,7 +197,7 @@ def solution_strengths(
             if numbers is None:
                 raise refusal(SOLUTION_SPECIES_UNKNOWN, f"Species {line.species!r} is unknown")
             strength = _species_strength(line, root, value, numbers, refusal)
-            target = per_litre
+            target = per_liter
             if root == "g/kg":
                 fractions.append(strength)
                 target = per_gram
@@ -223,7 +223,7 @@ def solution_strengths(
         density = solution.density
         return Strengths(
             dict(per_gram),
-            dict(per_litre),
+            dict(per_liter),
             None if density is None else DensityConstant(density.g_per_l, density.source),
             tuple(without_recipe),
             used_by_cells,

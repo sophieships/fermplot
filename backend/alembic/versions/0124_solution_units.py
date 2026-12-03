@@ -29,7 +29,7 @@ depends_on = None
 
 _ROOTS = (
     ("g/kg", "grams per kilogram", "mass_fraction"),
-    ("mL/L", "millilitres per litre", "volume_fraction"),
+    ("mL/L", "milliliters per liter", "volume_fraction"),
 )
 _DERIVED = (
     ("% w/w", "percent weight by weight", "mass_fraction", "g/kg", 10, 1),
