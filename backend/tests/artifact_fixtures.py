@@ -46,6 +46,7 @@ from tests.response_fixtures import (
     _plan,
     _spec,
     claim_response,
+    release_claim,
     run_claimed,
 )
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
@@ -184,12 +185,19 @@ def build_study(client, engine, actor, catalogue, tmp_path, run_values=RUN_VALUE
 
 
 def run_all_attempts(engine, tmp_path) -> int:
-    """Claim and execute every queued response job through the real evaluator."""
+    """Run every queued response job through the real evaluator until it publishes.
+
+    A claim refused with a code the worker retries is released, as the worker's loop
+    releases it, and its job is claimed again within the job's attempt limit.
+    """
     published = 0
     while (claimed := claim_response(engine)) is not None:
         refused = run_claimed(claimed, database_url=_database_url(engine), storage_root=tmp_path)
-        assert refused is None, (refused.code, refused.detail)
-        published += 1
+        if refused is None:
+            published += 1
+            continue
+        state = release_claim(engine, claimed, refused.code)
+        assert state == "queued", (refused.code, refused.detail, refused.__cause__, state)
     return published
 
 
