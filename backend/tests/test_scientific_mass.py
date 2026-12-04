@@ -1,4 +1,4 @@
-"""Mass closure through a version 2 spec and the balance evaluator."""
+"""Mass closure through a version 2 spec and its evaluator."""
 
 from uuid import UUID
 
@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from app.schemas.balance_specs import MetricIdentity, ScientificSpecV2
 from app.services.reactor_mass import MassClosure
-from app.services.scientific_balance import evaluate_balance
+from app.services.scientific_mass import evaluate_mass_closure
 from app.services.scientific_methods import (
     Observation,
     ResolvedAcquisition,
@@ -71,7 +71,7 @@ def _evaluate(readings=None, parameters=SCALE, absent=(), gas_form=False):
             },
         }
     )
-    return evaluate_balance(
+    return evaluate_mass_closure(
         spec,
         {
             f"gas.{role}.total" if gas is not None and role in gas else role: RunEvaluationInput(
@@ -85,7 +85,7 @@ def _evaluate(readings=None, parameters=SCALE, absent=(), gas_form=False):
             )
             for role, values in readings.items()
         },
-        identities={metric_id: KINDS[role] for role, metric_id in ids.items()},
+        {metric_id: KINDS[role] for role, metric_id in ids.items()},
     )
 
 

@@ -216,8 +216,11 @@ The method reads no species list or catalog formulas. An `all` window runs from 
 first to the last admitted scale or volume reading. Every counted input must cover the
 selected interval.
 
-The balance result reports input accounting and keeps the mass ledger under
-`mass_closure`, including the signed unaccounted grams. A complete closure publishes
+`evaluate_mass_closure` (`services/scientific_mass.py`) evaluates one run from the spec,
+its inputs keyed as `spec_inputs` keys them, and the metric facts of the role check;
+`evaluate_balance` refuses a mass closure as a caller defect. The balance result reports
+input accounting and keeps the mass ledger under `mass_closure`, including the signed
+unaccounted grams. A complete closure publishes
 the ratio as its value. A partial closure returns `missing` with `partial_coverage` and
 keeps its evidence. A ledger-derived volume returns `incompatible` with
 `end_mass_not_independent`.

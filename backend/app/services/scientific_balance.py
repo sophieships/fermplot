@@ -18,14 +18,10 @@ from uuid import UUID
 from app.core.quality import classify_reading
 from app.schemas.balance_specs import (
     SPECIES_ROLES,
-    BalanceCalculation,
     BalanceMethod,
     BalanceMethodName,
     BalanceRole,
-    MassClosureCalculation,
-    MetricIdentity,
     ScientificSpecV2,
-    balance_role_problems,
     spec_inputs,
 )
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
@@ -37,11 +33,10 @@ from app.services.reactor_balance import (
     species_balance,
     species_yield,
 )
-from app.services.reactor_elements import Coverage, ElementClosure
+from app.services.reactor_elements import ElementClosure
 from app.services.reactor_gas import GasTotals
 from app.services.reactor_mass import MassClosure
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
-from app.services.scientific_mass import mass_refusal_role, reduce_mass_closure
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
     IMPLEMENTATION_DIGEST,
@@ -401,10 +396,7 @@ def _refusal_role(refusal: Refusal) -> BalanceRole | None:
 
 
 def evaluate_balance(
-    spec: ScientificSpecV2,
-    inputs: Mapping[BalanceRole, RunEvaluationInput] | Mapping[str, RunEvaluationInput],
-    *,
-    identities: Mapping[UUID, MetricIdentity] | None = None,
+    spec: ScientificSpecV2, inputs: Mapping[BalanceRole, RunEvaluationInput]
 ) -> BalanceResult:
     """Evaluate one run's balance quantity from one resolved input per role.
 
@@ -414,57 +406,22 @@ def evaluate_balance(
     observations land in the evaluator's buckets in their order; an online reading outside
     the readings that bracket the window is ``outside_window``. A balance refusal is a
     no-result reason of the same name, with the role and the time or segment that decided it.
-    A mass closure reads the metric kinds from ``identities``. An element closure is
-    ``scientific_closure.evaluate_closure``'s.
+    An element closure is ``scientific_closure.evaluate_closure``'s and a mass closure
+    ``scientific_mass.evaluate_mass_closure``'s.
 
     Raises:
-        ValueError: the spec is a closure, or the inputs contradict the spec or each other:
-            roles other than the spec's, inputs of different runs or phase instances,
-            dimensionless values, an observation from another acquisition, or a reason in
-            the wrong slot.
+        ValueError: the spec is a closure or a mass closure, or the inputs contradict the
+            spec or each other: roles other than the spec's, inputs of different runs or
+            phase instances, dimensionless values, an observation from another
+            acquisition, or a reason in the wrong slot.
     """
-    calculation = spec.calculation
-    if calculation.method == "closure:v1":
+    method = spec.calculation.method
+    if method == "closure:v1":
         raise ValueError("a closure is evaluated by evaluate_closure")
-    keyed: dict[str, RunEvaluationInput] = {role: given for role, given in inputs.items()}
-    if isinstance(calculation, MassClosureCalculation):
-        if identities is None:
-            raise ValueError("mass_closure:v1 requires metric identities")
-        if problems := balance_role_problems(spec, identities):
-            raise ValueError(f"the metrics do not fit the spec: {problems}")
-        empty = BalanceResult(
-            one_run(spec, keyed),
-            calculation.method,
-            Outcome.MISSING,
-            {},
-            interval_withheld="not_propagated_through_balance",
-        )
-        admitted = admit_inputs(empty, spec, keyed, offline=())
-        if isinstance(admitted, BalanceResult):
-            return admitted
-        closure, gas = reduce_mass_closure(
-            spec, calculation.parameters, admitted.series, admitted.bounds, identities
-        )
-        if isinstance(closure, Refusal):
-            role = "gas" if gas == "gas" else mass_refusal_role(spec, closure)
-            return refused(admitted.result, closure, role)
-        if not (math.isfinite(closure.closure) and math.isfinite(closure.unaccounted_g)):
-            reason = ReasonCode.NON_FINITE_VALUE
-            return replace(admitted.result, outcome=REASON_OUTCOME[reason], reason=reason)
-        assert gas != "gas"
-        result = replace(
-            admitted.result,
-            mass_closure=closure,
-            gas=gas,
-            actual_start_hours=closure.start_hours,
-            actual_end_hours=closure.end_hours,
-        )
-        if closure.coverage is Coverage.PARTIAL:
-            return replace(result, reason=BalanceReason.PARTIAL_COVERAGE)
-        return replace(result, outcome=Outcome.VALUE, value=closure.closure)
-    assert isinstance(calculation, BalanceCalculation)
-    method = calculation.method
+    if method == "mass_closure:v1":
+        raise ValueError("a mass closure is evaluated by evaluate_mass_closure")
     definition = BALANCE_METHODS[method]
+    keyed: dict[str, RunEvaluationInput] = {role: given for role, given in inputs.items()}
     empty = BalanceResult(
         run_id=one_run(spec, keyed),
         method=method,

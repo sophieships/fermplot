@@ -1,20 +1,29 @@
-"""Turn a mass closure spec's admitted readings into the reactor mass ledger."""
+"""Evaluate a broth mass closure of an open reactor from a version 2 spec.
+
+The arithmetic is ``reactor_mass``'. This module builds the ledger's volume, density,
+solutions and gas from the admitted readings and turns a partial closure and every refusal
+into a no-result reason (``docs/contracts/reactor-closure.md``, "Balance method").
+"""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Literal
 from uuid import UUID
 
 from app.schemas.balance_specs import (
     ClosureDensityConstant,
     ClosureDensityValue,
+    MassClosureCalculation,
     MassClosureParameters,
     MetricIdentity,
     ScientificSpecV2,
+    balance_role_problems,
 )
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
-from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN
+from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
 from app.services.reactor_gas import GasTotals
 from app.services.reactor_mass import MassClosure, mass_closure
 from app.services.reactor_record import (
@@ -31,7 +40,20 @@ from app.services.reactor_record import (
     WeightOverDensity,
     WorkingVolume,
 )
+from app.services.scientific_balance import (
+    BalanceReason,
+    BalanceResult,
+    admit_inputs,
+    one_run,
+    refused,
+)
 from app.services.scientific_gas import gas_totals
+from app.services.scientific_methods import (
+    REASON_OUTCOME,
+    Outcome,
+    ReasonCode,
+    RunEvaluationInput,
+)
 
 
 def _density(parameters: MassClosureParameters, series: Mapping[str, Series]) -> Density:
@@ -63,7 +85,7 @@ def _volume(
     return ReconstructedVolume(litres), None
 
 
-def reduce_mass_closure(
+def _reduce(
     spec: ScientificSpecV2,
     parameters: MassClosureParameters,
     series: Mapping[str, Series],
@@ -114,7 +136,7 @@ def reduce_mass_closure(
     return closure, gas
 
 
-def mass_refusal_role(spec: ScientificSpecV2, refusal: Refusal) -> str | None:
+def _refusal_role(spec: ScientificSpecV2, refusal: Refusal) -> str | None:
     """Return the spec input responsible for a refusal from the mass ledger."""
     if refusal.channel is Channel.VOLUME:
         return "vessel_mass" if "vessel_mass" in spec.inputs else "volume"
@@ -131,3 +153,57 @@ def mass_refusal_role(spec: ScientificSpecV2, refusal: Refusal) -> str | None:
     if refusal.channel is Channel.REMOVED:
         return "mass_removed"
     return None
+
+
+def evaluate_mass_closure(
+    spec: ScientificSpecV2,
+    inputs: Mapping[str, RunEvaluationInput],
+    identities: Mapping[UUID, MetricIdentity],
+) -> BalanceResult:
+    """Evaluate one run's broth mass closure from the spec's roles, solutions and gas.
+
+    ``identities`` are the catalogue facts ``balance_role_problems`` reads. The inputs are
+    keyed as ``spec_inputs`` keys them, on one clock and in their basis, as for
+    ``evaluate_balance``. A closure that lacks a gas term is ``partial_coverage`` and keeps
+    its ledger. A refusal gives the reason and role of the input that decided it.
+
+    Raises:
+        ValueError: the spec is not a mass closure, a metric does not fit its input, or the
+            inputs contradict the spec or each other as for ``evaluate_balance``.
+        KeyError: the catalogue facts lack a metric the spec reads.
+    """
+    calculation = spec.calculation
+    if not isinstance(calculation, MassClosureCalculation):
+        raise ValueError(f"{calculation.method} is not evaluated by evaluate_mass_closure")
+    if problems := balance_role_problems(spec, identities):
+        raise ValueError(f"the metrics do not fit the spec: {problems}")
+    empty = BalanceResult(
+        one_run(spec, inputs),
+        calculation.method,
+        Outcome.MISSING,
+        {},
+        interval_withheld="not_propagated_through_balance",
+    )
+    admitted = admit_inputs(empty, spec, inputs, offline=())
+    if isinstance(admitted, BalanceResult):
+        return admitted
+    closure, gas = _reduce(
+        spec, calculation.parameters, admitted.series, admitted.bounds, identities
+    )
+    if isinstance(closure, Refusal):
+        role = "gas" if gas == "gas" else _refusal_role(spec, closure)
+        return refused(admitted.result, closure, role)
+    if not (math.isfinite(closure.closure) and math.isfinite(closure.unaccounted_g)):
+        reason = ReasonCode.NON_FINITE_VALUE
+        return replace(admitted.result, outcome=REASON_OUTCOME[reason], reason=reason)
+    assert gas != "gas"
+    result = replace(
+        admitted.result,
+        mass_closure=closure,
+        gas=gas,
+        actual_start_hours=closure.start_hours,
+        actual_end_hours=closure.end_hours,
+    )
+    if closure.coverage is Coverage.PARTIAL:
+        return replace(result, reason=BalanceReason.PARTIAL_COVERAGE)
+    return replace(result, outcome=Outcome.VALUE, value=closure.closure)

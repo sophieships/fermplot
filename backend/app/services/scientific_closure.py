@@ -136,7 +136,7 @@ def evaluate_closure(
     """
     calculation = spec.calculation
     if not isinstance(calculation, ClosureCalculation):
-        raise ValueError(f"{calculation.method} is evaluated by evaluate_balance")
+        raise ValueError(f"{calculation.method} is not evaluated by evaluate_closure")
     problems = balance_role_problems(spec, identities, species)
     if problems:
         raise ValueError(f"the metrics do not fit the spec: {problems}")
