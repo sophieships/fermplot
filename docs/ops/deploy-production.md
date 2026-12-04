@@ -799,9 +799,10 @@ and the script exits 1. A run killed mid-dump can still upload that day's object
 closes a valid stream over a truncated dump, which passes `gzip -t` and can restore without
 an error. Treat a day's object as unusable unless that day published its heartbeat, and
 rerun the script to replace it. The existing `fermplot-cloudwatch-capacity-metric` policy
-allows the heartbeat. The [backup Terraform configuration](data-volume-recovery.md)
-creates the `fermplot-backup-missed` alarm and its dedicated SNS topic in the heartbeat's
-Region. Confirm the email subscription and check the state after a successful backup:
+allows the heartbeat. With `backup_alert_email` set, the
+[backup Terraform configuration](data-volume-recovery.md) creates the
+`fermplot-backup-missed` alarm and its dedicated SNS topic in the heartbeat's Region.
+Confirm the email subscription and check the state after a successful backup:
 
 ```bash
 aws cloudwatch describe-alarms --region us-east-1 --alarm-names fermplot-backup-missed \
