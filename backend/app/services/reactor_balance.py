@@ -7,13 +7,13 @@ Series in canonical units (g, L, h) in, a value or a closed refusal out; no data
 from __future__ import annotations
 
 import math
-from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import accumulate, pairwise
 
 from app.services.reactor_reading import (
+    assay_clocks,
     between,
     check_call,
     check_gap,
@@ -21,7 +21,9 @@ from app.services.reactor_reading import (
     dilution,
     knots,
     linear,
+    observations,
     segments,
+    shared_times,
     simpson,
     trapezoid,
     used,
@@ -263,13 +265,6 @@ class _Species:
         self.feed = _distinct(record.delivered_g.get(species), Channel.DELIVERED, species)
         self.removed = _distinct(record.removed_g.get(species), Channel.REMOVED, species)
 
-    def observed(self, start: float, end: float, needed: int) -> Sequence[float]:
-        times = self.concentration.times_hours
-        inside = times[bisect_left(times, start) : bisect_right(times, end)]
-        if len(inside) < needed:
-            raise _refuse(RefusalReason.INSUFFICIENT_OBSERVATIONS, None, self.species)
-        return inside
-
     def in_broth(self, time: float) -> float:
         concentration = linear(self.concentration, time)
         if self.fraction is None:
@@ -363,14 +358,13 @@ def species_balances(
     try:
         vessel = _Vessel(record, max_bracket_gap_hours)
         readers = [_Species(vessel, record, name) for name in species]
-        observed = [
-            set(reader.observed(start_hours, end_hours, MIN_BALANCE_OBSERVATIONS))
-            for reader in readers
-            if reader.sort is None
-        ]
-        shared = sorted(set.intersection(*observed)) if observed else []
+        clocks = assay_clocks(record, species, start_hours, end_hours)
+        for name, times in clocks.items():
+            if len(times) < MIN_BALANCE_OBSERVATIONS:
+                return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=name)
+        shared = shared_times(clocks.values())
         if len(shared) < MIN_BALANCE_OBSERVATIONS:
-            raise _refuse(RefusalReason.NO_SHARED_INTERVAL)
+            return Refusal(RefusalReason.NO_SHARED_INTERVAL)
         return {reader.species: reader.balance(shared[0], shared[-1]) for reader in readers}
     except _Refused as refused:
         return refused.refusal
@@ -449,7 +443,9 @@ def corrected_log_amounts(
     try:
         vessel = _Vessel(record, max_bracket_gap_hours)
         amounts = _Species(vessel, record, species)
-        window = amounts.observed(start_hours, end_hours, MIN_GROWTH_OBSERVATIONS)
+        window = observations(amounts.concentration.times_hours, start_hours, end_hours)
+        if len(window) < MIN_GROWTH_OBSERVATIONS:
+            raise _refuse(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=species)
         times = [time for time in window if linear(amounts.concentration, time) > 0]
         if len(times) < MIN_GROWTH_OBSERVATIONS:
             raise _refuse(RefusalReason.NON_POSITIVE_AMOUNT, None, species)

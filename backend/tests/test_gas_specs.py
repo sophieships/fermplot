@@ -17,6 +17,7 @@ from app.schemas.balance_specs import (
     SpeciesIdentity,
     balance_role_problems,
 )
+from app.services.reactor_balance import RefusalReason
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import ObservationAccounting, Outcome, ReasonCode, Unresolved
 from tests import scientific_closure_fixtures as closure
@@ -493,3 +494,98 @@ def test_process_flow_requires_dimensioned_identity(element, run):
 
     with pytest.raises(ValueError, match=r"gas\.outlet\.flow values are in the input's basis"):
         evaluate_closure(spec, inputs, closure.IDENTITIES, closure.SPECIES)
+
+
+@pytest.mark.parametrize(
+    ("glucose", "oxygen", "carbon", "value", "refusal"),
+    [
+        pytest.param(
+            closure.GLUCOSE_FED | {"concentration": [(5, 0.0), (10, 0.0)]},
+            [(-20, 0.0), (5, 0.0), (10, 0.0)],
+            [(-20, 0.18), (5, 0.18), (10, 0.18)],
+            # Five hours at 0.18 mol/h yields 0.9 mol CO2 on 3 mol C fed.
+            0.30,
+            (None, None, None),
+            id="before",
+        ),
+        pytest.param(
+            {"concentration": [(0, 180.156), (5, 180.156)]},
+            [(0, 0.0), (5, 0.0), (15, 0.0)],
+            [(0, 0.0), (5, 0.0), (15, 0.0)],
+            # All 6 mol C remains in glucose, and gas adds zero.
+            1.0,
+            (None, None, None),
+            id="after",
+        ),
+        pytest.param(
+            {"concentration": [(2, 180.156), (5, 180.156)]},
+            [(-20, 0.0), (0, 0.0), (10, 0.0)],
+            [(-20, 0.0), (2, 0.0), (5, 0.0), (10, 0.0)],
+            # The original 0..10 h segment covers 2..5 h and exceeds the 5 h cap.
+            None,
+            (RefusalReason.BRACKET_TOO_WIDE, 0, 10),
+            id="straddles",
+        ),
+    ],
+)
+def test_gas_gap_cap_uses_only_original_segments_crossing_the_liquid_interval(
+    glucose, oxygen, carbon, value, refusal
+):
+    gas, _ = closure.RATES
+    points = {
+        "gas.oxygen_uptake.rate": oxygen,
+        "gas.carbon_dioxide_release.rate": carbon,
+    }
+    result = closure.close("carbon", {"glucose": glucose}, gas=(gas, points))
+
+    assert (result.reason, result.segment_start_hours, result.segment_end_hours) == refusal
+    if value is None:
+        assert (result.outcome, result.value, result.role) == (Outcome.MISSING, None, "gas")
+    else:
+        assert result.outcome is Outcome.VALUE
+        assert result.value == pytest.approx(value)
+
+
+def test_an_exterior_gas_gap_does_not_mask_non_positive_liquid_input():
+    gas, _ = closure.RATES
+    run = {"glucose": {"concentration": [(5, 0.0), (10, 0.0)]}}
+    for hours in ((5, 10), (-20, 5, 10)):
+        points = {
+            f"gas.{exchange}.rate": [(time, 0.0) for time in hours]
+            for exchange in ("oxygen_uptake", "carbon_dioxide_release")
+        }
+        result = closure.close("carbon", run, gas=(gas, points))
+        # The opening glucose inventory and feed are both zero.
+        assert (result.outcome, result.reason, result.role) == (
+            Outcome.INCOMPATIBLE,
+            RefusalReason.NON_POSITIVE_INPUT,
+            None,
+        )
+
+
+def test_exterior_divisor_volume_is_ignored_with_or_without_an_exterior_oxygen_gap():
+    gas, _ = closure.RATES
+    gas = gas | {
+        "carbon_dioxide_release": gas["carbon_dioxide_release"]
+        | {"divided_by": closure.metric_ref(closure.VOLUME)}
+    }
+    run = {"glucose": {"concentration": [(0, 180.156), (1, 180.156)]}}
+    points = {
+        "gas.carbon_dioxide_release.rate": [(time, 0.0) for time in (0, 1, 2, 6, 10)],
+        "gas.carbon_dioxide_release.divided_by": [
+            (0, 1.0),
+            (1, 1.0),
+            (2, 0.0),
+            (6, 1.0),
+            (10, 1.0),
+        ],
+    }
+    for hours in ((0, 1, 2, 6, 10), (0, 1, 2, 10)):
+        result = closure.close(
+            "carbon",
+            run,
+            gas=(gas, points | {"gas.oxygen_uptake.rate": [(time, 0.0) for time in hours]}),
+        )
+        # The divisor is 1 L throughout 0..1 h. Gas exchange is zero, so 6/6 mol C is held.
+        assert (result.outcome, result.reason) == (Outcome.VALUE, None)
+        assert result.value == pytest.approx(1.0)

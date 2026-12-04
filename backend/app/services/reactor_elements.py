@@ -25,6 +25,7 @@ from app.services.reactor_balance import (
     SpeciesBalance,
     species_balances,
 )
+from app.services.reactor_reading import assay_clocks, shared_times
 from app.services.reactor_record import (
     ReactorRecord,
     SpeciesSort,
@@ -239,10 +240,8 @@ class _Closure:
         gap: float,
     ) -> None:
         self.record, self.entries, self.element, self.gap = record, species, element, gap
-        self.weights = {
-            name: element_weight(item.composition, element) for name, item in species.items()
-        }
-        self.names = [name for name, weight in self.weights.items() if weight != 0]
+        self.weights = _closure_weights(species, element)
+        self.names = list(self.weights)
         self.oxygen_g_per_mol: float | None = None
         if element is Element.ELECTRONS and OXYGEN in species:
             formula = species[OXYGEN].composition
@@ -279,9 +278,7 @@ class _Closure:
         return _Weighed(terms, math.fsum(unassayed), left_out, not_counted, uptake)
 
     def through_run(self, start: float, end: float) -> tuple[ClosureAt, ...]:
-        observed = self.record.concentrations_g_per_l
-        clocks = [set(observed[name].times_hours) for name in self.names if name in observed]
-        shared = sorted(time for time in set.intersection(*clocks) if start <= time <= end)
+        shared = shared_times(assay_clocks(self.record, self.names, start, end).values())
         return tuple(ClosureAt(time, self.totals_to(start, time)) for time in shared[1:])
 
     def totals_to(self, start: float, end: float) -> ClosureTotals | Refusal:
@@ -294,6 +291,28 @@ class _Closure:
             return ()
         held = self.record.delivered_g if required == OXYGEN else self.record.removed_g
         return () if required in self.entries and required in held else (required,)
+
+
+def _closure_weights(
+    species: Mapping[str, ClosureEntry], element: Element
+) -> dict[str, float | None]:
+    return {
+        name: weight
+        for name, entry in species.items()
+        if (weight := element_weight(entry.composition, element)) != 0
+    }
+
+
+def closure_assay_times(
+    record: ReactorRecord,
+    species: Mapping[str, ClosureEntry],
+    element: Element,
+    start: float,
+    end: float,
+) -> list[float]:
+    """Return the closure's shared assay clock before weighing any ledger terms."""
+    clocks = assay_clocks(record, list(_closure_weights(species, element)), start, end)
+    return shared_times(clocks.values())
 
 
 def element_closure(

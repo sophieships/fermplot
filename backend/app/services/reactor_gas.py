@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from itertools import groupby, pairwise
@@ -32,7 +32,14 @@ from app.services.reactor_gas_record import (
     Outlet,
     Sign,
 )
-from app.services.reactor_reading import check_call, check_gap, knots, linear, trapezoid
+from app.services.reactor_reading import (
+    check_call,
+    check_gap,
+    knots,
+    linear,
+    trapezoid,
+    trapezoid_step,
+)
 from app.services.reactor_record import Series
 
 _OXYGEN = read_formula("O2", FormulaKind.MOLECULAR)
@@ -73,9 +80,9 @@ class GasTotals:
     """Net exchange across the vessel as two signed cumulative series in grams.
 
     Net oxygen uptake is oxygen in minus oxygen out, and net carbon dioxide release is carbon
-    dioxide out minus carbon dioxide in. Neither is clipped; each span over which one falls is
-    listed. A composition result names its outlet-flow method, the inert gas it used and every
-    inlet line whose flow is a setpoint.
+    dioxide out minus carbon dioxide in. Falling spans are measured on the integration knots
+    or on the controller's reported totals. A composition result names its outlet-flow method,
+    the inert gas it used and every inlet line whose flow is a setpoint.
     """
 
     form: GasForm
@@ -184,8 +191,9 @@ def _checked(
     return None
 
 
-def _knots(reads: Sequence[_Read], gap: float) -> list[float] | Refusal:
-    """Return the merged knots from the latest first reading to the earliest last reading."""
+def _knots(
+    reads: Sequence[_Read], gap: float, assay_times: Sequence[float]
+) -> list[float] | Refusal:
     read = [
         (series, channel, species)
         for series, channel, species in reads
@@ -197,10 +205,16 @@ def _knots(reads: Sequence[_Read], gap: float) -> list[float] | Refusal:
     end = min(series.times_hours[-1] for series, _, _ in read)
     if start >= end:
         return Refusal(RefusalReason.NO_SHARED_INTERVAL)
-    for series, channel, species in read:
-        refusal = _checked(series, channel, species, start, end, gap)
-        if refusal is not None:
-            return refusal
+    if assay_times:
+        start, end = max(start, assay_times[0]), min(end, assay_times[-1])
+    if start < end:
+        for series, channel, species in read:
+            refusal = _checked(series, channel, species, start, end, gap)
+            if refusal is not None:
+                return refusal
+    for time in (assay_times[0], assay_times[-1]) if assay_times else ():
+        if not start <= time <= end:
+            return Refusal(RefusalReason.NO_ONLINE_BRACKET, time_hours=time)
     return knots(start, end, *(series.times_hours for series, _, _ in read))
 
 
@@ -235,16 +249,40 @@ def _totals(
     )
 
 
-def _summed(
-    times: list[float], uptake_mol_per_h: list[float], release_mol_per_h: list[float]
-) -> tuple[Series, Series]:
-    uptake, release = (
-        Series(
-            times, [mass_from_amount(formula, moles) for moles in trapezoid(Series(times, rate))]
-        )
-        for formula, rate in ((_OXYGEN, uptake_mol_per_h), (_CARBON_DIOXIDE, release_mol_per_h))
-    )
-    return uptake, release
+def _integrated(
+    form: GasForm,
+    times: list[float],
+    assay_times: Sequence[float],
+    exchange: Callable[[float], tuple[float, float] | Refusal],
+    method: OutletFlowMethod | None = None,
+    inert_gas: InertGas | None = None,
+    setpoints: tuple[str, ...] = (),
+) -> GasTotals | Refusal:
+    clock = sorted(set(times).union(assay_times))
+    rates = {}
+    for time in clock:
+        rate = exchange(time)
+        if isinstance(rate, Refusal):
+            return rate
+        rates[time] = rate
+    merged = []
+    sampled = []
+    for index, formula in enumerate((_OXYGEN, _CARBON_DIOXIDE)):
+        mol_per_hour = [rates[time][index] for time in times]
+        cumulative = trapezoid(Series(times, mol_per_hour))
+        moles = dict(zip(times, cumulative, strict=True))
+        # Starting each prefix from a merged knot keeps other assays out of its integral.
+        for time in assay_times:
+            if time not in moles:
+                left = bisect_left(times, time) - 1
+                moles[time] = cumulative[left] + trapezoid_step(
+                    time - times[left], mol_per_hour[left], rates[time][index]
+                )
+        grams = {time: mass_from_amount(formula, value) for time, value in moles.items()}
+        merged.append(Series(times, [grams[time] for time in times]))
+        sampled.append(Series(clock, [grams[time] for time in clock]))
+    totals = _totals(form, merged[0], merged[1], method, inert_gas, setpoints)
+    return replace(totals, net_oxygen_uptake_g=sampled[0], net_carbon_dioxide_release_g=sampled[1])
 
 
 def _stream(source: InletLine | Outlet, flow_basis: GasBasis) -> _Stream:
@@ -320,12 +358,17 @@ def _exchange(
 
 
 def gas_totals_from_composition(
-    inlets: Sequence[InletLine], outlet: Outlet, *, max_bracket_gap_hours: float
+    inlets: Sequence[InletLine],
+    outlet: Outlet,
+    *,
+    max_bracket_gap_hours: float,
+    assay_times: Sequence[float] = (),
 ) -> GasTotals | Refusal:
     """Return the totals from inlet and outlet fractions, with the outlet flow's method.
 
     The outlet flow is the measured one, else the inert gas ratio, else the remainder. Each
     flow multiplies fractions on its own basis, converted by the stream's water fraction.
+    A closure supplies its shared assay clock in ``assay_times``, including both bounds.
 
     Raises:
         ValueError: the gap is not a number or is negative, there is no inlet line, or two
@@ -346,20 +389,19 @@ def gas_totals_from_composition(
         *((flow, *_UPTAKE) for flow in (*flows, outlet.flow_mol_per_h)),
         *(read for stream in (*lines, out) for read in stream.reads()),
     ]
-    times = _knots(reads, max_bracket_gap_hours)
+    times = _knots(reads, max_bracket_gap_hours, assay_times)
     if isinstance(times, Refusal):
         return times
-    uptake, release = [], []
-    for time in times:
-        exchange = _exchange(flows, lines, outlet.flow_mol_per_h, out, time)
-        if isinstance(exchange, Refusal):
-            return exchange
-        uptake.append(exchange[0])
-        release.append(exchange[1])
     setpoints = tuple(line.name for line in inlets if line.flow_source is FlowSource.SETPOINT)
     inert_gas = outlet.inert_gas if method is OutletFlowMethod.INERT_RATIO else None
-    return _totals(
-        GasForm.COMPOSITION, *_summed(times, uptake, release), method, inert_gas, setpoints
+    return _integrated(
+        GasForm.COMPOSITION,
+        times,
+        assay_times,
+        lambda time: _exchange(flows, lines, outlet.flow_mol_per_h, out, time),
+        method,
+        inert_gas,
+        setpoints,
     )
 
 
@@ -368,10 +410,12 @@ def gas_totals_from_rates(
     carbon_dioxide_release: ControllerRate,
     *,
     max_bracket_gap_hours: float,
+    assay_times: Sequence[float] = (),
 ) -> GasTotals | Refusal:
     """Return the totals from a controller's oxygen uptake and carbon dioxide evolution rates.
 
     A rate per litre is multiplied back by the volume the controller divided it by.
+    A closure supplies its shared assay clock in ``assay_times``, including both bounds.
 
     Raises:
         ValueError: the gap is not a number or is negative.
@@ -386,21 +430,22 @@ def gas_totals_from_rates(
             (rate.divided_by_volume_l, Channel.VOLUME, species),
         )
     ]
-    times = _knots(reads, max_bracket_gap_hours)
+    times = _knots(reads, max_bracket_gap_hours, assay_times)
     if isinstance(times, Refusal):
         return times
-    per_vessel = []
-    for rate, (_, species) in rates:
+
+    def exchange(time: float) -> tuple[float, float] | Refusal:
         values = []
-        for time in times:
+        for rate, (_, species) in rates:
             volume = (
                 1.0 if rate.divided_by_volume_l is None else _at(rate.divided_by_volume_l, time)
             )
             if volume <= 0:
                 return Refusal(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, species, time)
             values.append(_sign(rate.sign) * linear(rate.rate, time) * volume)
-        per_vessel.append(values)
-    return _totals(GasForm.RATES, *_summed(times, per_vessel[0], per_vessel[1]))
+        return values[0], values[1]
+
+    return _integrated(GasForm.RATES, times, assay_times, exchange)
 
 
 def gas_totals_from_totals(

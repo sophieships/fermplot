@@ -120,19 +120,28 @@ Inputs that allow none of the three methods are `gas_basis_unresolved`.
 
 ## Clocks
 
-A composition or rates result runs from the latest first reading to the earliest last
-reading of the series its form reads, on their merged knots; fewer than two such times
-is `no_shared_interval`. A declared constant sets no bound. The ledger skips water
-fractions the method does not need and both inlet and outlet inert fractions when
-outlet flow is measured. Unavailable readings for those inputs do not refuse the
-closure. Each series is linear between its readings. The rate is evaluated at every
-knot and summed by the trapezoid rule on the knots. The totals form keeps each total
-on its own readings.
+A composition or rates result uses the common gas interval, from the latest first reading
+to the earliest last reading of the series its form reads. A common interval without
+positive duration is `no_shared_interval`. A declared constant sets no bound. Only inputs
+the method uses contribute readings: the ledger skips water fractions the method does
+not need, and both inlet and outlet inert fractions when outlet flow is measured.
+Unavailable readings for those inputs do not refuse the closure. For a closure, the gas
+domain is the intersection of the common gas interval and the interval between the first
+and last shared liquid assays. An assay endpoint outside that domain is
+`no_online_bracket`.
+
+Each series is linear between its readings. For an interval being scored, the rate is
+evaluated at its endpoints and the merged gas knots strictly between them, then summed
+by the trapezoid rule. Each through-run prefix uses its own right endpoint. An interior
+assay can add a sample of the cumulative total without changing the trapezoids used for
+any later endpoint or the reported negative spans. The totals form keeps each total on
+its own readings.
 
 The checks are the balance's (`reactor-balance.md`, "Clocks"): a repeated time anywhere
-in a series read is `repeated_time`, and a segment of it that the interval overlaps,
-wider than the caller's `max_bracket_gap_hours`, is `bracket_too_wide` with the
-segment's bounds. The totals form has no gap cap.
+in a series read is `repeated_time`. An original segment that overlaps the gas domain
+for positive duration and exceeds the caller's `max_bracket_gap_hours` is
+`bracket_too_wide` with that segment's bounds. Coverage and divisor volume are checked
+on the same domain. The totals form has no gap cap.
 
 ## Refusals
 

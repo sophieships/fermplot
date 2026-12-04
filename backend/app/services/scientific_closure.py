@@ -21,9 +21,9 @@ from app.schemas.balance_specs import (
     balance_role_problems,
     entry_key,
 )
-from app.schemas.gas_specs import CompositionGas, gas_inputs
+from app.schemas.gas_specs import CompositionGas, TotalsGas, gas_inputs
 from app.schemas.run_calibrations import RunCalibrationRead
-from app.services.reactor_balance import Channel, Refusal, RefusalReason
+from app.services.reactor_balance import MIN_BALANCE_OBSERVATIONS, Channel, Refusal, RefusalReason
 from app.services.reactor_elements import (
     CARBON_DIOXIDE,
     OXYGEN,
@@ -32,6 +32,7 @@ from app.services.reactor_elements import (
     Coverage,
     Element,
     UsedByCells,
+    closure_assay_times,
     element_closure,
     element_weight,
 )
@@ -79,7 +80,6 @@ def _record(
     spec: ScientificSpecV2,
     codes: Sequence[str],
     series: Mapping[str, Series],
-    gas: GasTotals | None,
 ) -> ReactorRecord:
     held: dict[EntryRole, dict[str, Series]] = {"concentration": {}, "delivered": {}, "removed": {}}
     sorts: dict[str, SpeciesSort] = {}
@@ -89,10 +89,6 @@ def _record(
                 by_species[code] = channel
         if entry.sort is not None:
             sorts[code] = SpeciesSort(entry.sort)
-    if gas is not None:
-        held["delivered"][OXYGEN] = gas.net_oxygen_uptake_g
-        held["removed"][CARBON_DIOXIDE] = gas.net_carbon_dioxide_release_g
-        sorts |= dict.fromkeys((OXYGEN, CARBON_DIOXIDE), SpeciesSort.FLOW_ONLY)
     return ReactorRecord(
         volume=MeasuredVolume(series["volume"], VolumeReading.UNGASSED_VOLUME),
         concentrations_g_per_l=held["concentration"],
@@ -198,18 +194,46 @@ def evaluate_closure(
     )
     if isinstance(admitted, BalanceResult):
         return admitted
+    record = _record(spec, codes, admitted.series)
+    assay_times = (
+        closure_assay_times(record, entries, element, *admitted.bounds)
+        if element is not Element.NITROGEN
+        and spec.gas is not None
+        and not isinstance(spec.gas, TotalsGas)
+        else []
+    )
     gas = None
-    if spec.gas is not None and element is not Element.NITROGEN:
-        gas = gas_totals(spec.gas, admitted.series, identities, max_bracket_gap_hours=gap)
+    if (
+        spec.gas is not None
+        and element is not Element.NITROGEN
+        and (isinstance(spec.gas, TotalsGas) or len(assay_times) >= MIN_BALANCE_OBSERVATIONS)
+    ):
+        gas = gas_totals(
+            spec.gas,
+            admitted.series,
+            identities,
+            max_bracket_gap_hours=gap,
+            assay_times=assay_times,
+        )
         if isinstance(gas, Refusal):
             role = f"gas.{gas.path}" if isinstance(gas, GasFractionRefusal) else "gas"
             return refused(admitted.result, gas, role)
+        record = replace(
+            record,
+            delivered_g={**record.delivered_g, OXYGEN: gas.net_oxygen_uptake_g},
+            removed_g={**record.removed_g, CARBON_DIOXIDE: gas.net_carbon_dioxide_release_g},
+            sorts={
+                **record.sorts,
+                OXYGEN: SpeciesSort.FLOW_ONLY,
+                CARBON_DIOXIDE: SpeciesSort.FLOW_ONLY,
+            },
+        )
         for code in (OXYGEN, CARBON_DIOXIDE):
             formula = species[code].formula
             assert formula is not None, "checked by balance_role_problems"
             entries[code] = ClosureEntry(formula)
     closure = element_closure(
-        _record(spec, codes, admitted.series, gas),
+        record,
         entries,
         element,
         *admitted.bounds,
