@@ -83,7 +83,7 @@ export function mergeVisibleSelection(
   return merged;
 }
 
-const NUMERIC_CELL = 'text-right font-variant-numeric tabular-nums';
+const NUMERIC_CELL = 'text-right tabular-nums';
 
 function buildOwnColumns(density: RunsDensity, onCompareRun: (run: RunView) => void) {
   const leading = helper.columns([
@@ -404,7 +404,7 @@ export function RunsTable({
 
   const cellClass = (meta: RunsColumnMeta | undefined, selected: boolean) =>
     cn(
-      'h-inherit truncate border-b px-2.5 py-0 align-middle',
+      'truncate border-b px-2.5 py-0 align-middle',
       selected
         ? 'bg-accent'
         : 'bg-card group-hover/row:bg-[color-mix(in_srgb,var(--accent)_55%,var(--card))]',
