@@ -47,7 +47,7 @@ older generation's completion time. An uploaded file follows the moves in
 
 - The worker uses the shared job loop. Queuing a generation wakes an idle ingestion
   thread when the queuing transaction commits. The thread also polls every five
-  seconds by default, so a job whose wake is lost waits for the next poll.
+  seconds by default, so a job whose wake never arrives waits for the next poll.
   `INGESTION_WORKER_POLL_SECONDS` sets the interval.
 - A shared claim adds one attempt and issues a lease token. In that transaction,
   the ingestion kind sets the generation's step to `claimed` and clears the previous
