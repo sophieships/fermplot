@@ -51,7 +51,7 @@ from app.services.scientific_balance import (
     one_run,
     refused,
 )
-from app.services.scientific_gas import gas_totals, unused_water_inputs
+from app.services.scientific_gas import gas_totals, unused_gas_inputs
 from app.services.scientific_methods import Outcome, RunEvaluationInput
 
 _CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
@@ -181,7 +181,7 @@ def evaluate_closure(
     if element is Element.NITROGEN:
         unused.update(gas_roles)
     elif isinstance(spec.gas, CompositionGas):
-        unused.update(unused_water_inputs(spec.gas))
+        unused.update(unused_gas_inputs(spec.gas))
     dimensionless = {
         key
         for key, given in gas_roles.items()

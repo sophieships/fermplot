@@ -51,11 +51,16 @@ def _composition(
     identities: Mapping[UUID, MetricIdentity],
     gap: float,
 ) -> GasTotals | Refusal:
+    outlet = gas.outlet
+    flow = outlet.flow
+    outlet_inert = outlet.inert if flow is None else None
     lines = []
     for name, line in gas.lines.items():
         key = f"gas.lines.{name}"
         setpoint = identities[line.flow.metric_id].quantity_kind == "inlet_gas_flow_setpoint"
-        inert = None if line.inert is None else _fraction(line.inert, f"{key}.inert", series)
+        inert = None
+        if outlet_inert is not None and line.inert is not None:
+            inert = _fraction(line.inert, f"{key}.inert", series)
         lines.append(
             InletLine(
                 name,
@@ -69,7 +74,6 @@ def _composition(
                 series.get(f"{key}.water"),
             )
         )
-    outlet, flow, inert = gas.outlet, gas.outlet.flow, gas.outlet.inert
     return gas_totals_from_composition(
         lines,
         Outlet(
@@ -78,8 +82,8 @@ def _composition(
             series["gas.outlet.carbon_dioxide"],
             series.get("gas.outlet.flow"),
             None if flow is None else GasBasis(flow.basis),
-            None if inert is None else InertGas(inert.gas),
-            series.get("gas.outlet.inert"),
+            None if outlet_inert is None else InertGas(outlet_inert.gas),
+            None if outlet_inert is None else series["gas.outlet.inert"],
             series.get("gas.outlet.water"),
         ),
         max_bracket_gap_hours=gap,
@@ -120,13 +124,13 @@ def gas_totals(
     )
 
 
-def unused_water_inputs(gas: CompositionGas) -> set[str]:
-    """Return declared water inputs unused by basis conversion or wet remainder."""
+def unused_gas_inputs(gas: CompositionGas) -> set[str]:
+    """Return declared gas inputs the selected outlet-flow method does not read."""
     outlet = gas.outlet
     remainder = outlet.flow is None and outlet.inert is None
     outlet_basis = outlet.fraction_basis if outlet.flow is None else outlet.flow.basis
     streams = [(f"gas.lines.{name}", line, line.flow_basis) for name, line in gas.lines.items()]
-    return {
+    unused = {
         f"{key}.water"
         for key, stream, flow_basis in (*streams, ("gas.outlet", outlet, outlet_basis))
         if stream.water is not None
@@ -134,3 +138,11 @@ def unused_water_inputs(gas: CompositionGas) -> set[str]:
             GasBasis(flow_basis), GasBasis(stream.fraction_basis), remainder=remainder
         )
     }
+    if outlet.flow is not None and outlet.inert is not None:
+        unused.add("gas.outlet.inert")
+        unused.update(
+            f"gas.lines.{name}.inert"
+            for name, line in gas.lines.items()
+            if isinstance(line.inert, SpecInput)
+        )
+    return unused

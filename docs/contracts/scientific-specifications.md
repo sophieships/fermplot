@@ -492,5 +492,7 @@ refusal's code. An `out_of_range` refusal for an oxygen, carbon dioxide or inert
 outside `[0, 1]` names the fraction's role and the knot's time. If the fractions the
 method reads on an inlet line sum to more than 1, `out_of_range` names the line
 (`gas.lines.<name>`) and the knot's time. Other gas ledger refusals give the role `gas`.
-A declared water input supplies buckets for a resolved acquisition and can refuse the
-closure only if basis conversion or a wet remainder uses its readings.
+Declared water and inert inputs supply buckets for resolved acquisitions. Water readings
+can refuse the closure when basis conversion or a wet remainder uses them. Measured
+outlet flow makes all inert readings unused, so their unresolved context or invalid
+readings do not refuse the closure.

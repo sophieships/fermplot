@@ -122,11 +122,12 @@ Inputs that allow none of the three methods are `gas_basis_unresolved`.
 
 A composition or rates result runs from the latest first reading to the earliest last
 reading of the series its form reads, on their merged knots; fewer than two such times
-is `no_shared_interval`. A declared constant sets no bound, and an input that the method
-does not use (a water fraction on a stream that needs none, an inert fraction under
-another method) is not read. Each series is linear between its readings. The rate is
-evaluated at every knot and summed by the trapezoid rule on the knots. The totals form
-keeps each total on its own readings.
+is `no_shared_interval`. A declared constant sets no bound. The ledger skips water
+fractions the method does not need and both inlet and outlet inert fractions when
+outlet flow is measured. Unavailable readings for those inputs do not refuse the
+closure. Each series is linear between its readings. The rate is evaluated at every
+knot and summed by the trapezoid rule on the knots. The totals form keeps each total
+on its own readings.
 
 The checks are the balance's (`reactor-balance.md`, "Clocks"): a repeated time anywhere
 in a series read is `repeated_time`, and a segment of it that the interval overlaps,
