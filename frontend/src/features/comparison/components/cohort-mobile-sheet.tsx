@@ -46,12 +46,12 @@ export function CohortMobileSheet({
             className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border bg-card px-2.5 text-sm font-medium transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             data-testid="cohort-sheet-trigger"
           >
-            <span className="flex shrink-0 items-center gap-[3px]">
+            <span className="flex shrink-0 items-center gap-0.75">
               {[...new Map(runs.map((run) => [run.slot, run])).values()].slice(0, 8).map((run) => (
                 <span
                   key={run.id}
                   aria-hidden="true"
-                  className="size-2 rounded-[2px]"
+                  className="size-2 rounded-xs"
                   style={{ backgroundColor: slotColor(run.slot) }}
                 />
               ))}
@@ -104,6 +104,7 @@ export function CohortMobileSheet({
                     type="button"
                     onClick={() => onRemove(run.id)}
                     aria-label={`Remove ${run.name} from the cohort`}
+                    // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
                     className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                   >
                     <IconX aria-hidden="true" className="size-3.5" />

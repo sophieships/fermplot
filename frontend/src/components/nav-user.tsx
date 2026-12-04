@@ -180,6 +180,7 @@ export function NavUser(): React.ReactElement {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="font-normal">
+              {/* eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160) */}
               <span className="text-muted-foreground block text-[11px] font-medium uppercase tracking-wide">
                 Workspace
               </span>
@@ -194,6 +195,7 @@ export function NavUser(): React.ReactElement {
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel className="font-normal">
+                  {/* eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160) */}
                   <span className="text-muted-foreground block text-[11px] font-medium uppercase tracking-wide">
                     Platform role
                   </span>

@@ -135,7 +135,15 @@ const eslintConfig = [
     rules: {
       'shadcn/no-unknown-classes': ['error', { allow: ['toaster'] }],
       'shadcn/no-raw-colors': 'error',
+      'shadcn/no-arbitrary-values': [
+        'error',
+        { allow: ['layout', 'ring-[3px]', 'transition-[color,box-shadow]'] },
+      ],
     },
+  },
+  {
+    files: ['src/components/ui/**'],
+    rules: { 'shadcn/no-arbitrary-values': 'off' },
   },
   {
     files: ['src/lib/validation/common.schema.ts'],

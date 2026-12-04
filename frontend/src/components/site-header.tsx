@@ -59,6 +59,7 @@ export function SiteHeader(): React.ReactElement {
   const { isMac, openModal } = useKeyboardShortcuts();
 
   return (
+    // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
       <div className="flex w-full min-w-0 items-center gap-1 px-4 py-2 lg:gap-2 lg:px-6 2xl:px-8">
         <SidebarTrigger className="-ml-1" />
@@ -73,6 +74,7 @@ export function SiteHeader(): React.ReactElement {
         >
           <IconSearch className="h-4 w-4" />
           <span className="hidden sm:inline">Search…</span>
+          {/* eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160) */}
           <kbd className="pointer-events-none hidden h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium sm:inline-flex">
             {formatShortcutKey('k', isMac)}
           </kbd>

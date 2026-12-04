@@ -272,7 +272,7 @@ export function MetricPanel({
         {showSlotSwatch && (
           <span
             aria-hidden="true"
-            className="h-[3px] w-3 shrink-0 rounded-[2px]"
+            className="h-[3px] w-3 shrink-0 rounded-xs"
             style={{ backgroundColor: panelSlotColor(chart.slot ?? 0, theme) }}
           />
         )}
@@ -283,6 +283,7 @@ export function MetricPanel({
         {titleMeta}
         {log && (
           <span
+            // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
             className="shrink-0 rounded-sm border px-1 font-mono text-[10px] uppercase leading-4 text-muted-foreground"
             title="Logarithmic y axis, base 10"
           >

@@ -24,7 +24,7 @@ const STEPS = [
 export function RunsOnboarding() {
   return (
     <EmptyState
-      className="bg-card gap-2 rounded-lg border border-dashed px-6 pt-[34px] pb-[30px]"
+      className="bg-card gap-2 rounded-lg border border-dashed px-6 pt-8.5 pb-7.5"
       icon={IconWaveSine}
       title="No runs yet"
       action={

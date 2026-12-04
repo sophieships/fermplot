@@ -25,6 +25,7 @@ export function MetricPanelSkeleton() {
             <Block key={tick} className="h-[9px] w-5" />
           ))}
         </div>
+        {/* eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160) */}
         <Block className="mb-5 flex-1 rounded-md opacity-[0.62]" />
       </div>
       <div className="mt-1.5 h-4">

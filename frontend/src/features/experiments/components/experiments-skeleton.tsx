@@ -27,7 +27,7 @@ export function ExperimentsTableSkeleton({ rows = 12 }: { rows?: number }) {
               {CELL_WIDTHS.map((width, index) => (
                 <th
                   key={`${width}-${index}`}
-                  className="px-2.5 pb-2 align-bottom shadow-[inset_0_-1px_0_var(--border)]"
+                  className="px-2.5 pb-2 align-bottom shadow-hairline-bottom"
                 >
                   <Bar width={Math.min(width, 64)} />
                 </th>

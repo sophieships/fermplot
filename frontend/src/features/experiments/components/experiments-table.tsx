@@ -26,7 +26,7 @@ const COLUMNS: readonly Column[] = [
 const MIN_WIDTH = COLUMNS.reduce((total, column) => total + column.width, 0);
 
 const CELL_CLASS = 'truncate border-b px-2.5 py-0 align-middle bg-card';
-const DATE_CLASS = 'font-mono text-[13px] tabular-nums';
+const DATE_CLASS = 'font-mono text-mono tabular-nums';
 
 interface ExperimentsTableProps {
   experiments: readonly Experiment[];
@@ -66,7 +66,7 @@ export function ExperimentsTable({
                   className={cn(
                     'bg-card text-muted-foreground sticky top-0 z-2 h-[46px] px-2.5 pt-0 pb-2 align-bottom text-xs font-medium',
                     // A collapsed border is lost under a sticky cell, so the header draws its own rule.
-                    'shadow-[inset_0_-1px_0_var(--border)]',
+                    'shadow-hairline-bottom',
                     column.align === 'right' ? 'text-right' : 'text-left'
                   )}
                 >
@@ -105,7 +105,7 @@ export function ExperimentsTable({
                   <td
                     className={cn(
                       CELL_CLASS,
-                      'group-hover/row:bg-accent/55 text-right font-mono text-[13px] tabular-nums'
+                      'group-hover/row:bg-accent/55 text-right font-mono text-mono tabular-nums'
                     )}
                   >
                     {formatCount(experiment.run_count)}

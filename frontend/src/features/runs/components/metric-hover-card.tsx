@@ -151,7 +151,8 @@ export function MetricHoverCard({
       ref={cardRef}
       role="tooltip"
       data-testid="metric-hover-card"
-      className="pointer-events-none fixed z-50 rounded-md border bg-popover px-[9px] pt-[7px] pb-2 shadow-[0_1px_3px_color-mix(in_srgb,var(--foreground)_12%,transparent)]"
+      // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
+      className="pointer-events-none fixed z-50 rounded-md border bg-popover px-2.25 pt-1.75 pb-2 shadow-[0_1px_3px_color-mix(in_srgb,var(--foreground)_12%,transparent)]"
       style={{
         left: placed?.left ?? 0,
         top: placed?.top ?? 0,
@@ -159,8 +160,8 @@ export function MetricHoverCard({
         visibility: placed ? 'visible' : 'hidden',
       }}
     >
-      <div className="flex items-baseline justify-between gap-2 border-b pb-[5px]">
-        <span className="font-mono text-[13px] font-medium tabular-nums whitespace-nowrap">
+      <div className="flex items-baseline justify-between gap-2 border-b pb-1.25">
+        <span className="font-mono text-mono font-medium tabular-nums whitespace-nowrap">
           {xMode === 'clock' && clockOriginMs !== null
             ? zonedClockLabel(hours, clockOriginMs)
             : formatElapsedHours(hours)}
@@ -177,7 +178,7 @@ export function MetricHoverCard({
         </div>
       )}
       <div
-        className="grid gap-x-[7px] text-xs"
+        className="grid gap-x-1.75 text-xs"
         data-testid="hover-card-rows"
         style={{ gridTemplateColumns: HOVER_CARD_COLUMNS }}
       >
@@ -218,6 +219,7 @@ export function MetricHoverCard({
             <div key={row.code} className="contents">
               {heading && (
                 <span
+                  // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
                   className="col-span-4 pt-1 text-[11px] font-medium text-muted-foreground"
                   data-testid="hover-card-group"
                 >
@@ -229,13 +231,13 @@ export function MetricHoverCard({
               </span>
               {/* Wrapped, never truncated: rows that share a prefix differ only at the end. */}
               <span
-                className={`min-w-0 break-words ${compact ? 'leading-4' : 'py-[2px] leading-[17px]'}`}
+                className={`min-w-0 break-words ${compact ? 'leading-4' : 'py-0.5 leading-4.25'}`}
               >
                 {row.name}
               </span>
               <span
                 className={`text-right font-mono tabular-nums whitespace-nowrap ${
-                  compact ? 'h-4 text-xs leading-4' : 'h-[21px] text-[13px] leading-[21px]'
+                  compact ? 'h-4 text-xs leading-4' : 'h-[21px] text-mono leading-5.25'
                 }`}
                 data-testid={`hover-row-value-${row.code}`}
               >
@@ -252,7 +254,7 @@ export function MetricHoverCard({
               </span>
               {quality ? (
                 <span
-                  className={`text-center font-mono text-xs font-bold ${compact ? 'leading-4' : 'leading-[21px]'} ${quality.textClass}`}
+                  className={`text-center font-mono text-xs font-bold ${compact ? 'leading-4' : 'leading-5.25'} ${quality.textClass}`}
                 >
                   <span aria-hidden="true">{quality.glyph}</span>
                   <span className="sr-only">{quality.label}</span>
@@ -262,7 +264,7 @@ export function MetricHoverCard({
               )}
               {detail && (
                 <span
-                  className="col-start-2 col-end-5 -mt-[2px] pb-[2px] leading-[15px] text-muted-foreground"
+                  className="col-start-2 col-end-5 -mt-[2px] pb-0.5 leading-3.75 text-muted-foreground"
                   data-testid={`hover-row-detail-${row.code}`}
                 >
                   {detail}
@@ -273,7 +275,7 @@ export function MetricHoverCard({
         })}
       </div>
       {flagged.length > 0 && (
-        <p className="mt-[5px] border-t pt-[5px] text-xs text-muted-foreground">
+        <p className="mt-[5px] border-t pt-1.25 text-xs text-muted-foreground">
           <span aria-hidden="true">{QUALITY_META.good.glyph}</span> good ·{' '}
           {flagged.map((row, index) => {
             const meta = QUALITY_META[row.quality];

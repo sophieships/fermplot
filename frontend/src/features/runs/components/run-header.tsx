@@ -140,13 +140,13 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
       )}
       {meta.length > 0 && (
         <dl
-          className="mt-[13px] flex min-w-0 flex-wrap gap-x-[26px] gap-y-2.5"
+          className="mt-[13px] flex min-w-0 flex-wrap gap-x-6.5 gap-y-2.5"
           data-testid="run-detail-meta"
         >
           {meta.map((entry) => (
             <div key={entry.label}>
               <dt className="text-xs text-muted-foreground">{entry.label}</dt>
-              <dd className="mt-px font-mono text-[13px] tabular-nums" title={entry.title}>
+              <dd className="mt-px font-mono text-mono tabular-nums" title={entry.title}>
                 {entry.value}
               </dd>
             </div>

@@ -43,7 +43,7 @@ export function MetricChipBar({
             {color && (
               <span
                 aria-hidden="true"
-                className="h-[3px] w-3 shrink-0 rounded-[2px]"
+                className="h-[3px] w-3 shrink-0 rounded-xs"
                 style={{ backgroundColor: color }}
               />
             )}
@@ -53,6 +53,7 @@ export function MetricChipBar({
               type="button"
               aria-label={`Remove ${metric.name}`}
               onClick={() => onChange(selectedCodes.filter((code) => code !== metric.code))}
+              // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
               className="inline-flex size-[18px] items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <IconX className="size-3" />

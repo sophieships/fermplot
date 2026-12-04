@@ -64,7 +64,7 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-sm border border-dashed border-border bg-transparent px-[7px] text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-sm border border-dashed border-border bg-transparent px-1.75 text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           data-testid="add-column-button"
         >
           <IconPlus aria-hidden="true" className="size-3" />

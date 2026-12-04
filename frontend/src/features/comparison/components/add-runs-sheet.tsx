@@ -217,7 +217,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
 
           {atCap && !pendingAdd && (
             <p
-              className="rounded-md border bg-muted/40 px-2.5 py-[7px] text-xs text-balance text-muted-foreground"
+              className="rounded-md border bg-muted/40 px-2.5 py-1.75 text-xs text-balance text-muted-foreground"
               data-testid="cohort-cap-line"
             >
               Limit reached ({cap}). Ticking another run asks which one to replace.
