@@ -164,6 +164,7 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     assert worker_credentials.isdisjoint(worker_env), (
         "the worker received API or database owner credentials"
     )
+    assert "IMAGE_TAG" in worker_env, "the worker records IMAGE_TAG as job provenance"
     db_credentials = {"JWT_SECRET", "API_KEY_HASH", "DATABASE_URL", "MIGRATION_DATABASE_URL"}
     assert db_credentials.isdisjoint(db_env), (
         "the database received API or application connection credentials"

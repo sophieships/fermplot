@@ -40,7 +40,7 @@ def _service(command: list[str]) -> dict[str, Any]:
 @pytest.fixture
 def rendered() -> dict[str, Any]:
     worker = _service(WORKER_COMMAND)
-    worker["environment"] |= {"POOL_SIZE": "2", "POOL_MAX_OVERFLOW": "1"}
+    worker["environment"] |= {"POOL_SIZE": "2", "POOL_MAX_OVERFLOW": "1", "IMAGE_TAG": "pinned"}
     worker |= {
         "stop_grace_period": "1m15s",
         "mem_limit": "2147483648",
@@ -125,6 +125,12 @@ def test_the_connection_budget_is_enforced(rendered: dict[str, Any]):
 def test_services_that_receive_the_api_signing_key_are_refused(rendered, service, name):
     rendered["services"][service]["environment"]["JWT_SECRET"] = "fixture-session-key"
     with pytest.raises(AssertionError, match=rf"the {name} received"):
+        check_worker_compose.verify(rendered)
+
+
+def test_a_worker_without_the_release_tag_is_refused(rendered: dict[str, Any]):
+    del rendered["services"]["worker"]["environment"]["IMAGE_TAG"]
+    with pytest.raises(AssertionError, match="records IMAGE_TAG"):
         check_worker_compose.verify(rendered)
 
 
