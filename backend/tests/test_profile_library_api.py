@@ -11,7 +11,7 @@ from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 from app.services import profile_library
-from tests.channel_rules_fixtures import source_state
+from tests.channel_rules_fixtures import rules_upload, source_state
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.profile_library_fixtures import CHIBIO, LIBRARY, import_library_profile
@@ -42,35 +42,30 @@ def _skeleton(entry_id: str = CHIBIO) -> bytes:
     return (entry.directory / entry.entry.skeleton).read_bytes()
 
 
-def _upload(client, headers, revision_id):
-    return client.post(
-        "/api/upload",
-        data={"timezone": "UTC", "source_profile_revision_id": revision_id},
-        files={"file": ("chibio.csv", _skeleton(), "text/csv")},
-        headers=keyed(headers),
-    )
-
-
 def _refusal(response):
     return response.status_code, response.json()["detail"]
 
 
-def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rules(
-    profiling, client
-):
+@pytest.mark.parametrize("entry_id", [entry.id for entry in profile_library.entries()])
+def test_every_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, client, entry_id):
     headers = profiling.session()
-    staged_id = _staged(client, headers, "chibio.csv", _skeleton())
+    filename = profile_library.entry(entry_id).entry.skeleton
+    content = _skeleton(entry_id)
+    staged_id = _staged(client, headers, filename, content)
 
-    imported = import_library_profile(client, headers, staged_id)
+    imported = import_library_profile(client, headers, staged_id, entry_id)
     assert imported.status_code == 201, imported.text
     profile_id = imported.json()["result"]["id"]
     profile = _profile(client, headers, profile_id)
     revision = profile["revisions"][0]
-    assert (profile["name"], revision["state"]) == ("Chi.Bio, 40 columns", "proposed")
-    assert _refusal(_upload(client, headers, revision["id"])) == (
-        409,
-        {"code": "source_profile_revision_not_approved", "state": "proposed"},
-    )
+    assert revision["state"] == "proposed"
+    if entry_id == CHIBIO:
+        assert profile["name"] == "Chi.Bio, 40 columns"
+        proposed = rules_upload(client, headers, revision["id"], content, filename=filename)
+        assert _refusal(proposed) == (
+            409,
+            {"code": "source_profile_revision_not_approved", "state": "proposed"},
+        )
     approved = _decide(
         client,
         headers,
@@ -80,12 +75,17 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
         source_file_id=staged_id,
     )
     assert approved.status_code == 200, approved.text
-    uploaded = _upload(client, headers, revision["id"])
+    uploaded = rules_upload(client, headers, revision["id"], content, filename=filename)
     assert uploaded.status_code == 202, uploaded.text
     _ingest()
 
     source = source_state(uploaded.json()["job_id"])
     assert source["job"] == ("completed", None, None)
+    assert source["rows"]["raw"]
+    assert source["mappings"]
+    if entry_id != CHIBIO:
+        return
+
     assert {
         name: source["mappings"][name] for name in ("media_temp", "od_setpoint", "heating_rate")
     } == {
@@ -108,17 +108,6 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
             .where(MeasurementRaw.data_source_id == source["source_id"])
         ).all()
     assert named and all(column == shown for column, shown in named)
-
-
-@pytest.mark.parametrize("entry_id", [entry.id for entry in profile_library.entries()])
-def test_every_entry_imports_onto_its_own_skeleton(profiling, client, entry_id):
-    headers = profiling.session()
-    found = profile_library.entry(entry_id)
-    staged_id = _staged(client, headers, found.entry.skeleton, _skeleton(entry_id))
-
-    imported = import_library_profile(client, headers, staged_id, entry_id)
-
-    assert imported.status_code == 201, imported.text
 
 
 def test_an_entry_this_catalogue_cannot_resolve_is_refused_whole(
