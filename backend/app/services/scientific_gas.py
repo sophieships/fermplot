@@ -7,7 +7,7 @@ each metric into the series of its ``gas.<path>`` key, and each constant into a 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from app.schemas.balance_specs import MetricIdentity
@@ -50,6 +50,7 @@ def _composition(
     series: Mapping[str, Series],
     identities: Mapping[UUID, MetricIdentity],
     gap: float,
+    assay_times: Sequence[float],
 ) -> GasTotals | Refusal:
     outlet = gas.outlet
     flow = outlet.flow
@@ -87,6 +88,7 @@ def _composition(
             series.get("gas.outlet.water"),
         ),
         max_bracket_gap_hours=gap,
+        assay_times=assay_times,
     )
 
 
@@ -102,6 +104,7 @@ def gas_totals(
     identities: Mapping[UUID, MetricIdentity],
     *,
     max_bracket_gap_hours: float,
+    assay_times: Sequence[float] = (),
 ) -> GasTotals | Refusal:
     """Return the net oxygen uptake and carbon dioxide release the gas form gives.
 
@@ -110,12 +113,13 @@ def gas_totals(
     setpoint.
     """
     if isinstance(gas, CompositionGas):
-        return _composition(gas, series, identities, max_bracket_gap_hours)
+        return _composition(gas, series, identities, max_bracket_gap_hours, assay_times)
     if isinstance(gas, RatesGas):
         return gas_totals_from_rates(
             _rate(gas.oxygen_uptake, "gas.oxygen_uptake", series),
             _rate(gas.carbon_dioxide_release, "gas.carbon_dioxide_release", series),
             max_bracket_gap_hours=max_bracket_gap_hours,
+            assay_times=assay_times,
         )
     uptake, release = gas.oxygen_uptake, gas.carbon_dioxide_release
     return gas_totals_from_totals(

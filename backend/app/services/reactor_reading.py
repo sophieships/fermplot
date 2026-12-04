@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from itertools import accumulate, pairwise
 
-from app.services.reactor_record import Pairs, Series, require_number
+from app.services.reactor_record import Pairs, ReactorRecord, Series, require_number
 
 
 def check_number(value: float, name: str) -> None:
@@ -73,6 +73,29 @@ def knots(start: float, end: float, *clocks: Sequence[float]) -> list[float]:
     return [start, *sorted(inner), end]
 
 
+def observations(times: Sequence[float], start: float, end: float) -> Sequence[float]:
+    """Return observations within the inclusive bounds."""
+    return times[bisect_left(times, start) : bisect_right(times, end)]
+
+
+def assay_clocks(
+    record: ReactorRecord, species: Sequence[str], start: float, end: float
+) -> dict[str, Sequence[float]]:
+    """Return the selected clock for each named species that requires assays."""
+    assays = record.concentrations_g_per_l
+    return {
+        name: observations(assays[name].times_hours if name in assays else (), start, end)
+        for name in species
+        if name not in record.sorts
+    }
+
+
+def shared_times(clocks: Iterable[Sequence[float]]) -> list[float]:
+    """Return the ordered times every clock has in common."""
+    observed = [set(clock) for clock in clocks]
+    return sorted(set.intersection(*observed)) if observed else []
+
+
 def simpson(times: Sequence[float], counter: Series, rate: Callable[[float], float]) -> float:
     """Return the integral of ``rate`` over a counter linear between consecutive times.
 
@@ -112,10 +135,15 @@ def dilution(
 def trapezoid(series: Series) -> list[float]:
     """Return the running trapezoid sum of a series at each of its times, 0 at the first."""
     steps = (
-        (v_a + v_b) / 2 * (t_b - t_a)
+        trapezoid_step(t_b - t_a, v_a, v_b)
         for (t_a, v_a), (t_b, v_b) in pairwise(zip(series.times_hours, series.values, strict=True))
     )
     return list(accumulate(steps, initial=0.0)) if series.times_hours else []
+
+
+def trapezoid_step(width: float, start_rate: float, end_rate: float) -> float:
+    """Return the area of one trapezoid."""
+    return (start_rate + end_rate) / 2 * width
 
 
 def between(pairs: Pairs, after: float, upto: float) -> list[tuple[float, float]]:

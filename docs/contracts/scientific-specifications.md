@@ -485,6 +485,16 @@ outlet mole fractions accept an explicit dimensionless identity. Every gas input
 online. The evaluator builds the totals (`scientific_gas.gas_totals`) and puts
 them in the record as oxygen delivered and carbon dioxide removed, both flow-only. A
 closure's `gas` holds those totals with their form, outlet-flow method and setpoint lines.
+
+For composition and rates, the evaluator finds the first and last shared liquid assays
+for the closure's participating species within the selected window, before calculating
+ledger totals. The intersection of that assay interval with the common bounds of all gas
+series the form uses defines the domain for the gap cap, endpoint coverage and divisor
+volume. Both liquid endpoints need gas coverage. Only original gas segments with positive
+overlap can trigger the cap. Each score uses the merged gas knots and the endpoints of
+its own interval, so an interior liquid assay adds a through-run prefix and leaves the
+terminal score unchanged.
+
 A nitrogen closure accounts for gas observations and checks their context for caller
 errors. Unresolved gas context and non-finite gas readings do not refuse nitrogen, which
 builds no gas totals. A carbon or electron closure whose gas form is refused has that
