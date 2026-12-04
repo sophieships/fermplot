@@ -23,8 +23,12 @@ const metric = {
 };
 
 vi.mock('../hooks/use-metrics', () => ({
+  METRIC_LIBRARY_PAGE_SIZE: 50,
   useMetrics: () => ({
     sortedGroups: [{ category: 'process_variable', label: 'Process variables', metrics: [metric] }],
+    total: 1,
+    offset: 0,
+    setOffset: vi.fn(),
     isLoading: false,
     isError: false,
     error: null,

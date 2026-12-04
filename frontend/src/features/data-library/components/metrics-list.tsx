@@ -52,9 +52,6 @@ export function MetricsList({ groups, selectedMetricCode, onSelectMetric }: Metr
               )}
             />
             <span className="flex-1 text-left">{group.label}</span>
-            <Badge variant="secondary" className="ml-auto">
-              {group.metrics.length}
-            </Badge>
           </CollapsibleTrigger>
 
           <CollapsibleContent className="mt-1 space-y-1 pl-6">
