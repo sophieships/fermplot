@@ -8,6 +8,7 @@ from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
 from app.schemas.catalogue_status import CatalogueStatus
+from app.services.pilot_catalogue_plans import active_plan_state
 from app.services.scientific_catalog import workspace_has_stale_catalogue
 
 router = APIRouter()
@@ -20,5 +21,8 @@ def get_catalogue_status(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> CatalogueStatus:
-    """Report whether the workspace has curated observations withheld by a catalogue change."""
-    return CatalogueStatus(stale=workspace_has_stale_catalogue(db, active_workspace(actor).id))
+    """Report withheld observations in the workspace and whether the pilot plan is current."""
+    return CatalogueStatus(
+        stale=workspace_has_stale_catalogue(db, active_workspace(actor).id),
+        pilot_plan=active_plan_state(db),
+    )

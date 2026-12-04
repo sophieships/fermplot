@@ -4958,15 +4958,25 @@
         "type": "object"
       },
       "CatalogueStatus": {
-        "description": "Whether curated observations in the workspace carry superseded catalogue evidence.",
+        "description": "Withheld observations in the workspace and whether the global pilot plan admits work.\n\n``stale`` is true when curated observations in the workspace carry superseded unit\nevidence. ``pilot_plan`` is ``none`` with no active registration, ``stale`` when the\nactive registration's epoch is not the current catalogue epoch or its plan schema is\nearlier than this release admits, and ``current`` otherwise.",
         "properties": {
+          "pilot_plan": {
+            "enum": [
+              "none",
+              "current",
+              "stale"
+            ],
+            "title": "Pilot Plan",
+            "type": "string"
+          },
           "stale": {
             "title": "Stale",
             "type": "boolean"
           }
         },
         "required": [
-          "stale"
+          "stale",
+          "pilot_plan"
         ],
         "title": "CatalogueStatus",
         "type": "object"
@@ -40230,7 +40240,7 @@
     },
     "/api/catalogue-status": {
       "get": {
-        "description": "Report whether the workspace has curated observations withheld by a catalogue change.",
+        "description": "Report withheld observations in the workspace and whether the pilot plan is current.",
         "operationId": "get_catalogue_status_api_catalogue_status_get",
         "parameters": [
           {

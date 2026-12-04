@@ -123,12 +123,12 @@ def test_catalogue_status_reports_only_the_selected_workspace(superseded, client
     def status(selected):
         return client.get("/api/catalogue-status", headers={**key, "X-Workspace-ID": str(selected)})
 
-    assert status(workspace_id).json() == {"stale": True}
-    assert status(other_id).json() == {"stale": False}
+    assert status(workspace_id).json()["stale"] is True
+    assert status(other_id).json()["stale"] is False
     with SessionLocal() as db:
         plan = glucose_plan(db)
     _restamp(workspace_id, plan, apply=True)
-    assert status(workspace_id).json() == {"stale": False}
+    assert status(workspace_id).json()["stale"] is False
     hidden = status(uuid4())
     assert (hidden.status_code, hidden.json()["detail"]) == (404, {"code": "workspace_not_found"})
 
