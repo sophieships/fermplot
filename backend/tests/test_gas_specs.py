@@ -359,6 +359,53 @@ def test_static_inlet_fractions_fit_their_named_line(oxygen, carbon_dioxide, ine
 
 
 @pytest.mark.parametrize(
+    ("oxygen", "carbon_dioxide", "role"),
+    [
+        pytest.param(0.2095, -0.10, "gas.lines.air.carbon_dioxide", id="negative"),
+        pytest.param(0.95, 0.18, "gas.lines.air", id="sum-above-one"),
+    ],
+)
+def test_measured_inlet_fraction_refuses_at_the_offending_role(oxygen, carbon_dioxide, role):
+    form, points = closure.composition_gas()
+    metric = UUID(int=803)
+    form["lines"]["air"]["oxygen"] = {"constant": oxygen}
+    form["lines"]["air"]["carbon_dioxide"] = closure.metric_ref(metric)
+    points["gas.lines.air.carbon_dioxide"] = [(0, 0.0), (5, carbon_dioxide), (10, 0.0)]
+    spec = closure.closure_spec("carbon", closure.ANAEROBIC, gas=form)
+    identities = closure.IDENTITIES | {
+        metric: MetricIdentity("inlet_gas_fraction", "carbon_dioxide")
+    }
+
+    result = evaluate_closure(
+        spec, closure.run_inputs(closure.ANAEROBIC, points), identities, closure.SPECIES
+    )
+
+    # At hour 5, CO2 is either below zero or brings the line to 0.95 + 0.18 = 1.13.
+    assert (result.outcome, result.reason, result.role, result.time_hours, result.value) == (
+        "incompatible",
+        "out_of_range",
+        role,
+        5,
+        None,
+    )
+
+
+def test_measured_outlet_fraction_above_one_refuses_at_that_reading():
+    form, points = closure.composition_gas()
+    points["gas.outlet.carbon_dioxide"] = [(0, 0.18), (5, 1.18), (10, 0.18)]
+
+    result = closure.close("carbon", closure.ANAEROBIC, gas=(form, points))
+
+    assert (result.outcome, result.reason, result.role, result.time_hours, result.value) == (
+        "incompatible",
+        "out_of_range",
+        "gas.outlet.carbon_dioxide",
+        5,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
     ("basis", "flow_basis", "required"),
     [
         pytest.param("dry", "dry", False, id="dry-measured"),
@@ -398,6 +445,35 @@ def test_unavailable_outlet_water_only_refuses_if_the_method_reads_it(basis, flo
         assert result.gas is not None
         assert result.gas.outlet_flow_method == "measured"
     assert result.accounting[role] == ObservationAccounting()
+
+
+def test_measured_outlet_flow_gives_the_same_closure_without_an_inert_reading():
+    form, points = closure.composition_gas()
+    inlet_metric, outlet_metric = UUID(int=501), UUID(int=502)
+    form["lines"]["air"]["inert"] = closure.metric_ref(inlet_metric)
+    form["outlet"]["inert"] = {"gas": "nitrogen", "fraction": closure.metric_ref(outlet_metric)}
+    identities = closure.IDENTITIES | {
+        inlet_metric: MetricIdentity("inlet_gas_fraction", "dinitrogen"),
+        outlet_metric: MetricIdentity("outlet_gas_fraction", "dinitrogen"),
+    }
+    role = "gas.outlet.inert"
+    points["gas.lines.air.inert"] = closure.constant_series(0.78)
+    points[role] = closure.constant_series(0.61)
+    spec = closure.closure_spec("carbon", closure.ANAEROBIC, gas=form)
+    inputs = closure.run_inputs(closure.ANAEROBIC, points)
+    unavailable = replace(
+        inputs[role], acquisition=Unresolved(ReasonCode.ACQUISITION_NONE_ELIGIBLE)
+    )
+
+    for inert, buckets in (
+        (inputs[role], ObservationAccounting(included=3)),
+        (unavailable, ObservationAccounting()),
+    ):
+        result = evaluate_closure(spec, inputs | {role: inert}, identities, closure.SPECIES)
+        assert (result.outcome, result.reason, result.role) == ("value", None, None)
+        # Ethanol, biomass and CO2 account for 5.9 mol C of the 6 mol fed.
+        assert result.value == pytest.approx(0.9833333333333333, abs=1e-9)
+        assert result.accounting[role] == buckets
 
 
 @pytest.mark.parametrize(

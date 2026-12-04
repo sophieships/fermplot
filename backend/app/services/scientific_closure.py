@@ -35,7 +35,7 @@ from app.services.reactor_elements import (
     element_closure,
     element_weight,
 )
-from app.services.reactor_gas import GasTotals
+from app.services.reactor_gas import GasFractionRefusal, GasTotals
 from app.services.reactor_record import (
     MeasuredVolume,
     ReactorRecord,
@@ -51,7 +51,7 @@ from app.services.scientific_balance import (
     one_run,
     refused,
 )
-from app.services.scientific_gas import gas_totals, unused_water_inputs
+from app.services.scientific_gas import gas_totals, unused_gas_inputs
 from app.services.scientific_methods import Outcome, RunEvaluationInput
 
 _CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
@@ -140,8 +140,9 @@ def evaluate_closure(
     canonical unit. A gas form gives oxygen's delivered and
     carbon dioxide's removed series, except to a nitrogen closure, which reads no gas. A
     closure that lacks a term its element requires is ``partial_coverage`` and keeps its
-    terms; a refusal is a no-result reason of the same name, with the input that decided
-    it, ``gas`` for one of the gas form's.
+    terms. A refusal gives the reason and role of the input that decided it. A gas
+    fraction range refusal gives the fraction or inlet line role, and other gas ledger
+    refusals give ``gas``.
 
     Raises:
         ValueError: the spec is not a closure, a metric does not fit its input, or the
@@ -180,7 +181,7 @@ def evaluate_closure(
     if element is Element.NITROGEN:
         unused.update(gas_roles)
     elif isinstance(spec.gas, CompositionGas):
-        unused.update(unused_water_inputs(spec.gas))
+        unused.update(unused_gas_inputs(spec.gas))
     dimensionless = {
         key
         for key, given in gas_roles.items()
@@ -201,7 +202,8 @@ def evaluate_closure(
     if spec.gas is not None and element is not Element.NITROGEN:
         gas = gas_totals(spec.gas, admitted.series, identities, max_bracket_gap_hours=gap)
         if isinstance(gas, Refusal):
-            return refused(admitted.result, gas, "gas")
+            role = f"gas.{gas.path}" if isinstance(gas, GasFractionRefusal) else "gas"
+            return refused(admitted.result, gas, role)
         for code in (OXYGEN, CARBON_DIOXIDE):
             formula = species[code].formula
             assert formula is not None, "checked by balance_role_problems"
