@@ -51,8 +51,8 @@ dimension) and the heartbeat `stuck_states_reported` = 1, even when every count 
 report that exits non-zero or that `scripts/ops/stuck_states_metrics.py` cannot read
 publishes nothing, so a stopped worker raises the missed alarm, not a zero. It reads the
 instance id from IMDSv2, runs `python3` on the host and logs to
-`/var/log/fermplot-stuck-states.log`. The alarms are in us-east-1 for the reason the
-backup alarm is ([Backups and restore](deploy-production.md#i-backups-and-restore)).
+`/var/log/fermplot-stuck-states.log`. The alarms are in us-east-1 because a CloudWatch
+alarm notifies only an SNS topic in its own Region, and `fermplot-ses-events` is there.
 
 Install on the box after syncing `scripts/ops/` ([Sync the deploy directory](deploy-production.md#2-sync-the-deploy-directory)):
 
