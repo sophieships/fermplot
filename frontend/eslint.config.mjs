@@ -23,6 +23,14 @@ const restrictedSyntax = [
       "CallExpression[callee.property.name='replaceAll'][arguments.0.value='_'][arguments.1.value=' ']",
     message: "Label a code with humanizeCode from '@/lib/status' (#1400).",
   },
+  ...[
+    'JSXText[value=/(Could not|Failed to|Unable to) (load|read|refresh)/]',
+    'JSXElement Literal[value=/^(Could not|Failed to|Unable to) (load|read|refresh)/]',
+    'JSXElement TemplateElement[value.raw=/^(Could not|Failed to|Unable to) (load|read|refresh)/]',
+  ].map((selector) => ({
+    selector,
+    message: "Render a failed query with LoadError from '@/components/load-error' (#165).",
+  })),
 ];
 
 const sharedSchemaCopies = [
