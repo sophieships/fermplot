@@ -88,8 +88,16 @@ class GasTotals:
     carbon_dioxide_taken_up: tuple[NegativeSpan, ...]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GasFractionRefusal(Refusal):
+    """A fraction or inlet composition outside its range, with its path in the gas form."""
+
+    path: str
+
+
 @dataclass(frozen=True, slots=True)
 class _Stream:
+    inlet_name: str | None
     flow_basis: GasBasis
     fraction_basis: GasBasis
     oxygen: Fraction
@@ -113,20 +121,36 @@ class _Stream:
             (self.water, *_UPTAKE),
         ]
 
-    def per_mole(self, time: float) -> tuple[float, float, float]:
+    def per_mole(self, time: float) -> tuple[float, float, float] | GasFractionRefusal:
         """Return oxygen, carbon dioxide and the conserved gas per mole of the stream's flow.
 
         The conserved gas is the inert gas where the stream carries one, else the remainder.
         """
+        oxygen = _at(self.oxygen, time)
+        carbon_dioxide = _at(self.carbon_dioxide, time)
+        inert = 0.0 if self.inert is None else _at(self.inert, time)
+        path = "outlet" if self.inlet_name is None else f"lines.{self.inlet_name}"
+        for name, value, (channel, species) in (
+            ("oxygen", oxygen, _UPTAKE),
+            ("carbon_dioxide", carbon_dioxide, _RELEASE),
+            ("inert", inert, _UPTAKE),
+        ):
+            if not 0 <= value <= 1:
+                return GasFractionRefusal(
+                    RefusalReason.OUT_OF_RANGE, channel, species, time, path=f"{path}.{name}"
+                )
+        if self.inlet_name is not None and math.fsum((oxygen, carbon_dioxide, inert)) > 1:
+            return GasFractionRefusal(RefusalReason.OUT_OF_RANGE, time_hours=time, path=path)
+
         water = 0.0 if self.water is None else linear(self.water, time)
         dry = 1 - water
         to_flow_basis = (dry if self.fraction_basis is GasBasis.DRY else 1.0) / (
             dry if self.flow_basis is GasBasis.DRY else 1.0
         )
-        oxygen = to_flow_basis * _at(self.oxygen, time)
-        carbon_dioxide = to_flow_basis * _at(self.carbon_dioxide, time)
+        oxygen *= to_flow_basis
+        carbon_dioxide *= to_flow_basis
         if self.inert is not None:
-            return oxygen, carbon_dioxide, to_flow_basis * _at(self.inert, time)
+            return oxygen, carbon_dioxide, to_flow_basis * inert
         flow_water = water if self.flow_basis is GasBasis.WET else 0.0
         return oxygen, carbon_dioxide, 1 - oxygen - carbon_dioxide - flow_water
 
@@ -225,6 +249,7 @@ def _summed(
 
 def _stream(source: InletLine | Outlet, flow_basis: GasBasis) -> _Stream:
     return _Stream(
+        source.name if isinstance(source, InletLine) else None,
         flow_basis,
         source.fraction_basis,
         source.oxygen,
@@ -273,10 +298,16 @@ def _exchange(
     for stream in (*lines, outlet):
         if stream.water is not None and not 0 <= linear(stream.water, time) < 1:
             return Refusal(RefusalReason.OUT_OF_RANGE, *_UPTAKE, time)
-    inlet = [
-        (linear(flow, time), *line.per_mole(time)) for flow, line in zip(flows, lines, strict=True)
-    ]
-    oxygen_out, carbon_dioxide_out, conserved_out = outlet.per_mole(time)
+    inlet = []
+    for flow, line in zip(flows, lines, strict=True):
+        fractions = line.per_mole(time)
+        if isinstance(fractions, GasFractionRefusal):
+            return fractions
+        inlet.append((linear(flow, time), *fractions))
+    outlet_fractions = outlet.per_mole(time)
+    if isinstance(outlet_fractions, GasFractionRefusal):
+        return outlet_fractions
+    oxygen_out, carbon_dioxide_out, conserved_out = outlet_fractions
     if outflow is not None:
         flow_out = linear(outflow, time)
     elif conserved_out <= 0:

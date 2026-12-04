@@ -488,6 +488,9 @@ closure's `gas` holds those totals with their form, outlet-flow method and setpo
 A nitrogen closure accounts for gas observations and checks their context for caller
 errors. Unresolved gas context and non-finite gas readings do not refuse nitrogen, which
 builds no gas totals. A carbon or electron closure whose gas form is refused has that
-refusal's code, with the input `gas`. A declared water input supplies buckets for a
-resolved acquisition and can refuse the closure only if basis conversion or a wet
-remainder uses its readings.
+refusal's code. An `out_of_range` refusal for an oxygen, carbon dioxide or inert fraction
+outside `[0, 1]` names the fraction's role and the knot's time. If the fractions the
+method reads on an inlet line sum to more than 1, `out_of_range` names the line
+(`gas.lines.<name>`) and the knot's time. Other gas ledger refusals give the role `gas`.
+A declared water input supplies buckets for a resolved acquisition and can refuse the
+closure only if basis conversion or a wet remainder uses its readings.
