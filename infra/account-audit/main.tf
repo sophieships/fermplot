@@ -30,6 +30,10 @@ locals {
 
 resource "aws_s3_bucket" "audit" {
   bucket = local.bucket
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "audit" {
@@ -106,6 +110,10 @@ resource "aws_cloudtrail" "audit" {
   include_global_service_events = true
   enable_log_file_validation    = true
   enable_logging                = true
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
   depends_on = [
     aws_s3_bucket_ownership_controls.audit,
