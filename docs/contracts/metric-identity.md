@@ -39,7 +39,8 @@ Reads select observations by metric code (`stored_channel_statement`,
 deployment. The stored-channel selector ignores `is_active` and `is_reviewed`.
 Deactivating a metric does not by itself hide its observations.
 The metric list (`GET /api/metrics`) leaves out inactive
-metrics unless the request asks for them.
+metrics unless the request asks for them. It is an offset list, ordered by name and then
+code, and its `total` counts the rows the same filters select.
 
 ## Catalog changes
 
