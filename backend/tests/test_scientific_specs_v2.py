@@ -9,6 +9,7 @@ from app.core.composition import FormulaKind, read_formula
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity, balance_role_problems
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.scientific_specs import ScientificSpecV1
+from tests.scientific_closure_fixtures import FORMULAS
 
 VOLUME, SAMPLED, GLUCOSE, GLUCOSE_FED, ETHANOL, BIOMASS, UNCLASSIFIED = (
     UUID(int=index) for index in range(1, 8)
@@ -16,6 +17,7 @@ VOLUME, SAMPLED, GLUCOSE, GLUCOSE_FED, ETHANOL, BIOMASS, UNCLASSIFIED = (
 CO2_OUT, CO2_FED, CITRATE_FED, EXTRACT, NAMELESS, MOLAR_GLUCOSE, MOLAR_EXTRACT = (
     UUID(int=index) for index in range(8, 15)
 )
+OD_600, DRY_WEIGHT = UUID(int=15), UUID(int=16)
 CATALOGUE = {
     VOLUME: MetricIdentity("volume", None),
     SAMPLED: MetricIdentity("cumulative_volume_withdrawn", None),
@@ -38,6 +40,10 @@ SPECIES = {
     "carbon_dioxide": SpeciesIdentity(read_formula("CO2", FormulaKind.MOLECULAR), "not_known"),
     "citrate": SpeciesIdentity(read_formula("C6H5O7", FormulaKind.MOLECULAR, charge=-3), "no"),
     "yeast_extract": SpeciesIdentity(None, "yes"),
+}
+OPTICAL_CATALOGUE = CATALOGUE | {
+    OD_600: MetricIdentity("optical_density", "biomass"),
+    DRY_WEIGHT: MetricIdentity("concentration", "biomass"),
 }
 YIELD_ROLES = {"volume": VOLUME, "formed_concentration": ETHANOL, "consumed_concentration": GLUCOSE}
 PHASE_WINDOW = {
@@ -311,6 +317,56 @@ def test_a_yield_of_a_species_on_itself_does_not_fit():
     }
 
 
+def test_a_yield_can_name_optical_density_as_its_formed_measurement():
+    spec = _spec(
+        roles={
+            "volume": VOLUME,
+            "formed_optical_density": OD_600,
+            "consumed_concentration": GLUCOSE,
+        }
+    )
+    assert balance_role_problems(spec, OPTICAL_CATALOGUE) == {}
+
+
+def test_a_yield_requires_a_formed_measurement():
+    with pytest.raises(ValidationError, match="yield:v1 needs the roles formed_concentration"):
+        _spec(roles={"volume": VOLUME, "consumed_concentration": GLUCOSE})
+
+
+@pytest.mark.parametrize(
+    ("optical_density", "other_roles", "problem"),
+    [
+        (ETHANOL, {}, "needs a optical_density metric, not concentration"),
+        (
+            OD_600,
+            {"consumed_concentration": DRY_WEIGHT},
+            "is species biomass, the species consumed",
+        ),
+        (
+            OD_600,
+            {"formed_concentration": ETHANOL},
+            "is species biomass, but formed_concentration is ethanol",
+        ),
+        (
+            OD_600,
+            {"formed_delivered": GLUCOSE_FED},
+            "is species biomass, but formed_delivered is glucose",
+        ),
+    ],
+)
+def test_a_yield_checks_the_kind_and_species_of_the_formed_optical_density(
+    optical_density, other_roles, problem
+):
+    roles = {
+        "volume": VOLUME,
+        "consumed_concentration": GLUCOSE,
+        "formed_optical_density": optical_density,
+    }
+    assert balance_role_problems(_spec(roles=roles | other_roles), OPTICAL_CATALOGUE) == {
+        "formed_optical_density": problem
+    }
+
+
 def test_a_metric_missing_from_the_catalogue_facts_is_a_caller_defect():
     with pytest.raises(KeyError):
         balance_role_problems(_spec(), {VOLUME: CATALOGUE[VOLUME]})
@@ -325,6 +381,22 @@ def test_a_closure_lists_its_species_by_metric_and_round_trips():
 
     assert ScientificSpecV2.model_validate(spec.model_dump(mode="json")) == spec
     assert balance_role_problems(spec, CATALOGUE, SPECIES) == {}
+
+
+def test_optical_density_measures_a_closure_species():
+    entry = _entry(optical_density=OD_600)
+    spec = _closure([entry])
+    species = {"biomass": SpeciesIdentity(FORMULAS["biomass"], "not_known")}
+    assert balance_role_problems(spec, OPTICAL_CATALOGUE, species) == {}
+    with pytest.raises(ValidationError, match="an entry with optical density declares no sort"):
+        _closure([entry | {"sort": "flow_only"}])
+
+
+def test_an_entrys_optical_density_and_dry_weight_measure_one_species():
+    spec = _closure([_entry(concentration=GLUCOSE, optical_density=OD_600)])
+    assert balance_role_problems(spec, OPTICAL_CATALOGUE, SPECIES) == {
+        "species.0": "names the species biomass, glucose, not one"
+    }
 
 
 @pytest.mark.parametrize(

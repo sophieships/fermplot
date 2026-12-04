@@ -120,18 +120,28 @@ Inputs that allow none of the three methods are `gas_basis_unresolved`.
 
 ## Clocks
 
-A composition or rates result runs from the latest first reading to the earliest last
-reading of the series its form reads, on their merged knots; fewer than two such times
-is `no_shared_interval`. A declared constant sets no bound, and an input that the method
-does not use (a water fraction on a stream that needs none, an inert fraction under
-another method) is not read. Each series is linear between its readings. The rate is
-evaluated at every knot and summed by the trapezoid rule on the knots. The totals form
-keeps each total on its own readings.
+A composition or rates result uses the common gas interval, from the latest first reading
+to the earliest last reading of the series its form reads. A common interval without
+positive duration is `no_shared_interval`. A declared constant sets no bound. Only inputs
+the method uses contribute readings: the ledger skips water fractions the method does
+not need, and both inlet and outlet inert fractions when outlet flow is measured.
+Unavailable readings for those inputs do not refuse the closure. For a closure, the gas
+domain is the intersection of the common gas interval and the interval between the first
+and last shared liquid assays. An assay endpoint outside that domain is
+`no_online_bracket`.
+
+Each series is linear between its readings. For an interval being scored, the rate is
+evaluated at its endpoints and the merged gas knots strictly between them, then summed
+by the trapezoid rule. Each through-run prefix uses its own right endpoint. An interior
+assay can add a sample of the cumulative total without changing the trapezoids used for
+any later endpoint or the reported negative spans. The totals form keeps each total on
+its own readings.
 
 The checks are the balance's (`reactor-balance.md`, "Clocks"): a repeated time anywhere
-in a series read is `repeated_time`, and a segment of it that the interval overlaps,
-wider than the caller's `max_bracket_gap_hours`, is `bracket_too_wide` with the
-segment's bounds. The totals form has no gap cap.
+in a series read is `repeated_time`. An original segment that overlaps the gas domain
+for positive duration and exceeds the caller's `max_bracket_gap_hours` is
+`bracket_too_wide` with that segment's bounds. Coverage and divisor volume are checked
+on the same domain. The totals form has no gap cap.
 
 ## Refusals
 
@@ -141,8 +151,11 @@ Every refusal is a closed code:
   water fraction, or the inputs allow no outlet-flow method;
 - `non_positive_outlet_inert`: the outlet inert fraction, or the outlet remainder, at or
   below zero at a knot, with that time;
-- `out_of_range`: a water fraction the method uses, below 0 or at or above 1 at a knot,
-  with that time;
+- `out_of_range`: an oxygen, carbon dioxide or inert fraction the method uses outside
+  `[0, 1]` at a knot, or a line whose fractions of those gases sum to more than 1 at a
+  knot. The refusal gives the time and the fraction or inlet line. The ledger checks
+  declared constants and interpolated readings together on the line's fraction basis.
+  A water fraction the method uses also refuses below 0 or at or above 1, with the time;
 - `non_positive_volume`: the volume a rate was divided by, at or below zero at a knot,
   with the channel `volume`, that rate's species and the time;
 - `no_shared_interval`, `repeated_time` and `bracket_too_wide`, as in Clocks;
@@ -153,13 +166,12 @@ A refusal names the series as the balance will read the totals. An oxygen fracti
 an oxygen rate or total, and every input both totals read (a flow, a water fraction, an
 inert fraction) name the channel `delivered` and the species `oxygen`. A carbon dioxide
 fraction, rate or total names `removed` and `carbon_dioxide`.
+An inlet sum refusal identifies the line as a whole.
 
 An undeclared basis cannot reach the module: the argument has no default, and a closure
-spec whose gas form leaves one undeclared fails validation. An oxygen or
-carbon dioxide fraction is read as it is, so an analyser reading a little below 0 is not
-clipped. A flow without its basis, an inert fraction without its gas, no inlet
-line, two inlet lines with one name and a constant that is not a finite number are the
-caller's defect.
+spec whose gas form leaves one undeclared fails validation. A flow without its basis,
+an inert fraction without its gas, no inlet line, two inlet lines with one name and a
+constant that is not a finite number are the caller's defect.
 
 ## Not counted
 

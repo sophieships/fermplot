@@ -96,9 +96,10 @@ the interval the balance reads it over. A reading below the one before it, on an
 that overlaps that interval, is `decreasing_counter` with the channel and the time of the
 reading it falls from; a listed sample or addition below 0 falls at its own time. An
 unassayed species' delivered amount is checked from its first reading, because its start
-amount reads all of it. The rule is strict: any decrease refuses, however small. A bottle
-weight is not a delivered amount, and the balance never smooths or flattens a series
-itself.
+amount reads all of it. The rule is strict: any decrease refuses, however small. The
+[balance input builder](run-solutions.md#the-balance-input) converts bottle weights to
+delivered amounts and flattens reversals below the stated resolution before the balance
+reads the series.
 
 A removed series, and the delivered amount of a flow-only species, are net exchange across
 the vessel: out minus in, or in minus out. Either may fall, for example where more oxygen
@@ -189,7 +190,8 @@ ingredients").
 
 Not read by any quantity:
 
-- a feed's composition: each species needs its own delivered-mass series;
+- a feed's composition: the [balance input builder](run-solutions.md#the-balance-input)
+  supplies the delivered-mass series for each species;
 - the gas terms of `reactor-gas.md`, "Not counted", among them a volatile product
   evaporating with the off-gas;
 - carbon monoxide, taken up or released;

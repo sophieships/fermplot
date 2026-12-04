@@ -28,6 +28,7 @@ _ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
     "concentration": "concentration",
     "delivered": "cumulative_amount_delivered",
     "formed_concentration": "concentration",
+    "formed_optical_density": "optical_density",
     "formed_delivered": "cumulative_amount_delivered",
     "consumed_concentration": "concentration",
     "consumed_delivered": "cumulative_amount_delivered",
@@ -39,6 +40,7 @@ _ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
 }
 _ENTRY_QUANTITY_KINDS: Mapping[EntryRole, str] = {
     "concentration": "concentration",
+    "optical_density": "optical_density",
     "delivered": "cumulative_amount_delivered",
     "removed": "cumulative_amount_removed",
 }
@@ -88,10 +90,11 @@ def balance_role_problems(
 ) -> dict[str, str]:
     """Return why each input's metric does not fit; empty when every input fits.
 
-    A role needs a metric of its quantity kind, a species' concentration and delivered
-    metrics name one species, and a yield's formed and consumed species differ. A metric
-    held in a molar unit needs a species with a formula. The species entries are checked
-    by ``_entry_problems`` and the gas form by ``_gas_problems``.
+    A role needs a metric of its quantity kind. A yield's formed optical density,
+    concentration and delivery name one species, and its consumed species differs.
+    Other concentration and delivery pairs also name one species. A metric held in a
+    molar unit needs a species with a formula. The species entries are checked by
+    ``_entry_problems`` and the gas form by ``_gas_problems``.
 
     Raises:
         KeyError: ``identities`` lacks a metric the spec names, or ``species`` a species
@@ -121,6 +124,20 @@ def balance_role_problems(
         formed = found["formed_concentration"].species
         if found["consumed_concentration"].species == formed:
             problems["consumed_concentration"] = f"is species {formed}, the species formed"
+    if "formed_optical_density" in fitting:
+        formed = found["formed_optical_density"].species
+        for paired in ("formed_concentration", "formed_delivered"):
+            if paired in fitting and (expected := found[paired].species) != formed:
+                problems["formed_optical_density"] = (
+                    f"is species {formed}, but {paired} is {expected}"
+                )
+                break
+        else:
+            if (
+                "consumed_concentration" in fitting
+                and found["consumed_concentration"].species == formed
+            ):
+                problems["formed_optical_density"] = f"is species {formed}, the species consumed"
     for role in fitting - problems.keys():
         if found[role].molar and (problem := _formula_problem(found[role].species, species)):
             problems[role] = f"is held in a molar unit, and {problem}"
@@ -175,6 +192,8 @@ def _entry_problems(
             problems[entry_key(index, "delivered")] = (
                 "carbon dioxide has no delivered input: its removed term is net of the inlet"
             )
+        elif code == "carbon_dioxide" and entry.sort == "unassayed":
+            problems[key] = "carbon dioxide removal requires the flow_only sort"
     return problems
 
 

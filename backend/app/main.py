@@ -60,6 +60,9 @@ from app.api.endpoints import (
     report_publications,
     response_input_discovery,
     response_preview,
+    run_calibrations,
+    run_solutions,
+    run_volumes,
     runs,
     samples,
     scientific_queries,
@@ -341,6 +344,9 @@ app.include_router(experiment_references.router, prefix="/api", tags=["experimen
 app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])
 app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
+app.include_router(run_volumes.router, prefix="/api", tags=["runs"])
+app.include_router(run_solutions.router, prefix="/api", tags=["runs"])
+app.include_router(run_calibrations.router, prefix="/api", tags=["runs"])
 app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
 app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])
 app.include_router(artifact_requests.router, prefix="/api", tags=["artifacts"])

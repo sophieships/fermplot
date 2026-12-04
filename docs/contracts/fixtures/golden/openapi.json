@@ -645,6 +645,33 @@
         "title": "ActivityResponse",
         "type": "object"
       },
+      "AdditionDeclare": {
+        "additionalProperties": false,
+        "description": "An amount of the solution put into the vessel at an elapsed hour.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time_hours",
+          "amount",
+          "unit"
+        ],
+        "title": "AdditionDeclare",
+        "type": "object"
+      },
       "AllWindow-Input": {
         "additionalProperties": false,
         "description": "Every selected observation, timed or not.",
@@ -4663,6 +4690,29 @@
         "title": "Body_upload_file_api_upload_post",
         "type": "object"
       },
+      "BottleScale": {
+        "additionalProperties": false,
+        "description": "A bottle scale's resolution in grams and the elapsed hours of declared bottle changes.",
+        "properties": {
+          "change_hours": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 500,
+            "title": "Change Hours",
+            "type": "array"
+          },
+          "resolution_g": {
+            "title": "Resolution G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "resolution_g"
+        ],
+        "title": "BottleScale",
+        "type": "object"
+      },
       "BoundUnitCreate": {
         "additionalProperties": false,
         "description": "A newly authored planned slot supplied with an execution binding.",
@@ -7272,6 +7322,86 @@
           "available"
         ],
         "title": "DemoAvailability",
+        "type": "object"
+      },
+      "DensityFromConstant": {
+        "additionalProperties": false,
+        "description": "A declared density in g/L, with ``source`` saying where the number comes from.",
+        "properties": {
+          "form": {
+            "const": "constant",
+            "title": "Form",
+            "type": "string"
+          },
+          "g_per_l": {
+            "title": "G Per L",
+            "type": "number"
+          },
+          "source": {
+            "maxLength": 500,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "g_per_l",
+          "source"
+        ],
+        "title": "DensityFromConstant",
+        "type": "object"
+      },
+      "DensityFromSeries": {
+        "additionalProperties": false,
+        "description": "A measured density: the channel of a density metric on the run, read in g/L.",
+        "properties": {
+          "form": {
+            "const": "series",
+            "title": "Form",
+            "type": "string"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "metric_id"
+        ],
+        "title": "DensityFromSeries",
+        "type": "object"
+      },
+      "DensityFromValue": {
+        "additionalProperties": false,
+        "description": "One measured density in g/L, holding from ``start_hours`` to ``end_hours`` inclusive.",
+        "properties": {
+          "end_hours": {
+            "title": "End Hours",
+            "type": "number"
+          },
+          "form": {
+            "const": "value",
+            "title": "Form",
+            "type": "string"
+          },
+          "g_per_l": {
+            "title": "G Per L",
+            "type": "number"
+          },
+          "start_hours": {
+            "title": "Start Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "form",
+          "g_per_l",
+          "start_hours",
+          "end_hours"
+        ],
+        "title": "DensityFromValue",
         "type": "object"
       },
       "DeviationNoteRequest": {
@@ -13334,6 +13464,31 @@
           "name"
         ],
         "title": "MetricRef",
+        "type": "object"
+      },
+      "MetricReference": {
+        "description": "A metric named by a declaration, with the code and name a person reads.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "MetricReference",
         "type": "object"
       },
       "MetricRemapRequest": {
@@ -22159,6 +22314,84 @@
         "title": "RunAcquisitionPage",
         "type": "object"
       },
+      "RunCalibrationDeclare": {
+        "additionalProperties": false,
+        "description": "Factor for the named metric and a note stating where it comes from.",
+        "properties": {
+          "g_per_l_per_unit": {
+            "title": "G Per L Per Unit",
+            "type": "number"
+          },
+          "note": {
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "g_per_l_per_unit",
+          "note"
+        ],
+        "title": "RunCalibrationDeclare",
+        "type": "object"
+      },
+      "RunCalibrationRead": {
+        "description": "A run's stored calibration and the person and instant that declared it.",
+        "properties": {
+          "actor_name": {
+            "title": "Actor Name",
+            "type": "string"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "g_per_l_per_unit": {
+            "title": "G Per L Per Unit",
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/MetricReference"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "metric",
+          "g_per_l_per_unit",
+          "note",
+          "actor_name",
+          "declared_at"
+        ],
+        "title": "RunCalibrationRead",
+        "type": "object"
+      },
+      "RunCalibrationsResponse": {
+        "description": "Calibrations for one run in metric code order.",
+        "properties": {
+          "calibrations": {
+            "items": {
+              "$ref": "#/components/schemas/RunCalibrationRead"
+            },
+            "title": "Calibrations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "calibrations"
+        ],
+        "title": "RunCalibrationsResponse",
+        "type": "object"
+      },
       "RunCommandReceiptRead": {
         "description": "Receipt of a run command, identical on first execution and replay.",
         "properties": {
@@ -22218,7 +22451,9 @@
               "process_phase",
               "sample",
               "assay_result",
-              "data_source"
+              "data_source",
+              "run_solution",
+              "run_solution_addition"
             ],
             "title": "Kind",
             "type": "string"
@@ -24765,6 +25000,311 @@
         "title": "RunQualityExclusion",
         "type": "object"
       },
+      "RunSolutionAdditionRead": {
+        "description": "A stored addition with who added it and when.",
+        "properties": {
+          "actor_name": {
+            "title": "Actor Name",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "time_hours",
+          "amount",
+          "unit",
+          "actor_name",
+          "declared_at"
+        ],
+        "title": "RunSolutionAdditionRead",
+        "type": "object"
+      },
+      "RunSolutionDeclare-Input": {
+        "additionalProperties": false,
+        "description": "A named recipe with optional delivery channel, density, lot and bottle scale.",
+        "properties": {
+          "bottle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BottleScale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel_metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Metric Id"
+          },
+          "density": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DensityFromConstant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "solution": "#/components/schemas/StockLineDeclaration",
+                  "species": "#/components/schemas/SpeciesLineDeclaration"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SpeciesLineDeclaration"
+                },
+                {
+                  "$ref": "#/components/schemas/StockLineDeclaration"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "title": "Lines",
+            "type": "array"
+          },
+          "lot": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "lines"
+        ],
+        "title": "RunSolutionDeclare",
+        "type": "object"
+      },
+      "RunSolutionDeclare-Output": {
+        "additionalProperties": false,
+        "description": "A named recipe with optional delivery channel, density, lot and bottle scale.",
+        "properties": {
+          "bottle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BottleScale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel_metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Metric Id"
+          },
+          "density": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DensityFromConstant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "solution": "#/components/schemas/StockLineDeclaration",
+                  "species": "#/components/schemas/SpeciesLineDeclaration"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SpeciesLineDeclaration"
+                },
+                {
+                  "$ref": "#/components/schemas/StockLineDeclaration"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "title": "Lines",
+            "type": "array"
+          },
+          "lot": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "lines"
+        ],
+        "title": "RunSolutionDeclare",
+        "type": "object"
+      },
+      "RunSolutionRead": {
+        "description": "A stored recipe with delivery details and either flattened strengths or a refusal.",
+        "properties": {
+          "actor_name": {
+            "title": "Actor Name",
+            "type": "string"
+          },
+          "additions": {
+            "items": {
+              "$ref": "#/components/schemas/RunSolutionAdditionRead"
+            },
+            "title": "Additions",
+            "type": "array"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "declaration": {
+            "$ref": "#/components/schemas/RunSolutionDeclare-Output"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "holds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolutionHolds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "not_built": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolutionNotBuilt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "declaration",
+          "channel",
+          "holds",
+          "not_built",
+          "additions",
+          "actor_name",
+          "declared_at"
+        ],
+        "title": "RunSolutionRead",
+        "type": "object"
+      },
+      "RunSolutionsResponse": {
+        "description": "The visible run's solutions, ordered by name.",
+        "properties": {
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "solutions": {
+            "items": {
+              "$ref": "#/components/schemas/RunSolutionRead"
+            },
+            "title": "Solutions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "solutions"
+        ],
+        "title": "RunSolutionsResponse",
+        "type": "object"
+      },
       "RunStatistics": {
         "additionalProperties": false,
         "description": "Finite descriptive values, with one retained scalar per eligible run.",
@@ -25517,8 +26057,207 @@
         "title": "RunUpdate",
         "type": "object"
       },
+      "RunVolumeSourceDeclare": {
+        "additionalProperties": false,
+        "description": "The declared source of a run's working volume.\n\nAttributes:\n    metric_id: Metric whose channel on the run holds the volume, or for\n        ``weight_over_density`` the broth mass.\n    reading: What a ``measured`` probe reads; only a ``measured`` source has one.\n    broth_mass_tared: The statement that the broth-mass channel has the empty vessel\n        and what hangs on it taken off; ``weight_over_density`` requires it.\n    density: The density of ``weight_over_density``; no other source has one.",
+        "properties": {
+          "broth_mass_tared": {
+            "default": false,
+            "title": "Broth Mass Tared",
+            "type": "boolean"
+          },
+          "density": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "constant": "#/components/schemas/DensityFromConstant",
+                    "series": "#/components/schemas/DensityFromSeries",
+                    "value": "#/components/schemas/DensityFromValue"
+                  },
+                  "propertyName": "form"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DensityFromSeries"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DensityFromValue"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DensityFromConstant"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Density"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ungassed_volume",
+                  "gassed_level"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading"
+          },
+          "source": {
+            "enum": [
+              "measured",
+              "weight_over_density",
+              "controller",
+              "reconstructed"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "metric_id"
+        ],
+        "title": "RunVolumeSourceDeclare",
+        "type": "object"
+      },
+      "RunVolumeSourceRead": {
+        "description": "A run's declared volume source, who declared it and when.",
+        "properties": {
+          "actor_name": {
+            "title": "Actor Name",
+            "type": "string"
+          },
+          "broth_mass_tared": {
+            "title": "Broth Mass Tared",
+            "type": "boolean"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "density": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "constant": "#/components/schemas/DensityFromConstant",
+                    "series": "#/components/schemas/DensityFromSeries",
+                    "value": "#/components/schemas/DensityFromValue"
+                  },
+                  "propertyName": "form"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DensityFromSeries"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DensityFromValue"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DensityFromConstant"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Density"
+          },
+          "density_metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metric": {
+            "$ref": "#/components/schemas/MetricReference"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ungassed_volume",
+                  "gassed_level"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading"
+          },
+          "source": {
+            "enum": [
+              "measured",
+              "weight_over_density",
+              "controller",
+              "reconstructed"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "metric",
+          "reading",
+          "broth_mass_tared",
+          "density",
+          "density_metric",
+          "actor_name",
+          "declared_at"
+        ],
+        "title": "RunVolumeSourceRead",
+        "type": "object"
+      },
+      "RunVolumeSourceResponse": {
+        "description": "The run's volume-source declaration, null when it declares none.",
+        "properties": {
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "volume_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunVolumeSourceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "volume_source"
+        ],
+        "title": "RunVolumeSourceResponse",
+        "type": "object"
+      },
       "SampleCreateRequest": {
-        "description": "Request body for one run-scoped sample; needs ``sample_time_hours`` or ``sample_ts_utc``.",
+        "description": "Request body for one run-scoped sample; needs ``sample_time_hours`` or ``sample_ts_utc``.\n\n``volume_ml`` is the broth the sample removed from the vessel, not the volume assayed.",
         "properties": {
           "metadata": {
             "anyOf": [
@@ -25628,6 +26367,18 @@
               }
             ],
             "title": "Timezone"
+          },
+          "volume_ml": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Ml"
           }
         },
         "required": [
@@ -25690,7 +26441,7 @@
         "type": "object"
       },
       "SampleRead": {
-        "description": "Run-scoped sample record with time and source provenance.",
+        "description": "Run-scoped sample record with time and source provenance.\n\n``volume_ml`` is the broth the sample removed from the vessel, ``None`` when not recorded.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -25835,6 +26586,17 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "volume_ml": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Ml"
           }
         },
         "required": [
@@ -25851,6 +26613,7 @@
           "source_type",
           "run_event_id",
           "phase_label",
+          "volume_ml",
           "metadata",
           "created_at",
           "updated_at"
@@ -27532,6 +28295,58 @@
           "refusal"
         ],
         "title": "SheetRead",
+        "type": "object"
+      },
+      "SolutionHolds": {
+        "description": "Species strengths on their stated bases and names of stocks without recipes.",
+        "properties": {
+          "per_gram": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Per Gram",
+            "type": "object"
+          },
+          "per_liter": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Per Liter",
+            "type": "object"
+          },
+          "without_recipe": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Without Recipe",
+            "type": "array"
+          }
+        },
+        "required": [
+          "per_gram",
+          "per_liter",
+          "without_recipe"
+        ],
+        "title": "SolutionHolds",
+        "type": "object"
+      },
+      "SolutionNotBuilt": {
+        "description": "The code and message for a recipe that cannot build against the current catalog.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "SolutionNotBuilt",
         "type": "object"
       },
       "SourceCellOrigin": {
@@ -29933,6 +30748,66 @@
         "title": "SpeciesCreate",
         "type": "object"
       },
+      "SpeciesLineDeclaration": {
+        "additionalProperties": false,
+        "description": "The strength of a species or ingredient, with its density for a volume fraction.",
+        "properties": {
+          "density": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DensityFromConstant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "const": "species",
+            "title": "Kind",
+            "type": "string"
+          },
+          "species": {
+            "maxLength": 50,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Species",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "used_by_cells": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used By Cells"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "species",
+          "value",
+          "unit"
+        ],
+        "title": "SpeciesLineDeclaration",
+        "type": "object"
+      },
       "SpeciesListResponse": {
         "description": "One offset page of the catalogue, ordered by name.",
         "properties": {
@@ -30673,6 +31548,40 @@
           "channels"
         ],
         "title": "StationChannelsRead",
+        "type": "object"
+      },
+      "StockLineDeclaration": {
+        "additionalProperties": false,
+        "description": "A dose of another solution on the same run, stated per volume of the containing solution.",
+        "properties": {
+          "kind": {
+            "const": "solution",
+            "title": "Kind",
+            "type": "string"
+          },
+          "solution_id": {
+            "format": "uuid",
+            "title": "Solution Id",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "solution_id",
+          "value",
+          "unit"
+        ],
+        "title": "StockLineDeclaration",
         "type": "object"
       },
       "StoredPointRead": {
@@ -32107,6 +33016,10 @@
           "retained_storage",
           "run",
           "run_event",
+          "run_volume_source",
+          "run_solution",
+          "run_solution_addition",
+          "run_calibration",
           "sample",
           "scientific_rate_unit",
           "source_profile",
@@ -56074,6 +56987,568 @@
         ]
       }
     },
+    "/api/runs/{run_id}/calibrations": {
+      "get": {
+        "description": "Return the run's calibrations in metric code order.",
+        "operationId": "get_run_calibrations_api_runs__run_id__calibrations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCalibrationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Calibrations",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/calibrations/{metric_id}": {
+      "delete": {
+        "description": "Remove the run's calibration for an optical density metric.",
+        "operationId": "remove_run_calibration_api_runs__run_id__calibrations__metric_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "metric_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Metric Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No visible run or no calibration for this metric"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Run Calibration",
+        "tags": [
+          "runs"
+        ]
+      },
+      "put": {
+        "description": "Declare or replace the run's calibration for an optical density metric.",
+        "operationId": "declare_run_calibration_api_runs__run_id__calibrations__metric_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "metric_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Metric Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunCalibrationDeclare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "calibration_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "calibration_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Declare Run Calibration",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/api/runs/{run_id}/curation-actions": {
       "get": {
         "description": "List curation actions affecting the points of one run.",
@@ -58821,6 +60296,1753 @@
         "summary": "Create Run Sample",
         "tags": [
           "samples"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/solutions": {
+      "get": {
+        "description": "Return the run's declared solutions and the strengths each holds.",
+        "operationId": "get_run_solutions_api_runs__run_id__solutions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSolutionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Solutions",
+        "tags": [
+          "runs"
+        ]
+      },
+      "post": {
+        "description": "Declare a solution and return its command receipt.",
+        "operationId": "declare_run_solution_api_runs__run_id__solutions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunSolutionDeclare-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "solution_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "solution_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Declare Run Solution",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/solutions/{solution_id}": {
+      "delete": {
+        "description": "Remove a solution that no other solution names.",
+        "operationId": "remove_run_solution_api_runs__run_id__solutions__solution_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "solution_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Solution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run or solution in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "solution_in_use",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "named_by": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "named_by"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "solution_in_use"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Another solution names this stock",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Run Solution",
+        "tags": [
+          "runs"
+        ]
+      },
+      "put": {
+        "description": "Replace a solution's declaration while keeping its ID.",
+        "operationId": "replace_run_solution_api_runs__run_id__solutions__solution_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "solution_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Solution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunSolutionDeclare-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run or solution in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "solution_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "solution_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Run Solution",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/solutions/{solution_id}/additions": {
+      "post": {
+        "description": "Add a stated delivery amount to a solution.",
+        "operationId": "add_run_solution_addition_api_runs__run_id__solutions__solution_id__additions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "solution_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Solution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdditionDeclare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run or solution in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "solution_has_channel",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "solution_has_channel"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The solution is delivered by its channel",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "addition_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "addition_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Run Solution Addition",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/solutions/{solution_id}/additions/{addition_id}": {
+      "delete": {
+        "description": "Remove a stated delivery amount from a solution.",
+        "operationId": "remove_run_solution_addition_api_runs__run_id__solutions__solution_id__additions__addition_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "solution_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Solution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "addition_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Addition Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run, solution or addition in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Run Solution Addition",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/volume-source": {
+      "delete": {
+        "description": "Remove the run's declared working-volume source, so the run has no volume.",
+        "operationId": "remove_run_volume_source_api_runs__run_id__volume_source_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Run Volume Source",
+        "tags": [
+          "runs"
+        ]
+      },
+      "get": {
+        "description": "Return the run's declared working-volume source, null when it declares none.",
+        "operationId": "get_run_volume_source_api_runs__run_id__volume_source_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunVolumeSourceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Volume Source",
+        "tags": [
+          "runs"
+        ]
+      },
+      "put": {
+        "description": "Declare where the run's working volume comes from, replacing its declaration.",
+        "operationId": "declare_run_volume_source_api_runs__run_id__volume_source_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunVolumeSourceDeclare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No run in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "volume_source_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "volume_source_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Declare Run Volume Source",
+        "tags": [
+          "runs"
         ]
       }
     },

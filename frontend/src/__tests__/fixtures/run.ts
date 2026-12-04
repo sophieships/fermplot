@@ -72,6 +72,7 @@ export function makeSample(
     source_type: null,
     run_event_id: null,
     phase_label: null,
+    volume_ml: null,
     metadata: null,
     sample_code: 'S-001',
     sample_time_hours: 1,

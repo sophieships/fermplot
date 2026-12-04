@@ -1,0 +1,288 @@
+"""A run's declared volume source: declaring it, removing it and reading it."""
+
+from collections.abc import Callable, Collection
+from uuid import UUID, uuid4
+
+from pydantic import JsonValue
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.clock import transaction_now
+from app.kernel.refusals import Refusal, RefusalKind
+from app.models.domain import AuditAction, MeasurementType, RunVolumeSource, TargetType
+from app.schemas.run_volumes import (
+    DensityFromConstant,
+    DensityFromSeries,
+    DensityFromValue,
+    MetricReference,
+    RunVolumeSourceDeclare,
+    RunVolumeSourceRead,
+    RunVolumeSourceResponse,
+)
+from app.services.audit import stage_required_audit
+from app.services.command_receipts import CommandContext, CommandResult
+from app.services.run_commands import locked_run, visible_run
+from app.services.run_data_revisions import bump_run_data_revisions
+
+VOLUME_SOURCE_INVALID = "volume_source_invalid"
+_SERIES_KIND = {
+    "measured": "volume",
+    "weight_over_density": "vessel_mass",
+    "controller": "volume",
+    "reconstructed": "volume",
+}
+_DENSITY_FIELDS = (
+    "density_form",
+    "density_metric_id",
+    "density_g_per_l",
+    "density_start_hours",
+    "density_end_hours",
+    "density_source",
+)
+
+
+def _refuse(field: str, message: str) -> Refusal:
+    return Refusal(RefusalKind.INVALID, VOLUME_SOURCE_INVALID, message=message, field=field)
+
+
+def require_metric_kind(
+    db: Session,
+    metric_id: UUID,
+    kinds: Collection[str],
+    field: str,
+    refuse: Callable[[str, str], Refusal],
+) -> MeasurementType:
+    """Return the metric or refuse a missing metric or a disallowed quantity kind."""
+    metric = db.get(MeasurementType, metric_id)
+    if metric is None:
+        raise refuse(field, "No metric has this id.")
+    if metric.quantity_kind not in kinds:
+        expected = " or ".join(sorted(kinds))
+        raise refuse(field, f"The metric {metric.code} is not a metric of kind {expected}.")
+    return metric
+
+
+def _density_columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[str, object]:
+    density = declaration.density
+    if declaration.source != "weight_over_density":
+        if declaration.broth_mass_tared:
+            raise _refuse("broth_mass_tared", "Only a weight over density source is tared.")
+        if density is not None:
+            raise _refuse("density", "Only a weight over density source has a density.")
+        return {"broth_mass_tared": None, **dict.fromkeys(_DENSITY_FIELDS)}
+    if not declaration.broth_mass_tared:
+        raise _refuse("broth_mass_tared", "Weight over density reads a tared broth mass.")
+    match density:
+        case None:
+            raise _refuse("density", "Weight over density needs a density.")
+        case DensityFromSeries():
+            require_metric_kind(db, density.metric_id, ("density",), "density.metric_id", _refuse)
+            columns: dict[str, object] = {"density_metric_id": density.metric_id}
+        case DensityFromValue():
+            if density.end_hours < density.start_hours:
+                raise _refuse("density.end_hours", "The density's range ends before it starts.")
+            columns = {
+                "density_g_per_l": density.g_per_l,
+                "density_start_hours": density.start_hours,
+                "density_end_hours": density.end_hours,
+            }
+        case DensityFromConstant():
+            if not density.source.strip():
+                raise _refuse("density.source", "A declared density states its source.")
+            columns = {"density_g_per_l": density.g_per_l, "density_source": density.source}
+    return {
+        **dict.fromkeys(_DENSITY_FIELDS),
+        "broth_mass_tared": True,
+        "density_form": density.form,
+        **columns,
+    }
+
+
+def _columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[str, object]:
+    if (declaration.source == "measured") != (declaration.reading is not None):
+        raise _refuse("reading", "A measured source, and only a measured one, has a reading.")
+    require_metric_kind(
+        db, declaration.metric_id, (_SERIES_KIND[declaration.source],), "metric_id", _refuse
+    )
+    return {
+        "source": declaration.source,
+        "reading": declaration.reading,
+        "metric_id": declaration.metric_id,
+        **_density_columns(db, declaration),
+    }
+
+
+def _evidence(row: RunVolumeSource | None) -> dict[str, JsonValue] | None:
+    if row is None:
+        return None
+    return {
+        "id": str(row.id),
+        "source": row.source,
+        "reading": row.reading,
+        "metric_id": str(row.metric_id),
+        "broth_mass_tared": row.broth_mass_tared,
+        "density_form": row.density_form,
+        "density_metric_id": None if row.density_metric_id is None else str(row.density_metric_id),
+        "density_g_per_l": row.density_g_per_l,
+        "density_start_hours": row.density_start_hours,
+        "density_end_hours": row.density_end_hours,
+        "density_source": row.density_source,
+        "actor_name": row.actor_name,
+        "declared_at": row.declared_at.isoformat(),
+    }
+
+
+def _declared(db: Session, run_id: UUID, *, lock: bool = False) -> RunVolumeSource | None:
+    statement = select(RunVolumeSource).where(RunVolumeSource.run_id == run_id)
+    return db.scalar(statement.with_for_update() if lock else statement)
+
+
+def _same(row: RunVolumeSource, columns: dict[str, object]) -> bool:
+    return all(getattr(row, name) == value for name, value in columns.items())
+
+
+def _result(
+    db: Session,
+    context: CommandContext,
+    run_id: UUID,
+    workspace_id: UUID,
+    data_revision: int,
+    before: RunVolumeSource | None,
+    after: RunVolumeSource | None,
+) -> CommandResult:
+    if before is not None or after is not None:
+        stage_required_audit(
+            db,
+            ctx=context.audit,
+            action=(
+                AuditAction.CREATE
+                if before is None
+                else AuditAction.DELETE
+                if after is None
+                else AuditAction.UPDATE
+            ),
+            target_type=TargetType.RUN_VOLUME_SOURCE,
+            target_id=str(run_id),
+            before=_evidence(before),
+            after=_evidence(after),
+            workspace_id=workspace_id,
+        )
+        (revision,) = bump_run_data_revisions(db, workspace_id=workspace_id, run_ids=[run_id])
+        data_revision = revision.data_revision
+    return CommandResult(
+        status_code=200,
+        result_kind="run",
+        result_id=run_id,
+        record_revision=data_revision,
+        context_revision=None,
+    )
+
+
+def declare_volume_source(
+    db: Session, context: CommandContext, run_id: UUID, declaration: RunVolumeSourceDeclare
+) -> CommandResult:
+    """Declare where the run's working volume comes from, replacing a different declaration.
+
+    Declaring what the run already declares changes nothing. A different declaration
+    removes the old row and writes a new one, in one audit row and one revision.
+
+    Raises:
+        Refusal: ``volume_source_invalid``, naming the ``field``: a metric of the wrong
+            kind or none, a measured source with no reading or another with one, or a
+            weight over density source with no density, on a channel not stated as tared,
+            with a constant whose source is blank or a value whose range ends before it
+            starts.
+    """
+    run = locked_run(db, context, run_id)
+    columns = _columns(db, declaration)
+    existing = _declared(db, run.id, lock=True)
+    if existing is not None and _same(existing, columns):
+        return _result(db, context, run.id, run.workspace_id, run.data_revision, None, None)
+    if existing is not None:
+        db.delete(existing)
+        db.flush()
+    row = RunVolumeSource(
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        principal_id=context.actor.id,
+        actor_name=context.audit.actor_name,
+        declared_at=transaction_now(db),
+        **columns,
+    )
+    db.add(row)
+    db.flush()
+    return _result(db, context, run.id, run.workspace_id, run.data_revision, existing, row)
+
+
+def remove_volume_source(db: Session, context: CommandContext, run_id: UUID) -> CommandResult:
+    """Remove the run's declared volume source, so the run has no working volume."""
+    run = locked_run(db, context, run_id)
+    existing = _declared(db, run.id, lock=True)
+    if existing is not None:
+        db.delete(existing)
+        db.flush()
+    return _result(db, context, run.id, run.workspace_id, run.data_revision, existing, None)
+
+
+def _reference(db: Session, metric_id: UUID) -> MetricReference:
+    metric = db.scalars(select(MeasurementType).where(MeasurementType.id == metric_id)).one()
+    return MetricReference(id=metric.id, code=metric.code, name=metric.name)
+
+
+def volume_declaration(row: RunVolumeSource) -> RunVolumeSourceDeclare:
+    """Return a stored declaration in the form the declare command takes it."""
+    densities = {
+        "series": {"form": "series", "metric_id": row.density_metric_id},
+        "value": {
+            "form": "value",
+            "g_per_l": row.density_g_per_l,
+            "start_hours": row.density_start_hours,
+            "end_hours": row.density_end_hours,
+        },
+        "constant": {
+            "form": "constant",
+            "g_per_l": row.density_g_per_l,
+            "source": row.density_source,
+        },
+    }
+    return RunVolumeSourceDeclare.model_validate(
+        {
+            "source": row.source,
+            "metric_id": row.metric_id,
+            "reading": row.reading,
+            "broth_mass_tared": bool(row.broth_mass_tared),
+            "density": None if row.density_form is None else densities[row.density_form],
+        }
+    )
+
+
+def read_volume_source(db: Session, workspace_id: UUID, run_id: UUID) -> RunVolumeSourceResponse:
+    """Return the run's declared volume source, or none.
+
+    Raises:
+        HTTPException: the generic not-found refusal when the run is not in the workspace.
+    """
+    run = visible_run(db, workspace_id, run_id)
+    row = _declared(db, run.id)
+    if row is None:
+        return RunVolumeSourceResponse(run_id=run.id, volume_source=None)
+    declared = volume_declaration(row)
+    density = declared.density
+    return RunVolumeSourceResponse(
+        run_id=run.id,
+        volume_source=RunVolumeSourceRead(
+            source=declared.source,
+            metric=_reference(db, declared.metric_id),
+            reading=declared.reading,
+            broth_mass_tared=declared.broth_mass_tared,
+            density=density,
+            density_metric=(
+                _reference(db, density.metric_id)
+                if isinstance(density, DensityFromSeries)
+                else None
+            ),
+            actor_name=row.actor_name,
+            declared_at=row.declared_at,
+        ),
+    )

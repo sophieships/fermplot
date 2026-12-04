@@ -170,15 +170,14 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                     review = dict(row.measurement_metadata[REVIEW_KEY])
                     review["catalogue_fingerprint"] = fingerprint
                     row.measurement_metadata = {REVIEW_KEY: review, "note": "preserved"}
-            sample = Sample(id=uuid4(), run_id=run.id, sample_code="migration")
-            db.add(sample)
-            db.flush()
+            sample_id = uuid4()
+            db.execute(insert(Sample).values(id=sample_id, run_id=run.id, sample_code="migration"))
             for ordinal in range(4):
                 identity = uuid4()
                 acquisition = create_manual_acquisition(db, run=run, entry_id=identity)
                 result = AssayResult(
                     id=identity,
-                    sample_id=sample.id,
+                    sample_id=sample_id,
                     run_id=run.id,
                     acquisition_id=acquisition.id,
                     observation_origin={"kind": "manual_entry", "entry_id": str(identity)},

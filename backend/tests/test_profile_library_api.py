@@ -11,11 +11,12 @@ from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 from app.services import profile_library
-from tests.channel_rules_fixtures import source_state
+from tests.channel_rules_fixtures import rules_upload, source_state
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.profile_library_fixtures import CHIBIO, LIBRARY, import_library_profile
-from tests.unit_resolution_support import keyed
+from tests.source_file_split_fixtures import _split
+from tests.unit_resolution_support import keyed, mapping_for
 from tests.upload_fixtures import (
     OTHER_KEY,
     PLAIN_CSV,
@@ -42,35 +43,28 @@ def _skeleton(entry_id: str = CHIBIO) -> bytes:
     return (entry.directory / entry.entry.skeleton).read_bytes()
 
 
-def _upload(client, headers, revision_id):
-    return client.post(
-        "/api/upload",
-        data={"timezone": "UTC", "source_profile_revision_id": revision_id},
-        files={"file": ("chibio.csv", _skeleton(), "text/csv")},
-        headers=keyed(headers),
-    )
-
-
 def _refusal(response):
     return response.status_code, response.json()["detail"]
 
 
-def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rules(
-    profiling, client
-):
-    headers = profiling.session()
-    staged_id = _staged(client, headers, "chibio.csv", _skeleton())
+def _approved_skeleton(client, headers, entry_id):
+    filename = profile_library.entry(entry_id).entry.skeleton
+    content = _skeleton(entry_id)
+    staged_id = _staged(client, headers, filename, content)
 
-    imported = import_library_profile(client, headers, staged_id)
+    imported = import_library_profile(client, headers, staged_id, entry_id)
     assert imported.status_code == 201, imported.text
     profile_id = imported.json()["result"]["id"]
     profile = _profile(client, headers, profile_id)
     revision = profile["revisions"][0]
-    assert (profile["name"], revision["state"]) == ("Chi.Bio, 40 columns", "proposed")
-    assert _refusal(_upload(client, headers, revision["id"])) == (
-        409,
-        {"code": "source_profile_revision_not_approved", "state": "proposed"},
-    )
+    assert revision["state"] == "proposed"
+    if entry_id == CHIBIO:
+        assert profile["name"] == "Chi.Bio, 40 columns"
+        proposed = rules_upload(client, headers, revision["id"], content, filename=filename)
+        assert _refusal(proposed) == (
+            409,
+            {"code": "source_profile_revision_not_approved", "state": "proposed"},
+        )
     approved = _decide(
         client,
         headers,
@@ -80,12 +74,24 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
         source_file_id=staged_id,
     )
     assert approved.status_code == 200, approved.text
-    uploaded = _upload(client, headers, revision["id"])
+    return staged_id, revision["id"], filename, content
+
+
+@pytest.mark.parametrize("entry_id", [entry.id for entry in profile_library.entries()])
+def test_every_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, client, entry_id):
+    headers = profiling.session()
+    _, revision_id, filename, content = _approved_skeleton(client, headers, entry_id)
+    uploaded = rules_upload(client, headers, revision_id, content, filename=filename)
     assert uploaded.status_code == 202, uploaded.text
     _ingest()
 
     source = source_state(uploaded.json()["job_id"])
     assert source["job"] == ("completed", None, None)
+    assert source["rows"]["raw"]
+    assert source["mappings"]
+    if entry_id != CHIBIO:
+        return
+
     assert {
         name: source["mappings"][name] for name in ("media_temp", "od_setpoint", "heating_rate")
     } == {
@@ -110,15 +116,43 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
     assert named and all(column == shown for column, shown in named)
 
 
-@pytest.mark.parametrize("entry_id", [entry.id for entry in profile_library.entries()])
-def test_every_entry_imports_onto_its_own_skeleton(profiling, client, entry_id):
+@pytest.mark.parametrize("series", ["FLSCN11", "FLSCN8_AOX1", "MUTs", "XUMP–"])
+def test_dasgip_split_binds_each_vessels_channels(profiling, client, series):
     headers = profiling.session()
-    found = profile_library.entry(entry_id)
-    staged_id = _staged(client, headers, found.entry.skeleton, _skeleton(entry_id))
+    staged_id, revision_id, _, _ = _approved_skeleton(client, headers, "dasgip-53-columns")
+    split = _split(
+        client,
+        staged_id,
+        [{"series": series, "new_run_name": series}],
+        layout={"source_profile_revision_id": revision_id},
+        headers=headers,
+    )
+    assert split.status_code == 202, split.text
+    _ingest()
 
-    imported = import_library_profile(client, headers, staged_id, entry_id)
-
-    assert imported.status_code == 201, imported.text
+    split_id = split.json()["result"]["id"]
+    outcome = client.get(f"/api/source-file-splits/{split_id}", headers=headers)
+    assert outcome.status_code == 200, outcome.text
+    (vessel,) = outcome.json()["series"]
+    assert vessel["series"] == series
+    source = source_state(vessel["job_id"])
+    airflow = f"Air flow rate  process value / FAir{series}.PV [sL/h]"
+    expected = {
+        f"pH process process value / pH{series}.PV [pH]": ("profile", "ph", "pH", False, None),
+        f"DO process value / DO{series}.PV [%DO]": ("profile", "do", "%", False, None),
+        f"Temperature process value / T{series}.PV [°C]": (
+            "profile",
+            "temperature",
+            "C",
+            False,
+            None,
+        ),
+        f"Stirrer process value / N{series}.PV [rpm]": ("profile", "agitation", "RPM", False, None),
+        airflow: ("profile", "airflow_lpm", None, False, None),
+    }
+    assert {column: source["mappings"].get(column) for column in expected} == expected
+    assert source["job"] == ("completed", None, None)
+    assert mapping_for(source["run_id"], airflow).unit_resolution == "explicit_unresolved"
 
 
 def test_an_entry_this_catalogue_cannot_resolve_is_refused_whole(

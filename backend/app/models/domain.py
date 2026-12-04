@@ -515,6 +515,11 @@ from app.models.retained import (
 from app.models.retained import (
     UploadCleanupFailure as UploadCleanupFailure,
 )
+from app.models.run_calibrations import RunCalibration as RunCalibration
+from app.models.run_solutions import RunSolution as RunSolution
+from app.models.run_solutions import RunSolutionAddition as RunSolutionAddition
+from app.models.run_solutions import RunSolutionLine as RunSolutionLine
+from app.models.run_volumes import RunVolumeSource as RunVolumeSource
 from app.models.runs import (
     Run as Run,
 )

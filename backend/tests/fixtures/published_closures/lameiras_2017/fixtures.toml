@@ -1,0 +1,130 @@
+publication = "Lameiras, F., Ras, C., ten Pierick, A., Heijnen, J. J., and van Gulik, W. M. (2018). Stoichiometry and kinetics of single and mixed substrate uptake in Aspergillus niger. Bioprocess and Biosystems Engineering 41, 157-170. Published online 2017."
+link = "https://doi.org/10.1007/s00449-017-1854-3"
+
+# Table 2 reports 95 +/- 1 %.
+[[fixture]]
+id = "lameiras_2017_carbon_d059"
+use = "arithmetic"
+organism = "Aspergillus niger NW185"
+condition = "sequential aerobic chemostat, six-carbon-source feed, D = 0.059 1/h"
+locator = "Table 2 and Online Resource 5, unreconciled section, D column 0.059, left subcolumn"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "95"
+unit = "%"
+stage = "before_reconciliation"
+locator = "Table 2, Carbon balance (%), dilution heading 0.06"
+going_in = "Consumed sugar carbon: weighted inlet sugar flow less residual outlet sugar flow, Eq. (1). The biomass and residual filtrate TOC exit in the effluent."
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "Sugar carbon fed"
+printed = "0.264"
+unit = "L/h"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.059, unreconciled Fin, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "462.880", kind = "formula", source = "Online Resource 5, Cgluin=12.615, Cxylin=15.187, Carain=15.187, Cgalin=11.620, Cmanin=13.723, Crhain=13.877 mmol/L, times 6,5,5,6,6,6 carbon atoms, article Introduction; same condition and stage" }
+
+[[fixture.term]]
+name = "Residual sugar deducted"
+printed = "0.266"
+unit = "L/h"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.059, unreconciled Fout, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "-1.318", kind = "formula", source = "Online Resource 5, Cgluout=0.015, Cxylout=0.005, Caraout=0.039, Cgalout=0.066, Cmanout=0.033, Crhaout=0.069 mmol/L, times negative 6,5,5,6,6,6 per Eq. (1); same condition and stage" }
+
+[[fixture.term]]
+name = "Biomass and residual TOC"
+printed = "0.266"
+unit = "L/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.059, unreconciled Fout, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "214.6518901098901098901098901", kind = "composition", source = "Online Resource 5, Cdw=4.917 g/L, Mw=27.300 g/Cmol, Ctoc=34.542 mCmol/L; add Ctoc to 1000*Cdw/Mw; same condition and stage" }
+
+[[fixture.term]]
+name = "CO2 exiting in offgas"
+printed = "2.247"
+unit = "%"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.059, unreconciled CO2_out, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "26.808", kind = "formula", source = "Online Resource 5, Foffgas=2680.8 mmol/h; 1 C in CO2; divide by 100 for percent; same condition and stage" }
+
+[[fixture.term]]
+name = "Inlet CO2 deducted from exit"
+printed = "0.049"
+unit = "%"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.059, unreconciled CO2_in, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "-26.786", kind = "formula", source = "Online Resource 5, Fgas=2678.6 mmol/h; 1 C in CO2; negative sign for inlet subtraction; same condition and stage" }
+
+# Table 2 reports 92 +/- 1 %.
+[[fixture]]
+id = "lameiras_2017_carbon_d110"
+use = "arithmetic"
+organism = "Aspergillus niger NW185"
+condition = "sequential aerobic chemostat, six-carbon-source feed, D = 0.110 1/h"
+locator = "Table 2 and Online Resource 5, unreconciled section, D column 0.110, left subcolumn"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "92"
+unit = "%"
+stage = "before_reconciliation"
+locator = "Table 2, Carbon balance (%), dilution heading 0.11"
+going_in = "Consumed sugar carbon: weighted inlet sugar flow less residual outlet sugar flow, Eq. (1). The biomass and residual filtrate TOC exit in the effluent."
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "Sugar carbon fed"
+printed = "0.490"
+unit = "L/h"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.110, unreconciled Fin, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "462.880", kind = "formula", source = "Online Resource 5, Cgluin=12.615, Cxylin=15.187, Carain=15.187, Cgalin=11.620, Cmanin=13.723, Crhain=13.877 mmol/L, times 6,5,5,6,6,6 carbon atoms, article Introduction; same condition and stage" }
+
+[[fixture.term]]
+name = "Residual sugar deducted"
+printed = "0.494"
+unit = "L/h"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.110, unreconciled Fout, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "-24.070", kind = "formula", source = "Online Resource 5, Cgluout=0.085, Cxylout=0.206, Caraout=0.870, Cgalout=0.582, Cmanout=0.138, Crhaout=2.310 mmol/L, times negative 6,5,5,6,6,6 per Eq. (1); same condition and stage" }
+
+[[fixture.term]]
+name = "Biomass and residual TOC"
+printed = "0.494"
+unit = "L/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.110, unreconciled Fout, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "222.2087985347985347985347985", kind = "composition", source = "Online Resource 5, Cdw=5.147 g/L, Mw=27.300 g/Cmol, Ctoc=33.674 mCmol/L; add Ctoc to 1000*Cdw/Mw; same condition and stage" }
+
+[[fixture.term]]
+name = "CO2 exiting in offgas"
+printed = "3.334"
+unit = "%"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.110, unreconciled CO2_out, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "26.863", kind = "formula", source = "Online Resource 5, Foffgas=2686.3 mmol/h; 1 C in CO2; divide by 100 for percent; same condition and stage" }
+
+[[fixture.term]]
+name = "Inlet CO2 deducted from exit"
+printed = "0.052"
+unit = "%"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "Online Resource 5, D=0.110, unreconciled CO2_in, left subcolumn; decimal comma normalized"
+carbon = { coefficient = "-26.786", kind = "formula", source = "Online Resource 5, Fgas=2678.6 mmol/h; 1 C in CO2; negative sign for inlet subtraction; same condition and stage" }

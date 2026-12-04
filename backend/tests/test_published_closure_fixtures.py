@@ -9,6 +9,7 @@ import pytest
 
 from tests.published_closure_fixtures import (
     FIXTURE_ROOT,
+    ElementTerm,
     FixtureRefused,
     GroupedTerms,
     closure_fixture,
@@ -20,7 +21,12 @@ from tests.published_closure_fixtures import (
 
 def _weighted(terms, shift=Decimal(0)):
     return sum(
-        ((term.amount + shift * term.half_digit) * term.coefficient for term in terms), Decimal(0)
+        (
+            (term.amount + shift * term.half_digit * Decimal(1).copy_sign(term.coefficient))
+            * term.coefficient
+            for term in terms
+        ),
+        Decimal(0),
     )
 
 
@@ -47,6 +53,24 @@ def _recovery(fixture, element, carbon_dioxide=None):
 
 
 ARITHMETIC = {
+    ("formate_syngas_2024_t1_co50_rpm800_carbon", "carbon"): (
+        "1.0564202334630",
+        "1.0495145631068",
+        "1.0633528265107",
+    ),
+    ("formate_syngas_2024_t2_co50_control_carbon", "carbon"): (
+        "1.0536585365854",
+        "1.0450121654501",
+        "1.0623471882641",
+    ),
+    # Out = 116.022464769231 +/- 0.0005 * (214.651890109890 + 26.808 + 26.786).
+    # In = 121.849732 +/- 0.0005 * (462.880 + 1.318).
+    # Bounds = 115.888341824176 / 122.081831 and 116.156587714286 / 121.617633.
+    ("lameiras_2017_carbon_d059", "carbon"): ("0.9521766101975", "0.949267724", "0.955096599"),
+    # Out = 197.939516476190 +/- 0.0005 * (222.208798534799 + 26.863 + 26.786).
+    # In = 214.920620 +/- 0.0005 * (462.880 + 24.070).
+    # Bounds = 197.801587576923 / 215.164095 and 198.077445375458 / 214.677145.
+    ("lameiras_2017_carbon_d110", "carbon"): ("0.9209889515310", "0.919305740", "0.922675981"),
     ("stone_1994_ferm08", "carbon"): ("1.061253", "1.05948", "1.06303"),
     ("stone_1994_ferm09", "carbon"): ("1.000000", "0.99831", "1.00169"),
     ("stone_1994_ferm13", "carbon"): ("0.907666", "0.90628", "0.90905"),
@@ -71,6 +95,19 @@ def test_every_arithmetic_recovery_has_hand_checked_numbers():
         for recovery in fixture.recoveries
     }
     assert loaded == set(ARITHMETIC)
+
+
+def test_last_digit_envelope_includes_rounding_of_subtracted_terms():
+    grouped = GroupedTerms(
+        going_in=(ElementTerm("input", Decimal("10"), Decimal("1"), Decimal("0"), "mmol C"),),
+        stayed_and_left=(
+            ElementTerm("output", Decimal("1.2"), Decimal("2"), Decimal("0.05"), "mmol"),
+            ElementTerm("deduction", Decimal("0.3"), Decimal("-3"), Decimal("0.05"), "mmol"),
+        ),
+        oxygen=(),
+    )
+    # (1.2 * 2 - 0.3 * 3) / 10 = 0.15, with radius 0.05 * (2 + 3) / 10 = 0.025.
+    assert _envelope(grouped) == (Decimal("0.125"), Decimal("0.175"))
 
 
 @pytest.mark.parametrize(("fixture_id", "element"), sorted(ARITHMETIC))
@@ -134,7 +171,7 @@ def test_kerkhof_sst9_gives_each_printed_number_under_its_own_carbon_dioxide_con
     output = fixture.grouped(_recovery(fixture, "carbon", "output"))
     assert _weighted(output.stayed_and_left) == Decimal("0.571462")
     assert _weighted(output.going_in) == Decimal("0.481473")
-    assert _ratio(netted) == pytest.approx(Decimal("126.9317675085369") / 100, abs=Decimal("1e-9"))
+    assert _ratio(netted) == pytest.approx(Decimal("1.269317675085369"), abs=Decimal("1e-9"))
     assert _ratio(output) == pytest.approx(Decimal("1.186904"), abs=Decimal("5e-7"))
 
 

@@ -1,17 +1,13 @@
-# Species seed build for #2508 pull request B, 2026-11-27
+# Species seed build for #206 pull request B, 2026-11-27
 
 How the checked single-structure compounds became rows of `backend/app/db/seeds/species.csv`.
-The input is the research seed list `species-seed/` from the 2026-11-26 closure follow-up
-research, kept outside the repository (`seed.csv`, `corrected.csv`, `not_yet.csv`, `README.md`).
-The build script and its report sit beside it in `species-seed-b/`; the raw PubChem, Wikidata and
-CIAAW responses stay in `species-seed/raw/`. Nothing was fetched for this build.
-
-Built on branch `feat/2508-species-seed-compounds` from pull request A's head, `01d5c49a6`, on Sophie's laptop (macOS,
-Python 3.13), and rebuilt on 2026-11-27 with the name cleanup below.
+The offline Python 3.13 build used pull request A's seed, the checked and corrected research
+candidates, the material list, and saved PubChem, Wikidata and CIAAW responses. The November 27
+rebuild included the name cleanup below.
 
 ## The research checks
 
-The research run (`species-seed/README.md`, "Checks, in order") rejected a row when any of these failed:
+The research run applied eight checks in order. A row had to pass all of them.
 
 1. The PubChem record exists and its InChIKey, formula and charge equal the catalogue's.
 2. Molar mass: PubChem's MW equals the catalogue's, and the CIAAW mass of the formula is within 0.05 g/mol plus half
@@ -24,12 +20,11 @@ The research run (`species-seed/README.md`, "Checks, in order") rejected a row w
 7. The catalogue's parts match the record's fragments.
 8. Computed C and N mass fractions agree with the catalogue's within 0.0005.
 
-`work/checks.csv` holds 690 rows: 672 pass, 18 reject.
+Of the 690 rows checked, 672 passed and 18 failed.
 
 ## Counts
 
-All from `python3 -I build.py species-seed input/species_a.csv out/species.csv out/report.json`
-(`report.json`, `counts`), except the last line.
+The offline build recorded each count except the final row count, which comes from the seed file.
 
 | Step | Rows |
 |---|---:|
@@ -46,9 +41,8 @@ Of the 494 added rows, the parts rule gave: 273 with no parts (269 whose only pa
 2 named none and 2 are the mixes below), 101 whose one 1-mole part had no row and named the same compound, and 120
 whose parts are seeded rows that balance in every element and charge (`report.json`, `rules`).
 
-A variant that gives an acid or base no parts when its one part is its own seeded ion
-(`build.py ... acids_own`) leaves 90 rows for C and adds 533. It was not used: the decided rule leaves an unbalanced
-row out.
+A variant that gives an acid or base no parts when its one part is its own seeded ion leaves 90 rows for C and
+adds 533. The selected rule omits rows with unbalanced parts.
 
 ## Hand decisions
 
@@ -69,7 +63,7 @@ The other 41 InChIKey first-block groups are different compounds and keep every 
 DL forms, anomers (`alpha_d_glucose` and `glucose`, `alpha_lactose` and `lactose`, `maltose` and `beta_maltose`),
 isomeric sugars and polyols, `iron_iii_edta` and `monoferric_edetate`.
 
-No formula (a mix of related compounds, #2508 decision 1b-0b): `nourseothricin_sulfate` (by name), `nystatin`
+No formula (a mix of related compounds, #206 decision 1b-0b): `nourseothricin_sulfate` (by name), `nystatin`
 (`not_yet.csv` lists Nystatin as a mixture, so this row is that reagent and C adds no second one), `bacitracin`
 (bacitracin A, B and others) and `neomycin_sulfate` (neomycin B and C). All four keep names and `used_by_cells`, and
 carry no formula, InChIKey, CID or parts. `neomycin_sulfate` was left for C while its parts named `neomycin` and
@@ -149,7 +143,7 @@ human recombinant" on `insulin_human`. Each names the reagent its row already is
 
 The seed loads the catalogue once, checks every missing row in memory with the rules the API uses, and inserts the
 accepted rows and their parts in bulk. Measured with a SQLAlchemy statement counter around `seed_species` and a
-commit, in a temporary test under `make test-integration` on Sophie's laptop:
+commit, in a temporary test under `make test-integration`.
 
 | Seed | Before | After |
 |---|---|---|

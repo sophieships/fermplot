@@ -1,0 +1,125 @@
+"""Read, declare, and remove a run's optical density calibrations."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy.orm import Session
+
+from app.api.command_routes import run_command
+from app.api.refusals import TEXT, coded_refusal, coded_validation_responses, refusal_responses
+from app.core.auth import require_auth
+from app.core.authorization import (
+    active_workspace,
+    require_workspace_scientist,
+    require_workspace_viewer,
+)
+from app.core.commands import require_idempotency_key
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
+from app.db.database import get_db
+from app.schemas.auth import Principal
+from app.schemas.run_calibrations import RunCalibrationDeclare, RunCalibrationsResponse
+from app.schemas.runs import RunCommandReceiptRead
+from app.services.command_receipts import command_body
+from app.services.run_calibrations import (
+    CALIBRATION_INVALID,
+    declare_calibration,
+    read_calibrations,
+    remove_calibration,
+)
+from app.services.run_commands import visible_run
+
+router = APIRouter(dependencies=[Depends(require_auth)])
+
+_NOT_FOUND: dict[int | str, dict[str, object]] = {
+    404: {"description": "No run in the active workspace has this id"}
+}
+
+
+@router.get(
+    "/runs/{run_id}/calibrations",
+    response_model=RunCalibrationsResponse,
+    responses=_NOT_FOUND,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_run_calibrations(
+    request: Request,
+    run_id: UUID,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+) -> RunCalibrationsResponse:
+    """Return the run's calibrations in metric code order."""
+    return read_calibrations(db, active_workspace(actor).id, run_id)
+
+
+@router.put(
+    "/runs/{run_id}/calibrations/{metric_id}",
+    response_model=RunCommandReceiptRead,
+    responses={
+        **coded_validation_responses(CALIBRATION_INVALID, message=TEXT, field=TEXT),
+        **_NOT_FOUND,
+    },
+    dependencies=[Depends(require_workspace_scientist)],
+)
+@limiter.limit(WRITE_LIMIT)
+def declare_run_calibration(
+    request: Request,
+    response: Response,
+    run_id: UUID,
+    metric_id: UUID,
+    declaration: RunCalibrationDeclare,
+    key: str = Depends(require_idempotency_key),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+) -> RunCommandReceiptRead:
+    """Declare or replace the run's calibration for an optical density metric."""
+    return run_command(
+        request,
+        response,
+        db,
+        actor,
+        key,
+        operation="run.calibration.declare",
+        target=("run_id", run_id),
+        minimum_role="scientist",
+        visible=visible_run,
+        path={"metric_id": str(metric_id)},
+        body=command_body(declaration),
+        handler=lambda context, scoped_id: declare_calibration(
+            db, context, scoped_id, metric_id, declaration
+        ),
+    )
+
+
+@router.delete(
+    "/runs/{run_id}/calibrations/{metric_id}",
+    response_model=RunCommandReceiptRead,
+    responses=refusal_responses(
+        404, "No visible run or no calibration for this metric", coded_refusal("not_found")
+    ),
+    dependencies=[Depends(require_workspace_scientist)],
+)
+@limiter.limit(WRITE_LIMIT)
+def remove_run_calibration(
+    request: Request,
+    response: Response,
+    run_id: UUID,
+    metric_id: UUID,
+    key: str = Depends(require_idempotency_key),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+) -> RunCommandReceiptRead:
+    """Remove the run's calibration for an optical density metric."""
+    return run_command(
+        request,
+        response,
+        db,
+        actor,
+        key,
+        operation="run.calibration.remove",
+        target=("run_id", run_id),
+        minimum_role="scientist",
+        visible=visible_run,
+        path={"metric_id": str(metric_id)},
+        handler=lambda context, scoped_id: remove_calibration(db, context, scoped_id, metric_id),
+    )

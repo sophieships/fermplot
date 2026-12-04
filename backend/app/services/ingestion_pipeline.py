@@ -1678,6 +1678,7 @@ class IngestionPipeline:
                             time_source="export",
                             source_type="csv_upload",
                             phase_label=sample_metadata.phase_label,
+                            volume_ml=sample_metadata.volume_ml,
                         )
                         samples_created += 1
                 except AssaySampleRefused as exc:

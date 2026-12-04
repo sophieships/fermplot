@@ -1,11 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render as renderElement, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeSample } from '@/__tests__/fixtures/run';
-import { jsonResponse } from '@/__tests__/json-response';
-import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { APIError } from '@/lib/api/errors';
 import { AssayEntryForm } from '../assay-entry-form';
 
@@ -39,86 +34,23 @@ vi.mock(
 );
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { commandReceipt } from '@/__tests__/command-receipt';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 import { unitsAPI } from '@/lib/api/endpoints/units';
-
-const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-
-const GRAMS_PER_LITRE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
-
-const unitsResponse = [
-  unitFixture({
-    id: GRAMS_PER_LITRE_ID,
-    symbol: 'g/L',
-    name: 'Grams per litre',
-    unit_type: 'concentration',
-    base_unit_id: null,
-  }),
-  unitFixture({
-    id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-    symbol: '%',
-    name: 'Percent',
-    unit_type: 'ratio',
-    base_unit_id: null,
-  }),
-  unitFixture({
-    id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-    symbol: '1',
-    name: 'Dimensionless',
-    unit_type: 'dimensionless',
-    base_unit_id: null,
-  }),
-];
-
-function render(element: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return renderElement(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
-}
-
-const metricsResponse = {
-  total: 3,
-  metrics: [
-    metricFixture('glucose', 'Glucose', {
-      id: 'm1',
-      measurement_category: 'offline_assay',
-      default_unit_id: GRAMS_PER_LITRE_ID,
-      is_timeseries: false,
-      is_active: true,
-      is_reviewed: true,
-      updated_at: '2026-06-01T00:00:00Z',
-    }),
-    metricFixture('do_percent', 'Dissolved Oxygen', {
-      id: 'm2',
-      measurement_category: 'process_variable',
-      default_unit_id: null,
-      is_timeseries: true,
-      is_active: true,
-      is_reviewed: true,
-      updated_at: '2026-06-01T00:00:00Z',
-    }),
-    metricFixture('legacy_assay', 'Legacy Assay', {
-      id: 'm3',
-      measurement_category: 'offline_assay',
-      default_unit_id: null,
-      is_timeseries: false,
-      is_active: false,
-      is_reviewed: true,
-      updated_at: '2026-06-01T00:00:00Z',
-    }),
-  ],
-};
-
-async function openAnalytes(): Promise<void> {
-  await userEvent.click(screen.getByLabelText('Analyte'));
-  await screen.findByRole('option', { name: /^Glucose/ });
-}
-
-async function chooseAnalyte(name: string): Promise<void> {
-  await userEvent.click(await screen.findByRole('option', { name: new RegExp(`^${name}`) }));
-}
+import {
+  chooseAnalyte,
+  chooseUnit,
+  expectAssayPosted,
+  fillRequiredFields,
+  openAnalytes,
+  RUN_ID,
+  render,
+  save,
+  serveCommands,
+  stubPointerCapture,
+  unitsResponse,
+} from './assay-entry-form-fixtures';
 
 function catalogueMetric(code: string, displayName: string, alternativeNames: string[] = []) {
   return metricFixture(code, displayName, {
@@ -153,53 +85,14 @@ function serveLargeCatalogue(): void {
   });
 }
 
-async function fillRequiredFields() {
-  await userEvent.type(screen.getByLabelText('Sample code'), 'S-001');
-  await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
-  await openAnalytes();
-  await chooseAnalyte('Glucose');
-  await userEvent.type(screen.getByLabelText('Value'), '4.2');
-}
-
-async function chooseUnit(name: string): Promise<void> {
-  await userEvent.click(screen.getByLabelText('Unit'));
-  await userEvent.click(await screen.findByRole('option', { name }));
-}
-
-async function save(): Promise<void> {
-  await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
-}
-
-function expectAssayPosted(body: unknown): void {
-  expect(assayResultsAPI.create).toHaveBeenCalledWith(SAMPLE_ID, body, expect.any(String));
-}
-
-beforeAll(() => {
-  // Radix's Select needs these to open under jsdom.
-  Element.prototype.hasPointerCapture = vi.fn(() => false);
-  Element.prototype.setPointerCapture = vi.fn();
-  Element.prototype.releasePointerCapture = vi.fn();
-  Element.prototype.scrollIntoView = vi.fn();
-});
+beforeAll(stubPointerCapture);
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('AssayEntryForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(metricsAPI.list).mockResolvedValue(metricsResponse);
-    vi.mocked(unitsAPI.list).mockResolvedValue(unitsResponse);
-    vi.mocked(samplesAPI.create).mockResolvedValue(
-      commandReceipt('sample.create', 'sample', SAMPLE_ID, '8')
-    );
-    vi.mocked(assayResultsAPI.create).mockResolvedValue(
-      commandReceipt(
-        'assay_result.create',
-        'assay_result',
-        'ffffffff-ffff-ffff-ffff-ffffffffffff',
-        '9'
-      )
-    );
+    serveCommands();
   });
 
   it('finds a metric past the first page by typing its name', async () => {
@@ -342,115 +235,6 @@ describe('AssayEntryForm', () => {
 
     expect(await screen.findByText('Select a unit.')).toBeInTheDocument();
     expect(assayResultsAPI.create).not.toHaveBeenCalled();
-  });
-
-  it('creates a sample then posts the assay result and refreshes', async () => {
-    const onCreated = vi.fn();
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
-
-    await fillRequiredFields();
-    await save();
-
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
-    expect(samplesAPI.create).toHaveBeenCalledWith(
-      RUN_ID,
-      {
-        sample_code: 'S-001',
-        sample_time_hours: 24,
-        time_source: 'manual',
-        source_type: 'manual',
-      },
-      expect.any(String)
-    );
-    expectAssayPosted({
-      measurement_type_code: 'glucose',
-      unit_symbol: 'g/L',
-      value_numeric: 4.2,
-      quality: 'good',
-    });
-    const [, , sampleKey] = vi.mocked(samplesAPI.create).mock.calls[0];
-    const [, , assayKey] = vi.mocked(assayResultsAPI.create).mock.calls[0];
-    expect(sampleKey).not.toBe(assayKey);
-    expect(onCreated).toHaveBeenCalledWith('9');
-  });
-
-  it('rejects an unexpected sample receipt kind and reuses the key on retry', async () => {
-    const { samplesAPI: actualSamples } = await vi.importActual<
-      typeof import('@/lib/api/endpoints/samples')
-    >('@/lib/api/endpoints/samples');
-    vi.mocked(samplesAPI.create)
-      .mockImplementationOnce(actualSamples.create)
-      .mockImplementationOnce(actualSamples.create);
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(jsonResponse(commandReceipt('sample.create', 'run', RUN_ID)))
-      .mockResolvedValueOnce(
-        jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID, '8'))
-      );
-    vi.stubGlobal('fetch', fetch);
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
-
-    await fillRequiredFields();
-    await save();
-
-    expect(
-      await screen.findByText(
-        'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.'
-      )
-    ).toBeInTheDocument();
-    expect(assayResultsAPI.create).not.toHaveBeenCalled();
-
-    await save();
-
-    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
-    const keys = fetch.mock.calls.map(([, init]) =>
-      new Headers(init?.headers).get('Idempotency-Key')
-    );
-    expect(keys[0]).toEqual(expect.any(String));
-    expect(keys[1]).toBe(keys[0]);
-  });
-
-  it('reuses an existing sample with the same code instead of creating one', async () => {
-    const existing = makeSample({
-      id: SAMPLE_ID,
-      run_id: RUN_ID,
-      sample_code: 'S-001',
-      sample_time_hours: 24,
-      time_source: 'manual',
-      created_at: '2026-06-01T00:00:00Z',
-      updated_at: '2026-06-01T00:00:00Z',
-    });
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[existing]} onCreated={vi.fn()} />);
-
-    await fillRequiredFields();
-    await save();
-
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
-    expect(samplesAPI.create).not.toHaveBeenCalled();
-    expectAssayPosted(expect.any(Object));
-  });
-
-  it('keeps a created sample when its assay is refused and retries without recreating it', async () => {
-    vi.mocked(assayResultsAPI.create).mockRejectedValueOnce(
-      new APIError(422, 'Unprocessable Entity', {
-        detail: { code: 'assay_unit_incompatible', message: 'Unit RPM is not a concentration' },
-      })
-    );
-    const onCreated = vi.fn();
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
-
-    await fillRequiredFields();
-    await save();
-    expect(await screen.findByText('Unit RPM is not a concentration')).toBeInTheDocument();
-    expect(onCreated).not.toHaveBeenCalled();
-
-    await save();
-
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(2));
-    expect(samplesAPI.create).toHaveBeenCalledTimes(1);
-    expectAssayPosted(expect.any(Object));
-    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
-    expect(onCreated).toHaveBeenCalledWith('9');
   });
 
   it('names the technician role when the workspace refuses the entry', async () => {

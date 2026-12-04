@@ -269,14 +269,24 @@ Cl contribute by their fixed valence. Element fractions and formulas with other 
 have no degree of reduction here.
 
 **Solution**:
-A liquid a lab makes for a run, such as a medium, feed, base or inoculum.
+A liquid added to the vessel with a stated composition, such as a medium, feed, base
+or inoculum. A declaration belongs to one run.
+
+**Bottle scale**:
+A scale that weighs the bottle a pump draws solution from. Its readings give the mass
+remaining in the bottle.
 
 **Addition**:
 A quantity that enters the vessel at a stated time. A balance takes the mass of each
 species in the addition, such as the glucose in a bolus.
 
+**Stated addition**:
+An amount of a solution put into the vessel at a stated elapsed hour, for a solution
+delivered through additions instead of a channel.
+
 **Calibration**:
-A conversion from optical density to dry cell weight for one lab and instrument.
+A factor a run declares for one optical density metric. It gives grams of dry cell
+weight per liter of broth for each unit of the reading.
 
 **Species balance**:
 An account of one species over an interval. The terms are the amounts at the start and

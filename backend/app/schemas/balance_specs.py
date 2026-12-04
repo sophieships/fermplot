@@ -21,7 +21,7 @@ BalanceMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amou
 ClosureMethodName = Literal["closure:v1"]
 MassClosureMethodName = Literal["mass_closure:v1"]
 BalanceMethod = BalanceMethodName | ClosureMethodName | MassClosureMethodName
-EntryRole = Literal["concentration", "delivered", "removed"]
+EntryRole = Literal["concentration", "optical_density", "delivered", "removed"]
 Gas = Literal["oxygen", "carbon_dioxide"]
 BalanceRole = Literal[
     "volume",
@@ -29,6 +29,7 @@ BalanceRole = Literal[
     "concentration",
     "delivered",
     "formed_concentration",
+    "formed_optical_density",
     "formed_delivered",
     "consumed_concentration",
     "consumed_delivered",
@@ -50,7 +51,9 @@ _REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
 }
 _OPTIONAL_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "net_formation:v1": frozenset({"sampled_volume", "delivered"}),
-    "yield:v1": frozenset({"sampled_volume", "formed_delivered", "consumed_delivered"}),
+    "yield:v1": frozenset(
+        {"sampled_volume", "formed_optical_density", "formed_delivered", "consumed_delivered"}
+    ),
     "growth_rate_on_amounts:v1": frozenset({"sampled_volume"}),
     "closure:v1": frozenset({"sampled_volume"}),
     "mass_closure:v1": frozenset(
@@ -61,6 +64,9 @@ SPECIES_ROLES: Mapping[BalanceRole, BalanceRole] = {
     "concentration": "delivered",
     "formed_concentration": "formed_delivered",
     "consumed_concentration": "consumed_delivered",
+}
+OPTICAL_DENSITY_ROLES: Mapping[BalanceRole, BalanceRole] = {
+    "formed_optical_density": "formed_concentration",
 }
 
 
@@ -142,10 +148,10 @@ class MassClosureCalculation(Closed):
 
 
 class SpeciesEntry(Closed):
-    """One species of a closure: up to three inputs, whose metrics name the species.
+    """Inputs whose metrics name one species of a closure.
 
-    An entry with no concentration declares its sort, ``flow_only`` or ``unassayed``;
-    neither is assumed, and an entry with a concentration declares none.
+    A concentration or optical density measures the species. An unmeasured entry
+    declares its sort, ``flow_only`` or ``unassayed``. A measured entry declares no sort.
     """
 
     inputs: dict[EntryRole, SpecInput] = Field(min_length=1)
@@ -155,9 +161,11 @@ class SpeciesEntry(Closed):
 
     @model_validator(mode="after")
     def _sort_fits_the_inputs(self) -> SpeciesEntry:
-        if "concentration" in self.inputs and self.sort is not None:
-            raise ValueError("an entry with a concentration declares no sort")
-        if "concentration" not in self.inputs and self.sort is None:
+        measured = bool({"concentration", "optical_density"} & self.inputs.keys())
+        if measured and self.sort is not None:
+            measurement = "a concentration" if "concentration" in self.inputs else "optical density"
+            raise ValueError(f"an entry with {measurement} declares no sort")
+        if not measured and self.sort is None:
             raise ValueError("an entry with no concentration declares flow_only or unassayed")
         return self
 
@@ -201,7 +209,12 @@ class ScientificSpecV2(Closed):
             required = self._mass_roles(self.calculation.parameters)
         elif self.solutions:
             raise ValueError(f"{method} reads no solutions")
-        missing = sorted(required - self.inputs.keys())
+        substituted = {
+            concentration
+            for role, concentration in OPTICAL_DENSITY_ROLES.items()
+            if role in self.inputs
+        }
+        missing = sorted(required - self.inputs.keys() - substituted)
         if missing:
             raise ValueError(f"{method} needs the roles {', '.join(missing)}")
         unread = sorted(self.inputs.keys() - required - _OPTIONAL_ROLES[method])
@@ -254,3 +267,18 @@ def spec_inputs(spec: ScientificSpecV2) -> dict[str, SpecInput]:
     if spec.gas is not None:
         keyed |= {key: given.spec_input for key, given in gas_inputs(spec.gas).items()}
     return keyed
+
+
+def optical_density_keys(spec: ScientificSpecV2) -> dict[str, str]:
+    """Map each optical density input to the key of its calibrated concentration."""
+    pairs: dict[str, str] = {
+        role: concentration
+        for role, concentration in OPTICAL_DENSITY_ROLES.items()
+        if role in spec.inputs
+    }
+    pairs.update(
+        (entry_key(index, "optical_density"), entry_key(index, "concentration"))
+        for index, entry in enumerate(spec.species)
+        if "optical_density" in entry.inputs
+    )
+    return pairs

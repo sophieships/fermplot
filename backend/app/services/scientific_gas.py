@@ -7,7 +7,7 @@ each metric into the series of its ``gas.<path>`` key, and each constant into a 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from app.schemas.balance_roles import MetricIdentity
@@ -25,6 +25,7 @@ from app.services.reactor_gas import (
     gas_totals_from_composition,
     gas_totals_from_rates,
     gas_totals_from_totals,
+    uses_water,
 )
 from app.services.reactor_gas_record import (
     ControllerRate,
@@ -49,12 +50,18 @@ def _composition(
     series: Mapping[str, Series],
     identities: Mapping[UUID, MetricIdentity],
     gap: float,
+    assay_times: Sequence[float],
 ) -> GasTotals | Refusal:
+    outlet = gas.outlet
+    flow = outlet.flow
+    outlet_inert = outlet.inert if flow is None else None
     lines = []
     for name, line in gas.lines.items():
         key = f"gas.lines.{name}"
         setpoint = identities[line.flow.metric_id].quantity_kind == "inlet_gas_flow_setpoint"
-        inert = None if line.inert is None else _fraction(line.inert, f"{key}.inert", series)
+        inert = None
+        if outlet_inert is not None and line.inert is not None:
+            inert = _fraction(line.inert, f"{key}.inert", series)
         lines.append(
             InletLine(
                 name,
@@ -68,7 +75,6 @@ def _composition(
                 series.get(f"{key}.water"),
             )
         )
-    outlet, flow, inert = gas.outlet, gas.outlet.flow, gas.outlet.inert
     return gas_totals_from_composition(
         lines,
         Outlet(
@@ -77,11 +83,12 @@ def _composition(
             series["gas.outlet.carbon_dioxide"],
             series.get("gas.outlet.flow"),
             None if flow is None else GasBasis(flow.basis),
-            None if inert is None else InertGas(inert.gas),
-            series.get("gas.outlet.inert"),
+            None if outlet_inert is None else InertGas(outlet_inert.gas),
+            None if outlet_inert is None else series["gas.outlet.inert"],
             series.get("gas.outlet.water"),
         ),
         max_bracket_gap_hours=gap,
+        assay_times=assay_times,
     )
 
 
@@ -97,6 +104,7 @@ def gas_totals(
     identities: Mapping[UUID, MetricIdentity],
     *,
     max_bracket_gap_hours: float,
+    assay_times: Sequence[float] = (),
 ) -> GasTotals | Refusal:
     """Return the net oxygen uptake and carbon dioxide release the gas form gives.
 
@@ -105,15 +113,40 @@ def gas_totals(
     setpoint.
     """
     if isinstance(gas, CompositionGas):
-        return _composition(gas, series, identities, max_bracket_gap_hours)
+        return _composition(gas, series, identities, max_bracket_gap_hours, assay_times)
     if isinstance(gas, RatesGas):
         return gas_totals_from_rates(
             _rate(gas.oxygen_uptake, "gas.oxygen_uptake", series),
             _rate(gas.carbon_dioxide_release, "gas.carbon_dioxide_release", series),
             max_bracket_gap_hours=max_bracket_gap_hours,
+            assay_times=assay_times,
         )
     uptake, release = gas.oxygen_uptake, gas.carbon_dioxide_release
     return gas_totals_from_totals(
         ControllerTotal(series["gas.oxygen_uptake.total"], Sign(uptake.sign)),
         ControllerTotal(series["gas.carbon_dioxide_release.total"], Sign(release.sign)),
     )
+
+
+def unused_gas_inputs(gas: CompositionGas) -> set[str]:
+    """Return declared gas inputs the selected outlet-flow method does not read."""
+    outlet = gas.outlet
+    remainder = outlet.flow is None and outlet.inert is None
+    outlet_basis = outlet.fraction_basis if outlet.flow is None else outlet.flow.basis
+    streams = [(f"gas.lines.{name}", line, line.flow_basis) for name, line in gas.lines.items()]
+    unused = {
+        f"{key}.water"
+        for key, stream, flow_basis in (*streams, ("gas.outlet", outlet, outlet_basis))
+        if stream.water is not None
+        and not uses_water(
+            GasBasis(flow_basis), GasBasis(stream.fraction_basis), remainder=remainder
+        )
+    }
+    if outlet.flow is not None and outlet.inert is not None:
+        unused.add("gas.outlet.inert")
+        unused.update(
+            f"gas.lines.{name}.inert"
+            for name, line in gas.lines.items()
+            if isinstance(line.inert, SpecInput)
+        )
+    return unused

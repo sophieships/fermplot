@@ -1,0 +1,15 @@
+The proposed arithmetic fixtures use individual factual cells from Tables 1
+and 2 in Schwarz, I.; Angelina, A.; Hambrock, P.; Weuster-Botz, D. (2024),
+"Simultaneous Formate and Syngas Conversion Boosts Growth and Product
+Formation by Clostridium ragsdalei", Molecules 29(11), 2661.
+https://doi.org/10.3390/molecules29112661
+
+Copyright 2024 by the authors. The article, p. 1, identifies the "Creative
+Commons Attribution (CC BY) license" and links to
+https://creativecommons.org/licenses/by/4.0/.
+
+The fixture transcribes the substrate/product carbon terms and carbon
+recovery from the 800 min^-1 column in Table 1 and the no-formate column in
+Table 2. Terms and reference stay separate. The only allowed fixture use
+is printed amount-term arithmetic. Values are unchanged. Labels are
+normalized and the table is represented as structured data.

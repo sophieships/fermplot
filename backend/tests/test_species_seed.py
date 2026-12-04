@@ -8,10 +8,21 @@ import pytest
 from app.core.composition import Formula, element_mass_fraction, molar_mass, species_fraction
 from app.db.seeds.species import SEED, SeedRow, seed_rows
 from app.models.domain import Species
-from app.services.species_rules import composition
+from app.services.species_rules import (
+    CatalogView,
+    accept,
+    check_species,
+    composition,
+    fold,
+    row_names,
+)
 
 ROWS = seed_rows()
 BY_CODE = {str(row.fields["code"]): row for row in ROWS}
+OWNERS: dict[str, set[str]] = {}
+for _row in ROWS:
+    for _name in row_names(Species(**_row.fields)):
+        OWNERS.setdefault(fold(_name), set()).add(str(_row.fields["code"]))
 with SEED.open(newline="", encoding="utf-8") as _handle:
     PRINTED = {
         row["code"]: row["record_molar_mass"]
@@ -66,11 +77,65 @@ def test_biomass_is_the_default_empirical_formula_with_its_ash_share_of_dry_mass
 
 
 def test_no_two_rows_answer_to_one_name():
-    owners: dict[str, set[str]] = {}
-    for row in ROWS:
-        names = [row.fields["code"], row.fields["name"]]
-        names.extend(Species(**row.fields).alternative_names)
-        for name in names:
-            owners.setdefault(str(name).strip().lower(), set()).add(_code(row))
+    assert {name: codes for name, codes in OWNERS.items() if len(codes) > 1} == {}
 
-    assert {name: codes for name, codes in owners.items() if len(codes) > 1} == {}
+
+def test_every_stored_formula_reads_with_its_stored_kind():
+    unread = [
+        _code(row)
+        for row in ROWS
+        if row.fields["formula"] is not None and composition(Species(**row.fields)) is None
+    ]
+
+    assert unread == []
+
+
+def test_every_row_passes_the_catalog_rules_against_the_rows_seeded_before_it():
+    view = CatalogView()
+    placed: set[str] = set()
+    pending = list(ROWS)
+    while pending:
+        ready = [row for row in pending if all(code in placed for code, _ in row.parts)]
+        assert ready, sorted(_code(row) for row in pending)
+        for row in ready:
+            species = Species(**row.fields, current_version=1)
+            check_species(view, species, row.parts, new=True)
+            accept(view, species, row.parts)
+            placed.add(_code(row))
+        pending = [row for row in pending if _code(row) not in placed]
+
+
+def test_an_element_fraction_is_a_cited_share_of_a_row_with_no_formula():
+    with_fractions = [
+        row.fields
+        for row in ROWS
+        if row.fields["carbon_fraction"] is not None or row.fields["nitrogen_fraction"] is not None
+    ]
+
+    assert with_fractions
+    for fields in with_fractions:
+        assert fields["formula"] is None, fields["code"]
+        assert "https://" in str(fields["fraction_source"]), fields["code"]
+        for share in (fields["carbon_fraction"], fields["nitrogen_fraction"]):
+            if share is not None:
+                assert isinstance(share, float) and 0 <= share <= 1, fields["code"]
+    assert [
+        row.fields["code"]
+        for row in ROWS
+        if row.fields["fraction_source"] is not None
+        and row.fields["carbon_fraction"] is None
+        and row.fields["nitrogen_fraction"] is None
+    ] == []
+
+
+@pytest.mark.parametrize(
+    "name", ["Hygromycin B", "G418 sulfate", "Nystatin", "Nourseothricin sulfate"]
+)
+def test_a_selection_drug_resolves_to_one_row(name):
+    assert len(OWNERS[fold(name)]) == 1
+
+
+def test_nourseothricin_sulfate_resolves_to_a_row_with_no_formula():
+    (code,) = OWNERS[fold("Nourseothricin sulfate")]
+
+    assert BY_CODE[code].fields["formula"] is None

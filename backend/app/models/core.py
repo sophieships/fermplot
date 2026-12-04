@@ -109,6 +109,10 @@ class TargetType(StrEnum):
     RETAINED_STORAGE = "retained_storage"
     RUN = "run"
     RUN_EVENT = "run_event"
+    RUN_VOLUME_SOURCE = "run_volume_source"
+    RUN_SOLUTION = "run_solution"
+    RUN_SOLUTION_ADDITION = "run_solution_addition"
+    RUN_CALIBRATION = "run_calibration"
     SAMPLE = "sample"
     SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
     SOURCE_PROFILE = "source_profile"
@@ -2267,6 +2271,7 @@ class Sample(Base):
         source_type: Origin of the sample record (manual, lims, csv_upload).
         run_event_id: Optional event anchor associated with this sample.
         phase_label: Optional phase name until ProcessPhase lands.
+        volume_ml: Broth the sample removed from the vessel, in mL.
         sample_metadata: JSONB for method/source-specific sample details.
         ingestion_job_id: Historical first-import provenance; associations own generation lineage.
         created_at: Record creation timestamp.
@@ -2276,6 +2281,7 @@ class Sample(Base):
     __tablename__ = "samples"
     __table_args__ = (
         UniqueConstraint("run_id", "sample_code", name="uq_samples_run_code"),
+        CheckConstraint("volume_ml > 0", name="chk_samples_volume_ml_positive"),
         Index("idx_samples_run_time", "run_id", "sample_time_hours"),
         Index("idx_samples_data_source_id", "data_source_id"),
         Index("idx_samples_ingestion_job_id", "ingestion_job_id"),
@@ -2314,6 +2320,7 @@ class Sample(Base):
         UUID(as_uuid=True), ForeignKey("run_events.id", ondelete="SET NULL"), nullable=True
     )
     phase_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    volume_ml: Mapped[float | None] = mapped_column(Float, nullable=True)
     sample_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         "created_at",

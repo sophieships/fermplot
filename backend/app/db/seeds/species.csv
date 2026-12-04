@@ -546,3 +546,658 @@ zinc_acetate_dihydrate,Zinc acetate dihydrate,C4H10O6Zn,molecular,0,,acetate|wat
 zinc_chloride,Zinc chloride,Cl2Zn,molecular,0,,chloride|zinc,2|1,,,,"ZnCl2|butter of zinc|chlorure de zinc|dichlorozinc|zinc chloride, anhydrous|zinc dichloride|zinc(2+) chloride|zinc(II) chloride|Zinkchlorid",JIAARYAFYJHUJI-UHFFFAOYSA-L,5727,no,136.3
 zinc_sulfate,Zinc sulfate,O4SZn,molecular,0,,sulfate|zinc,1|1,,,,"ZnSO4|Sulfuric acid, zinc salt (1:1)|zinc sulfate (1:1)|zinc sulfate anhydrous|zinc sulphate|zinc(2+) sulfate|zinc(II) sulfate",NWONKYPBYAMBJT-UHFFFAOYSA-L,24424,no,161.4
 zinc_sulfate_monohydrate,Zinc sulfate monohydrate,H2O5SZn,molecular,0,,water|sulfate|zinc,1|1|1,,,,,RNZCSKGULNFAMC-UHFFFAOYSA-L,62639,yes,179.5
+aminolevulinic_acid,5-Aminolevulinic acid,C5H9NO3,molecular,0,,,,,,,,ZGXJTSGNIOSYLO-UHFFFAOYSA-N,137,not_known,131.13
+ampicillinate,Ampicillinate,C16H18N3O4S,molecular,-1,,,,,,,,AVKUERGKIZMTKX-NJBDSQKTSA-M,,no,
+ascorbate,Ascorbate,C6H7O6,molecular,-1,,,,,,,,CIWBSHSKHKDKBQ-JLAZNSOCSA-M,,yes,
+atp_2,ATP(2-),C10H14N5O13P3,molecular,-2,,,,,,,,ZKHQWZAMYRWXGA-KQYNXXCUSA-L,,not_known,
+azide,Azide,N3,molecular,-1,,,,,,,,IVRMZWNICZWHMI-UHFFFAOYSA-N,33558,no,42.021
+benzoate,Benzoate,C7H5O2,molecular,-1,,,,,,,,WPYMKLBDIGXBTP-UHFFFAOYSA-M,,not_known,
+benzylpenicillinate,Benzylpenicillinate,C16H17N2O4S,molecular,-1,,,,,,,,JGSARLDLIJGVTE-MBNYWOFBSA-M,,no,
+butyrate,Butyrate,C4H7O2,molecular,-1,,,,,,,,FERIUCNNQQJTOY-UHFFFAOYSA-M,,no,
+carbenicillin_2,Carbenicillin(2-),C17H16N2O6S,molecular,-2,,,,,,,,FPPNZSSZRUTDAP-UWFZAAFLSA-L,,no,
+chromium_3,Chromium(3+),Cr,molecular,3,,,,,,,,BFGKITSFLPAWGI-UHFFFAOYSA-N,,yes,
+d_pantothenate,D-Pantothenate,C9H16NO5,molecular,-1,,,,,,,,GHOKWGTUZJEAQD-ZETCQYMHSA-M,,yes,
+dihydrogen_edta_2,Dihydrogen edetate(2-),C10H14N2O8,molecular,-2,,,,,,,,KCXVZYZYPLLWCC-UHFFFAOYSA-L,,no,
+dithionite,Dithionite,O4S2,molecular,-2,,,,,,,,GRWZHXKQBITJKP-UHFFFAOYSA-L,,not_known,
+dl_lactate,DL-Lactate,C3H5O3,molecular,-1,,,,,,,,JVTAAEKCZFNVCJ-UHFFFAOYSA-M,,not_known,
+glycerol_1_phosphate_2,Glycerol 1-phosphate(2-),C3H7O6P,molecular,-2,,,,,,,,AWUCVROLDVIAJX-UHFFFAOYSA-L,,not_known,
+glycerol_2_phosphate_2,Glycerol 2-phosphate(2-),C3H7O6P,molecular,-2,,,,,,,,DHCLVCXQIBBOPH-UHFFFAOYSA-L,,not_known,
+hepes_anion,HEPES(1-),C8H17N2O4S,molecular,-1,,,,,,,,JKMHFZQWWAIEOD-UHFFFAOYSA-M,,no,
+hexametaphosphate,Hexametaphosphate(6-),O18P6,molecular,-6,,,,,,,,SZGVJLCXTSBVKL-UHFFFAOYSA-H,,yes,
+hydrogen_citrate_2,Hydrogen citrate(2-),C6H6O7,molecular,-2,,,,,,,,KRKNYBCHXYNGOX-UHFFFAOYSA-L,,not_known,
+hydrogen_edta_3,Hydrogen edetate(3-),C10H13N2O8,molecular,-3,,,,,,,,KCXVZYZYPLLWCC-UHFFFAOYSA-K,,no,
+hydrogen_l_tartrate,Hydrogen L-tartrate,C4H5O6,molecular,-1,,,,,,,,FEWJPZIEWOKRBE-JCYAYHJZSA-M,,yes,
+hydrogen_selenite,Hydrogen selenite,HO3Se,molecular,-1,,,,,,,,MCAHWIHFGHIESP-UHFFFAOYSA-M,,yes,
+hydrogen_sulfite,Hydrogen sulfite,HO3S,molecular,-1,,,,,,,,LSNNMFCWUKXFEE-UHFFFAOYSA-M,,not_known,
+l_canavanine,L-Canavanine,C5H12N4O3,molecular,0,,,,,,,,FSBIGDSBMBYOPN-VKHMYHEASA-N,439202,no,176.17
+l_malate_2,L-Malate(2-),C4H4O5,molecular,-2,,,,,,,,BJEPYKJPYRNKOW-REOHCLBHSA-L,,yes,
+l_tyrosinate_2,L-Tyrosinate(2-),C9H9NO3,molecular,-2,,,,,,,,OUYCCCASQSFEME-QMMMGPOBSA-L,,yes,
+lithium,Lithium ion,Li,molecular,1,,,,,,,,HBBGRARXTFLTSG-UHFFFAOYSA-N,,yes,
+menadione_bisulfite_anion,Menadione bisulfite(1-),C11H9O5S,molecular,-1,,,,,,,,WIXFIQKTHUVFDI-UHFFFAOYSA-M,,yes,
+metabisulfite,Metabisulfite,O5S2,molecular,-2,,,,,,,,WBZKQQHYRPRKNJ-UHFFFAOYSA-L,,not_known,
+metasilicate,Metasilicate,O3Si,molecular,-2,,,,,,,,WTOAJNCLCKBIMK-UHFFFAOYSA-N,,yes,
+metavanadate,Metavanadate,O3V,molecular,-1,,,,,,,,ALTWGIIQPLQAAM-UHFFFAOYSA-N,,no,
+methylamine,Methylamine,CH5N,molecular,0,,,,,,,,BAVYZALUXZFZLV-UHFFFAOYSA-N,6329,not_known,31.057
+methylthioninium,Methylthioninium,C16H18N3S,molecular,1,,,,,,,,RBTBFTRPCNLSDE-UHFFFAOYSA-N,4139,not_known,284.4
+monensin_anion,Monensin(1-),C36H61O11,molecular,-1,,,,,,,,GAOZTHIDHYLHMS-GDMSFIFLSA-M,,no,
+mops_anion,MOPS(1-),C7H14NO4S,molecular,-1,,,,,,,,DVLFYONBTKHTER-UHFFFAOYSA-M,,no,
+nitrilotriacetate,Nitrilotriacetate,C6H6NO6,molecular,-3,,,,,,,,MGFYIUFZLHCRTH-UHFFFAOYSA-K,,no,
+oleate,Oleate,C18H33O2,molecular,-1,,,,,,,,ZQPPMHVWECSIRJ-KTKRTIGZSA-M,,yes,
+orthovanadate,Orthovanadate,O4V,molecular,-3,,,,,,,,LSGOVYNHVSXFFJ-UHFFFAOYSA-N,,no,
+oxide,Oxide,O,molecular,-2,,,,,,,,AHKZTVQIVOEVFO-UHFFFAOYSA-N,190217,yes,15.999
+phenol_red_anion,Phenol red(1-),C19H13O5S,molecular,-1,,,,,,,,BELBBZDIHDAJOR-UHFFFAOYSA-M,,no,
+phenoxyacetate,Phenoxyacetate,C8H7O3,molecular,-1,,,,,,,,LCPDWSOZIOUXRV-UHFFFAOYSA-M,,not_known,
+phenylacetate,Phenylacetate,C8H7O2,molecular,-1,,,,,,,,WLJVXDMOQOGPHL-UHFFFAOYSA-M,,not_known,
+propionate,Propionate,C3H5O2,molecular,-1,,,,,,,,XBDQKXXYIPTUBI-UHFFFAOYSA-M,,not_known,
+pyridoxal,Pyridoxal,C8H9NO3,molecular,0,,,,,,,,RADKZDMFGJYCBB-UHFFFAOYSA-N,1050,yes,167.16
+resazurin_anion,Resazurin(1-),C12H6NO4,molecular,-1,,,,,,,,PLXBWHJQWKZRKG-UHFFFAOYSA-M,,not_known,
+salicylate,Salicylate,C7H5O3,molecular,-1,,,,,,,,YGSDEFSMJLZEOE-UHFFFAOYSA-M,,no,
+tartrate_2,Tartrate(2-),C4H4O6,molecular,-2,,,,,,,,FEWJPZIEWOKRBE-UHFFFAOYSA-L,,yes,
+tetraborate,Tetraborate,B4O7,molecular,-2,,,,,,,,GDTSJMKGXGJFGQ-UHFFFAOYSA-N,,no,
+tetrathionate,Tetrathionate,O6S4,molecular,-2,,,,,,,,HPQYKCJIWQFJMS-UHFFFAOYSA-L,,not_known,
+thiamine_diphosphate_cation,Thiamine diphosphate(1+),C12H19N4O7P2S,molecular,1,,,,,,,,AYEKOFBPNLCAJY-UHFFFAOYSA-O,1132,not_known,425.32
+thiosulfate_2,Thiosulfate(2-),O3S2,molecular,-2,,,,,,,,DHCDFWKWKRSZHF-UHFFFAOYSA-L,,not_known,
+tin_2,Tin(2+),Sn,molecular,2,,,,,,,,IUTCEZPPWBHGIX-UHFFFAOYSA-N,,yes,
+titanium_3,Titanium(3+),Ti,molecular,3,,,,,,,,CMWCOKOTCLFJOP-UHFFFAOYSA-N,,not_known,
+trimethylamine,Trimethylamine,C3H9N,molecular,0,,,,,,,,GETQZCLCWQTVFV-UHFFFAOYSA-N,1146,not_known,59.11
+trimethylglycinium,"N,N,N-Trimethylglycinium",C5H12NO2,molecular,1,,,,,,,,KWIUHFFTVRNATP-UHFFFAOYSA-O,248,not_known,118.15
+valproate,Valproate,C8H15O2,molecular,-1,,,,,,,,NIJJYAXOARWZEE-UHFFFAOYSA-M,,no,
+vanadyl,Vanadyl,OV,molecular,2,,,,,,,,MHHDXUNFNAZUGB-UHFFFAOYSA-N,34008,no,66.941
+viomycin,Viomycin,C25H43N13O10,molecular,0,,,,,,,,GXFAIFRPOKBQRV-GHXCTMGLSA-N,135398671,no,685.7
+alpha_tocopherol,alpha-Tocopherol,C29H50O2,molecular,0,,,,,,,,GVJHHUAWPYXKBD-IEOSBIPESA-N,14985,yes,430.7
+acetic_acid,Acetic acid,C2H4O2,molecular,0,,acetate|hydrogen_ion,1|1,,,,"Acetic acid, glacial|acide acetique|AcOH|CH3-COOH|CH3CO2H|E 260|E-260|E260|Essigsaeure|Ethanoic acid|ethoic acid|Ethylic acid|HOAc|INS No. 260|MeCO2H|MeCOOH|Methanecarboxylic acid|Glacial acetic acid|HAc",QTBSBXVTEAMEQO-UHFFFAOYSA-N,176,yes,60.05
+adenine_hemisulfate,Adenine hemisulfate,C10H12N10O4S,molecular,0,,adenine|sulfuric_acid,2|1,,,,Adenine sulfate,LQXHSCOPYJCOMD-UHFFFAOYSA-N,9449,yes,368.34
+adenine_hydrochloride,Adenine hydrochloride,C5H6ClN5,molecular,0,,adenine|hydrochloric_acid,1|1,,,,,UQVDQSWZQXDUJB-UHFFFAOYSA-N,76219,yes,171.59
+adenosine_triphosphate_disodium,Adenosine triphosphate disodium,C10H14N5Na2O13P3,molecular,0,,atp_2|sodium,1|2,,,,Adenosine -5-Triphosphate x 2Na,TTWYZDPBDWHJOR-IDIVVRGQSA-L,13803,not_known,551.14
+aluminum_chloride,Aluminum Chloride,AlCl3,molecular,0,,aluminum|chloride,1|3,,,,AlCl3|aluminium trichloride|aluminium(3+) chloride|aluminium(III) chloride|Aluminiumchlorid|Aluminum chloride anhydrous|Aluminum trichloride|trichloridoaluminium|trichloroalumane|[AlCl3],VSCWAEJMTAWNJL-UHFFFAOYSA-K,24012,yes,133.34
+aluminum_chloride_hexahydrate,Aluminum chloride hexahydrate,AlCl3H12O6,molecular,0,,aluminum|chloride|water,1|3|6,,,,"AlCl3 x 6 H2O|AlCl3.6H2O|aluminium chloride hexahydrate|aluminium trichloride hexahydrate|aluminium(III) chloride hexahydrate|aluminum trichloride hexahydrate|AlCl3·6H2O|AlCl3 . 6H2O|Aluminum chloride, hexahydrate",JGDITNMASUZKPW-UHFFFAOYSA-K,24564,no,241.43
+aminolevulinic_acid_hydrochloride,Aminolevulinic Acid Hydrochloride,C5H10ClNO3,molecular,0,,aminolevulinic_acid|hydrochloric_acid,1|1,,,,5-aminolevulinic acid hydrochloride,ZLHFONARZHCSET-UHFFFAOYSA-N,123608,not_known,167.59
+ammonium_citrate_dibasic,Ammonium citrate dibasic,C6H14N2O7,molecular,0,,ammonium|hydrogen_citrate_2,2|1,,,,"(NH4)2 citrate|Diammonium Citrate|1,2,3-Propanetricarboxylic acid, 2-hydroxy-, diammonium salt|2-Hydroxy-1,2,3-propanetricarboxylic acid, diammonium salt|Ammonium citrate, dibasic|ammonium hydrogen citrate|Ammonium monohydrogen citrate|Ammonium monohydrogencitrat|Ammonium monohydrogencitrate|citric acid diammonium salt|diammonium 3-carboxy-3-hydroxypentanedioate|diammonium hydrogen citrate|Dibasic ammonium citrate|Microstop|Diammonium hydrogencitrate",YXVFQADLFFNVDS-UHFFFAOYSA-N,18171,not_known,226.18
+ammonium_metavanadate,Ammonium metavanadate,H4NO3V,molecular,0,,ammonium|metavanadate,1|1,,,,偏钒酸铵,UNTBPXHCXVWYOI-UHFFFAOYSA-O,516859,no,116.978
+ampicillin_sodium,Ampicillin sodium,C16H18N3NaO4S,molecular,0,,ampicillinate|sodium,1|1,,,,"Ampicillin sodium salt|Na-ampicillin|ampicillin natrium|Austrapen|Binotal|D(-)-alpha-aminobenzylpenicillin sodium salt|monosodium D-(-)-6-(2-amino-2-phenylacetamido)-3,3-dimethyl-7-oxo-4-thia-1-azabicyclo(3.2.0)heptane-2-carboxylate|sodium (2S,5R,6R)-6-{[(2R)-2-amino-2-phenylacetyl]amino}-3,3-dimethyl-7-oxo-4-thia-1-azabicyclo[3.2.0]heptane-2-carboxylate|sodium 6beta-[(2R)-2-amino-2-phenylacetamido]-2,2-dimethylpenam-3alpha-carboxylate|sodium ampicillin|sodium D-(-)-alpha-aminobenzylpenicillin|Ampicillin, sodium salt, irradiated",KLOHDWPABZXLGI-YWUHCJSESA-M,23663979,no,371.4
+anhydrotetracycline_hydrochloride,Anhydrotetracycline hydrochloride,C22H23ClN2O7,molecular,0,,anhydrotetracycline|hydrochloric_acid,1|1,,,,,SPFAOPCHYIJPHJ-WPJNXPDPSA-N,54710409,no,462.9
+apramycin_sulfate,Apramycin sulfate,C21H43N5O15S,molecular,0,,apramycin|sulfuric_acid,1|1,,,,apra,WGLYHYWDYPSNPF-RQFIXDHTSA-N,3081544,no,637.7
+benzylpenicillin_potassium,Benzylpenicillin potassium,C16H17KN2O4S,molecular,0,,benzylpenicillinate|potassium,1|1,,,,Penicillin G Potassium,IYNDLOXRXUOGIU-LQDWTQKMSA-M,23664709,no,372.5
+benzylpenicillin_sodium,Benzylpenicillin sodium,C16H17N2NaO4S,molecular,0,,benzylpenicillinate|sodium,1|1,,,,Penicillin G Sodium,FCPVYOBCFFNJFS-LQDWTQKMSA-M,23668834,no,356.4
+betaine_hydrochloride,Betaine hydrochloride,C5H12ClNO2,molecular,0,,chloride|trimethylglycinium,1|1,,,,Betaine chloride|Glykokollbetain-chlorid,HOPSCVCBEOCPJZ-UHFFFAOYSA-N,11545,not_known,153.61
+blasticidin_s_hydrochloride,Blasticidin S hydrochloride,C17H27ClN8O5,molecular,0,,blasticidin_s|hydrochloric_acid,1|1,,,,Blasticidin S HCl,YQXYQOXRCNEATG-HCLWGIBNSA-N,21141163,no,458.9
+calcium_d_pantothenate,Calcium D-pantothenate,C18H32CaN2O10,molecular,0,,calcium|d_pantothenate,1|2,,,,"D-Calcium pantothenate|Calcium pantothenate|beta-Alanine, N-(2,4-dihydroxy-3,3-dimethyl-1-oxobutyl)-, calcium salt|Ca pantotenate|Ca pantothenate|Ca-pantothenate|Calcium N-(2,4-dihydroxy-3,3-dimethyl-1-oxobutyl)-beta-alanine|Calcium pentothenate|Pantothenic acid calcium salt|Vitamin B5, calcium salt|Calcium D-(+)-pantothenate|Ca-D-(+)-Panthothenic acid|Ca-D-pantothenate|Calcium D(+)-Pantthenate|Calcium D-(+)-panthothenate|D Calcium Panthothenate|D-Ca-pantothenate|Hemicalcium D-(+)-pantothenate|D-Pantothenic acid hemicalcium salt|Hemicalcium D-(+)- pantothenate|Calcium panthothenate|D--Calcium pantothenate|Calcium D(+)-panthothenate|beta-Alanine, N-(2,4-dihydroxy-3,3-dimethyl-1-oxobutyl)-, calcium salt (2:1)",FAPWYRCQGJNNSJ-UBKPKTQASA-L,443753,yes,476.5
+calcium_lactate,Calcium lactate,C6H10CaO6,molecular,0,,calcium|dl_lactate,1|2,,,,,MKJXYGKVIBWPFZ-UHFFFAOYSA-L,13144,yes,218.22
+calcium_propionate,Calcium propionate,C6H10CaO4,molecular,0,,calcium|propionate,1|2,,,,,BCZXFFBUYPCTSJ-UHFFFAOYSA-L,19999,not_known,186.22
+carbenicillin_disodium,Carbenicillin disodium,C17H16N2Na2O6S,molecular,0,,carbenicillin_2|sodium,1|2,,,,"Carbenicillin, disodium salt|Carbenicillin Disodium Salt|carb",RTYJTGSCYUUYAL-YCAHSCEMSA-L,20933,no,422.4
+choline_bitartrate,Choline Bitartrate,C9H19NO7,molecular,0,,choline|hydrogen_l_tartrate,1|1,,,,,QWJSAWXRUVVRLH-LREBCSMRSA-M,6900,yes,253.25
+chromic_chloride_hexahydrate,Chromic chloride hexahydrate,Cl3CrH12O6,molecular,0,,chloride|chromium_3|water,3|1|6,,,,chromium(III) chloride hexahydrate,LJAOOBNHPFKCDR-UHFFFAOYSA-K,104957,yes,266.44
+copper_ii_chloride_dihydrate,Copper(II) chloride dihydrate,Cl2CuH4O2,molecular,0,,chloride|copper_2|water,2|1|2,,,,CuCl2 x 2 H2O|copper(II) chloride.2H2O|CuCl2.2H2O|cupric chloride dihydrate|cupric chloride.2H2O|CuCl2 x 2H2O|CuCl2·2H2O|CuCl2 .2H2O|CuCl2 . 2H2O|CuCl2 · 2H2O|copper chloride dihydrate,MPTQRFCYZCXJFQ-UHFFFAOYSA-L,61482,no,170.48
+copper_ii_chloride_pentahydrate,Copper(II) chloride pentahydrate,Cl2CuH10O5,molecular,0,,chloride|copper_2|water,2|1|5,,,,CuCl2 x 5 H2O|copper chloride pentahydrate|copper(2+) chloride pentahydrate|CuCl2.5H2O|cupric chloride pentahydrate,WGFWACSXWYYVAA-UHFFFAOYSA-L,118796904,no,224.53
+cupric_chloride,Cupric Chloride,Cl2Cu,molecular,0,,chloride|copper_2,2|1,,,,CuCl2|Coclor|Copper bichloride|Copper chloride|Copper chloride (CuCl2)|Copper dichloride|Copper(2+) chloride|copper(2+) dichloride|Copper(2+)chloride|Copper(II) chloride|Copper(II) chloride (1:2)|Cupric chloride anhydrous|Cupric dichloride,ORTQZVOHEJQUHG-UHFFFAOYSA-L,24014,no,134.45
+cystine_dihydrochloride,Cystine dihydrochloride,C6H14Cl2N2O4S2,molecular,0,,hydrochloric_acid|l_cystine,2|1,,,,L-Cystine 2HCl|L-cystine dihydrochloride,HHGZUQPEIHGQST-RGVONZFCSA-N,21121987,yes,313.2
+d_lactic_acid,D-Lactic acid,C3H6O3,molecular,0,,d_lactate|hydrogen_ion,1|1,,,,D(-) Lactic Acid,JVTAAEKCZFNVCJ-UWTATZPHSA-N,61503,yes,90.08
+d_maltose_monohydrate,D-Maltose monohydrate,C12H24O12,molecular,0,,maltose|water,1|1,,,,maltose monohydrate,HBDJFVFTHLOSDW-UHFFFAOYSA-N,44134793,yes,360.31
+diammonium_tartrate,Diammonium tartrate,C4H12N2O6,molecular,0,,ammonium|tartrate_2,2|1,,,,,NGPGDYLVALNKEG-UHFFFAOYSA-N,2724224,yes,184.15
+disodium_edta,Disodium EDTA,C10H14N2Na2O8,molecular,0,,dihydrogen_edta_2|sodium,1|2,,,,"Na2-EDTA|(ethylenedinitrilo)tetraacetic acid disodium salt|2Na-EDTA|disodium 2,2',2'',2'''-(ethane-1,2-diyldiammonio)tetraacetate|disodium edetate|disodium edetate (anh.)|disodium edetate (anhydrous)|disodium EDTA (anh.)|disodium EDTA (anhydrous)|Disodium ethylenediaminetetraacetate|Disodium N,N'-1,2-ethanediylbis(N-(carboxymethyl)glycine)|edetate disodium|edetate disodium (anh.)|edetate disodium (anhydrous)|Edetate disodium anhydrous|EDTA di sodium salt|EDTA disodium|EDTA disodium (anh.)|EDTA disodium (anhydrous)|EDTA disodium salt (anh.)|EDTA Na2|EDTA x 2Na|EDTA x Na2|EDTA-Na2|ethylenebis(iminodiacetic acid) disoidum salt|ethylenediaminetetraacetic acid disodium salt|Glycine, N,N'-1,2-ethanediylbis(N-(carboxymethyl)-, disodium salt|N,N'-1,2-ethanediylbis[N-(carboxymethyl)glycine], disodium salt|Na2 - EDTA|Na2 EDTA|Na2 x EDTA|Na2EDTA|Na2H2EDTA|Na2·EDTA|Na-EDTA|NaEDTA|EDTA·Na2|EDTA・Na2",ZGTMUACCHSMWAC-UHFFFAOYSA-L,8759,no,336.21
+disodium_edta_dihydrate,Disodium EDTA dihydrate,C10H18N2Na2O10,molecular,0,,dihydrogen_edta_2|sodium|water,1|2|2,,,,Na2-EDTA x 2 H2O|EDTA x 2Na x 2 H2O|Na-EDTA x 2 H2O|Na2EDTA x 2 H2O|Na2EDTA·2H2O|Na2EDTA· 2H2O|Na2-EDTA·2H2O|Na2EDTA · 2H2O|Na2EDTA . 2H2O,OVBJJZOQPCKUOR-UHFFFAOYSA-L,44120005,no,372.24
+disodium_glycerophosphate,Disodium glycerophosphate,C3H7Na2O6P,molecular,0,,glycerol_2_phosphate_2|sodium,1|2,,,,"Sodium beta-glycerophosphate|beta-Natrium glycerophosphat|di-Na-ß-glycerophosphate|disodium 1,3-dihydroxypropan-2-yl phosphate|Disodium beta-glycerophosphate|Disodium glycerol 2-phosphate|Glycerol, 2-(dihydrogen phosphate), disodium salt|Na2-ß-glycerophosphate|Sodium 2-glycerophosphate|Sodium beta-glycerol phosphate|Na2-ß-glycerolphosphate",AVPCPPOOQICIRJ-UHFFFAOYSA-L,6101544,not_known,216.04
+disodium_hydrogen_phosphate_heptahydrate,Disodium hydrogen phosphate heptahydrate,H15Na2O11P,molecular,0,,hydrogen_phosphate|sodium|water,1|2|7,,,,"Phosphoric acid, disodium salt, heptahydrate|Na2HPO4 x 7 H2O|Na2HPO4.7H2O|Sodium phosphate dibasic heptahydrate",PYLIXCKOHOHGKQ-UHFFFAOYSA-L,6096963,yes,268.07
+disodium_l_malate,Disodium L-malate,C4H4Na2O5,molecular,0,,l_malate_2|sodium,1|2,,,,"(S)-disodium malate|disodium (-)-malate|disodium (2S)-2-hydroxybutanedioate|l-Apfelsaure als natrium salz|l-Malic acid, sodium salt|Sodium L-malate|Sodium malate|Sodium malate, (-)-|Na-malate|Na malate|Na-L-malate|Sodium L--malate",WPUMTJGUQUYPIV-JIZZDEOASA-L,6097189,yes,178.05
+doxycycline_hyclate,doxycycline hyclate,C46H58Cl2N4O18,molecular,0,,doxycycline|ethanol|hydrochloric_acid|water,2|1|2|1,,,,,UHHHTIKWXBRCLT-VDBOFHIQSA-N,54686183,no,1025.9
+edetate_trisodium,Edetate Trisodium,C10H13N2Na3O8,molecular,0,,hydrogen_edta_3|sodium,1|3,,,,Na3-EDTA|3Na-EDTA|EDTA x 3Na|Na3EDTA|Tri sodium EDTA|Tri-sodium EDTA|Trisodium EDTA,QZKRHPLGUJDVAR-UHFFFAOYSA-K,9008,no,358.19
+ferric_sulfate,Ferric Sulfate,Fe2O12S3,molecular,0,,ferric|sulfate,2|3,,,,Fe2(SO4)3|iron(III) sulfate,RUTXIHLAWFEWGM-UHFFFAOYSA-H,24826,yes,399.9
+formic_acid,Formic acid,CH2O2,molecular,0,,formate|hydrogen_ion,1|1,,,,Acide formique|Ameisensaeure|aminic acid|bilorin|formylic acid|H-COOH|HCO2H|HCOOH|hydrogen carboxylic acid|Methanoic acid|methoic acid,BDAGIHXWWSANSR-UHFFFAOYSA-N,284,yes,46.025
+geneticin_sulfate,Geneticin sulfate,C20H44N4O18S2,molecular,0,,geneticin|sulfuric_acid,1|2,,,,"G418 Sulfate|Geneticin Selective Reagent (G418)|G418|G-418|Geneticin Selective Antibiotic (G418 Sulfate)|geneticin sulphate|G418 disulfate (geneticin sulfate)|(2S,3S,4S,5S)-2-((1S,2S,3R,4S,6R)-4,6-diamino-3-((2S,3R,4R,5S,6R)-3-amino-4,5-dihydroxy-6-(1-hydroxyethyl)oxan-2-yl)oxy-2-hydroxycyclohexyl)oxy-5-methyl-4-(methylamino)oxane-3,5-diol;sulfuric acid|G418 disulfate",UHEPSJJJMTWUCP-UHFFFAOYSA-N,16760463,no,692.7
+glucosamine_hydrochloride,Glucosamine Hydrochloride,C6H14ClNO5,molecular,0,,d_glucosamine|hydrochloric_acid,1|1,,,,,CBOJBBMQJBVCMW-BTVCFUMJSA-N,91431,yes,215.63
+hepes_sodium_salt,HEPES sodium salt,C8H17N2NaO4S,molecular,0,,hepes_anion|sodium,1|1,,,,,RDZTWEVXRGYCFV-UHFFFAOYSA-M,2724248,no,260.29
+hexasodium_hexametaphosphate,Hexasodium hexametaphosphate,Na6O18P6,molecular,0,,hexametaphosphate|sodium,1|6,,,,sodium hexametaphosphate,GCLGEJMYGQKIIW-UHFFFAOYSA-H,24968,yes,611.77
+hydrochloric_acid,Hydrochloric acid,ClH,molecular,0,,chloride|hydrogen_ion,1|1,,,,HCl|chlorane|chloridohydrogen|chlorure d'hydrogene|Chlorwasserstoff|cloruro de hidrogeno|hydrogen chloride|Hydrogenchlorid|Muriatic acid|Wasserstoffchlorid|[HCl],VEXZGXHMUGYJMC-UHFFFAOYSA-N,313,no,36.46
+hydrogen_sulfide,Hydrogen Sulfide,H2S,molecular,0,,hydrogen_ion|sulfide,2|1,,,,,RWSOTUBLDIXVET-UHFFFAOYSA-N,402,not_known,34.08
+kanamycin_sulfate,Kanamycin sulfate,C18H38N4O15S,molecular,0,,kanamycin_a|sulfuric_acid,1|1,,,,Kanamycin A sulfate|Kanamycin acid sulfate|Kanamycin monosulfate|Kantrex|kan,OOYGSFOGFJDDHP-KMCOLRRFSA-N,441374,no,582.6
+l_arginine_hydrochloride,L-Arginine hydrochloride,C6H15ClN4O2,molecular,0,,hydrochloric_acid|l_arginine,1|1,,,,"L-Arginine, monohydrochloride|L-Arginine x HCl|L-Arginine x HCI",KWTQSFXGGICVPE-WCCKRBBISA-N,66250,yes,210.66
+l_canavanine_sulfate,L-Canavanine Sulfate,C5H14N4O7S,molecular,0,,l_canavanine|sulfuric_acid,1|1,,,,,MVIPJKVMOKFIEV-DFWYDOINSA-N,11957500,no,274.26
+l_cysteine_hydrochloride,L-Cysteine hydrochloride,C3H8ClNO2S,molecular,0,,hydrochloric_acid|l_cysteine,1|1,,,,L-Cysteine HCl|L-Cystein HCl|L-Cysteine x HCI|L-Cysteine x HCl|L-Cysteine-HCl|L-Cysteiniumchloride|Cysteine-HCl|L-Cysteine . HCl|L--cysteine・HCl|L-cysteine · HCl|Cysteine HCl|cysteine . HCl|CysteineHCl|Cysteine.HCl|Cysteine Hydrochloride,IFQSXNOEEPCSLW-DKWTVANSSA-N,60960,yes,157.62
+l_cysteine_hydrochloride_monohydrate,L-Cysteine hydrochloride monohydrate,C3H10ClNO3S,molecular,0,,hydrochloric_acid|l_cysteine|water,1|1|1,,,,L-Cysteine hydrochloride-H2O|L-Cysteine HCl x H2O|Cysteine - HCl x H2O|Cysteine-HCL x H2O|L-Cystein HCl x H2O|L-Cystein x HCl x H2O|L-Cysteine x H2O x HCl|L-Cysteine x HCl x H2O|L-Cysteine-HCl x H2O|L--Cysteine・HCl・H2O|L-Cysteine・HCl・H2O|L-Cysteine·HCl·H2O|L-Cysteine•HCl•H2O|L-Cysteine HCl H2O|L-Cysteine-HCl·H2O|L-cysteine HCl.H2O|L-Cysteine . HCl . H2O|Cysteine HCl x H2O|Cysteine-HCl·H2O|Cysteine HCl.H2O|L-cysteine HCl monohydrate,QIJRTFXNRTXDIP-JIZZDEOASA-N,23462,yes,175.64
+l_glutamic_acid,L-Glutamic acid,C5H9NO4,molecular,0,,glutamate|hydrogen_ion,1|1,,,,(2S)-2-aminopentanedioic acid|(S)-2-aminopentanedioic acid|(S)-glutamic acid|acide glutamique|acido glutamico|acidum glutamicum|Glu|GLUTAMIC ACID|L-Glu|L-Glutaminic acid|L-Glutaminsaeure|2-Aminoglutaric acid|2-aminopentanedioic acid|Glutaminic acid|Glutaminsaeure|L--Glutamic acid,WHUUTDBJXJRKMK-VKHMYHEASA-N,33032,yes,147.13
+l_histidine_hydrochloride_monohydrate,L-Histidine hydrochloride monohydrate,C6H12ClN3O3,molecular,0,,hydrochloric_acid|l_histidine|water,1|1|1,,,,L-Histidine hydrochloride-H2O|Histidine Monohydrochloride Monohydrate|L-histidine monohydrochloride monohydrate,CMXXUDSWGMGYLZ-XRIGFGBMSA-N,165377,yes,209.63
+l_lactic_acid,L-Lactic acid,C3H6O3,molecular,0,,hydrogen_ion|lactate,1|1,,,,,JVTAAEKCZFNVCJ-REOHCLBHSA-N,107689,yes,90.08
+l_lysine_hydrochloride,L-Lysine hydrochloride,C6H15ClN2O2,molecular,0,,hydrochloric_acid|l_lysine,1|1,,,,L-Lysine monohydrochloride|L-Lysine HCl|L-Lysine x HCl,BVHLGVCQOALMSV-JEDNCBNOSA-N,69568,yes,182.65
+l_tyrosine_disodium_salt,L-Tyrosine disodium salt,C9H9NNa2O3,molecular,0,,l_tyrosinate_2|sodium,1|2,,,,L-Tyrosine (disodium salt)|L-disodium tyrosine,ASIYFCYUCMQNGK-JZGIKJSDSA-L,44120124,yes,225.15
+lactic_acid,Lactic acid,C3H6O3,molecular,0,,dl_lactate|hydrogen_ion,1|1,,,,,JVTAAEKCZFNVCJ-UHFFFAOYSA-N,612,not_known,90.08
+lithium_chloride,Lithium Chloride,ClLi,molecular,0,,chloride|lithium,1|1,,,,LiCl|chlorure de lithium|cloruro de litio|lithii chloridum|Lithiumchlorid,KWGKDLIKAYFUFQ-UHFFFAOYSA-M,433294,yes,42.4
+manganese_ii_sulfate_dihydrate,manganese(II) sulfate dihydrate,H4MnO6S,molecular,0,,manganese_2|sulfate|water,1|1|2,,,,MnSO4 x 2 H2O|manganese(2+) sulfate dihydrate|manganese(2+) sulphate dihydrate|manganese(II) sulphate dihydrate|MnSO4.2H2O|manganese sulfate dihydrate,JSPANIZMKMFECH-UHFFFAOYSA-L,22613964,yes,187.03
+menadione_sodium_bisulfite,Menadione Sodium Bisulfite,C11H9NaO5S,molecular,0,,menadione_bisulfite_anion|sodium,1|1,,,,,XDPFHGWVCTXHDX-UHFFFAOYSA-M,23665888,yes,276.24
+mes_monohydrate,2-(N-Morpholino)ethanesulfonic acid hydrate,C6H15NO5S,molecular,0,,mes|water,1|1,,,,MES monohydrate,MIIIXQJBDGSIKL-UHFFFAOYSA-N,16218417,no,213.25
+methylamine_hydrochloride,Methylamine hydrochloride,CH6ClN,molecular,0,,hydrochloric_acid|methylamine,1|1,,,,"Methanamine, hydrochloride (1:1)|methanaminium chloride|Methylamine-HCl|Methylammonium chloride|Monomethylamine hydrochloride|Monomethylammonium chloride|N-Methylammonium chloride",NQMRYBIKMRVZLB-UHFFFAOYSA-N,6364545,not_known,67.52
+methylene_blue,Methylene blue,C16H18ClN3S,molecular,0,,chloride|methylthioninium,1|1,,,,"3,7-bis(dimethylamino)phenothiazin-5-ium chloride|azul de metileno|Basic Blue 9|bleu de methylene|C.I. 52015|chlorure de methylthioninium|cloruro de metiltioninio|Methylenblau|Methylene Blue anhydrous|methylthioninii chloridum|methylthioninium chloride|Phenothiazin-5-ium, 3,7-bis(dimethylamino)-, chloride|Solvent blue 8|Swiss blue",CXKWCBBOMKCUKX-UHFFFAOYSA-M,6099,not_known,319.9
+monensin_sodium,monensin sodium,C36H61NaO11,molecular,0,,monensin_anion|sodium,1|1,,,,monensin sodium salt,XOIQMTLWECTKJL-PDHYURILSA-M,23690927,no,692.9
+monoferric_edetate,Monoferric edetate,C10H13FeN2O8,molecular,0,,ferric|hydrogen_edta_3,1|1,,,,,UOMQUZPKALKDCA-UHFFFAOYSA-K,28283,no,345.06
+monosodium_selenite,Monosodium Selenite,HNaO3Se,molecular,0,,hydrogen_selenite|sodium,1|1,,,,NaHSeO3|Sodium hydrogen selenite,OHYAUPVXSYITQV-UHFFFAOYSA-M,23669629,yes,150.97
+mops_sodium,MOPS sodium salt,C7H14NNaO4S,molecular,0,,mops_anion|sodium,1|1,,,,"4-Morpholinepropanesulfonic acid, sodium salt (1:1)",MWEMXEWFLIDTSJ-UHFFFAOYSA-M,3859613,no,231.25
+nickel_ii_chloride,Nickel(II) chloride,Cl2Ni,molecular,0,,chloride|nickel_2,2|1,,,,NiCl2|Nickel chloride|nickel dichloride|nickel(2+) chloride|nickelous chloride|[NiCl2],QMMRZOWCJAIUJA-UHFFFAOYSA-L,24385,no,129.60
+nickel_sulfate_heptahydrate,Nickel sulfate heptahydrate,H14NiO11S,molecular,0,,nickel_2|sulfate|water,1|1|7,,,,NiSO4 x 7 H2O|Nickel(II) sulfate heptahydrate,OGKAGKFVPCOHQW-UHFFFAOYSA-L,61474,yes,280.87
+nicotinic_acid,Nicotinic acid,C6H5NO2,molecular,0,,hydrogen_ion|nicotinate,1|1,,,,3-carboxypyridine|3-Pyridinecarboxylic acid|3-Pyridylcarboxylic acid|acide nicotinique|acido nicotinico|acidum nicotinicum|anti-pellagra vitamin|beta-pyridinecarboxylic acid|m-pyridinecarboxylic acid|Niacin|Nicotinsaure|Nicotinsäure|Nictotinic acid|Nikotinsaeure|P.P. factor|pellagra preventive factor|PP factor|pyridine-3-carboxylic acid|pyridine-beta-carboxylic acid|vitamin B3|Niacine,PVNIIMVLHYAWGP-UHFFFAOYSA-N,938,yes,123.11
+nitric_acid,Nitric Acid,HNO3,molecular,0,,hydrogen_ion|nitrate,1|1,,,,,GRYLNZFGIOXLOG-UHFFFAOYSA-N,944,no,63.013
+ornithine_hydrochloride,Ornithine hydrochloride,C5H13ClN2O2,molecular,0,,hydrochloric_acid|l_ornithine,1|1,,,,L-Ornithine HCl|L-ornithine hydrochloride,GGTYBZJRPHEQDG-WCCKRBBISA-N,76654,yes,168.62
+oxalic_acid,Oxalic Acid,C2H2O4,molecular,0,,hydrogen_ion|oxalate,2|1,,,,,MUBZPKHOEPUJKR-UHFFFAOYSA-N,971,not_known,90.03
+phenol_red_sodium_salt,Phenol Red sodium salt,C19H13NaO5S,molecular,0,,phenol_red_anion|sodium,1|1,,,,,HKHYOKBQJILTEI-UHFFFAOYSA-M,23686673,no,376.4
+phosphoric_acid,Phosphoric Acid,H3O4P,molecular,0,,hydrogen_ion|phosphate,3|1,,,,,NBIIXXVUZAFLBC-UHFFFAOYSA-N,1004,no,97.995
+potassium_phenoxyacetate,Potassium phenoxyacetate,C8H7KO3,molecular,0,,phenoxyacetate|potassium,1|1,,,,potassium phenoxyacetic acid,FQOIDRRUJJTVSV-UHFFFAOYSA-M,23663706,not_known,190.24
+potassium_phenylacetate,Potassium phenylacetate,C8H7KO2,molecular,0,,phenylacetate|potassium,1|1,,,,"Benzeneacetic acid, potassium salt (1:1)",JFOZPCWVLIBFCH-UHFFFAOYSA-M,23675783,not_known,174.24
+potassium_tetrathionate,Potassium Tetrathionate,K2O6S4,molecular,0,,potassium|tetrathionate,2|1,,,,K2S4O6,UVTKHPSJNFFIDG-UHFFFAOYSA-L,61701,not_known,302.5
+puromycin_dihydrochloride,Puromycin dihydrochloride,C22H31Cl2N7O5,molecular,0,,hydrochloric_acid|puromycin,2|1,,,,Puromycin Hydrochloride|puro,MKSVFGKWZLUTTO-FZFAUISWSA-N,443311,no,544.4
+putrescine_dihydrochloride,Putrescine dihydrochloride,C4H14Cl2N2,molecular,0,,hydrochloric_acid|putrescine,2|1,,,,Putrescine 2HCl|putrescine dihydrochloride (P7505)|Putrescine 2 HCl,XXWCODXIQWIHQN-UHFFFAOYSA-N,9532,yes,161.07
+pyridoxal_hydrochloride,Pyridoxal hydrochloride,C8H10ClNO3,molecular,0,,hydrochloric_acid|pyridoxal,1|1,,,,"2-Methyl-3-hydroxy-4-formyl-5-hydroxymethylpyridine hydrochloride|3-Hydroxy-5-(hydroxymethyl)-2-methylisonicotinaldehyde, hydrochloride|3-hydroxy-5-(hydroxymethyl)-2-methylpyridine-4-carbaldehyde hydrochloride|4-formyl-3-hydroxy-5-(hydroxymethyl)-2-methylpyridin-1-ium chloride|Pyridoxal - HCl|Pyridoxal HCl|Pyridoxal x HCl|Pyridoxolhydrochloride|Pyridoxal・HCl|Pyridoxal-HCl",FCHXJFJNDJXENQ-UHFFFAOYSA-N,6171,yes,203.62
+pyridoxamine_dihydrochloride,Pyridoxamine dihydrochloride,C8H14Cl2N2O2,molecular,0,,hydrochloric_acid|pyridoxamine,2|1,,,,"2-Methyl-3-hydroxy-4-aminomethyl-5-hydroxymethylpyridene dihydrochloride|4-(aminomethyl)-5-(hydroxymethyl)-2-methylpyridin-3-ol dihydrochloride|4-(Aminomethyl)-5-hydroxy-6-methyl-3-pyridinemethanol dihydrochloride|4-(azaniumylmethyl)-3-hydroxy-5-(hydroxymethyl)-2-methylpyridin-1-ium dichloride|Pyridoxamine dichlorohydrate|Pyridoxylamine dihydrochloride|Pyridoxymine-Dihydrochloride|Pyridoxamine, dihydrochloride",HNWCOANXZNKMLR-UHFFFAOYSA-N,10664,yes,241.11
+pyridoxamine_hydrochloride,Pyridoxamine hydrochloride,C8H13ClN2O2,molecular,0,,hydrochloric_acid|pyridoxamine,1|1,,,,4-(aminomethyl)-5-(hydroxymethyl)-2-methylpyridin-3-ol hydrochloride|4-(Aminomethyl)-5-hydroxy-6-methyl-3-pyridinemethanol hydrochloride|Pyridoxamine HCl|pyridoxamine monohydrochloride|Pyridoxamine x HCl|Pyridoxamine-HCl|[3-hydroxy-5-(hydroxymethyl)-2-methylpyridin-4-yl]methanaminium chloride|Pyridoxamine・HCl,PFIPZKASKUWLHH-UHFFFAOYSA-N,216452,yes,204.65
+pyridoxine_hydrochloride,Pyridoxine hydrochloride,C8H12ClNO3,molecular,0,,hydrochloric_acid|pyridoxine,1|1,,,,"2-methyl-3-hydroxy-4,5-bis(hydroxymethyl)pyridine hydrochloride|3,4-Pyridinedimethanol, 5-hydroxy-6-methyl-, hydrochloride|3-hydroxy-4,5-dimethylol-alpha-picoline hydrochloride|4,5-bis(hydroxymethyl)-2-methylpyridin-3-ol hydrochloride|5-hydroxy-6-methyl-3,4-pyridinedimethanol hydrochloride|Pyridoxine HCl|Pyridoxine x HCl|Pyridoxine-HCl|Pyridoxine·HCl|pyridoxol hydrochloride|vitamin B6 hydrochloride|Pyridoxine-hydrochloride|Pyridoxine・HCl|Pyridoxine.HCl|Pyridoxine . HCl",ZUFQODAHGAHPFQ-UHFFFAOYSA-N,6019,yes,205.64
+pyruvic_acid,Pyruvic acid,C3H4O3,molecular,0,,hydrogen_ion|pyruvate,1|1,,,,2-ketopropionic acid|2-Oxopropanoic acid|2-Oxopropansaeure|2-Oxopropionsaeure|acetylformic acid|acide pyruvique|alpha-ketopropionic acid|alpha-Oxopropionsaeure|Brenztraubensaeure|BTS|CH3COCOOH|Pyroracemic acid,LCTONWCANYUPML-UHFFFAOYSA-N,1060,yes,88.06
+resazurin_sodium,Resazurin sodium,C12H6NNaO4,molecular,0,,resazurin_anion|sodium,1|1,,,,Sodium resazurin|Na-resazurin|Resazurin-Na|resazurin sodium salt,IVGPGQSSDLDOLH-UHFFFAOYSA-M,112939,not_known,251.17
+selenious_acid,Selenious acid,H2O3Se,molecular,0,,hydrogen_ion|selenite,2|1,,,,H2SeO3|selenous acid,MCAHWIHFGHIESP-UHFFFAOYSA-N,1091,no,128.99
+sodium_ascorbate,Sodium ascorbate,C6H7NaO6,molecular,0,,ascorbate|sodium,1|1,,,,"Na-ascorbate|ascorbate de sodium|Ascorbic acid sodium salt|L-Ascorbic acid sodium salt|L-Ascorbic acid, monosodium salt|Monosodium L-ascorbate|Na -ascorbate|natrii ascorbas|sodium (2R)-2-[(1S)-1,2-dihydroxyethyl]-4-hydroxy-5-oxo-2,5-dihydrofuran-3-olate|sodium L-ascorbate|Vitamin C sodium|Vitamin C, sodium salt",PPASLZSBLFJQEF-RXSVEWSESA-M,23667548,yes,198.11
+sodium_azide,Sodium Azide,N3Na,molecular,0,,azide|sodium,1|1,,,,,PXIPVTKHYLBLMZ-UHFFFAOYSA-N,33557,no,65.010
+sodium_benzoate,Sodium Benzoate,C7H5NaO2,molecular,0,,benzoate|sodium,1|1,,,,"Na-benzoate|Benzoesaeure (na-salz)|Benzoic acid, sodium salt|E211|Sodiumbenzoate",WXMKPNITSTVMEF-UHFFFAOYSA-M,517055,not_known,144.10
+sodium_bisulfite,Sodium bisulfite,HNaO3S,molecular,0,,hydrogen_sulfite|sodium,1|1,,,,NaHSO3|Natriumbisulfit|Natriumhydrogensulfit|primaeres Natriumsulfit|saures Natriumsulfit|Sodium acid sulfite|sodium bisulphite|sodium hydrogen sulfite|sodium hydrogensulfite,DWAQJAXMDSEUJJ-UHFFFAOYSA-M,23665763,not_known,104.06
+sodium_butyrate,Sodium butyrate,C4H7NaO2,molecular,0,,butyrate|sodium,1|1,,,,"Na-butyrate|Butanoic acid, sodium salt|Butanoic acid, sodium salt (1:1)|Butyrate sodium|Butyric acid sodium salt|Butyric acid, sodium salt|sodium butanoate|Sodium n-butyrate|Sodium propanecarboxylate|NaBu|n-butyric acid sodium salt",MFBOGIVSZKQAPD-UHFFFAOYSA-M,5222465,no,110.09
+sodium_dithionite,Sodium dithionite,Na2O4S2,molecular,0,,dithionite|sodium,1|2,,,,"Na2S2O4|disodium dithionite|Dithionous acid, disodium salt|sodium hydrosulfite|Na-dithionite",JVBXVOWTABLYPX-UHFFFAOYSA-L,24489,not_known,174.11
+sodium_dl_lactate,Sodium DL-lactate,C3H5NaO3,molecular,0,,dl_lactate|sodium,1|1,,,,"Sodium lactate|2-Hydroxypropanoic acid, monosodium salt|E325|Lactic acid sodium salt|Lactic acid, monosodium salt|Mediject L|Monosodium 2-hydroxypropanoate|Monosodium lactate|Propanoic acid, 2-hydroxy-, monosodium salt|sodium 2-hydroxypropanoate|Sodium alpha-hydroxypropionate|Na-DL-lactate|Na-lactate|DL-Na-lactate|Na-(DL)-lactate",NGSFWBMYFKHRBD-UHFFFAOYSA-M,23666456,yes,112.06
+sodium_glycerophosphate,Sodium Glycerophosphate,C3H7Na2O6P,molecular,0,,glycerol_1_phosphate_2|sodium,1|2,,,,Na-glycerophosphate|sodium glycerophosphate md,GEKBIENFFVFKRG-UHFFFAOYSA-L,14754,not_known,216.04
+sodium_metabisulfite,Sodium metabisulfite,Na2O5S2,molecular,0,,metabisulfite|sodium,1|2,,,,"Na2S2O5|Disodium disulfite|Disodium disulphite|Disodium metabisulfite|disodium oxido(oxo)-kappa(4)-sulfanesulfonate|Disodium pyrosulfite|Disulfurous acid, disodium salt|E223|Pyrosulfurous acid, disodium salt|Sodium metabisulphite|Sodium pyrosulfite|sodium pyrosulphite",HRZFUMHJMZEROT-UHFFFAOYSA-L,656671,not_known,190.11
+sodium_metasilicate,Sodium metasilicate,Na2O3Si,molecular,0,,metasilicate|sodium,1|2,,,,disodium oxosilanediolate|Na2SiO3|Na-meta silicate|Na-meta-silicate,NTHWMYGWWRZVTN-UHFFFAOYSA-N,23266,yes,122.063
+sodium_metavanadate,Sodium metavanadate,NaO3V,molecular,0,,metavanadate|sodium,1|1,,,,"NaVO3|sodium oxido(dioxo)vanadium|Sodium trioxovanadate|Sodium vanadium oxide|Vanadic acid, monosodium salt",CMZUMMUJMWNLFH-UHFFFAOYSA-N,4148882,no,121.929
+sodium_oleate,Sodium oleate,C18H33NaO2,molecular,0,,oleate|sodium,1|1,,,,"9-Octadecenoic acid, sodium salt|Oleic acid sodium salt|Osteum|Sodium 9-octadecenoate",BCKXLBQYZLBQEK-KVVVOXFISA-M,23665730,yes,304.4
+sodium_orthovanadate,Sodium orthovanadate,Na3O4V,molecular,0,,orthovanadate|sodium,1|3,,,,Na3VO4,IHIXIJGXTJIKRB-UHFFFAOYSA-N,61671,no,183.908
+sodium_propionate,Sodium Propionate,C3H5NaO2,molecular,0,,propionate|sodium,1|1,,,,"Na-propionate|E281|Natriumpropionat|Propanoic acid, sodium salt|Propionic acid sodium salt|sodium propanoate|Sodium propionate anhydrous",JXKPEJDQGNYQSM-UHFFFAOYSA-M,2723816,not_known,96.06
+sodium_salicylate,Sodium Salicylate,C7H5NaO3,molecular,0,,salicylate|sodium,1|1,,,,,ABBQHOQBGMUPJH-UHFFFAOYSA-M,16760658,no,160.10
+sodium_silicate_nonahydrate,Sodium silicate nonahydrate,H18Na2O12Si,molecular,0,,metasilicate|sodium|water,1|2|9,,,,Na2SiO3 x 9 H2O|Na2SiO3•9H2O|Na2SiO3·9H2O|sodium metasilicate nonahydrate,PHIQPXBZDGYJOG-UHFFFAOYSA-N,61639,yes,284.20
+sodium_succinate_hexahydrate,Sodium Succinate Hexahydrate,C4H16Na2O10,molecular,0,,sodium|succinate_2|water,2|1|6,,,,Disodium succinate x 6 H2O,ZBTUYCUNQBRXOR-UHFFFAOYSA-L,3083938,yes,270.14
+sodium_tetraborate_decahydrate,Sodium tetraborate decahydrate,B4H20Na2O17,molecular,0,,sodium|tetraborate|water,2|1|10,,,,Na2B4O7 x 10 H2O|Na2B4O7 x 10H2O|Na2B4O7·10H2O|Na2B4O7 . 10H2O|Na2B4O7 ·  10 H2O|Borax (B4Na2O7.10H2O),CDMADVZSLOHIFP-UHFFFAOYSA-N,16211214,no,381.4
+sodium_thiosulfate,Sodium thiosulfate,Na2O3S2,molecular,0,,sodium|thiosulfate_2,2|1,,,,"anhydrous sodium thiosulfate|disodium sulfurothioate|Disodium thiosulfate|Sodium oxide sulfide|sodium thiosulfate (anhydrous)|Sodium thiosulphate|Thiosulfuric acid, disodium salt|Na-thiosulfate",AKHNMLFCWUSKQB-UHFFFAOYSA-L,24477,not_known,158.11
+sodium_thiosulfate_pentahydrate,Sodium thiosulfate pentahydrate,H10Na2O8S2,molecular,0,,sodium|thiosulfate_2|water,2|1|5,,,,"Na2S2O3 x 5 H2O|disodium thiosulfate pentahydrate|Na2S2O3.5H2O|thiosulfuric acid, disodium salt, pentahydrate|Na2S2O3·5H2O|Na2S2O3 x 5H2O|Na2S2O3 . 5H2O",PODWXQQNRWNDGD-UHFFFAOYSA-L,61475,not_known,248.19
+sodium_valproate,Sodium valproate,C8H15NaO2,molecular,0,,sodium|valproate,1|1,,,,VPA,AEQFSUDEHCCHBT-UHFFFAOYSA-M,16760703,no,166.19
+spectinomycin_dihydrochloride_pentahydrate,spectinomycin dihydrochloride pentahydrate,C14H36Cl2N2O12,molecular,0,,hydrochloric_acid|spectinomycin|water,2|1|5,,,,,DCHJOVNPPSBWHK-UXXUFHFZSA-N,30971,no,495.3
+spectinomycin_sulfate,Spectinomycin Sulfate,C14H26N2O11S,molecular,0,,spectinomycin|sulfuric_acid,1|1,,,,Spec,XGBFWQUQYQIFLB-MTTMTQIXSA-N,64771,no,430.43
+streptomycin_sulfate,Streptomycin sulfate,C42H84N14O36S3,molecular,0,,streptomycin|sulfuric_acid,2|3,,,,strep,QTENRWWVYAAPBI-YCRXJPFRSA-N,19648,no,1457.4
+sulfuric_acid,Sulfuric acid,H2O4S,molecular,0,,hydrogen_ion|sulfate,2|1,,,,H2SO4|Acide sulfurique|Acido sulfurico|Acidum sulfuricum|dihydrogen tetraoxosulfate|dihydroxidodioxidosulfur|hydrogen tetraoxosulfate(2-)|hydrogen tetraoxosulfate(VI)|sulphuric acid|tetraoxosulfuric acid|[S(OH)2O2]|[SO2(OH)2],QAOWNCQODCNURD-UHFFFAOYSA-N,1118,no,98.08
+tetracycline_hydrochloride,tetracycline hydrochloride,C22H25ClN2O8,molecular,0,,hydrochloric_acid|tetracycline,1|1,,,,"2-Naphthacenecarboxamide, 4-(dimethylamino)-1,4,4a,5,5a,6,11,12a-octahydro-3,6,10,12,12a-pentahydroxy-6-methyl-1,11-dioxo-, hydrochloride (1:1), (4S,4aS,5aS,6S,12aS)-|Tetracycline HCl",YCIHPQHVWDULOY-FMZCEJRJSA-N,54704426,no,480.9
+thiamine_pyrophosphate_chloride,Thiamine pyrophosphate chloride,C12H19ClN4O7P2S,molecular,0,,chloride|thiamine_diphosphate_cation,1|1,,,,"3-[(4-amino-2-methylpyrimidin-5-yl)methyl]-5-(2-diphosphoethyl)-4-methyl-1,3-thiazolium chloride|3-[(4-amino-2-methylpyrimidin-5-yl)methyl]-5-[2-(diphosphooxy)ethyl]-4-methyl-1,3-thiazol-3-ium chloride|thiamine diphosphate chloride|Thiazolium, 3-((4-amino-2-methyl-5-pyrimidinyl)methyl)-4-methyl-5-(4,6,6-trihydroxy-3,5-dioxa-4,6-diphosphahex-1-yl)-, chloride, P,P'-dioxide",YXVCLPJQTZXJLH-UHFFFAOYSA-N,9068,not_known,460.77
+thioglycolic_acid,Thioglycolic acid,C2H4O2S,molecular,0,,hydrogen_ion|thioglycolate,1|1,,,,"Acetic acid, mercapto-|Mercaptoacetic acid|Thioglycollic acid",CWERGRDVMFNCDR-UHFFFAOYSA-N,1133,not_known,92.12
+tin_ii_chloride_dihydrate,tin(II) chloride dihydrate,Cl2H4O2Sn,molecular,0,,chloride|tin_2|water,2|1|2,,,,Tin dichloride dihydrate,FWPIDFUJEMBDLS-UHFFFAOYSA-L,61436,yes,225.64
+titanium_iii_chloride,Titanium(III) chloride,Cl3Ti,molecular,0,,chloride|titanium_3,3|1,,,,TiCl3|Titanium trichloride|TITANIUM CHLORIDE (TiCl3),YONPGGFAJWQGJC-UHFFFAOYSA-K,62646,not_known,154.22
+trehalose_dihydrate,Trehalose dihydrate,C12H26O13,molecular,0,,trehalose|water,1|2,,,,,DPVHGFAJLZWDOC-PVXXTIHASA-N,181978,not_known,378.33
+trimethylamine_hydrochloride,Trimethylamine Hydrochloride,C3H10ClN,molecular,0,,hydrochloric_acid|trimethylamine,1|1,,,,"Trimethylamine-HCl|Trimethylamine x HCl|Trimethylammonium chloride|(CH3)3N.HCl|Me3N.HCl|N,N-dimethylmethanamine hydrochloride|N,N-dimethylmethanaminium chloride|trimethylamine monohydrochloride|trimethylamine・HCl|Trimethylamine . HCl|TMA-HCl",SZYJELPVAFJOGJ-UHFFFAOYSA-N,10313079,not_known,95.57
+tris_hydrochloride,Tris hydrochloride,C4H12ClNO3,molecular,0,,hydrochloric_acid|tris,1|1,,,,TRIS x HCl|Tris-HCl|Tromethamine hydrochloride|Tris HCl|Tris・HCl,QKNYBSVHEMOAJP-UHFFFAOYSA-N,93573,no,157.59
+trisodium_nitrilotriacetate,Trisodium Nitrilotriacetate,C6H6NNa3O6,molecular,0,,nitrilotriacetate|sodium,1|3,,,,Na-Nitrilotriacetat,DZCAZXAJPZCSCU-UHFFFAOYSA-K,21152,no,257.08
+tungstic_acid,Tungstic acid,H2O4W,molecular,0,,hydrogen_ion|tungstate,2|1,,,,H2WO4|dihydrogen wolframate|dihydroxidodioxidotungsten|tungstic(VI) acid|[WO2(OH)2],CMPGARWFYBADJI-UHFFFAOYSA-L,1152,no,249.85
+tyrosine_disodium_dihydrate,Tyrosine disodium dihydrate,C9H13NNa2O5,molecular,0,,l_tyrosinate_2|sodium|water,1|2|2,,,,L-Tyrosine disodium salt dihydrate,WFTCFVUQORELJZ-USHJOAKVSA-L,71587456,yes,261.18
+vanadyl_sulfate_dihydrate,Vanadyl sulfate dihydrate,H4O7SV,molecular,0,,sulfate|vanadyl|water,1|1|2,,,,VOSO4 x 2 H2O|vanadic sulfate dihydrate|vanadium oxide sulfate dihydrate|vanadium oxysulfate dihydrate|vanadium(IV) oxide sulfate dihydrate|VOSO4.2H2O|VOSO4 . 2H2O|VOSO4·2 H2O|VOSO4 · 2 H2O|VOSO4·2H2O,AGFASGGUHBOODX-UHFFFAOYSA-L,19884450,no,199.04
+vancomycin_hydrochloride,Vancomycin Hydrochloride,C66H76Cl3N9O24,molecular,0,,hydrochloric_acid|vancomycin,1|1,,,,Vancomycin x HCl,LCTORFDMHNKUSG-XTTLPDOESA-N,6420023,no,1485.7
+viomycin_sulfate,Viomycin Sulfate,C25H45N13O14S,molecular,0,,sulfuric_acid|viomycin,1|1,,,,,AQONYROJHRNYQQ-QMAPKBLTSA-N,135524783,no,783.8
+zinc_oxide,Zinc Oxide,OZn,molecular,0,,oxide|zinc,1|1,,,,,RNWHGQJWIACOKP-UHFFFAOYSA-N,3007857,yes,81.4
+acid_whey_permeate,Acid whey permeate,,,0,,,,,,,,,,yes,
+acidicase_peptone,Acidicase Peptone,,,0,,,,,,,,,,yes,
+acticho_feed_a,ActiCHO Feed A,,,0,,,,,,,,,,yes,
+acticho_feed_a_and_b,ActiCHO Feed A and B,,,0,,,,,,,ActiCHO Feed-A and -B|ActiCHO Feed-A and Feed-B|Acti A/B|Actifeed A/B,,,yes,
+acticho_feed_b,ActiCHO Feed B,,,0,,,,,,,Feed B (GE Healthcare),,,yes,
+acticho_p,ActiCHO P,,,0,,,,,,,ActiCHO P (GE Healthcare),,,yes,
+af_b,AF_B,,,0,,,,,,,,,,no,
+af_z,AF_Z,,,0,,,,,,,,,,not_known,
+agar,Agar,,,0,,,,,,,Agar agar|Agar agar flake|Agar Difco|Agar-agar|Bacto agar|BactoAgar|Purified agar|washed Agar|Agar (Difco),,,no,
+agarose,Agarose,,,0,,,,,,,"(1->4)-3,6-anhydro-alpha-L-galactopyranosyl-(1->3)-beta-D-galactopyranan|[4)-3,6-An-alpha-L-Galp-(1->3)-beta-D-Galp-(1->]n",,,no,
+air,Air,,,0,,,,,,,filtered air,,,not_known,
+amberlite_xad16n,AmberLite XAD16N,,,0,,,,,,,,,,no,
+anaerobic_digester_sludge_fluid,Anaerobic digester sludge fluid,,,0,,,,,,,Sludge fluid,,,not_known,
+antibiotic_antimycotic,Antibiotic–antimycotic,,,0,,,,,,,Anti-Anti|pen-strep-ampho,,,no,
+antifoam_204,Antifoam 204,,,0,,,,,,,A8311|AF204|Sigma Antifoam 204|A6426,,,no,
+antifoam_289,Antifoam 289,,,0,,,,,,,"Antifoam 289 (A5551, A6332)",,,no,
+antifoam_a_concentrate,Antifoam A Concentrate,,,0,,,,,,,Sigma Antifoam A,,,no,
+antifoam_a_emulsion,Antifoam A Emulsion,,,0,,,,,,,,,,no,
+antifoam_b,Antifoam B,,,0,,,,,,,Antifoam B Emulsion,,,no,
+antifoam_c,Antifoam C,,,0,,,,,,,Antifoam C Emulsion|Sigma Antifoam C|A8011,,,no,
+antifoam_o_10,Antifoam O-10,,,0,,,,,,,Antifoam O-10 (A8207),,,no,
+antifoam_o_30,Antifoam O-30,,,0,,,,,,,Antifoam O-30 (A8082),,,not_known,
+antifoam_o_60,Antifoam O-60,,,0,,,,,,,Antifoam O-60 (A7957),,,no,
+antifoam_se_15,Antifoam SE-15,,,0,,,,,,,A8582,,,no,
+antifoam_se_35,Antifoam SE-35,,,0,,,,,,,Antifoam SE-35 (A8707),,,no,
+antifoam_so_25,Antifoam SO-25,,,0,,,,,,,Antifoam SO-25 (A7207),,,no,
+antifoam_sp1,Antifoam SP1,,,0,,,,,,,,,,no,
+antifoam_y_30,Antifoam Y-30,,,0,,,,,,,Antifoam Y-30 Emulsion|A5758|A6457,,,no,
+artificial_sea_salt,Artificial sea salt,,,0,,,,,,,,,,yes,
+bacto_beef_extract_desiccated,"Bacto Beef Extract, Desiccated",,,0,,,,,,,,,,yes,
+bacto_casamino_acids,Bacto Casamino Acids,,,0,,,,,0.108,"University of Bremen thesis, Table 3.S2: Bacto Casamino Acids, typical total nitrogen 10.8 %. https://media.suub.uni-bremen.de/bitstream/elib/553/1/00103449-1.pdf",Casamino acids (BD-Difco)|Casamino acids (BD Difco)|Casamino acids (BD--Difco),,,yes,
+bacto_casamino_acids_technical,"Bacto Casamino Acids, Technical",,,0,,,,,,,,,,yes,
+bacto_casitone,Bacto Casitone,,,0,,,,,,,,,,yes,
+bacto_malt_extract,Bacto Malt Extract,,,0,,,,,,,,,,yes,
+bacto_neopeptone,Bacto Neopeptone,,,0,,,,,,,,,,yes,
+bacto_peptone,Bacto Peptone,,,0,,,,,0.133,"University of Bremen thesis, Table 3.S2: Bacto Peptone, typical total nitrogen 13.3 %. https://media.suub.uni-bremen.de/bitstream/elib/553/1/00103449-1.pdf",Bacto Bitone|Bacto Panton|Bacto-peptone|Bactopeptone|Peptone bacteriological,,,yes,
+bacto_proteose_peptone,Bacto Proteose Peptone,,,0,,,,,,,,,,yes,
+bacto_proteose_peptone_no_2,Bacto Proteose Peptone No. 2,,,0,,,,,,,,,,yes,
+bacto_proteose_peptone_no_3,Bacto Proteose Peptone No. 3,,,0,,,,,,,,,,yes,
+bacto_proteose_peptone_no_4,Bacto Proteose Peptone No. 4,,,0,,,,,,,,,,yes,
+bacto_soytone,Bacto Soytone,,,0,,,,,,,,,,yes,
+bacto_tc_lactalbumin_hydrolysate,Bacto TC Lactalbumin Hydrolysate,,,0,,,,,,,,,,yes,
+bacto_tc_yeastolate,Bacto TC Yeastolate,,,0,,,,,,,,,,yes,
+bacto_tryptone,Bacto Tryptone,,,0,,,,,,,,,,yes,
+bacto_tryptose,Bacto Tryptose,,,0,,,,,,,,,,yes,
+bacto_yeast_extract,Bacto Yeast Extract,,,0,,,,,0.109,"University of Bremen thesis, Table 3.S2: Bacto Yeast Extract, typical total nitrogen 10.9 %. https://media.suub.uni-bremen.de/bitstream/elib/553/1/00103449-1.pdf",Bacto Yeast Extract (Difco)|Bacto-yeast extract,,,yes,
+bacto_yeast_extract_technical,"Bacto Yeast Extract, Technical",,,0,,,,,,,,,,yes,
+barley,Barley,,,0,,,,,,,,,,yes,
+barley_malt,Barley malt,,,0,,,,,,,,,,yes,
+beef_extract,Beef extract,,,0,,,,,,,Difco Beef Extract,,,yes,
+beef_extract_powder,Beef Extract Powder,,,0,,,,,,,,,,yes,
+ben_david_phosphate_stock,Ben David phosphate stock,,,0,,,,,,,,,,yes,
+ben_david_protein_concentrate,Ben David protein concentrate,,,0,,,,,,,,,,yes,
+ben_david_trace_element_stock,Ben David trace element stock,,,0,,,,,,,,,,yes,
+biosate_peptone,Biosate Peptone,,,0,,,,,,,,,,yes,
+bitek_proteose_peptone,BiTek Proteose Peptone,,,0,,,,,,,,,,yes,
+bitek_proteose_peptone_no_3,BiTek Proteose Peptone No. 3,,,0,,,,,,,,,,yes,
+bitek_tryptone,BiTek Tryptone,,,0,,,,,,,,,,yes,
+black_cherry_kernel_oil,Black cherry kernel oil,,,0,,,,,,,,,,not_known,
+blood_meal,Blood meal,,,0,,,,,,,,,,yes,
+bone_meal,Bone meal,,,0,,,,,,,,,,yes,
+bovine_serum_albumin,Bovine serum albumin,,,0,,,,,,,BSA,,,yes,
+brain_heart_infusion,Brain heart infusion,,,0,,,,,,,Brain heart infusion broth,,,yes,
+brewers_yeast_debittered,"Brewer's yeast, debittered",,,0,,,,,,,Brewers yeast (debittered),,,yes,
+brewers_yeast_dried,"Brewer's yeast, dried",,,0,,,,,,,brewers yeast|brewer's yeast dehydrated,,,yes,
+casamino_acids,Casamino acids,,,0,,,,,,,Casamino Acid|Casamino acids Difco|Casaminoacids|Casmino Acid|Casmino acids|CAS amino acids|Casamino acids (Difco)|casamino acids technical|acid-hydrolysed casein|CAA,,,yes,
+casein,Casein,,,0,,,,,,,"Milk protein, casein",,,yes,
+casein_hydrolysate,Casein hydrolysate,,,0,,,,,,,"Casein acids hydrolysate|Casein hydrolysate acid|Hydrolyzed casein|Milk amino acids|Proteins, milk, hydrolysates",,,yes,
+casitone,Casitone,,,0,,,,,,,Casiton,,,yes,
+catalase,Catalase,,,0,,,,,,,,,,no,
+cd_cho_medium,CD CHO medium,,,0,,,,,,,CD CHO (Life Technologies)|gibco cd cho medium|CD CHO|CD-CHO,,,yes,
+cd_forticho_medium,CD FortiCHO medium,,,0,,,,,,,gibco cd forticho medium|CD FortiCHO|CD-FortiCHO,,,yes,
+cd_opticho_medium,CD OptiCHO medium,,,0,,,,,,,,,,yes,
+cellulase_enzyme_mixture,Cellulase enzyme mixture,,,0,,,,,,,Cellulase,,,not_known,
+cellulose,Cellulose,,,0,,,,,,,"(1,4-beta-D-Glucosyl)n|(1->4)-beta-D-glucopyranan|1,4-beta-D-Glucan|Cellulose powder|Cellulose powder MN 300|Cellulose regenerated|Cellulose, microcrystalline|Microcrystalline cellulose",,,yes,
+cereal_leaves,Cereal leaves,,,0,,,,,,,,,,yes,
+chitin,Chitin,,,0,,,,,,,"Chitan, N-acetyl-|Chitin L-PC|Chitin Tc-L|Kimica Chitin F|Kimitsu Chitin|North Chitin CG 2",,,yes,
+chondroitin_sulfate_c,Chondroitin sulfate C,,,0,,,,,,,,,,yes,
+clarified_rumen_fluid,Clarified rumen fluid,,,0,,,,,,,"rumen fluid, clarified",,,yes,
+cmrl_1066,CMRL 1066,,,0,,,,,,,CMRL 1066 with glutamate|CMRL medium 1066|CMRL-1066 medium,,,yes,
+coconut_oil,Coconut oil,,,0,,,,,,,,,,not_known,
+columbia_agar_base,Columbia agar base,,,0,,,,,,,,,,yes,
+concentrated_sugar_beet_raw_juice,Concentrated sugar beet raw juice,,,0,,,,,,,Concentrated Raw Sugar Beet Juice,,,yes,
+corn_dextrin,Corn dextrin,,,0,,,,,,,,,,yes,
+corn_gluten_meal,Corn gluten meal,,,0,,,,,,,maize gluten meal|Protenose,,,yes,
+corn_meal,Corn meal,,,0,,,,,,,,,,yes,
+corn_meal_agar,Corn meal agar,,,0,,,,,,,,,,yes,
+corn_oil,Corn oil,,,0,,,,,,,,,,not_known,
+corn_protein_feed_pellets,Corn protein feed pellets,,,0,,,,,,,,,,yes,
+corn_protein_products,Corn protein products,,,0,,,,,,,,,,yes,
+corn_starch,Corn starch,,,0,,,,,,,"Starch, corn|maize starch|cornstarch|Corn starch, native food grade|Native Food Grade Corn Starch (Unmodified)",,,yes,
+corn_steep_liquor,Corn steep liquor,,,0,,,,,0.035,"University of Yamanashi thesis, Table 3.2: Oji Cornstarch corn steep liquor as supplied, total nitrogen 3.5 % (moisture 52.9 %). https://yamanashi.repo.nii.ac.jp/record/4884/files/Text_2020KD_44.pdf",corn steep water|CSL|maize steep liquor|corn steep solids|condensed corn steep liquor,,,yes,
+corn_steep_liquor_powder,Corn steep liquor powder,,,0,,,,,,,,,,yes,
+corn_steep_liquor_powder_bio_basic_sg7052,"Corn steep liquor powder, Bio Basic SG7052",,,0,,,,,,,,,,yes,
+corn_steep_liquor_powder_stbio_21854,"Corn steep liquor powder, STBIO 21854",,,0,,,,,,,,,,yes,
+corn_stover_acid_hydrolysate,Corn stover acid hydrolysate,,,0,,,,,,,Corn stover (AH),,,yes,
+corn_stover_hydrolysate,Corn stover hydrolysate,,,0,,,,,,,,,,yes,
+corn_syrup,Corn syrup,,,0,,,,,,,glucose syrup|starch hydrolysate|hydrolysed starch|liquid dextrose,,,yes,
+corn_syrup_solids,Corn syrup solids,,,0,,,,,,,,,,yes,
+cotton_linters,Cotton linters,,,0,,,,,,,,,,yes,
+cotton_peptone_200_uf,Cotton Peptone 200 UF,,,0,,,,,,,,,,yes,
+cottonseed_flour_55_protein_grade,"Cottonseed flour, 55% protein grade",,,0,,,,,,,,,,yes,
+cottonseed_flour_58_protein_grade,"Cottonseed flour, 58% protein grade",,,0,,,,,,,,,,yes,
+cottonseed_hulls,Cottonseed hulls,,,0,,,,,,,Cotton Seed Hulls,,,yes,
+cottonseed_meal,Cottonseed meal,,,0,,,,,,,,,,yes,
+cottonseed_tailings,Cottonseed tailings,,,0,,,,,,,,,,yes,
+crude_glycerol,Crude glycerol,,,0,,,,,,,biodiesel-derived glycerol|raw glycerol|soap-derived glycerol,,,yes,
+cytiva_cell_boost_1,Cytiva Cell Boost 1,,,0,,,,,,,Cell Boost 1,,,yes,
+cytiva_cell_boost_2,Cytiva Cell Boost 2,,,0,,,,,,,Cell Boost 2,,,yes,
+cytiva_cell_boost_3,Cytiva Cell Boost 3,,,0,,,,,,,Cell Boost 3,,,yes,
+cytiva_cell_boost_4,Cytiva Cell Boost 4,,,0,,,,,,,Cell Boost 4,,,yes,
+cytiva_cell_boost_5,Cytiva Cell Boost 5,,,0,,,,,,,Cell Boost 5,,,yes,
+cytiva_cell_boost_6,Cytiva Cell Boost 6,,,0,,,,,,,Cell Boost 6,,,yes,
+cytiva_cell_boost_7a,Cytiva Cell Boost 7a,,,0,,,,,,,Cell Boost 7a,,,yes,
+cytiva_cell_boost_7b,Cytiva Cell Boost 7b,,,0,,,,,,,Cell Boost 7b,,,yes,
+d_b,D_B,,,0,,,,,,,,,,no,
+d_z,D_Z,,,0,,,,,,,,,,no,
+delactosed_permeate,Delactosed permeate,,,0,,,,0.060,0.0025,"UC Davis whey-permeate fermentation study, Table 3.2: uncentrifuged delactosed permeate, wet basis, 6.0 % total C and 0.25 % total N. https://escholarship.org/content/qt0kc3x034/qt0kc3x034.pdf",DLP,,,yes,
+dextran,Dextran,,,0,,,,,,,,,,yes,
+dextran_sulfate,Dextran sulfate,,,0,,,,,,,dextran sulfate sodium|dextran sulfate sodium salt,,,no,
+dextrin,Dextrin,,,0,,,,,,,,,,yes,
+diaion_hp20,Diaion HP20,,,0,,,,,,,,,,no,
+difco_casein_digest,Difco Casein Digest,,,0,,,,,,,,,,yes,
+difco_phytone_supplement_uf,Difco Phytone Supplement UF,,,0,,,,,,,,,,yes,
+difco_soytone,Difco Soytone,,,0,,,,,,,,,,yes,
+difco_tc_yeastolate_uf,Difco TC Yeastolate UF,,,0,,,,,,,,,,yes,
+difco_tryptone,Difco Tryptone,,,0,,,,,,,,,,yes,
+difco_yeast_extract_low_dusting,"Difco Yeast Extract, Low-Dusting",,,0,,,,,,,Difco Yeast Extract Low-Dusting (LD),,,yes,
+difco_yeast_extract_uf,"Difco Yeast Extract, UF",,,0,,,,,,,,,,yes,
+distillers_dried_grains_with_solubles,Distillers dried grains with solubles,,,0,,,,,,,DDGS|maize DDGS|corn distillers dried grains and solubles|wheat distillers grain with solubles,,,yes,
+distillers_grains,Distillers grains,,,0,,,,,,,,,,yes,
+dmem_f_12_21041,DMEM/F-12 21041,,,0,,,,,,,"21041 - DMEM/F-12, no phenol red",,,yes,
+dow_corning_1510,Dow Corning 1510,,,0,,,,,,,XIAMETER AFE-1510 Antifoam Emulsion,,,no,
+dried_distillers_solubles,Dried distillers' solubles,,,0,,,,,,,dried distillers’ solubles,,,yes,
+dried_spent_yeast,Dried spent yeast,,,0,,,,,,,DSY,,,yes,
+dried_whey_solubles,Dried whey solubles,,,0,,,,,,,Dried (dry) whey solubles,,,yes,
+dried_yeast,Dried yeast,,,0,,,,,,,,,,yes,
+ebss_without_phenol_red,EBSS without phenol red,,,0,,,,,,,,,,yes,
+ethoxylated_soybean_oil,Ethoxylated soybean oil,,,0,,,,,,,Ethoxylated (10EO) soybean oil,,,not_known,
+ex_cell_antifoam,EX-CELL Antifoam,,,0,,,,,,,EX-CELL Antifoam (59920C),,,no,
+expresa_yeast_extract,Expresa yeast extract,,,0,,,,,,,,,,yes,
+fermcap_s,Fermcap S,,,0,,,,,,,Fermcap S (20267864),,,no,
+fermentation_basal_salts_medium_invitrogen,"Fermentation Basal Salts medium, Invitrogen",,,0,,,,,,,Fermentation Basal Salts medium|pichia fermentation basal salts medium|Fermentation Basal Salts|BSM|basal salts medium,,,yes,
+ferric_ammonium_citrate,Ferric ammonium citrate,,,0,,,,,,,Fe(NH4)citrate|Ammonium ferric citrate|ammonium iron (III) citrate|Fe(III)(NH4)citrate|Fe(NH3)citrate|Fe(NH4) citrate|NH4 (III)citrate|NH4-Fe-III-Citrat|Ammonium Fe(III) citrate|ammonium iron(III) citrate|E381|Fe(III)NH4-Citrate,,,not_known,
+fetal_bovine_serum,Fetal bovine serum,,,0,,,,,,,FBS|Foetal Bovine Serum|Foetal calf serum,,,yes,
+fish_meal,Fish meal,,,0,,,,,,,fishmeal|fish meal type 70|fish meal type 65,,,yes,
+fish_meal_alaskan_pollack,"Fish meal, Alaskan pollack",,,0,,,,,,,,,,yes,
+fish_meal_local_mixed_species,"Fish meal, local, mixed species",,,0,,,,,,,,,,yes,
+fish_meal_peruvian,"Fish meal, Peruvian",,,0,,,,,,,,,,yes,
+fish_meal_tuna,"Fish meal, tuna",,,0,,,,,,,,,,yes,
+fish_meal_white,"Fish meal, white",,,0,,,,,,,,,,yes,
+fish_peptone,Fish peptone,,,0,,,,,,,marine peptone|peptones from aquaculture by-products|fish protein hydrolysate,,,yes,
+fish_solubles,Fish solubles,,,0,,,,,,,,,,yes,
+five_fluoroorotic_acid_hydrate,5-Fluoroorotic acid hydrate,,,0,,,,,,,,,,no,
+foamaster_tdb_1,Foamaster TDB-1,,,0,,,,,,,,,,no,
+foamaway_irradiated_aof,FoamAway Irradiated AOF,,,0,,,,,,,,,,no,
+foamstop_antifoam,FOAMSTOP Antifoam,,,0,,,,,,,,,,no,
+functionmax,FunctionMAX,,,0,,,,,,,,,,yes,
+gam_broth,GAM broth,,,0,,,,,,,,,,yes,
+gelatin,Gelatin,,,0,,,,,,,,,,yes,
+gelatin_peptone,Gelatin peptone,,,0,,,,,,,gelatone|pancreatic digest of gelatin,,,yes,
+gelrite,Gelrite,,,0,,,,,,,Gellan gum|Gellan gum Gelrite|Gum gellan|Phytagel,,,no,
+gelysate_peptone,Gelysate Peptone,,,0,,,,,,,,,,yes,
+gentamicin_sulfate,Gentamicin sulfate,,,0,,,,,,,Gentamicin sulfate salt|Gentamycin|G1264,,,no,
+gibco_anti_clumping_agent,Gibco Anti-Clumping Agent,,,0,,,,,,,Anti-Clumping Agent|anti-clumping reagent,,,no,
+gibco_dynamis_agt_medium,Gibco Dynamis AGT medium,,,0,,,,,,,Dynamis|Dynamis AGT|Dynamis AGT Medium,,,yes,
+gibco_efficient_pro_feed_1,Gibco Efficient-Pro Feed 1,,,0,,,,,,,Efficient-Pro Feed 1,,,yes,
+gibco_efficient_pro_feed_2,Gibco Efficient-Pro Feed 2,,,0,,,,,,,Efficient-Pro Feed 2,,,yes,
+gibco_efficient_pro_feed_3,Gibco Efficient-Pro Feed 3,,,0,,,,,,,Efficient-Pro Feed 3,,,yes,
+gibco_efficient_pro_feed_enhancer,Gibco Efficient-Pro Feed Enhancer,,,0,,,,,,,Efficient-Pro Feed Enhancer,,,yes,
+gibco_efficientfeed_a,Gibco EfficientFeed A,,,0,,,,,,,EfficientFeed A|EfficientFeed A+ AGT,,,yes,
+gibco_efficientfeed_a_and_b,Gibco EfficientFeed A and B,,,0,,,,,,,Efficient Feed A and B (EFA/B)|Efficient Feed A and B|EFA/B,,,yes,
+gibco_efficientfeed_b,Gibco EfficientFeed B,,,0,,,,,,,EfficientFeed B|EfficientFeed B+ AGT|gibco cho cd efficientfeed b|CHO CD EfficientFeed B|Efficient Feed B,,,yes,
+gibco_efficientfeed_c,Gibco EfficientFeed C,,,0,,,,,,,EfficientFeed C|EfficientFeed C+ AGT,,,yes,
+gibco_onefeed_supplement,Gibco OneFeed Supplement,,,0,,,,,,,OneFeed Supplement,,,yes,
+gibco_yeast_extract,Gibco Yeast Extract,,,0,,,,,,,,,,yes,
+glanapon_2000_konc,Glanapon 2000 KONC,,,0,,,,,,,,,,no,
+glanapon_2000_kz,Glanapon 2000 kz,,,0,,,,,,,antifoam Glanapon 2000 kz,,,no,
+glutamax_supplement,GlutaMAX supplement,,,0,,,,,,,,,,yes,
+glycogen,Glycogen,,,0,,,,,,,,,,yes,
+grapeseed_oil,Grapeseed oil,,,0,,,,,,,,,,not_known,
+ground_beef,Ground beef,,,0,,,,,,,Ground beef (fat-free)|chopped meat,,,yes,
+hazelnut_oil,Hazelnut oil,,,0,,,,,,,,,,not_known,
+heart_infusion_broth,Heart Infusion Broth,,,0,,,,,,,,,,yes,
+heavy_corn_syrup,Heavy corn syrup,,,0,,,,,,,,,,yes,
+high_fructose_corn_syrup,High-fructose corn syrup,,,0,,,,,,,High Fructose Corn Syrups,,,yes,
+high_fructose_corn_syrup_42_fructose,"High-fructose corn syrup, 42% fructose",,,0,,,,,,,,,,yes,
+high_fructose_corn_syrup_55_fructose,"High-fructose corn syrup, 55% fructose",,,0,,,,,,,,,,yes,
+high_fructose_corn_syrup_90_fructose,"High-fructose corn syrup, 90% fructose",,,0,,,,,,,,,,yes,
+high_maltose_syrup,High maltose syrup,,,0,,,,,,,,,,yes,
+holmes_trace_element_solution,Holmes trace element solution,,,0,,,,,,,Holmes trace elements solution,,,yes,
+hop_acids,Hop acids,,,0,,,,,,,hop acid extract|hop bitter acids|hop extract|hop acid products,,,no,
+horse_blood,Horse blood,,,0,,,,,,,Horseblood,,,yes,
+horse_serum,Horse serum,,,0,,,,,,,Sterile horse serum,,,yes,
+human_ig_fab,Human Ig Fab,,,0,,,,,,,Human immunoglobulin Fab,,,not_known,
+human_igg,Human IgG,,,0,,,,,,,Human immunoglobulin G,,,not_known,
+human_serum_albumin,Human serum albumin,,,0,,,,,,,HSA,,,yes,
+hyclone_adcf_antifoam_irradiated,HyClone ADCF Antifoam Irradiated,,,0,,,,,,,,,,no,
+hyclone_antifoam_irradiated,HyClone Antifoam Irradiated,,,0,,,,,,,,,,no,
+immediate_advantage_custom_media_millipore_sigma,Immediate Advantage custom media (Millipore Sigma 87093C),,,0,,,,,,,Immediate Advantage custom media,,,yes,
+insulin,Insulin,,,0,,,,,,,,,,yes,
+insulin_transferrin_selenium_ethanolamine_its_x,"Insulin–transferrin–selenium–ethanolamine, ITS-X",,,0,,,,,,,Insulin-Transferrin-Selenium (ITS-X),,,yes,
+insulin_transferrin_selenium_its_g,"Insulin–transferrin–selenium, ITS-G",,,0,,,,,,,Insulin-Transferrin-Selenium (ITS-G),,,yes,
+inulin,Inulin,,,0,,,,,,,,,,yes,
+iron_iii_sulfate_hydrate,Iron(III) sulfate hydrate,,,0,,,,,,,Fe2(SO4)3 x n H2O|Fe2(SO4)3 x x H2O,,,yes,
+irvine_scientific_balancd_cho_feed_1,Irvine Scientific BalanCD CHO Feed 1,,,0,,,,,,,BalanCD CHO Feed 1,,,yes,
+isotridecanol_alkoxylates,Isotridecanol alkoxylates,,,0,,,,,,,,,,not_known,
+kfo_673,KFO 673,,,0,,,,,,,KFO-673,,,no,
+lab_lemco_beef_extract,Lab-Lemco beef extract,,,0,,,,,,,Lab lemco|Lab Lemco powder|Lab-lemco meat extract|Lab-Lemco powder|‘Lab-Lemco’ powder|Lab-Lemco,,,yes,
+lactalbumin_hydrolysate,Lactalbumin hydrolysate,,,0,,,,,,,LAH,,,yes,
+lactobacilli_mrs_broth,Lactobacilli MRS broth,,,0,,,,,,,mrs broth,,,yes,
+lactoside_v,Lactoside V,,,0,,,,,,,,,,no,
+laminarin,Laminarin,,,0,,,,,,,,,,yes,
+lard,Lard,,,0,,,,,,,,,,yes,
+lard_oil,Lard oil,,,0,,,,,,,,,,not_known,
+lignocellulosic_hydrolysate,Lignocellulosic hydrolysate,,,0,,,,,,,hemicellulosic hydrolysate|biomass hydrolysate,,,yes,
+linseed_meal,Linseed meal,,,0,,,,,,,,,,yes,
+liquid_glucose_syrup,Liquid glucose syrup,,,0,,,,,,,Liquid Glucose Syrups,,,yes,
+liquid_glucose_syrup_94_de_minimum,"Liquid glucose syrup, 94 DE minimum",,,0,,,,,,,,,,yes,
+liquid_glucose_syrup_95_de,"Liquid glucose syrup, 95 DE",,,0,,,,,,,Liquid Glucose Syrup 95DE,,,yes,
+liquid_glucose_syrup_97_5_de_minimum,"Liquid glucose syrup, 97.5 DE minimum",,,0,,,,,,,,,,yes,
+liquid_glucose_syrup_99_de,"Liquid glucose syrup, 99 DE",,,0,,,,,,,Liquid Glucose 99DE,,,yes,
+liveo_7_9245_simethicone_emulsion_usp,Liveo 7-9245 Simethicone Emulsion USP,,,0,,,,,,,,,,no,
+liveo_medical_antifoam_c_emulsion,Liveo Medical Antifoam C Emulsion,,,0,,,,,,,,,,no,
+liveo_q7_2587_simethicone_emulsion_usp,Liveo Q7-2587 Simethicone Emulsion USP,,,0,,,,,,,,,,no,
+m9_salts,M9 salts,,,0,,,,,,,,,,yes,
+malt_extract,Malt extract,,,0,,,,,,,Extract of malt,,,yes,
+maltodextrin,Maltodextrin,,,0,,,,,,,maltodextrins|DE 10 maltodextrin,,,yes,
+maltodextrin_16_5_19_5_de,"Maltodextrin, 16.5–19.5 DE",,,0,,,,,,,,,,yes,
+maltodextrin_9_13_de,"Maltodextrin, 9–13 DE",,,0,,,,,,,,,,yes,
+maltodextrin_syrup_19_de,"Maltodextrin syrup, 19 DE",,,0,,,,,,,,,,yes,
+manganese_ii_sulfate_hydrate,Manganese(II) sulfate hydrate,,,0,,,,,,,MnSO4 x n H2O|MnSO4 x X H2O|MnSO4 x xH2O,,,yes,
+mannan,Mannan,,,0,,,,,,,,,,yes,
+marine_agar_2216,Marine agar 2216,,,0,,,,,,,,,,yes,
+marine_broth_2216,Marine broth 2216,,,0,,,,,,,,,,yes,
+mazu_df_204,MAZU DF 204,,,0,,,,,,,,,,no,
+meat_extract,Meat extract,,,0,,,,,,,,,,yes,
+meat_meal,Meat meal,,,0,,,,,,,,,,yes,
+meat_peptone,Meat peptone,,,0,,,,,,,Peptone from meat|peptone meat,,,yes,
+medium_maltose_corn_syrup,Medium maltose corn syrup,,,0,,,,,,,,,,yes,
+melon_seed_oil,Melon seed oil,,,0,,,,,,,,,,not_known,
+merck_cellvento_4feed,Merck Cellvento 4Feed,,,0,,,,,,,Cellvento 4Feed,,,yes,
+merck_cellvento_cho_220_medium,Merck Cellvento CHO-220 medium,,,0,,,,,,,Cellvento CHO-220,,,yes,
+merck_cellvento_feed_220,Merck Cellvento Feed-220,,,0,,,,,,,Cellvento Feed-220,,,yes,
+merck_ex_cell_advanced_cho_feed_1,Merck EX-CELL Advanced CHO Feed 1,,,0,,,,,,,EX-CELL Advanced CHO Feed 1,,,yes,
+metals_44_dsmz_590,Metals 44 (DSMZ 590),,,0,,,,,,,Metals 44,,,yes,
+methotrexate_hydrate,Methotrexate hydrate,,,0,,,,,,,Sigma A6770,,,no,
+methylcellulose,Methylcellulose,,,0,,,,,,,,,,no,
+milk_permeate,Milk permeate,,,0,,,,,,,,,,yes,
+mineral_oil,Mineral oil,,,0,,,,,,,Paraffin Oil,,,not_known,
+modified_wolfes_metals,Modified Wolfe's metals,,,0,,,,,,,,,,yes,
+modified_wolin_minerals,Modified Wolin minerals,,,0,,,,,,,Modified Wolin's mineral solution,,,yes,
+molasses,Molasses,,,0,,,,,,,,,,yes,
+mouse_igg,Mouse IgG,,,0,,,,,,,Mouse immunoglobulin G,,,not_known,
+n_paraffins,n-Paraffins,,,0,,,,,,,,,,yes,
+n_z_amine,N-Z amine,,,0,,,,,,,N-Z amine A|N-Z-Amine|NZ amine|N-Z-Amine A|n z amine,,,yes,
+natural_gas,Natural gas,,,0,,,,,,,High-methane natural gas,,,not_known,
+natural_oil_or_lard_ppg_antifoam_dd145114b1,Natural oil or lard / PPG antifoam (DD145114B1),,,0,,,,,,,,,,not_known,
+neomycin_fermentation_product,Neomycin fermentation product,,,0,,,,,,,,,,no,
+neopeptone,Neopeptone,,,0,,,,,,,,,,yes,
+nutrient_broth,Nutrient broth,,,0,,,,,,,,,,yes,
+o_phospho_l_tyrosine_disodium_salt,O-phospho-L-tyrosine disodium salt,,,0,,,,,,,PTyr2Na|phospho-tyrosine disodium,,,yes,
+oat_flour,Oat flour,,,0,,,,,,,,,,yes,
+oatmeal,Oatmeal,,,0,,,,,,,,,,yes,
+olive_oil,Olive oil,,,0,,,,,,,"Oils, olive|Olea europaea oil",,,not_known,
+palm_oil,Palm oil,,,0,,,,,,,,,,not_known,
+pan_medium_stock,PAN medium stock,,,0,,,,,,,,,,yes,
+pan_trace_element_stock,PAN trace element stock,,,0,,,,,,,PAN trace elements solution,,,yes,
+pea_peptone,Pea peptone,,,0,,,,,,,,,,yes,
+pea_protein_concentrate,Pea protein concentrate,,,0,,,,,,,Pea Proteins,,,yes,
+pea_starch,Pea starch,,,0,,,,,,,,,,yes,
+peanut_cake,Peanut cake,,,0,,,,,,,,,,yes,
+peanut_granules,Peanut granules,,,0,,,,,,,,,,yes,
+peanut_hulls,Peanut hulls,,,0,,,,,,,,,,yes,
+peanut_meal,Peanut meal,,,0,,,,,,,groundnut meal|groundnut cake|peanut flour,,,yes,
+peanut_oil,Peanut oil,,,0,,,,,,,,,,not_known,
+pectin,Pectin,,,0,,,,,,,,,,yes,
+penicillin_streptomycin,Penicillin–streptomycin,,,0,,,,,,,Penicillin-Streptomycin|Pen-Strep|P/S,,,no,
+peptone,Peptone,,,0,,,,,,,Pepton,,,yes,
+perfluorodecalin_cis_trans_mixture,Perfluorodecalin (cis/trans mixture),,,0,,,,,,,Perfluorodecalin (ABCR cis/trans grade),,,no,
+pharmamedia,Pharmamedia,,,0,,,,,,,,,,yes,
+phleomycin,Phleomycin,,,0,,,,,,,phleo,,,no,
+phosphate_treated_dairy_starter_medium,Phosphate-treated dairy starter medium,,,0,,,,,,,Dry-blended phosphate-treated milk media,,,yes,
+phytone_peptone,Phytone peptone,,,0,,,,,,,,,,yes,
+pichia_glycerol_fed_batch_feed,Pichia glycerol fed-batch feed,,,0,,,,,,,glycerol fed-batch feed,,,yes,
+pichia_methanol_fed_batch_feed,Pichia methanol fed-batch feed,,,0,,,,,,,methanol feed with PTM1|methanol fed-batch feed,,,yes,
+pistachio_oil,Pistachio oil,,,0,,,,,,,,,,not_known,
+plasmocin_prophylactic,Plasmocin Prophylactic,,,0,,,,,,,ant-mpp,,,no,
+plasmocin_treatment,Plasmocin Treatment,,,0,,,,,,,ant-mpt,,,no,
+plasmocure,Plasmocure,,,0,,,,,,,ant-pc,,,no,
+pluronic_pe_10100,Pluronic PE 10100,,,0,,,,0.612892,,"Dry EO/PO polymer estimate, 10.0% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. 10% EO, approx. 3,500 g/mol. Composition: Low-foaming Nonionic Surfactants table, Pluronic PE 10100. https://www.basf.com/dam/jcr%3A18d3e3b1-4779-3ac6-b00b-5048651fdcb3/basf/www/kr/documents/ko/product/Product%2520range_Europe.pdf",,,,no,
+pluronic_pe_3100,Pluronic PE 3100,,,0,,,,0.612892,,"Dry EO/PO polymer estimate, 10.0% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. 10% EO, approx. 1,000 g/mol. Composition: Low-foaming Nonionic Surfactants table, Pluronic PE 3100. https://www.basf.com/dam/jcr%3A18d3e3b1-4779-3ac6-b00b-5048651fdcb3/basf/www/kr/documents/ko/product/Product%2520range_Europe.pdf",,,,no,
+pluronic_pe_4300,Pluronic PE 4300,,,0,,,,0.597871,,"Dry EO/PO polymer estimate, 30.0% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. 30% EO, approx. 1,750 g/mol. Composition: Low-foaming Nonionic Surfactants table, Pluronic PE 4300. https://www.basf.com/dam/jcr%3A18d3e3b1-4779-3ac6-b00b-5048651fdcb3/basf/www/kr/documents/ko/product/Product%2520range_Europe.pdf",,,,no,
+pluronic_pe_6100,Pluronic PE 6100,,,0,,,,0.612892,,"Dry EO/PO polymer estimate, 10.0% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. 10% EO, approx. 2,000 g/mol. Composition: Low-foaming Nonionic Surfactants table, Pluronic PE 6100. https://www.basf.com/dam/jcr%3A18d3e3b1-4779-3ac6-b00b-5048651fdcb3/basf/www/kr/documents/ko/product/Product%2520range_Europe.pdf","Pluronic 6100 PE antifoam|Pluronic 6100 PE|Pluronic 6100 PE antifoam (BASF, Ludwigshafen, Germany)",,,no,
+pluronic_pe_6200,Pluronic PE 6200,,,0,,,,0.605382,,"Dry EO/PO polymer estimate, 20.0% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. 20% EO, approx. 2,450 g/mol. Composition: Low-foaming Nonionic Surfactants table, Pluronic PE 6200. https://www.basf.com/dam/jcr%3A18d3e3b1-4779-3ac6-b00b-5048651fdcb3/basf/www/kr/documents/ko/product/Product%2520range_Europe.pdf",,,,no,
+pluronic_pe_6400,Pluronic PE 6400,,,0,,,,0.590361,,"Dry EO/PO polymer estimate, 40.0% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. 40% EO, approx. 2,900 g/mol. Composition: Low-foaming Nonionic Surfactants table, Pluronic PE 6400. https://www.basf.com/dam/jcr%3A18d3e3b1-4779-3ac6-b00b-5048651fdcb3/basf/www/kr/documents/ko/product/Product%2520range_Europe.pdf",,,,no,
+pluronic_pe_8100,Pluronic PE 8100,,,0,,,,0.612892,,"Dry EO/PO polymer estimate, 10.0% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. 10% EO, approx. 2,600 g/mol. Composition: Low-foaming Nonionic Surfactants table, Pluronic PE 8100. https://www.basf.com/dam/jcr%3A18d3e3b1-4779-3ac6-b00b-5048651fdcb3/basf/www/kr/documents/ko/product/Product%2520range_Europe.pdf",,,,no,
+poloxamer_124,Poloxamer 124,,,0,,,,0.585329,,"Dry EO/PO polymer estimate, 46.700% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. Oxyethylene 44.8–48.6% w/w. Mw 2,090–2,360 g/mol. Composition: BASF Compendium Table 10.1, p. 107, Poloxamer 124. BASF micrograde technical information §2 for polymer structure. https://download.basf.com/p1/EN_StaticDocuments_5839/en/Solubility_Enhancement_with_BASF_Pharma_Polymers_-_Solubilizer_Compendium",Kollisolv P 124,,,no,
+poloxamer_181,Poloxamer 181,,,0,,,,,,,TERGITOL L-61,,,no,
+poloxamer_188,Poloxamer 188,,,0,,,,,,,Pluronic F-68|P-188|Kolliphor P188|Lutrol F68|P-F68|F68|Pluronic F68,,,no,
+poloxamer_237,Poloxamer 237,,,0,,,,0.566027,,"Dry EO/PO polymer estimate, 72.400% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. Oxyethylene 70.5–74.3% w/w. Mw 6,840–8,830 g/mol. Composition: BASF Compendium Table 10.1, p. 107, Poloxamer 237. BASF micrograde technical information §2 for polymer structure. https://download.basf.com/p1/EN_StaticDocuments_5839/en/Solubility_Enhancement_with_BASF_Pharma_Polymers_-_Solubilizer_Compendium",Kolliphor P 237,,,no,
+poloxamer_338,Poloxamer 338,,,0,,,,0.557990,,"Dry EO/PO polymer estimate, 83.100% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. Oxyethylene 81.4–84.8% w/w. Mw 12,700–17,400 g/mol. Composition: BASF Compendium Table 10.1, p. 107, Poloxamer 338. BASF micrograde technical information §2 for polymer structure. https://download.basf.com/p1/EN_StaticDocuments_5839/en/Solubility_Enhancement_with_BASF_Pharma_Polymers_-_Solubilizer_Compendium",Kolliphor P 338,,,no,
+poloxamer_407,Poloxamer 407,,,0,,,,0.565426,,"Dry EO/PO polymer estimate, 73.200% EO by mass from stated value or range midpoint. C2H4O and C3H6O repeats, end groups omitted. EO–PO–EO triblock polymer, C2H4O and C3H6O repeats. Oxyethylene 71.5–74.9% w/w. Mw 9,840–14,600 g/mol. Composition: BASF Compendium Table 10.1, p. 107, Poloxamer 407. BASF micrograde technical information §2 for polymer structure. https://download.basf.com/p1/EN_StaticDocuments_5839/en/Solubility_Enhancement_with_BASF_Pharma_Polymers_-_Solubilizer_Compendium",Kolliphor P 407,,,no,
+poly_3_hydroxybutyrate,Poly(3-hydroxybutyrate),,,0,,,,,,,PHB|Poly-D-3-hydroxybutyrate,,,not_known,
+polydimethylsiloxane,Polydimethylsiloxane,,,0,,,,,,,PDMS|silicone oil|PDMS200|Dimethylpolysiloxane 200 cSt (DMPS2C),,,no,
+polyethylene_glycol,Polyethylene glycol,,,0,,,,,,,Polyethylene glycol 1'000 Solution|Polyethylene glycol 3'350 Solution|Polyethylene glycol 6'000 Solution|Polyethylene glycol 20'000 Solution,,,no,
+polymyxin_b_sulfate,polymyxin B sulfate,,,0,,,,,,,Polymyxin B,,,no,
+polypeptone,Polypeptone,,,0,,,,,,,Polypepton|Polypeptone peptone,,,yes,
+polypropylene_glycol,Polypropylene glycol,,,0,,,,,,,PPG|polypropylene glycols|Polypropylene glycol (grade unstated),,,no,
+polypropylene_glycol_p1000,Polypropylene glycol P1000,,,0,,,,0.609226,,"Computed for the dry polymer from the C3H6O repeat with H2O end-group mass at nominal Mn 1000 g/mol. Polypropylene glycol, C3H6O repeat, nominal 1,000 g/mol. Composition: Product index, 202320. Repeat and diol structure in BASF technical information §2. https://www.sigmaaldrich.com/US/en/substance/polypropyleneglycol1234525322694?context=product",Polypropylene glycol ~1000 (202320),,,no,
+polypropylene_glycol_p1200,Polypropylene glycol P1200,,,0,,,,0.611089,,"Computed for the dry polymer from the C3H6O repeat with H2O end-group mass at nominal Mn 1200 g/mol. Polypropylene glycol, C3H6O repeat, nominal 1,200 g/mol. Composition: p. 1, Antifoam Test Kit 2, 81370. Density where available from Sigma 81350 product comparison. Repeat and diol structure in BASF technical information §2. https://www.sigmaaldrich.com/deepweb/assets/sigmaaldrich/product/documents/410/640/04686dat.pdf",PPG P 1200 (81370),,,no,
+polypropylene_glycol_p2000,Polypropylene glycol P2000,,,0,,,,,,,Kollipro Antifoam P 2000|PPG-2000|P2000|PPG 2000|polypropylene glycol 2000|Pluriol P2000,,,no,
+polypropylene_glycol_p2700,Polypropylene glycol P2700,,,0,,,,0.616263,,"Computed for the dry polymer from the C3H6O repeat with H2O end-group mass at nominal Mn 2700 g/mol. Polypropylene glycol, C3H6O repeat, nominal 2,700 g/mol. Composition: Product index, 202347. Repeat and diol structure in BASF technical information §2. https://www.sigmaaldrich.com/US/en/substance/polypropyleneglycol1234525322694?context=product",Polypropylene glycol ~2700 (202347),,,no,
+polypropylene_glycol_p400,Polypropylene glycol P400,,,0,,,,0.592461,,"Computed for the dry polymer from the C3H6O repeat with H2O end-group mass at nominal Mn 400 g/mol. Polypropylene glycol, C3H6O repeat, nominal 400 g/mol. Composition: p. 1, Antifoam Test Kit 2, 81350. Density where available from Sigma 81350 product comparison. Repeat and diol structure in BASF technical information §2. https://www.sigmaaldrich.com/deepweb/assets/sigmaaldrich/product/documents/410/640/04686dat.pdf",PPG P 400 (81350),,,no,
+polypropylene_glycol_p4000,Polypropylene glycol P4000,,,0,,,,0.617609,,"Computed for the dry polymer from the C3H6O repeat with H2O end-group mass at nominal Mn 4000 g/mol. Polypropylene glycol, C3H6O repeat, nominal 4,000 g/mol. Composition: Product index, 202355. Repeat and diol structure in BASF technical information §2. https://www.sigmaaldrich.com/US/en/substance/polypropyleneglycol1234525322694?context=product",Polypropylene glycol ~4000 (202355),,,no,
+polypropylene_glycol_p425,Polypropylene glycol P425,,,0,,,,0.594105,,"Computed for the dry polymer from the C3H6O repeat with H2O end-group mass at nominal Mn 425 g/mol. Polypropylene glycol, C3H6O repeat, nominal 425 g/mol. Composition: Product index, 202304. Repeat and diol structure in BASF technical information §2. https://www.sigmaaldrich.com/US/en/substance/polypropyleneglycol1234525322694?context=product",Polypropylene glycol ~425 (202304),,,no,
+polypropylene_glycol_p725,Polypropylene glycol P725,,,0,,,,0.604987,,"Computed for the dry polymer from the C3H6O repeat with H2O end-group mass at nominal Mn 725 g/mol. Polypropylene glycol, C3H6O repeat, nominal 725 g/mol. Composition: Product index, 202312. Repeat and diol structure in BASF technical information §2. https://www.sigmaaldrich.com/US/en/substance/polypropyleneglycol1234525322694?context=product",Polypropylene glycol ~725 (202312),,,no,
+polysorbate_20,Polysorbate 20,,,0,,,,,,,"Tween 20|Polyoxyethylene (20) sorbitan monolaurate|Sorbimacrogol laurate 300|Sorbitan, monododecanoate, poly(oxy-1,2-ethanediyl) derivs.",,,not_known,
+polysorbate_40,Polysorbate 40,,,0,,,,,,,Tween 40,,,not_known,
+polysorbate_60,Polysorbate 60,,,0,,,,,,,Tween 60,,,not_known,
+polysorbate_65,Polysorbate 65,,,0,,,,,,,Tween 65,,,not_known,
+polysorbate_80,Polysorbate 80,,,0,,,,,,,"Tween 80|Polyethylene oxide sorbitan mono-oleate|Polyoxyethylene (20) sorbitan monooleate|Polyoxyethylene sorbitan monooleate|Polyoxyethylene sorbitan oleate|Sorbimacrogol oleate 300|Sorbitan, mono-9-octadecenoate, poly(oxy-1,2-ethanediyl) derivs.|Tween80|Tween-80|polyethylene glycol sorbate monooleate|poly-ethoxylated sorbitan-oleate ester",,,not_known,
+polyvinyl_alcohol,Polyvinyl alcohol,,,0,,,,,,,poly vinyl alcohol|PVA,,,no,
+potassium_phosphate_buffer,Potassium phosphate buffer,,,0,,,,,,,,,,yes,
+potato,Potato,,,0,,,,,,,Fresh potatoes,,,yes,
+potato_extract,Potato extract,,,0,,,,,,,,,,yes,
+pplo_broth,PPLO broth,,,0,,,,,,,PPLO broth w/o Crystal Violet|PPLO-Broth,,,yes,
+proflo,Proflo,,,0,,,,,,,,,,yes,
+protein_hydrolysate,Protein hydrolysate,,,0,,,,,,,protein hydrolysates,,,yes,
+proteose_peptone,Proteose peptone,,,0,,,,,,,Peptone protease|Proteose Peptone BD,,,yes,
+proteose_peptone_no_3,Proteose peptone no. 3,,,0,,,,,,,Proteose peptone 3|Proteose peptone no.3|Proteose peptone Nr. 3|Proteose Peptone n°3|ProteosepeptoneNo.3|Proteose Peptone #3,,,yes,
+ptm1_trace_salts,PTM1 trace salts,,,0,,,,,,,ptm1 trace salts pichia|PTM1,,,yes,
+pulverized_sugarcane,Pulverized sugarcane,,,0,,,,,,,Pulverized or powdered sugar cane,,,yes,
+r2a_agar,R2A agar,,,0,,,,,,,,,,yes,
+r_agar,R agar,,,0,,,,,,,,,,no,
+rabbit_serum,Rabbit serum,,,0,,,,,,,,,,yes,
+rapeseed_meal,Rapeseed meal,,,0,,,,,,,canola meal|rapeseed cake|00-type rapeseed meal,,,yes,
+rapeseed_oil,Rapeseed oil,,,0,,,,,,,,,,not_known,
+raw_cane_sugar_panela_or_raspadura,"Raw cane sugar, panela or raspadura",,,0,,,,,,,"panela, or raspadura",,,yes,
+refined_cottonseed_oil,Refined cottonseed oil,,,0,,,,,,,,,,not_known,
+rice_bran,Rice bran,,,0,,,,,,,,,,yes,
+rice_flour,Rice flour,,,0,,,,,,,,,,yes,
+rumen_fluid,Rumen fluid,,,0,,,,,,,,,,yes,
+rye_grass,Rye grass,,,0,,,,,,,,,,yes,
+safflower_oil,Safflower oil,,,0,,,,,,,,,,not_known,
+sea_salt,Sea Salt,,,0,,,,,,,Sea Salts,,,yes,
+seawater,Seawater,,,0,,,,,,,Sea water|Natural sea water|Aged seawater|Biomaris MeeresTIEFwasser|Biomaris Seawater|Filtered aged sea water|Filtered Sea water|Filtered seawater|Natural seawater,,,yes,
+selenite_tungstate_solution,Selenite–tungstate solution,,,0,,,,,,,Selenite-tungstate solution|Se/W solution|Se/W solution(Medium No. 852)|Selenite/tungstate solution|Selenite--tungstate solution|selenite tungstate solution|Selenite-tungstate solution (see Medium No. 431),,,yes,
+sesame_oil,Sesame oil,,,0,,,,,,,,,,not_known,
+shark_oil,Shark oil,,,0,,,,,,,,,,not_known,
+sheep_blood,Sheep blood,,,0,,,,,,,,,,yes,
+silfar_s_184,SILFAR S 184,,,0,,,,,,,,,,no,
+silfar_se_4,SILFAR SE 4,,,0,,,,,,,,,,no,
+silfoam_sc_155,SILFOAM SC 155,,,0,,,,,,,,,,no,
+silfoam_se_2,SILFOAM SE 2,,,0,,,,,,,,,,no,
+silfoam_se_9,SILFOAM SE 9,,,0,,,,,,,,,,no,
+silicone_antifoam_emulsion_85390,Silicone Antifoam Emulsion (85390),,,0,,,,,,,,,,no,
+silicone_oil_dc_710_85427,Silicone oil DC 710 (85427),,,0,,,,,,,,,,no,
+simethicone,Simethicone,,,0,,,,,,,,,,no,
+skim_milk,Skim milk,,,0,,,,,,,,,,yes,
+sludge,Sludge,,,0,,,,,,,,,,not_known,
+sodium_dextran_sulfate_5000,Sodium dextran sulfate 5000,,,0,,,,,,,,,,no,
+sodium_phosphate_buffer,Sodium phosphate buffer,,,0,,,,,,,,,,yes,
+soil,Soil,,,0,,,,,,,,,,not_known,
+soil_extract,Soil extract,,,0,,,,,,,,,,not_known,
+sour_whey_powder,Sour whey powder,,,0,,,,,,,,,,yes,
+soy_peptone,Soy peptone,,,0,,,,,,,Peptone from soy meal|Peptone from soybean|Peptone from soybeans|Peptone from soymeal|Soja peptone|Soya peptone|vegetable peptone,,,yes,
+soy_peptone_100,Soy Peptone 100,,,0,,,,,,,,,,yes,
+soy_protein_isolate,Soy protein isolate,,,0,,,,,,,Isolated Soy Proteins,,,yes,
+soybean_flour,Soybean flour,,,0,,,,,,,Soy Flours,,,yes,
+soybean_hulls,Soybean hulls,,,0,,,,,,,,,,yes,
+soybean_meal,Soybean meal,,,0,,,,,,,soya bean meal|soybean meal type 48|SBM,,,yes,
+soybean_meal_defatted_dehulled_solvent_process,"Soybean meal, defatted, dehulled, solvent process",,,0,,,,,,,,,,yes,
+soybean_meal_defatted_undehulled_expeller_process,"Soybean meal, defatted, undehulled, expeller process",,,0,,,,,,,,,,yes,
+soybean_meal_defatted_undehulled_solvent_process,"Soybean meal, defatted, undehulled, solvent process",,,0,,,,,,,"Soybean meal, defatted, undehulled solvent process",,,yes,
+soybean_meal_extract,Soybean meal extract,,,0,,,,,,,,,,yes,
+soybean_meal_full_fat,"Soybean meal, full fat",,,0,,,,,,,,,,yes,
+soybean_meal_partially_defatted,"Soybean meal, partially defatted",,,0,,,,,,,Soya bean meal (partially defatted),,,yes,
+soybean_oil,Soybean oil,,,0,,,,,,,soya oil,,,not_known,
+soybean_pods,Soybean pods,,,0,,,,,,,Soy Pods,,,yes,
+soytone,Soytone,,,0,,,,,,,,,,yes,
+starch,Starch,,,0,,,,,,,amidon|amylum|Boiled soluble starch|Soluble starch|Staerke|Starch soluble,,,yes,
+struktol_j_600,Struktol J 600,,,0,,,,,,,,,,not_known,
+struktol_j_600_a,Struktol J 600 A,,,0,,,,,,,,,,not_known,
+struktol_j_633,Struktol J 633,,,0,,,,,,,,,,not_known,
+struktol_j_647,Struktol J 647,,,0,,,,,,,Struktol J647,,,no,
+struktol_j_650,Struktol J 650,,,0,,,,,,,,,,no,
+struktol_j_660_r,Struktol J 660 R,,,0,,,,,,,,,,not_known,
+struktol_j_673_a,Struktol J 673 A,,,0,,,,,,,Struktol J673A|struktol j 673|Struktol J673|J673A|J 673,,,not_known,
+struktol_sb_2020_a,Struktol SB 2020 A,,,0,,,,,,,,,,no,
+struktol_sb_2121,Struktol SB 2121,,,0,,,,,,,Struktol SB2121|SB2121,,,no,
+struktol_sb_2228,Struktol SB 2228,,,0,,,,,,,,,,no,
+struktol_sb_2289,Struktol SB 2289,,,0,,,,,,,,,,no,
+sugar_beet_molasses,Sugar beet molasses,,,0,,,,,,,beet molasses|molasses (beet),,,yes,
+sugar_beet_raw_juice,Sugar beet raw juice,,,0,,,,,,,,,,yes,
+sugar_beet_thick_juice,Sugar beet thick juice,,,0,,,,,,,,,,yes,
+sugar_beet_thin_juice,Sugar beet thin juice,,,0,,,,,,,,,,yes,
+sugarcane_bagasse_acid_hydrolysate,Sugarcane bagasse acid hydrolysate,,,0,,,,,,,Sugar cane bagasse (AH),,,yes,
+sugarcane_bagasse_enzymatic_hydrolysate,Sugarcane bagasse enzymatic hydrolysate,,,0,,,,,,,Sugar cane bagasse (EH),,,yes,
+sugarcane_bagasse_hydrolysate,Sugarcane bagasse hydrolysate,,,0,,,,,,,steam-exploded sugarcane bagasse,,,yes,
+sugarcane_juice,Sugarcane juice,,,0,,,,,,,sugar cane juice,,,yes,
+sugarcane_molasses,Sugarcane molasses,,,0,,,,,,,cane molasses|blackstrap molasses,,,yes,
+sugarcane_syrup,Sugarcane syrup,,,0,,,,,,,cane syrup,,,yes,
+sunflower_oil,Sunflower oil,,,0,,,,,,,,,,not_known,
+sweet_almond_oil,Sweet almond oil,,,0,,,,,,,,,,not_known,
+sweet_whey_permeate,Sweet whey permeate,,,0,,,,,,,,,,yes,
+syngas,Syngas,,,0,,,,,,,CO/H₂|synthesis gas|artificial syngas,,,not_known,
+tallow_fatty_alcohol_alkoxylates,Tallow fatty alcohol alkoxylates,,,0,,,,,,,,,,not_known,
+tap_water,Tap water,,,0,,,,,,,,,,not_known,
+terrific_broth_potassium_phosphate_stock,Terrific Broth potassium phosphate stock,,,0,,,,,,,Terrific Broth phosphate buffer (OpenWetWare),,,yes,
+tomato_juice,Tomato juice,,,0,,,,,,,Filtered tomato juice|Tomato juice solution,,,yes,
+trace_element_solution,Trace element solution,,,0,,,,,,,,,,yes,
+trace_element_solution_sl_10,Trace element solution SL-10,,,0,,,,,,,SL-10,,,yes,
+trace_element_solution_sl_11,Trace element solution SL-11,,,0,,,,,,,SL-11,,,yes,
+trace_element_solution_sl_4,Trace element solution SL-4,,,0,,,,,,,SL-4,,,yes,
+trace_element_solution_sl_6,Trace element solution SL-6,,,0,,,,,,,SL-6|SL-6 trace element solution,,,yes,
+trace_element_stock_e_coli_rv308_study,"Trace element stock, E. coli RV308 study",,,0,,,,,,,,,,yes,
+trace_element_stock_s_cerevisiae_st938_study,"Trace element stock, S. cerevisiae ST938 study",,,0,,,,,,,,,,yes,
+transferrin,Transferrin,,,0,,,,,,,,,,yes,
+transferrin_human_holo,"Transferrin, human holo",,,0,,,,,,,Human Transferrin (holo)|human transferrin|holo-transferrin,,,yes,
+triton_x_100,Triton X-100,,,0,,,,,,,,,,no,
+trypticase_peptone,Trypticase peptone,,,0,,,,,,,Trypticase Pepton|Trypticase|Trypticase Peptone (BD 211921),,,yes,
+trypticase_soy_agar,Trypticase soy agar,,,0,,,,,,,Trypto-soya agar,,,yes,
+trypticase_soy_broth,Trypticase soy broth,,,0,,,,,,,Bacto Tryptic Soy Broth without Dextrose|Tryptic Soy Broth|Trypton Soja Broth|Tryptone Soy Broth|Tryptone soya broth,,,yes,
+tryptone,Tryptone,,,0,,,,,0.1331,"ITW Reagents product information 403682, tryptone (pancreatic digest of casein): typical total nitrogen 13.31 %. https://www.itwreagents.com/download_file/product_infos/403682/en/403682_en.pdf",Tryptone peptone|Tryptone (BD-Difco)|Trypt. Peptone|Trypton|Tryptone (BD--Difco)|tryptic digest of casein|pancreatic digest of casein|Casein peptone|Caseine peptone|Peptone from casein|Peptone from caseine,,,yes,
+vanadyl_sulfate_hydrate,Vanadyl sulfate hydrate,,,0,,,,,,,VOSO4 x n H2O|VOSO4(H2O)n|VOSO4(H2O)x|VOSO4.nH2O|VOSO4.xH2O|VOSO4 x nH2O|VOSO4·nH2O|VOSO4・xH2O|VOSO4·xH2O,,,yes,
+vegetable_oil,Vegetable oil,,,0,,,,,,,plant oil|food-grade vegetable oil,,,not_known,
+verduyn_trace_metals_stock,Verduyn trace metals stock,,,0,,,,,,,,,,yes,
+verduyn_vitamin_stock,Verduyn vitamin stock,,,0,,,,,,,,,,yes,
+virginiamycin,Virginiamycin,,,0,,,,,,,VIR|Lactrol|virginiamycin M1 + S1,,,no,
+vital_wheat_gluten,Vital wheat gluten,,,0,,,,,,,,,,yes,
+vitamin_solution,Vitamin solution,,,0,,,,,,,,,,yes,
+vitamin_stock_k_phaffii_3_hp_study,"Vitamin stock, K. phaffii 3-HP study",,,0,,,,,,,,,,yes,
+vitamin_stock_s_cerevisiae_st938_study,"Vitamin stock, S. cerevisiae ST938 study",,,0,,,,,,,,,,yes,
+volatile_fatty_acid_mixture,Volatile fatty acid mixture,,,0,,,,,,,Fatty acid mixture|VFA mixture,,,yes,
+wacker_slm54474,Wacker SLM54474,,,0,,,,,,,SLM54474,,,no,
+wacker_vp1133,Wacker VP1133,,,0,,,,,,,VP1133,,,no,
+walnut_oil,Walnut oil,,,0,,,,,,,,,,not_known,
+waste_cooking_oil,Waste cooking oil,,,0,,,,,,,waste cooking oils,,,not_known,
+watermelon_seed_oil,Watermelon seed oil,,,0,,,,,,,,,,not_known,
+wheat_flour,Wheat flour,,,0,,,,,,,,,,yes,
+wheat_middlings,Wheat middlings,,,0,,,,,,,,,,yes,
+wheat_peptone_100_uf,Wheat Peptone 100 UF,,,0,,,,,,,,,,yes,
+wheat_starch,Wheat starch,,,0,,,,,,,,,,yes,
+wheat_straw_acid_hydrolysate,Wheat straw acid hydrolysate,,,0,,,,,,,Wheat straw (AH),,,yes,
+wheat_straw_enzymatic_hydrolysate,Wheat straw enzymatic hydrolysate,,,0,,,,,,,Wheat straw (EH),,,yes,
+wheat_straw_hydrolysate,Wheat straw hydrolysate,,,0,,,,,,,,,,yes,
+whey,Whey,,,0,,,,,,,cheese whey,,,yes,
+whey_permeate,Whey permeate,,,0,,,,0.077,0.0016,"UC Davis whey-permeate fermentation study, Table 5.1: whey permeate, wet basis, 7.7 % total C and 0.16 % total N. https://escholarship.org/content/qt0kc3x034/qt0kc3x034.pdf",,,,yes,
+whey_permeate_powder,Whey permeate powder,,,0,,,,,,,,,,yes,
+whey_powder,Whey powder,,,0,,,,,,,sweet whey powder,,,yes,
+whey_protein_concentrate_34,Whey protein concentrate 34,,,0,,,,,,,WPC-34,,,yes,
+whey_protein_concentrate_80,Whey protein concentrate 80,,,0,,,,,,,WPC-80,,,yes,
+willow_wood_acid_hydrolysate,Willow wood acid hydrolysate,,,0,,,,,,,Willow wood (AH),,,yes,
+wolfes_mineral_solution,Wolfe's mineral solution,,,0,,,,,,,Wolin's mineral solution|Trace Mineral Supplement (MD-TMS)|MD-TMS|Wolfe's Metals,,,yes,
+wolfes_vitamin_solution,Wolfe's vitamin solution,,,0,,,,,,,Wolin's vitamin solution|Wolfe's Vitamins|Vitamin Supplement (MD-VS)|MD-VS,,,yes,
+xiameter_acp_1920,XIAMETER ACP-1920,,,0,,,,,,,,,,no,
+xiameter_afe_0010,XIAMETER AFE-0010,,,0,,,,,,,,,,no,
+xiameter_afe_1510,XIAMETER AFE-1510,,,0,,,,,,,,,,no,
+xiameter_afe_1520,XIAMETER AFE-1520,,,0,,,,,,,,,,no,
+xylan,Xylan,,,0,,,,,,,"(1,4-beta-D-Xylan)n|xylans",,,yes,
+yarrowia_lipolytica_oil,Yarrowia lipolytica oil,,,0,,,,,,,Cellular lipid|Yarrowia lipid,,,not_known,
+yeast_autolysate,Yeast autolysate,,,0,,,,,,,autolyzed yeast|Lyscell|StarYeast,,,yes,
+yeast_extract,Yeast extract,,,0,,,,,0.108,"UC Davis whey-permeate fermentation study, Table 4.1: yeast extract as supplied, 10.8 % total N. https://escholarship.org/content/qt0kc3x034/qt0kc3x034.pdf",YE|Bacto Yeast extrakt|Dried yeast extract S|Extract of yeast|Fresh yeast extract|Yeast extract (BD-Difco)|Yeast extract Oxoid|Yeast Extract Solution|Yeast extrakt|Yeast extract (BD--Difco)|yeast extract (BD Difco)|Yeast extract (Oxoid)|Yeast extract(Oxoid)|Difco Yeast Extract|yeast extract technical,,,yes,
+yeast_extract_merck_113885,"Yeast extract, Merck 113885",,,0,,,,,,,Yeast extract powder for microbiology,,,yes,
+yeast_extract_sigma_technical_grade_09182,"Yeast extract, Sigma technical grade 09182",,,0,,,,,,,Yeast Extract for technical purposes,,,yes,
+yeast_hydrolysate,Yeast hydrolysate,,,0,,,,,,,Yeast hydrolysates|Xtreme,,,yes,
+yeast_nitrogen_base_with_amino_acids,"Yeast Nitrogen Base, with amino acids",,,0,,,,,,,Difco Yeast Nitrogen Base,,,yes,
+yeast_nitrogen_base_without_amino_acids,"Yeast Nitrogen Base, without amino acids",,,0,,,,,,,"Difco Yeast Nitrogen Base without Amino Acids|YNB|yeast nitrogen base with ammonium sulfate, without amino acids|YNB w/ ammonium sulfate w/o amino acids",,,yes,
+yeast_nitrogen_base_without_amino_acids_and,"Yeast Nitrogen Base, without amino acids and ammonium sulfate",,,0,,,,,,,Difco Yeast Nitrogen Base without Amino Acids and Ammonium Sulfate|YNB w/o AA and AS,,,yes,
+zeocin,Zeocin,,,0,,,,,,,Zeo,,,no,

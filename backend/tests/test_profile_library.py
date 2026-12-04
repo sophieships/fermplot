@@ -9,6 +9,7 @@ import json
 import pytest
 
 from app.core.layout_profile.executor import execute
+from app.core.layout_profile.grammar import select_series
 from app.services import profile_library
 
 FIELDS = (
@@ -43,15 +44,11 @@ def _records_document(records) -> str:
     return "\n".join([*lines, "  }", "}"]) + "\n"
 
 
-def _execute(entry):
+def _execute(entry, layout):
     data = (entry.directory / entry.entry.skeleton).read_bytes()
-    result = execute(data, entry.profile.layout, timezone="UTC")
+    result = execute(data, layout, timezone="UTC")
     assert result["success"], result
     return result
-
-
-def _read(entry):
-    return _execute(entry)["raw_records"]
 
 
 def test_the_library_holds_an_entry():
@@ -60,12 +57,13 @@ def test_the_library_holds_an_entry():
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=[entry.id for entry in ENTRIES])
 def test_an_entry_reads_its_skeleton_into_its_records(entry, golden):
-    golden(entry.directory / "records.json", _records_document(_read(entry)), UPDATE)
+    result = _execute(entry, entry.profile.layout)
+    golden(entry.directory / "records.json", _records_document(result["raw_records"]), UPDATE)
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=[entry.id for entry in ENTRIES])
 def test_an_entry_reads_its_skeleton_as_its_public_export_reads(entry):
-    read = _execute(entry)["metadata"]["accounting"]
+    read = _execute(entry, entry.profile.layout)["metadata"]["accounting"]
     export = entry.entry.origin.accounting.model_dump()
 
     assert {key: read[key] for key in OUTCOMES} == {key: export[key] for key in OUTCOMES}
@@ -74,6 +72,13 @@ def test_an_entry_reads_its_skeleton_as_its_public_export_reads(entry):
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=[entry.id for entry in ENTRIES])
 def test_every_rule_names_a_channel_the_skeleton_holds(entry):
-    channels = {record["column_name"] for record in _read(entry)}
+    layout = entry.profile.layout
+    labels = dict.fromkeys(layout.labels().values())
+    layouts = [select_series(layout, label) for label in labels] if labels else [layout]
+    channels = {
+        record["column_name"]
+        for selected in layouts
+        for record in _execute(entry, selected)["raw_records"]
+    }
 
     assert set(entry.profile.channels) - channels == set()

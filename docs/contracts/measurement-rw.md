@@ -455,6 +455,13 @@ for canonical-unit adoption and scientific readiness.
   fails and `AUDIT_STRICT` is false, the update can still commit. Ingestion rejects
   conflicting physical metadata. When the timestamps match, it keeps the stored elapsed
   hours even if the file supplies different hours.
+- `samples.volume_ml` is the broth the sample removed from the vessel, in mL, not the
+  volume assayed; it is NULL or greater than 0. `POST /api/runs/{run_id}/samples` sets
+  it at creation. An assay CSV sets it from its optional `sample_volume_ml` column, at
+  creation or by the fill above when the stored sample has no volume. A different
+  volume for a sample that has one is `assay_sample_metadata_conflict` with the field
+  `volume_ml`. A fill moves the run's data revision with the rest of the file. A
+  sample is otherwise immutable.
 - A generation reset and a generation replacement delete the assay results and import
   links of the generation, never a sample.
 - A change of the time origin of the run recomputes `sample_time_hours` from

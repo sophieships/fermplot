@@ -6,6 +6,7 @@ Every expected value is worked out by hand. Units are mol/h, mol/(L·h), g, L an
 import pytest
 
 from app.core.composition import FormulaKind, molar_mass, read_formula
+from app.schemas.balance_specs import ScientificSpecV2
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_gas import (
     GasForm,
@@ -26,6 +27,9 @@ from app.services.reactor_gas_record import (
     Sign,
 )
 from app.services.reactor_record import Series
+from app.services.scientific_closure import evaluate_closure
+from app.services.scientific_methods import Outcome
+from tests import scientific_closure_fixtures as closure
 
 OXYGEN_G_PER_MOL = molar_mass(read_formula("O2", FormulaKind.MOLECULAR))
 CARBON_DIOXIDE_G_PER_MOL = molar_mass(read_formula("CO2", FormulaKind.MOLECULAR))
@@ -185,3 +189,89 @@ def test_a_quotient_is_read_under_the_gap_cap_inside_the_totals():
     )
     with pytest.raises(ValueError, match="start_hours.*after end_hours"):
         respiratory_quotient(result, 8, 2, max_bracket_gap_hours=10)
+
+
+@pytest.mark.parametrize(
+    ("glucose", "rate", "window", "bounds", "released_mol", "recovery", "through_run"),
+    [
+        pytest.param(
+            closure.GLUCOSE_FED | {"concentration": [(5, 0.0), (10, 0.0)]},
+            [(0, 0.0), (10, 0.6)],
+            {"kind": "interval", "start_hours": 5, "end_hours": 10},
+            # The 5..10 h trapezoid is 5 × (0.3 + 0.6) / 2 = 2.25 mol on 3 mol C fed.
+            (5, 10),
+            2.25,
+            0.75,
+            [(10, 0.75)],
+            id="selected-interval",
+        ),
+        pytest.param(
+            {"concentration": [(2, 180.156), (3, 180.156), (5, 180.156)]},
+            [(0, 0.0), (5, 0.5), (10, 1.0)],
+            None,
+            # On 6 mol C held, add (0.2 + 0.3) / 2 = 0.25 mol at 3 h
+            # and 3 × (0.2 + 0.5) / 2 = 1.05 mol at 5 h.
+            (2, 5),
+            1.05,
+            1.175,
+            [(3, 1.0416666666666667), (5, 1.175)],
+            id="shared-assay-interval",
+        ),
+    ],
+)
+def test_carbon_integrates_a_ramp_at_shared_liquid_times(
+    glucose, rate, window, bounds, released_mol, recovery, through_run
+):
+    run = {"glucose": glucose}
+    gas, points = closure.RATES
+    points = points | {"gas.carbon_dioxide_release.rate": rate}
+    payload = closure.closure_spec("carbon", run, gas=gas).model_dump(mode="json")
+    if window is not None:
+        points["gas.oxygen_uptake.rate"] = [(0, 0.0), (10, 0.0)]
+        payload["selection"]["window"] = window
+        payload["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
+    spec = ScientificSpecV2.model_validate(payload)
+    result = evaluate_closure(
+        spec, closure.run_inputs(run, points), closure.IDENTITIES, closure.SPECIES
+    )
+
+    assert (result.outcome, result.actual_start_hours, result.actual_end_hours) == (
+        Outcome.VALUE,
+        *bounds,
+    )
+    assert result.closure is not None
+    assert (result.closure.terms["carbon_dioxide"].removed_mol, result.value) == pytest.approx(
+        (released_mol, recovery)
+    )
+    for point, (time, ratio) in zip(result.closure.through_run, through_run, strict=True):
+        assert not isinstance(point.totals, Refusal)
+        assert (point.end_hours, point.totals.closure) == (time, pytest.approx(ratio))
+
+
+def test_an_interior_assay_adds_a_prefix_without_changing_terminal_gas():
+    gas, _ = closure.RATES
+    gas = gas | {
+        "carbon_dioxide_release": gas["carbon_dioxide_release"]
+        | {"divided_by": closure.metric_ref(closure.VOLUME)}
+    }
+    points = {
+        "gas.oxygen_uptake.rate": [(0, 0.0), (1, 0.0)],
+        "gas.carbon_dioxide_release.rate": [(0, 0.0), (1, 1.0)],
+        "gas.carbon_dioxide_release.divided_by": [(0, 1.0), (1, 2.0)],
+    }
+    for hours, expected_prefixes in (
+        ((0, 1), [(1, 1.1666666666666667)]),
+        ((0, 0.5, 1), [(0.5, 1.03125), (1, 1.1666666666666667)]),
+    ):
+        run = {"glucose": {"concentration": [(time, 180.156) for time in hours]}}
+        result = closure.close("carbon", run, gas=(gas, points))
+        assert result.outcome is Outcome.VALUE
+        assert result.closure is not None
+        # The terminal rates 0 and 2 mol/h give 1.0 mol in 1 h, so recovery is 7/6.
+        assert result.closure.terms["carbon_dioxide"].removed_mol == pytest.approx(1.0)
+        assert result.value == pytest.approx(1.1666666666666667)
+        # At 0.5 h the rate is 0.5 × 1.5 = 0.75 mol/h, so the prefix adds
+        # 0.5 × (0 + 0.75) / 2 = 0.1875 mol to the 6 mol C held.
+        for point, (time, ratio) in zip(result.closure.through_run, expected_prefixes, strict=True):
+            assert not isinstance(point.totals, Refusal)
+            assert (point.end_hours, point.totals.closure) == (time, pytest.approx(ratio))

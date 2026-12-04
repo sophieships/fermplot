@@ -7,6 +7,7 @@ Every declaration is required and has no default; an optional measurement is a m
 from __future__ import annotations
 
 from collections.abc import Mapping
+from math import fsum
 from typing import Annotated, Literal, NamedTuple
 
 from pydantic import Field, model_validator
@@ -89,6 +90,17 @@ class CompositionGas(Closed):
                 raise ValueError(
                     f"inlet line {name} gives an inert fraction exactly when the outlet does"
                 )
+            fractions = []
+            for part in ("oxygen", "carbon_dioxide", "inert"):
+                given = getattr(line, part)
+                if isinstance(given, GasConstant):
+                    if not 0 <= given.constant <= 1:
+                        raise ValueError(
+                            f"inlet line {name} {part} mole fraction must be in [0, 1]"
+                        )
+                    fractions.append(given.constant)
+            if fsum(fractions) > 1:
+                raise ValueError(f"inlet line {name} static mole fractions sum to more than 1")
         return self
 
 
