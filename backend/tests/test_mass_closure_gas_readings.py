@@ -8,6 +8,7 @@ import pytest
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.services.scientific_mass import evaluate_mass_closure
+from app.services.scientific_methods import ObservationAccounting, ReasonCode, Unresolved
 from tests import scientific_closure_fixtures as closure
 
 SCALE = UUID(int=900)
@@ -50,3 +51,31 @@ def test_mole_fractions_with_a_dimensionless_identity_close_the_ledger():
     # 0.18 mol/h of CO2 leaves for 10 h, and the scale loses those 1.8 mol.
     assert (result.outcome, result.reason) == ("value", None)
     assert result.value == pytest.approx(1.0)
+
+
+def test_inert_and_water_readings_the_measured_outlet_flow_leaves_unread_cannot_refuse():
+    gas, points = closure.composition_gas()
+    inlet_inert, outlet_inert, outlet_water = UUID(int=901), UUID(int=902), UUID(int=903)
+    gas["lines"]["air"]["inert"] = closure.metric_ref(inlet_inert)
+    gas["outlet"]["inert"] = {"gas": "nitrogen", "fraction": closure.metric_ref(outlet_inert)}
+    gas["outlet"]["water"] = closure.metric_ref(outlet_water)
+    points["gas.lines.air.inert"] = closure.constant_series(0.78)
+    unread = ("gas.outlet.inert", "gas.outlet.water")
+    points |= dict.fromkeys(unread, [])
+    spec, inputs = _ledger(gas, points)
+    unavailable = Unresolved(ReasonCode.ACQUISITION_NONE_ELIGIBLE)
+    inputs |= {key: replace(inputs[key], acquisition=unavailable) for key in unread}
+    identities = IDENTITIES | {
+        inlet_inert: MetricIdentity("inlet_gas_fraction", "dinitrogen"),
+        outlet_inert: MetricIdentity("outlet_gas_fraction", "dinitrogen"),
+        outlet_water: MetricIdentity("outlet_gas_fraction", "water"),
+    }
+
+    result = evaluate_mass_closure(spec, inputs, identities)
+
+    # Dry fractions on a dry measured outlet flow read neither the inert gas nor water.
+    assert (result.outcome, result.reason, result.role) == ("value", None, None)
+    assert result.value == pytest.approx(1.0)
+    assert {key: result.accounting[key] for key in unread} == dict.fromkeys(
+        unread, ObservationAccounting()
+    )

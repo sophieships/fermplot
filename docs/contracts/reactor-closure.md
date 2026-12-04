@@ -213,6 +213,8 @@ solution. `sampled_volume` is a cumulative input in liters. `mass_removed` is a
 `cumulative_amount_removed` input in grams. Supply net exchange with a `gas` form or
 with signed cumulative `oxygen_uptake` and `carbon_dioxide_release` inputs in grams.
 A gas form's inlet and outlet mole fractions accept an explicit dimensionless identity.
+A water or inert input that its outlet-flow method does not read supplies buckets for a
+resolved acquisition, and its unresolved context or invalid readings do not refuse.
 The method reads no species list or catalog formulas. An `all` window runs from the
 first to the last admitted scale or volume reading. Every counted input must cover the
 selected interval.

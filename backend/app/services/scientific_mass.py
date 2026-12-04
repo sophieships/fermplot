@@ -21,6 +21,7 @@ from app.schemas.balance_specs import (
     MassClosureParameters,
     ScientificSpecV2,
 )
+from app.schemas.gas_specs import CompositionGas
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
 from app.services.reactor_gas import GasTotals
@@ -46,7 +47,7 @@ from app.services.scientific_balance import (
     one_run,
     refused,
 )
-from app.services.scientific_gas import fraction_inputs, gas_totals
+from app.services.scientific_gas import fraction_inputs, gas_totals, unused_gas_inputs
 from app.services.scientific_methods import (
     REASON_OUTCOME,
     Outcome,
@@ -188,6 +189,7 @@ def evaluate_mass_closure(
         spec,
         inputs,
         offline=(),
+        unused=unused_gas_inputs(spec.gas) if isinstance(spec.gas, CompositionGas) else (),
         dimensionless=set() if spec.gas is None else fraction_inputs(spec.gas),
     )
     if isinstance(admitted, BalanceResult):
