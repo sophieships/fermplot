@@ -17,6 +17,7 @@ import * as React from 'react';
 import { useDebounce } from 'use-debounce';
 import { z } from 'zod';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
+import { LoadError } from '@/components/load-error';
 import {
   Dialog,
   DialogContent,
@@ -111,23 +112,8 @@ function optionDomId(index: number): string {
   return `palette-option-${index}`;
 }
 
-function PaletteMessage({
-  children,
-  tone = 'muted',
-}: {
-  children: React.ReactNode;
-  tone?: 'muted' | 'error';
-}): React.ReactElement {
-  return (
-    <p
-      className={cn(
-        'px-4 py-2 text-sm',
-        tone === 'error' ? 'text-destructive' : 'text-muted-foreground'
-      )}
-    >
-      {children}
-    </p>
-  );
+function PaletteMessage({ children }: { children: React.ReactNode }): React.ReactElement {
+  return <p className="text-muted-foreground px-4 py-2 text-sm">{children}</p>;
 }
 
 function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElement {
@@ -291,12 +277,16 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
           panel while the user was typing. */}
       <div className="max-h-80 min-h-56 overflow-y-auto py-2">
         {facetsQuery.isError && (
-          <PaletteMessage tone="error">Filter suggestions are unavailable.</PaletteMessage>
+          <div className="px-4 py-2">
+            <LoadError error={facetsQuery.error} onRetry={() => void facetsQuery.refetch()} />
+          </div>
         )}
         {/* Status rows stay outside the listbox so it holds only options. At most one renders,
             so an error is never followed by "no matches". */}
         {showRunsError ? (
-          <PaletteMessage tone="error">Run search failed. Try again.</PaletteMessage>
+          <div className="px-4 py-2">
+            <LoadError error={runsQuery.error} onRetry={() => void runsQuery.refetch()} />
+          </div>
         ) : isSearching ? (
           <PaletteMessage>Searching…</PaletteMessage>
         ) : (

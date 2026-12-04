@@ -1,12 +1,12 @@
 'use client';
 
 import { Link } from '@tanstack/react-router';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDashboardExperiments } from '@/features/dashboard/hooks/use-dashboard-data';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatDate } from '@/lib/format-timestamp';
 
@@ -20,15 +20,7 @@ export function ExperimentsOverview(): React.ReactElement {
 
   let body: React.ReactNode;
   if (isError) {
-    body = (
-      <div className="space-y-3">
-        <p className="text-sm font-medium">Experiments could not load.</p>
-        <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
-        <Button variant="outline" size="sm" onClick={refetch}>
-          Try again
-        </Button>
-      </div>
-    );
+    body = <LoadError error={error} onRetry={refetch} />;
   } else if (isLoading) {
     body = (
       <div className="space-y-2">

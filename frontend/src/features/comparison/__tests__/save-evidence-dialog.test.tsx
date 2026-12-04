@@ -180,13 +180,17 @@ describe('saving a Compare view as an artifact', () => {
 
   it('refuses to save when the preparation catalogue did not load', async () => {
     api.kinds.mockRejectedValue(new APIError(503, 'Unavailable'));
-    const { dialog } = await openDialog();
+    const { user, dialog } = await openDialog();
 
     expect(
-      await within(dialog).findByText('This view cannot be saved: the server did not answer.')
+      await within(dialog).findByText('The server is unavailable. Try again shortly.')
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(api.create).not.toHaveBeenCalled();
+
+    api.kinds.mockResolvedValue(kindsRead());
+    await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled());
   });
 
   it.each(['__proto__', 'model:v1'])(
@@ -267,12 +271,21 @@ describe('saving a Compare view as an artifact', () => {
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    await waitFor(() =>
-      expect(within(dialog).getByRole('status')).toHaveTextContent(
-        'Saved. The preparation could not be checked.'
-      )
-    );
+    expect(
+      await within(dialog).findByText('The server is unavailable. Try again shortly.')
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Saved.');
     expectArtifactLink(dialog);
+
+    api.requests.mockResolvedValue({
+      schema_version: 1,
+      items: [requestRead({ state: 'succeeded' })],
+      next_cursor: null,
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent('Saved and prepared.')
+    );
   });
 
   it('keeps the artifact link and shows an unknown preparation status', async () => {

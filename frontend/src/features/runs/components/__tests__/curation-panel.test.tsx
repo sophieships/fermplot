@@ -108,6 +108,17 @@ describe('CurationPanel reversal UX', () => {
     });
   });
 
+  it('reports a failed history read and reads again on retry', async () => {
+    vi.mocked(curationAPI.listRunActions).mockRejectedValueOnce(new Error('History is offline.'));
+    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    expect(await screen.findByText('History is offline.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
+    expect(screen.queryByText('History is offline.')).not.toBeInTheDocument();
+  });
+
   it('rejects empty reversal reasons before calling the API', async () => {
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 

@@ -2,6 +2,7 @@
 
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -136,9 +137,13 @@ export function BoardAddItem({
           </Alert>
         ) : null}
 
+        {query.error ? (
+          <LoadError error={query.error} onRetry={() => void query.refetch()} />
+        ) : null}
+
         {query.isPending ? <Skeleton className="h-40 w-full" /> : null}
 
-        {!query.isPending && loaded.length === 0 ? (
+        {!query.isPending && !query.error && loaded.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             No artifact has been saved in this workspace yet.
           </p>

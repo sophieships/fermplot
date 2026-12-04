@@ -2,14 +2,13 @@
 
 import { IconCircleCheck, IconRoute2, IconUpload } from '@tabler/icons-react';
 import { Link, type LinkOptions } from '@tanstack/react-router';
-import { Button } from '@/components/ui/button';
+import { LoadError } from '@/components/load-error';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   STATS_WINDOW_DAYS,
   useDashboardStats,
 } from '@/features/dashboard/hooks/use-dashboard-data';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 
 interface StatCardProps {
@@ -58,19 +57,7 @@ export function StatsCards(): React.ReactElement {
   } = useDashboardStats();
 
   if (isError) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm font-medium">Workspace stats unavailable</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-4">
-          <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
-          <Button variant="outline" size="sm" onClick={refetch}>
-            Try again
-          </Button>
-        </CardContent>
-      </Card>
-    );
+    return <LoadError error={error} onRetry={refetch} />;
   }
 
   const stats: Omit<StatCardProps, 'isLoading'>[] = [

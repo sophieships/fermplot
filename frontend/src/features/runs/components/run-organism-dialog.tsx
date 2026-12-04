@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -97,7 +98,7 @@ function RunOrganismForm({ run, onClose }: { run: RunDetail; onClose: () => void
             </SelectContent>
           </Select>
           {organisms.error ? (
-            <p className="text-sm text-destructive">{getApiErrorMessage(organisms.error)}</p>
+            <LoadError error={organisms.error} onRetry={() => void organisms.refetch()} />
           ) : null}
         </div>
         <div className="grid gap-2">

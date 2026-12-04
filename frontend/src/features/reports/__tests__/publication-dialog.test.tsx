@@ -227,9 +227,16 @@ describe('publication dialog', () => {
   it('says the board could not be loaded when the board request fails', async () => {
     vi.mocked(boardsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable'));
     await renderDialog();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The board could not be loaded.');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The server is unavailable. Try again shortly.'
+    );
     expect(publishButton()).toBeDisabled();
+
+    const calls = vi.mocked(boardsAPI.get).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(vi.mocked(boardsAPI.get).mock.calls.length).toBeGreaterThan(calls));
   });
 
   it('names blocking problems in plain words, withholds the confirmation and gives the reason', async () => {

@@ -1,14 +1,12 @@
 'use client';
 
 import { Suspense, useEffect, useMemo } from 'react';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import type { ExperimentsListParams } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { pluralize } from '@/lib/count-label';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { ExperimentAuthoring } from './components/experiment-authoring';
 import { ExperimentsNoMatches, ExperimentsOnboarding } from './components/experiments-empty-state';
@@ -60,7 +58,6 @@ function ExperimentsViewContent() {
   }, [correctPage, page, query.isPlaceholderData, response]);
 
   const firstLoad = query.isPending;
-  const errorMessage = query.error ? getApiErrorMessage(query.error) : null;
   const onboarding = Boolean(response) && total === 0 && !hasActiveFilters;
   const experiments = response?.experiments ?? [];
 
@@ -91,17 +88,10 @@ function ExperimentsViewContent() {
         </p>
       </PageHeader>
 
-      {errorMessage ? (
-        <Alert variant="error" className="flex shrink-0 items-center gap-3">
-          <AlertDescription className="flex-1">
-            {response
-              ? `Could not refresh the list: ${errorMessage}`
-              : `Could not load experiments: ${errorMessage}`}
-          </AlertDescription>
-          <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </Alert>
+      {query.error ? (
+        <div className="shrink-0">
+          <LoadError error={query.error} onRetry={() => void query.refetch()} />
+        </div>
       ) : null}
 
       {!onboarding ? (
@@ -115,7 +105,7 @@ function ExperimentsViewContent() {
         </div>
       ) : null}
 
-      {firstLoad && !errorMessage ? (
+      {firstLoad && !query.error ? (
         <div className="min-h-0 flex-1">
           <ExperimentsTableSkeleton />
         </div>

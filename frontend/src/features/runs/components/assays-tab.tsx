@@ -9,6 +9,7 @@ import {
 } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { QualityBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -37,7 +38,6 @@ import {
   type SampleRead,
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatAssayValue } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
@@ -165,7 +165,6 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   });
   const loading = samplesQuery.isPending || resultsQuery.isPending;
   const loadError = samplesQuery.error ?? resultsQuery.error;
-  const error = loadError ? getApiErrorMessage(loadError) : null;
   const samples = samplesQuery.data?.items ?? NO_SAMPLES;
   const results = resultsQuery.data?.items ?? NO_RESULTS;
   const samplesTruncated = samplesQuery.data?.truncated ?? false;
@@ -266,7 +265,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
     );
   }
 
-  const entryReady = !loading && !error && canEnter;
+  const entryReady = !loading && !loadError && canEnter;
   // With no results the form is the tab's only content; once results exist it opens on demand.
   // Hidden, not unmounted, so a half-typed entry survives closing the form.
   const entryCollapsible = entryReady && rows.length > 0;
@@ -299,7 +298,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
           <CardTitle>Assay results</CardTitle>
         </CardHeader>
         <CardContent>
-          {!loading && !error && (samplesTruncated || resultsTruncated) && (
+          {!loading && !loadError && (samplesTruncated || resultsTruncated) && (
             <Alert variant="warning" className="mb-3 px-3 py-2">
               <AlertDescription className="block">
                 Assay data is incomplete.
@@ -311,13 +310,8 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
           )}
           {loading ? (
             <Skeleton className="h-40 w-full" />
-          ) : error ? (
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <p className="text-destructive mb-4">{error}</p>
-              <Button variant="outline" onClick={() => void reload()}>
-                Retry
-              </Button>
-            </div>
+          ) : loadError ? (
+            <LoadError error={loadError} onRetry={() => void reload()} />
           ) : rows.length === 0 ? (
             <div className="py-10 text-center text-sm text-muted-foreground">
               No assay results recorded for this run.

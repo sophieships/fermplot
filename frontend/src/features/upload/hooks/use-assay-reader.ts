@@ -12,7 +12,6 @@ import {
 } from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
 import type { paths } from '@/lib/api/generated/openapi';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { fileIdentity } from '../lib/upload-destination';
 import { plainUploadRefusal } from './use-plain-upload';
@@ -22,10 +21,10 @@ type KeyRefusal =
 
 const RUN_CHOICES = 200;
 
-function keyReadError(failure: unknown): string {
-  if (!isAPIError(failure) || failure.status !== 422) return getApiErrorMessage(failure);
+function keyRefusal(failure: unknown): string | null {
+  if (!isAPIError(failure) || failure.status !== 422) return null;
   const detail = (failure.body as { detail?: KeyRefusal } | null)?.detail;
-  if (!detail || !('message' in detail)) return getApiErrorMessage(failure);
+  if (!detail || !('message' in detail)) return null;
   return 'row' in detail ? `${detail.message} (line ${detail.row}).` : `${detail.message}.`;
 }
 
@@ -64,11 +63,17 @@ export function useAssayReader(file: File, reader: AssayReaderName) {
     retry: false,
   });
 
+  const refusal = keyRefusal(keys.error);
   return {
     stagedId,
     keys: keys.data?.keys ?? null,
     runs: runs.data?.runs ?? [],
     reading: stage.busy || keys.isFetching,
-    error: stage.error ?? (keys.error ? keyReadError(keys.error) : null),
+    error: stage.error ?? refusal,
+    loadError: (refusal ? null : keys.error) ?? runs.error,
+    reload: () => {
+      if (keys.isError && !refusal) void keys.refetch();
+      if (runs.isError) void runs.refetch();
+    },
   };
 }

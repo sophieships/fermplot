@@ -4,6 +4,7 @@ import { IconSearch } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { useDebounce } from 'use-debounce';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -18,7 +19,6 @@ import { DesignPageNav } from '@/features/experiments/components/design-controls
 import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '@/features/experiments/lib/design-utils';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDestinationContext } from '../hooks/use-destination-context';
@@ -73,13 +73,14 @@ function RunChoice({ onChoose }: { onChoose: (place: SplitPlace) => void }) {
         />
       </div>
       {query.isError ? (
-        <p role="alert" className="text-sm">
-          {getApiErrorMessage(query.error)}
-        </p>
-      ) : !page ? (
-        <p role="status" className="text-sm">
-          Loading runs…
-        </p>
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
+      ) : null}
+      {!page ? (
+        query.isError ? null : (
+          <p role="status" className="text-sm">
+            Loading runs…
+          </p>
+        )
       ) : (
         <fieldset>
           <legend className="sr-only">Runs</legend>

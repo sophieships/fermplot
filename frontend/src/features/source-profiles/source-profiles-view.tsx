@@ -1,9 +1,9 @@
 'use client';
 
 import { Link } from '@tanstack/react-router';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,7 +15,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { useSourceProfilePages } from './hooks/use-source-profiles';
 
@@ -28,9 +27,12 @@ export default function SourceProfilesView() {
       <div className="flex flex-col gap-4">
         <PageHeader title="Source profiles" />
         {query.isError && (
-          <Alert variant="error">
-            <AlertDescription>{getApiErrorMessage(query.error)}</AlertDescription>
-          </Alert>
+          <LoadError
+            error={query.error}
+            onRetry={() =>
+              void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
+            }
+          />
         )}
         {query.isPending ? (
           <Skeleton className="h-40 w-full" />

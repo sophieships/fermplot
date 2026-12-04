@@ -232,6 +232,30 @@ describe('artifact evidence', () => {
       await screen.findByText('This artifact is not visible in this workspace.')
     ).toBeInTheDocument();
   });
+
+  it('shows a failed artifact read and loads the artifact on retry', async () => {
+    read.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    await render();
+    expect(
+      await screen.findByText('The server is unavailable. Try again shortly.')
+    ).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+  });
+
+  it('shows a failed history read and lists the versions on retry', async () => {
+    vi.mocked(artifactsAPI.versions).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    const user = userEvent.setup();
+    await render();
+    await user.click(await screen.findByRole('tab', { name: 'History' }));
+    expect(
+      await screen.findByText('The server is unavailable. Try again shortly.')
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('v1')).toBeInTheDocument();
+  });
 });
 
 describe('artifact access by workspace role', () => {

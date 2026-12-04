@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -258,12 +259,7 @@ export function ExperimentActivity({ experimentId }: { experimentId: string }) {
         </p>
       )}
       {query.error ? (
-        <div role="alert" className="text-sm">
-          Could not load activity.{' '}
-          <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         query.data && (
           <>

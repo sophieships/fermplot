@@ -2,6 +2,7 @@
 
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -133,11 +134,14 @@ export function SaveViewForm({
 
         {command.linkFailed ? <SaveLinkFailedAlert /> : null}
 
+        {kinds.isError ? (
+          <LoadError error={kinds.error} onRetry={() => void kinds.refetch()} />
+        ) : null}
+
         {[
           ...errors,
           previewError,
           command.error,
-          kinds.isError ? 'This view cannot be saved: the server did not answer.' : null,
           kinds.data && !entry
             ? 'This view cannot be saved: the server does not list this kind of artifact. Reload the page.'
             : null,

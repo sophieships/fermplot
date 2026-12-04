@@ -4,6 +4,7 @@ import { IconDatabase, IconRulerMeasure, IconUpload } from '@tabler/icons-react'
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { Suspense, useCallback } from 'react';
 import { EmptyState } from '@/components/empty-state';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { TablePagination } from '@/components/table-pagination';
@@ -112,7 +113,7 @@ function DataLibraryContent(): React.ReactElement {
 
   let sources: React.ReactNode;
   if (isError && !data) {
-    sources = null;
+    sources = <LoadError error={error} onRetry={retry} />;
   } else if (isPending) {
     sources = <Skeleton className="h-64 w-full" />;
   } else if (jobs.length === 0 && total > 0) {
@@ -190,7 +191,9 @@ function DataLibraryContent(): React.ReactElement {
           )}
         </CardHeader>
         <CardContent className="space-y-3">
-          {isError && <StatusUnavailable error={error} retry={retry} fetching={isFetching} />}
+          {isError && data && (
+            <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
+          )}
           {sources}
         </CardContent>
       </Card>

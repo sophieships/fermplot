@@ -13,7 +13,8 @@ import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { UploadQueuedAlert } from '../components/upload-ingestion-outcome';
 import UploadView from '../upload-view';
 
-const state = vi.hoisted(() => ({ role: 'viewer' }));
+const state = vi.hoisted(() => ({ role: 'viewer', jobsError: null as Error | null }));
+const retryJobs = vi.hoisted(() => vi.fn());
 
 vi.mock(
   '@/lib/api',
@@ -52,11 +53,12 @@ vi.mock(
 );
 vi.mock('../hooks/use-ingestion-jobs', () => ({
   useIngestionJobs: () => ({
-    data: { jobs: [] },
+    data: state.jobsError ? undefined : { jobs: [] },
     isPending: false,
-    isError: false,
-    error: null,
+    isError: state.jobsError !== null,
+    error: state.jobsError,
     refetch: vi.fn(),
+    retry: retryJobs,
     isFetching: false,
   }),
 }));
@@ -113,6 +115,16 @@ describe('upload page by workspace role', () => {
 
 afterEach(() => {
   vi.useRealTimers();
+  state.jobsError = null;
+});
+
+it('shows why recent uploads failed to load and retries them', async () => {
+  state.jobsError = new Error('Ingestions unreachable');
+  await renderView();
+
+  expect(screen.getByText('Ingestions unreachable')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(retryJobs).toHaveBeenCalled();
 });
 
 it('finds an upload still in flight after a reload and follows it to its result', async () => {

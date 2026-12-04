@@ -251,7 +251,7 @@ describe('GrowthSuggestionCard', () => {
     renderCard();
 
     expect(await screen.findByText('Metric holds no number on this run')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByTestId('growth-suggestion-result')).toBeInTheDocument();
   });

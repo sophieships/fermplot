@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { downloadBlob } from '@/features/runs/lib/export';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import type { BatchFile, BatchReason } from '@/lib/api/endpoints/source-files';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import { useBatchIngest } from '../hooks/use-batch-ingest';
 import { failuresCsv } from '../lib/batch-failures';
@@ -47,9 +47,9 @@ function ReasonLine({ reason, files }: { reason: BatchReason; files: readonly Ba
 export function BatchOutcome({ batchId }: { batchId: string }) {
   const ingest = useBatchIngest(batchId);
   const batch = ingest.outcome.data;
-  const { error } = ingest.outcome;
-  const failure = ingest.error ?? (error ? getApiErrorMessage(error) : null);
-  const resume = failure && !ingest.sending && (
+  const { error, refetch } = ingest.outcome;
+  const loadError = error ? <LoadError error={error} onRetry={() => void refetch()} /> : null;
+  const resume = ingest.error && !ingest.sending && (
     <Button
       type="button"
       variant="outline"
@@ -59,7 +59,15 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
       Resume
     </Button>
   );
-  if (!batch) return failure ? <CommandError error={failure} /> : <Skeleton className="h-40" />;
+  if (!batch) {
+    if (!ingest.error && !error) return <Skeleton className="h-40" />;
+    return (
+      <div className="flex flex-col gap-4">
+        <CommandError error={ingest.error} />
+        {loadError}
+      </div>
+    );
+  }
   const total = STATUSES.reduce((sum, status) => sum + batch[status], 0);
   const reasons = [...batch.reasons].sort((a, b) => b.count - a.count);
   const download = () =>
@@ -83,8 +91,9 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
           </div>
         ))}
       </dl>
-      <CommandError error={failure} />
+      <CommandError error={ingest.error} />
       {resume}
+      {loadError}
       {reasons.length > 0 && (
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">

@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -204,12 +205,7 @@ function SnapshotDialog({
         {isAccessRefusal(query.error) ? (
           <DesignUnavailable />
         ) : query.error ? (
-          <div role="alert" className="space-y-2 text-sm">
-            <p>Could not load this milestone.</p>
-            <Button variant="outline" onClick={() => void query.refetch()}>
-              Retry milestone
-            </Button>
-          </div>
+          <LoadError error={query.error} onRetry={() => void query.refetch()} />
         ) : query.data ? (
           <CompletionEvidence
             snapshot={query.data}
@@ -240,12 +236,7 @@ function CompletionSession({ experimentId }: { experimentId: string }) {
     <section aria-label="Completion milestones" className="space-y-3 border-t pt-5">
       <h2 className="text-sm font-medium">Completion milestones</h2>
       {query.error ? (
-        <div role="alert" className="text-sm">
-          Could not load milestones.{' '}
-          <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
-            Retry milestones
-          </Button>
-        </div>
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
       ) : query.isPending ? (
         <p role="status" className="text-muted-foreground text-sm">
           Loading milestones…

@@ -94,7 +94,7 @@ describe('RunsViewContent', () => {
     vi.mocked(runsAPI.facets).mockRejectedValue(new Error('filters unavailable'));
     await renderRuns();
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Could not load filters: filters unavailable');
+    expect(alert).toHaveTextContent('filters unavailable');
     const before = vi.mocked(runsAPI.facets).mock.calls.length;
     await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
     await waitFor(() =>
@@ -131,10 +131,9 @@ describe('RunsViewContent', () => {
   it('shows error message when API call fails', async () => {
     vi.mocked(runsAPI.list).mockRejectedValue(new Error('Network error'));
     await renderRuns();
-    await waitFor(() => {
-      expect(screen.getByText(/Could not load runs/)).toBeInTheDocument();
-    });
-    expect(screen.getByText(/Network error/)).toBeInTheDocument();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Network error');
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('shows the failure when the run summaries cannot be read', async () => {
@@ -155,9 +154,16 @@ describe('RunsViewContent', () => {
 
     await renderRuns();
 
-    expect(
-      await screen.findByText('Could not read the run summaries: summary unavailable')
-    ).toBeInTheDocument();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('summary unavailable');
+
+    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+    const before = vi.mocked(runsAPI.summary).mock.calls.length;
+    await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.summary).mock.calls.length).toBeGreaterThan(before)
+    );
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
   it('retries API call when retry button is clicked', async () => {
@@ -710,7 +716,7 @@ describe('RunsView empty and failed states', () => {
     vi.mocked(runsAPI.list).mockRejectedValue(new Error('gateway timeout'));
     await user.click(screen.getByRole('button', { name: 'Next' }));
 
-    expect(await screen.findByText(/Could not refresh the list/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('gateway timeout');
     expect(screen.getByRole('link', { name: 'Kept Run' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });

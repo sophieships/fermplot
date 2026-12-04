@@ -436,6 +436,37 @@ it('submits only the ingestible file when the page also has known and unknown du
   );
 });
 
+it('shows why the profile failed to load and loads it again on retry', async () => {
+  profiles.get.mockRejectedValueOnce(new Error('Profile unavailable'));
+  await open(['new.csv']);
+
+  expect(await screen.findByText('Profile unavailable')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('combobox', { name: 'Destination of new.csv' })).toBeVisible();
+});
+
+it('shows why the staged files failed to load and loads them again on retry', async () => {
+  const failure = new Error('Staged files unavailable');
+  files.list.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+  await open(['new.csv']);
+
+  expect(await screen.findByText('Staged files unavailable')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('combobox', { name: 'Destination of new.csv' })).toBeVisible();
+});
+
+it('shows why the batch outcome failed to load and reads it again on retry', async () => {
+  const failure = new Error('Batch read unavailable');
+  files.ingestBatch.mockRejectedValueOnce(new Error('Step refused'));
+  files.readBatch.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+  await open([], { batchId: BATCH });
+
+  expect(await screen.findByText('Batch read unavailable')).toBeVisible();
+  expect(screen.getByText('Step refused')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('progressbar', { name: 'Ingest progress' })).toBeVisible();
+});
+
 it('shows a neutral state on a direct batch page with an unfamiliar revision state', async () => {
   const revision = approvedRevision(ELAPSED);
   Reflect.set(revision, 'state', 'reserved');

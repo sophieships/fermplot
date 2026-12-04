@@ -2,10 +2,10 @@
 
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { OptionSelect, type SelectOption } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -156,15 +156,10 @@ export default function ArtifactsView() {
         />
 
         {query.error ? (
-          <Alert variant="error" className="flex shrink-0 items-center gap-3">
-            <AlertDescription className="flex-1">
-              {refusalMessage(query.error, 'This listing was refused.') ??
-                'The artifacts could not be loaded.'}
-            </AlertDescription>
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-              Retry
-            </Button>
-          </Alert>
+          <LoadError
+            error={refusalMessage(query.error, '') || query.error}
+            onRetry={() => void query.refetch()}
+          />
         ) : null}
 
         <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end">

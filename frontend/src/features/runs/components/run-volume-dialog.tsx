@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -81,9 +82,10 @@ export function RunVolumeDialog({ runId, open, onOpenChange }: RunVolumeDialogPr
             Declare where this run&apos;s working volume comes from.
           </DialogDescription>
         </DialogHeader>
-        {declared.error ? (
-          <p className="text-sm text-destructive">{getApiErrorMessage(declared.error)}</p>
-        ) : declared.data ? (
+        {declared.error && (
+          <LoadError error={declared.error} onRetry={() => void declared.refetch()} />
+        )}
+        {declared.data ? (
           <RunVolumeForm
             runId={runId}
             declared={declared.data.volume_source}
@@ -311,7 +313,7 @@ function RunVolumeForm({
           </>
         )}
         {metrics.error ? (
-          <p className="text-sm text-destructive">{getApiErrorMessage(metrics.error)}</p>
+          <LoadError error={metrics.error} onRetry={() => void metrics.refetch()} />
         ) : null}
         {(error ?? command.error) && (
           <p className="text-sm text-destructive">{error ?? command.error}</p>

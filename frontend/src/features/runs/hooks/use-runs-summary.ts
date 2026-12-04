@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   metricColumnParam,
   type RunSummaryEntry,
@@ -18,6 +18,7 @@ export interface RunsSummary {
   byRun: ReadonlyMap<string, RunSummaryEntry>;
   loading: boolean;
   error?: string;
+  retry: () => void;
 }
 
 const EMPTY_SUMMARY: RunSummaryResponse = { sparkline_metric: null, columns: [], runs: [] };
@@ -34,7 +35,12 @@ export function useRunsSummary(
     response?: RunSummaryResponse;
     error?: string;
   }>();
+  const [attempt, setAttempt] = useState(0);
   const controllerRef = useRef<AbortController | null>(null);
+  const retry = useCallback(() => {
+    setState(undefined);
+    setAttempt((n) => n + 1);
+  }, []);
 
   // Joined: a fresh array every render would refetch on every render.
   const idKey = runIds.join(',');
@@ -68,7 +74,7 @@ export function useRunsSummary(
         setState({ key: requestKey, error: getApiErrorMessage(error) });
       });
     return () => controller.abort();
-  }, [columnKey, idKey, requestKey]);
+  }, [columnKey, idKey, requestKey, attempt]);
 
   const current = state?.key === requestKey ? state : undefined;
   const response = idKey ? current?.response : EMPTY_SUMMARY;
@@ -83,5 +89,6 @@ export function useRunsSummary(
     byRun,
     loading: Boolean(idKey) && current === undefined,
     error: current?.error,
+    retry,
   };
 }

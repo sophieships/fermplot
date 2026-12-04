@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import type { Condition, DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
@@ -31,7 +32,6 @@ import { ConditionEvidence } from './condition-evidence';
 import { ConditionPaste } from './condition-paste';
 import {
   DesignCommandFeedback,
-  DesignLoadError,
   DesignPageNav,
   DesignSaveActions,
   DesignUnavailable,
@@ -215,7 +215,7 @@ export function DesignConditionsPanel({
         Include retired units and factors
       </label>
       {Boolean(units.error || factors.error || catalog.error) && (
-        <DesignLoadError retry={refresh} />
+        <LoadError error={units.error ?? factors.error ?? catalog.error} onRetry={refresh} />
       )}
       {units.data && (
         <>
@@ -254,7 +254,7 @@ export function DesignConditionsPanel({
       )}
       {unitId && (
         <>
-          {Boolean(matrix.error) && <DesignLoadError retry={refresh} />}
+          {Boolean(matrix.error) && <LoadError error={matrix.error} onRetry={refresh} />}
           {matrix.isPending && !matrix.error && (
             <p role="status" className="text-muted-foreground text-sm">
               Loading condition evidence…

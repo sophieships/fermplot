@@ -108,8 +108,10 @@ describe('RunDetailView request ownership', () => {
     await renderPage('/runs/run-a');
 
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Could not load events: Events unavailable');
+    const alert = (await screen.findByText('Events unavailable')).closest<HTMLElement>(
+      '[role="alert"]'
+    );
+    if (!alert) throw new Error('The events failure is not in an alert');
     const before = state.getEvents.mock.calls.length;
     await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(state.getEvents.mock.calls.length).toBeGreaterThan(before));

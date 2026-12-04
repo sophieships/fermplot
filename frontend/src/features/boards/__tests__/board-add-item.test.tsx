@@ -5,6 +5,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactRead, page } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { APIError } from '@/lib/api/errors';
 import { BoardAddItem } from '../components/board-add-item';
 
 vi.mock(
@@ -25,6 +26,22 @@ async function openPicker(artifact: ReturnType<typeof artifactRead>) {
   const add = await screen.findByRole('button', { name: 'Add' });
   return { add, onPlace, user };
 }
+
+it('shows a failed artifact read instead of an empty workspace and lists on retry', async () => {
+  vi.mocked(artifactsAPI.list)
+    .mockRejectedValueOnce(new APIError(503, 'Unavailable'))
+    .mockResolvedValue(page([artifactRead()]));
+  const user = userEvent.setup();
+  await renderWithProviders(<BoardAddItem items={[]} disabled={false} onPlace={vi.fn()} />);
+  await user.click(screen.getByRole('button', { name: 'Add artifact' }));
+  expect(
+    await screen.findByText('The server is unavailable. Try again shortly.')
+  ).toBeInTheDocument();
+  expect(screen.queryByText('No artifact has been saved in this workspace yet.')).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('button', { name: 'Add' })).toBeInTheDocument();
+});
 
 it('shows an unfamiliar artifact kind and makes Add unavailable', async () => {
   const artifact = artifactRead();

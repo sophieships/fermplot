@@ -3,6 +3,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useId, useMemo, useState } from 'react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -30,7 +31,6 @@ import type {
 } from '@/lib/api/endpoints/boards';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { useChartTheme } from '@/lib/chart-theme';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   type EvidenceRenderOptions,
@@ -431,14 +431,7 @@ export default function TemplatesView() {
         <PageHeader title="Starter templates" />
 
         {query.error ? (
-          <Alert variant="error" className="flex items-center gap-3">
-            <AlertDescription className="flex-1">
-              Could not load the starter templates: {getApiErrorMessage(query.error)}
-            </AlertDescription>
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-              Retry
-            </Button>
-          </Alert>
+          <LoadError error={query.error} onRetry={() => void query.refetch()} />
         ) : null}
 
         {query.isPending ? <Skeleton className="h-64 w-full" /> : null}

@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MetricDetailPanel } from '../components/metric-detail-panel';
 
 const metric = {
@@ -20,9 +20,21 @@ const metric = {
   updated_at: '2026-10-01T00:00:00Z',
 };
 
+const detail = vi.hoisted(() => ({ error: null as Error | null, refetch: vi.fn() }));
+
 vi.mock('../hooks/use-metric-detail', () => ({
-  useMetricDetail: () => ({ data: metric, isLoading: false, error: null }),
+  useMetricDetail: () => ({
+    data: detail.error ? undefined : metric,
+    isLoading: false,
+    error: detail.error,
+    refetch: detail.refetch,
+  }),
 }));
+
+afterEach(() => {
+  detail.error = null;
+  detail.refetch.mockReset();
+});
 
 describe('MetricDetailPanel', () => {
   it('shows what the metric is a quantity of and of what kind', () => {
@@ -32,5 +44,14 @@ describe('MetricDetailPanel', () => {
       'Cumulative amount delivered'
     );
     expect(screen.getByText('Species').nextElementSibling).toHaveTextContent('glucose');
+  });
+
+  it('shows why the metric failed to load and reads it again on retry', () => {
+    detail.error = new Error('Metric service unavailable');
+    render(<MetricDetailPanel metricCode={metric.code} onEdit={vi.fn()} onDelete={vi.fn()} />);
+
+    expect(screen.getByText('Metric service unavailable')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(detail.refetch).toHaveBeenCalled();
   });
 });

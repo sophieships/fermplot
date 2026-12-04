@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { commandSignature } from '@/hooks/use-command-replay';
@@ -10,7 +11,6 @@ import {
   runSolutionsAPI,
   type SolutionDeclaration,
 } from '@/lib/api/endpoints/run-solutions';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { commandRefusal, SOLUTIONS_DENIED } from '../lib/run-write';
@@ -216,104 +216,106 @@ export function SolutionForm({
   }
 
   return (
-    <form ref={form} onSubmit={(event) => void save(event)} noValidate className="grid gap-4">
-      <fieldset className="grid min-w-0 gap-4" disabled={busy}>
-        <TextField {...field('name', 'Name')} autoFocus required maxLength={200} />
-        <MetricSelect
-          {...field('channel_metric_id', 'Delivery channel')}
-          id="solution-channel"
-          metrics={channels}
-          noneValue={NO_CHANNEL}
-          disabled={hasAdditions}
-          description={hasAdditions ? 'Remove the stated additions to name a channel.' : undefined}
-        />
-        {bottle && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <NumberField
-              {...field(
-                'resolution_g',
-                'Scale resolution (g)',
-                errorAt('bottle', 'bottle.resolution_g')
-              )}
-              required
-            />
-            <TextField
-              {...field(
-                'change_hours',
-                'Bottle changes (elapsed h)',
-                errorAt('bottle.change_hours')
-              )}
-              placeholder="Comma-separated hours"
-            />
-          </div>
-        )}
-        <DensityFields
-          id="solution-density"
-          density={draft.density}
-          errorAt={errorAt}
-          required={hasDensity}
-          onChange={(next) => update({ density: next })}
-        />
-        <TextField {...field('lot', 'Lot')} maxLength={200} />
-        <section className="grid gap-3" aria-labelledby="solution-composition">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="solution-composition" className="text-sm font-medium">
-              Composition
-            </h3>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={draft.lines.length >= 100}
-              onClick={() => update({ lines: [...draft.lines, lineDraft()] })}
-            >
-              Add line
-            </Button>
-          </div>
-          {errorAt('lines') && (
+    <div className="grid gap-4">
+      {metrics.error && <LoadError error={metrics.error} onRetry={() => void metrics.refetch()} />}
+      <form ref={form} onSubmit={(event) => void save(event)} noValidate className="grid gap-4">
+        <fieldset className="grid min-w-0 gap-4" disabled={busy}>
+          <TextField {...field('name', 'Name')} autoFocus required maxLength={200} />
+          <MetricSelect
+            {...field('channel_metric_id', 'Delivery channel')}
+            id="solution-channel"
+            metrics={channels}
+            noneValue={NO_CHANNEL}
+            disabled={hasAdditions}
+            description={
+              hasAdditions ? 'Remove the stated additions to name a channel.' : undefined
+            }
+          />
+          {bottle && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <NumberField
+                {...field(
+                  'resolution_g',
+                  'Scale resolution (g)',
+                  errorAt('bottle', 'bottle.resolution_g')
+                )}
+                required
+              />
+              <TextField
+                {...field(
+                  'change_hours',
+                  'Bottle changes (elapsed h)',
+                  errorAt('bottle.change_hours')
+                )}
+                placeholder="Comma-separated hours"
+              />
+            </div>
+          )}
+          <DensityFields
+            id="solution-density"
+            density={draft.density}
+            errorAt={errorAt}
+            required={hasDensity}
+            onChange={(next) => update({ density: next })}
+          />
+          <TextField {...field('lot', 'Lot')} maxLength={200} />
+          <section className="grid gap-3" aria-labelledby="solution-composition">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="solution-composition" className="text-sm font-medium">
+                Composition
+              </h3>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={draft.lines.length >= 100}
+                onClick={() => update({ lines: [...draft.lines, lineDraft()] })}
+              >
+                Add line
+              </Button>
+            </div>
+            {errorAt('lines') && (
+              <p role="alert" className="text-sm text-destructive">
+                {errorAt('lines')}
+              </p>
+            )}
+            {draft.lines.map((line, index) => (
+              <SolutionLineFields
+                key={line.key}
+                line={line}
+                solutions={stocks}
+                index={index}
+                errorAt={(field) => errorAt(`lines[${index}].${field}`)}
+                onChange={(next) =>
+                  update({ lines: draft.lines.map((row) => (row.key === next.key ? next : row)) })
+                }
+                onRemove={() =>
+                  update({ lines: draft.lines.filter((row) => row.key !== line.key) })
+                }
+              />
+            ))}
+          </section>
+          {existing && !savedChannel && draft.channel_metric_id === NO_CHANNEL && (
+            <SolutionAdditions runId={runId} solution={existing} onBusyChange={setAdditionBusy} />
+          )}
+          {command.error && (
             <p role="alert" className="text-sm text-destructive">
-              {errorAt('lines')}
+              {command.error}
             </p>
           )}
-          {draft.lines.map((line, index) => (
-            <SolutionLineFields
-              key={line.key}
-              line={line}
-              solutions={stocks}
-              index={index}
-              errorAt={(field) => errorAt(`lines[${index}].${field}`)}
-              onChange={(next) =>
-                update({ lines: draft.lines.map((row) => (row.key === next.key ? next : row)) })
-              }
-              onRemove={() => update({ lines: draft.lines.filter((row) => row.key !== line.key) })}
-            />
-          ))}
-        </section>
-        {existing && !savedChannel && draft.channel_metric_id === NO_CHANNEL && (
-          <SolutionAdditions runId={runId} solution={existing} onBusyChange={setAdditionBusy} />
-        )}
-        {metrics.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {getApiErrorMessage(metrics.error)}
-          </p>
-        )}
-        {command.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {command.error}
-          </p>
-        )}
-      </fieldset>
-      <DialogFooter>
-        <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          disabled={busy || (draft.channel_metric_id !== NO_CHANNEL && !metrics.data)}
-        >
-          Save
-        </Button>
-      </DialogFooter>
-    </form>
+        </fieldset>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            disabled={busy || (draft.channel_metric_id !== NO_CHANNEL && !metrics.data)}
+          >
+            Save
+          </Button>
+        </DialogFooter>
+      </form>
+    </div>
   );
 }

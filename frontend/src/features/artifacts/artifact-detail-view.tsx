@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -149,16 +150,15 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   }
 
   if (query.error || !detail) {
-    const missing = isAPIError(query.error) && query.error.status === 404;
     return (
       <PageContainer>
-        <Alert variant="error">
-          <AlertDescription>
-            {missing
-              ? 'This artifact is not visible in this workspace.'
-              : 'This artifact could not be loaded.'}
-          </AlertDescription>
-        </Alert>
+        {isAPIError(query.error) && query.error.status === 404 ? (
+          <Alert variant="error">
+            <AlertDescription>This artifact is not visible in this workspace.</AlertDescription>
+          </Alert>
+        ) : (
+          <LoadError error={query.error} onRetry={refetch} />
+        )}
       </PageContainer>
     );
   }

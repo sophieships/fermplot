@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -65,6 +66,7 @@ export function AssayReaderMap({
           <AlertDescription>{read.error}</AlertDescription>
         </Alert>
       )}
+      {read.loadError && <LoadError error={read.loadError} onRetry={read.reload} />}
       {read.keys && (
         <table className="w-full text-sm">
           <thead>

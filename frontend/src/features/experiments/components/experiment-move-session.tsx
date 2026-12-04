@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -382,17 +383,7 @@ export function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
               <section aria-label="Move review" className="space-y-2 rounded-md border p-3">
                 <h3 className="text-sm font-medium">Review sources and destinations</h3>
                 {review.error ? (
-                  <div role="alert" className="text-sm">
-                    Could not verify this move selection.{' '}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void review.refetch()}
-                    >
-                      Reload move review
-                    </Button>
-                  </div>
+                  <LoadError error={review.error} onRetry={() => void review.refetch()} />
                 ) : review.isFetching ? (
                   <p role="status" className="text-muted-foreground text-sm">
                     Checking current homes and destination units…

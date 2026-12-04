@@ -209,13 +209,13 @@ describe('AssayEntryForm', () => {
       .mockResolvedValueOnce(unitsResponse);
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
-    expect(await screen.findByText(/Units did not load: units offline/)).toBeInTheDocument();
+    expect(await screen.findByText('units offline')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await openAnalytes();
     await chooseAnalyte('Glucose');
 
     await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveTextContent('g/L'));
-    expect(screen.queryByText(/Units did not load/)).not.toBeInTheDocument();
+    expect(screen.queryByText('units offline')).not.toBeInTheDocument();
   });
 
   it('drops a chosen unit when the analyte changes', async () => {

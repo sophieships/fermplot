@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useDebounce } from 'use-debounce';
+import { LoadError } from '@/components/load-error';
 import { PickerList } from '@/components/picker-list';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { type DeclaredSolution, runSolutionsAPI } from '@/lib/api/endpoints/run-solutions';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
@@ -132,14 +132,11 @@ export function SolutionCopy({
 
   const loadingRuns = search.trim() !== term || runs.isPending;
   const matches = loadingRuns ? [] : (runs.data?.runs ?? []).filter(({ id }) => id !== runId);
-  const error = sourceRun ? source.error : runs.error;
+  const failed = sourceRun ? source : runs;
+  const error = failed.error;
   return (
     <div className="grid gap-4">
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {getApiErrorMessage(error)}
-        </p>
-      )}
+      {error && <LoadError error={error} onRetry={() => void failed.refetch()} />}
       {sourceRun ? (
         <fieldset className="grid min-w-0 gap-1">
           <legend className="mb-2 text-sm font-medium">{sourceRun.name}</legend>

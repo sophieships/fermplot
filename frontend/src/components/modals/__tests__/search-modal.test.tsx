@@ -233,8 +233,13 @@ describe('SearchModal command palette', () => {
 
     type(input, 'Ferm');
 
-    expect(await screen.findByText('Run search failed. Try again.')).toBeInTheDocument();
+    expect(await screen.findByText('network down')).toBeInTheDocument();
     expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+
+    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('option', { name: /Fermentation 12/ })).toBeInTheDocument();
+    expect(screen.queryByText('network down')).not.toBeInTheDocument();
   });
 
   it('waits for the facet suggestions before declaring that nothing matched', async () => {
@@ -253,9 +258,19 @@ describe('SearchModal command palette', () => {
 
     type(input, 'ups');
 
-    expect(await screen.findByText('Filter suggestions are unavailable.')).toBeInTheDocument();
+    expect(await screen.findByText('facets down')).toBeInTheDocument();
     await waitFor(() => expect(listRuns).toHaveBeenCalled());
     expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+
+    getFacets.mockResolvedValue(
+      facetsResponse({
+        program: { buckets: [{ value: 'Upstream', count: 3 }], missing_count: 0 },
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(
+      await screen.findByRole('option', { name: /Filter runs by program: Upstream/ })
+    ).toBeInTheDocument();
   });
 
   it('drops the error row as soon as the query it belongs to is replaced', async () => {
@@ -263,10 +278,10 @@ describe('SearchModal command palette', () => {
     const { input } = await renderPalette();
 
     type(input, 'Ferm');
-    await screen.findByText('Run search failed. Try again.');
+    await screen.findByText('network down');
 
     type(input, 'Fermentation');
-    expect(screen.queryByText('Run search failed. Try again.')).not.toBeInTheDocument();
+    expect(screen.queryByText('network down')).not.toBeInTheDocument();
     expect(screen.getByText('Searching…')).toBeInTheDocument();
   });
 
@@ -278,7 +293,7 @@ describe('SearchModal command palette', () => {
     type(input, 'Ferm');
 
     expect(await screen.findByRole('option', { name: /Fermentation 12/ })).toBeInTheDocument();
-    expect(screen.getByText('Filter suggestions are unavailable.')).toBeInTheDocument();
+    expect(screen.getByText('facets down')).toBeInTheDocument();
   });
 
   it('keeps searching rather than claiming no matches while the request is unsettled', async () => {

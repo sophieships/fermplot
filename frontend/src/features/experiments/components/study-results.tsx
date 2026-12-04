@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -206,22 +207,14 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
         />
       )}
       {Boolean(matrix.error || definitions.error || references.error) && (
-        <Alert variant="error">
-          <AlertDescription>
-            Could not load the prepared results.{' '}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                void matrix.refetch();
-                void definitions.refetch();
-                void references.refetch();
-              }}
-            >
-              Retry
-            </Button>
-          </AlertDescription>
-        </Alert>
+        <LoadError
+          error={matrix.error ?? definitions.error ?? references.error}
+          onRetry={() => {
+            if (matrix.error) void matrix.refetch();
+            if (definitions.error) void definitions.refetch();
+            if (references.error) void references.refetch();
+          }}
+        />
       )}
       <Tabs value={view} onValueChange={setView} className="min-w-0 gap-4">
         <TabsList aria-label="Result views" className="max-w-full">
@@ -403,14 +396,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
             }}
           />
           {summary.error ? (
-            <Alert variant="error">
-              <AlertDescription>
-                Could not load the descriptive summary.{' '}
-                <Button variant="outline" size="sm" onClick={() => void summary.refetch()}>
-                  Retry
-                </Button>
-              </AlertDescription>
-            </Alert>
+            <LoadError error={summary.error} onRetry={() => void summary.refetch()} />
           ) : summary.data ? (
             <SummaryView summary={summary.data} factorUnits={factorUnits} />
           ) : (
@@ -421,14 +407,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
         </TabsContent>
         <TabsContent value="effects" className="min-w-0 space-y-4">
           {effects.error ? (
-            <Alert variant="error">
-              <AlertDescription>
-                Could not load the effects.{' '}
-                <Button variant="outline" size="sm" onClick={() => void effects.refetch()}>
-                  Retry
-                </Button>
-              </AlertDescription>
-            </Alert>
+            <LoadError error={effects.error} onRetry={() => void effects.refetch()} />
           ) : effects.data ? (
             <EffectsView effects={effects.data} />
           ) : (

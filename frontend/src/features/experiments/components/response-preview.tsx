@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -197,20 +198,13 @@ export function ResponsePreviewControl({
         </div>
       </div>
       {Boolean(runs.error) && (
-        <p role="alert" className="text-sm">
-          Could not load runs.{' '}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setRunId('');
-              void runs.refetch();
-            }}
-          >
-            Retry runs
-          </Button>
-        </p>
+        <LoadError
+          error={runs.error}
+          onRetry={() => {
+            setRunId('');
+            void runs.refetch();
+          }}
+        />
       )}
       <InputPages
         label="preview runs"

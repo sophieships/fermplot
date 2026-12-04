@@ -176,11 +176,13 @@ describe('AnalysisTab', () => {
     listRuns.mockRejectedValueOnce(new APIError(500, 'Server Error'));
     renderTab();
 
-    expect(await screen.findByText('Analysis runs could not load.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('The server could not complete that. Try again shortly.')
+    ).toBeInTheDocument();
     expect(screen.queryByText('No analysis runs recorded yet.')).not.toBeInTheDocument();
     expect(await screen.findByTestId('growth-suggestion-result')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('No analysis runs recorded yet.')).toBeInTheDocument();
   });

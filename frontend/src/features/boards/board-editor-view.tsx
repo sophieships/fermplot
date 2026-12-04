@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { LoadError } from '@/components/load-error';
 import { OptionSelect } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -159,16 +160,15 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
 
   if (query.isPending || !draft || !detail) {
     if (query.error) {
-      const missing = isAPIError(query.error) && query.error.status === 404;
       return (
         <PageContainer>
-          <Alert variant="error">
-            <AlertDescription>
-              {missing
-                ? 'This board is not visible in this workspace.'
-                : 'This board could not be loaded.'}
-            </AlertDescription>
-          </Alert>
+          {isAPIError(query.error) && query.error.status === 404 ? (
+            <Alert variant="error">
+              <AlertDescription>This board is not visible in this workspace.</AlertDescription>
+            </Alert>
+          ) : (
+            <LoadError error={query.error} onRetry={() => void query.refetch()} />
+          )}
         </PageContainer>
       );
     }
@@ -420,6 +420,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                   data: materializations[index]?.data,
                   isPending: materializations[index]?.isPending ?? true,
                   error: materializations[index]?.error,
+                  refetch: () => void materializations[index]?.refetch(),
                 }}
                 registerControl={(direction, node) =>
                   controls.current.set(`${item.itemKey}:${direction}`, node)

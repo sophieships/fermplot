@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -285,8 +285,13 @@ describe('run detail tab addressing', () => {
     await renderOverview();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
-    await waitFor(() => expect(summary).toHaveTextContent('Could not load'));
+    await waitFor(() =>
+      expect(summary).toHaveTextContent('The server could not complete that. Try again shortly.')
+    );
     expect(summary).not.toHaveTextContent('No analysis yet');
+    const before = state.listAnalysisRuns.mock.calls.length;
+    await userEvent.setup().click(within(summary).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(state.listAnalysisRuns.mock.calls.length).toBeGreaterThan(before));
   });
 
   it('says so when the run has no analysis yet', async () => {

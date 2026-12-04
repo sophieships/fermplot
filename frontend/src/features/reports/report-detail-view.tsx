@@ -1,6 +1,7 @@
 'use client';
 
 import { Link } from '@tanstack/react-router';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -43,14 +44,14 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
   if (query.error || !query.data)
     return (
       <PageContainer>
-        <div role="alert" className="space-y-3">
-          <p>
-            {isAPIError(query.error) && query.error.status === 404
-              ? 'This report is not visible in this workspace.'
-              : 'This frozen edition could not be loaded.'}
-          </p>
-          <Button onClick={() => void query.refetch()}>Retry</Button>
-        </div>
+        {isAPIError(query.error) && query.error.status === 404 ? (
+          <div role="alert" className="space-y-3">
+            <p>This report is not visible in this workspace.</p>
+            <Button onClick={() => void query.refetch()}>Retry</Button>
+          </div>
+        ) : (
+          <LoadError error={query.error} onRetry={() => void query.refetch()} />
+        )}
       </PageContainer>
     );
   const { manifest, publication } = query.data.data;

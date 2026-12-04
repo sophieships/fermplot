@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
 import { ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
@@ -119,5 +120,17 @@ describe('NeedsAttention', () => {
       'href',
       '/runs?flagged=true'
     );
+  });
+
+  it('offers a retry when the lists fail to load', async () => {
+    mocks.attention.isError = true;
+    mocks.attention.error = new Error('Ingestions unreachable');
+    await renderAt('/', <NeedsAttention />);
+
+    expect(screen.getByText('Ingestions unreachable')).toBeInTheDocument();
+    expect(screen.queryByText('No failed ingestions or flagged runs')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(mocks.attention.refetch).toHaveBeenCalledTimes(1);
   });
 });

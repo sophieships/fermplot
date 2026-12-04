@@ -284,13 +284,13 @@ describe('Experiment library', () => {
 
     await renderLibrary();
 
-    expect(await screen.findByText('Could not load experiments: connection reset')).toBeVisible();
+    expect(await screen.findByText('connection reset')).toBeVisible();
     serveExperiments([experiment(1)]);
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeInTheDocument();
-    expect(screen.queryByText(/Could not load/)).toBeNull();
+    expect(screen.queryByText('connection reset')).toBeNull();
   });
 });
 
@@ -307,7 +307,7 @@ it('hides loaded rows when a refetch denies access', async () => {
   await screen.findByRole('link', { name: 'Experiment 1' });
   listExperiments.mockRejectedValue(new APIError(404, 'Not Found'));
   await user.click(screen.getByRole('button', { name: 'Refresh queries' }));
-  await screen.findByText(/Could not load experiments/);
+  await screen.findByText('API Error: 404 Not Found');
   expect(screen.queryByRole('link', { name: 'Experiment 1' })).toBeNull();
   listExperiments.mockImplementation(() => new Promise(() => {}));
   await user.type(screen.getByRole('searchbox'), 'another');
@@ -322,7 +322,7 @@ it('keeps search usable after a failed filter request', async () => {
   await screen.findByRole('link', { name: 'Experiment 1' });
   listExperiments.mockRejectedValue(new Error('offline'));
   await user.type(screen.getByRole('searchbox'), 'new query');
-  await screen.findByText(/Could not load experiments: offline/);
+  await screen.findByText('offline');
   serveExperiments([experiment(1)]);
   await user.clear(screen.getByRole('searchbox'));
   expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeVisible();

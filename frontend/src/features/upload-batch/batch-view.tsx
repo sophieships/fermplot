@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -11,7 +12,6 @@ import { useSourceProfile } from '@/features/source-profiles/hooks/use-source-pr
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { BatchOutcome } from './components/batch-outcome';
@@ -54,8 +54,17 @@ export default function BatchView({
   };
   let body: React.ReactNode;
   if (shown) body = <BatchOutcome batchId={shown} />;
-  else if (failure) body = <CommandError error={getApiErrorMessage(failure)} />;
-  else if (!profile.data || !revision.data) body = <Skeleton className="h-40" />;
+  else if (failure) {
+    body = (
+      <LoadError
+        error={failure}
+        onRetry={() => {
+          if (profile.isError) void profile.refetch();
+          if (revision.isError) void revision.refetch();
+        }}
+      />
+    );
+  } else if (!profile.data || !revision.data) body = <Skeleton className="h-40" />;
   else if (blocked) body = <CommandError error={blocked} />;
   else body = <BatchTable profileId={profileId} revision={revision.data} onPlanned={onPlanned} />;
   const number = revision.data?.revision_number;

@@ -249,6 +249,16 @@ it('adds the results to the chosen run', async () => {
   expect(sent().get('staged_file_id')).toBe(STAGED_ID);
 });
 
+it('shows why the key read failed and reads again on retry', async () => {
+  assayReaderKeys.mockRejectedValueOnce(new Error('Key read unavailable'));
+  await choose('report.txt');
+  await readWith('vi_cell_xr');
+
+  expect(screen.getByText('Key read unavailable')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('table')).toBeInTheDocument();
+});
+
 it('renders a refusal of the key read with its message and line', async () => {
   assayReaderKeys.mockRejectedValue(
     new APIError(422, 'Unprocessable Entity', {

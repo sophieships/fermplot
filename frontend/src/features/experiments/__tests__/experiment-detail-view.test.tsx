@@ -332,7 +332,7 @@ describe('Experiment page', () => {
     await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
     await user.click(await screen.findByRole('tab', { name: 'Runs' }));
-    expect(await screen.findByText('Could not load runs: connection reset')).toBeVisible();
+    expect(await screen.findByText('connection reset')).toBeVisible();
     expect(screen.getByTestId('experiment-detail-title')).toHaveTextContent('Glucose feed screen');
 
     serveRuns([run(1), run(2), run(3)]);
@@ -413,11 +413,11 @@ it('warns when a run refetch fails and recovers through Retry', async () => {
   await screen.findByRole('link', { name: 'Run 1' });
   listRuns.mockRejectedValue(new Error('offline'));
   await user.click(screen.getByRole('button', { name: 'Refresh queries' }));
-  await screen.findByText('Could not refresh runs: offline');
+  await screen.findByText('offline');
   expect(screen.getByRole('link', { name: 'Run 1' })).toBeVisible();
   serveRuns([run(2)]);
   await user.click(screen.getByRole('button', { name: 'Retry' }));
-  await waitFor(() => expect(screen.queryByText('Could not refresh runs: offline')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('offline')).toBeNull());
   expect(screen.queryByRole('link', { name: 'Run 1' })).toBeNull();
 });
 

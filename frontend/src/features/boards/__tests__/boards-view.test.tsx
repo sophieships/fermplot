@@ -104,12 +104,17 @@ describe('boards list', () => {
   it('offers a retry when the list cannot be loaded', async () => {
     list.mockRejectedValue(new APIError(500, 'Server error'));
     await renderWithProviders(<BoardsView />);
-    expect(await screen.findByText(/Could not load boards/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(
+      await screen.findByText('The server could not complete that. Try again shortly.')
+    ).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(
       screen.queryByText('No board has been created in this workspace yet.')
     ).not.toBeInTheDocument();
+
+    const calls = list.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(calls));
   });
 
   it('says no board is archived rather than that none was ever created', async () => {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,7 +14,7 @@ import { useUnassignedRuns } from '../hooks/use-binding-reads';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { runBindingLabel } from '../lib/binding-drafts';
 import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
-import { DesignLoadError, DesignPageNav, DesignUnavailable } from './design-controls';
+import { DesignPageNav, DesignUnavailable } from './design-controls';
 
 export function BindingRunSelection({
   selectedIds,
@@ -69,7 +70,9 @@ export function BindingRunSelection({
           Search runs
         </Button>
       </div>
-      {Boolean(query.error) && <DesignLoadError retry={() => void query.refetch()} />}
+      {Boolean(query.error) && (
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
+      )}
       {query.isPending && !query.error && (
         <p role="status" className="text-muted-foreground text-sm">
           Loading unassigned runs…
@@ -158,7 +161,9 @@ export function BindingUnitSelection({
           Selected unit: <strong>{plannedUnitLabel(selected)}</strong>
         </p>
       )}
-      {Boolean(query.error) && <DesignLoadError retry={() => void query.refetch()} />}
+      {Boolean(query.error) && (
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
+      )}
       {query.isPending && !query.error && (
         <p role="status" className="text-muted-foreground text-sm">
           Loading planned units…

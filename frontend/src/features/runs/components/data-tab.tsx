@@ -8,6 +8,7 @@ import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-no
 import { runEventMarkers } from '@/components/charts/run-event-markers';
 import { EmptyState } from '@/components/empty-state';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -326,16 +327,7 @@ export function DataTab({
   );
 
   if (loading) return <DataTabSkeleton />;
-  if (error && !data) {
-    return (
-      <div className="flex flex-col items-center justify-center py-8 text-center">
-        <p className="text-destructive mb-4">{error}</p>
-        <Button variant="outline" onClick={reload}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
+  if (error && !data) return <LoadError error={error} onRetry={reload} />;
   if (!data) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
@@ -366,18 +358,7 @@ export function DataTab({
   return (
     <FeatureErrorBoundary featureName="Chart">
       <div className="min-w-0 space-y-3">
-        {error && data && (
-          <Alert variant="error" className="px-3 py-2">
-            <AlertDescription className="flex items-center gap-2">
-              <span>
-                The requested chart window could not be refreshed. The last data is still shown.
-              </span>
-              <Button variant="outline" size="sm" className="ml-auto" onClick={reload}>
-                Retry
-              </Button>
-            </AlertDescription>
-          </Alert>
-        )}
+        {error && <LoadError error={error} onRetry={reload} />}
         {diagnostic && (
           <Alert variant="warning" className="px-3 py-2" data-testid="diagnostic-quality-banner">
             <AlertDescription className="block">

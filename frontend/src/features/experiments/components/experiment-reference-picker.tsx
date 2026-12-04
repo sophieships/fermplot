@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -107,17 +108,7 @@ export function ExperimentReferencePicker({
             </p>
           )}
           {query.error ? (
-            <div role="alert" className="text-sm">
-              Could not load choices.{' '}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void query.refetch()}
-              >
-                Retry
-              </Button>
-            </div>
+            <LoadError error={query.error} onRetry={() => void query.refetch()} />
           ) : (
             query.data && (
               <>

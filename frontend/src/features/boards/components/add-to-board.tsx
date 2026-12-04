@@ -2,6 +2,7 @@
 
 import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -94,15 +95,10 @@ export function AddToBoard({ artifactId }: { artifactId: string }) {
 
   return (
     <div className="space-y-2">
-      {options.length === 0 ? (
-        <p className="text-muted-foreground text-sm">
-          This workspace has no active board yet.{' '}
-          <Link className="underline" to="/boards">
-            Create one
-          </Link>{' '}
-          to place this evidence on it.
-        </p>
-      ) : (
+      {boards.error ? (
+        <LoadError error={boards.error} onRetry={() => void boards.refetch()} />
+      ) : null}
+      {options.length > 0 ? (
         <div className="flex flex-wrap items-end gap-2">
           <label className="w-56 max-w-full text-sm">
             <span className="text-muted-foreground mb-1 block text-xs">Add to board</span>
@@ -121,6 +117,14 @@ export function AddToBoard({ artifactId }: { artifactId: string }) {
             {busy || command.busy ? 'Adding…' : 'Add to board'}
           </Button>
         </div>
+      ) : boards.error ? null : (
+        <p className="text-muted-foreground text-sm">
+          This workspace has no active board yet.{' '}
+          <Link className="underline" to="/boards">
+            Create one
+          </Link>{' '}
+          to place this evidence on it.
+        </p>
       )}
 
       {failure ? (

@@ -88,6 +88,30 @@ it('refuses a technician with the backend rule before asking the server', async 
   expect(apiTokensAPI.list).not.toHaveBeenCalled();
 });
 
+it('shows the read failure and retries instead of claiming nothing was minted', async () => {
+  vi.mocked(apiTokensAPI.list).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+  await renderWithProviders(<AgentCredentialsView />);
+  expect(
+    await screen.findByText('The server is unavailable. Try again shortly.')
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText('No agent credential has been minted for you in this workspace.')
+  ).toBeNull();
+
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('row', { name: /Nightly reporter/ })).toBeInTheDocument();
+});
+
+it('names a refusal the server gave for the credential list', async () => {
+  vi.mocked(apiTokensAPI.list).mockRejectedValueOnce(
+    new APIError(403, 'Forbidden', { detail: { code: 'human_session_required' } })
+  );
+  await renderWithProviders(<AgentCredentialsView />);
+  expect(
+    await screen.findByText('Only a signed-in person can mint, list or revoke a credential.')
+  ).toBeInTheDocument();
+});
+
 it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', async () => {
   await renderWithProviders(<AgentCredentialsView />);
   const row = await screen.findByRole('row', { name: /Nightly reporter/ });
@@ -399,8 +423,14 @@ it('shows a read failure instead of claiming the workspace has no runs', async (
   await renderWithProviders(<AgentCredentialsView />);
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.selectOptions(screen.getByLabelText('Reach'), 'runs');
-  expect(await screen.findByText('Runs could not be loaded.')).toBeInTheDocument();
+  expect(
+    await screen.findByText('The server is unavailable. Try again shortly.')
+  ).toBeInTheDocument();
   expect(screen.queryByText('This workspace holds no runs yet.')).toBeNull();
+
+  const calls = vi.mocked(runsAPI.list).mock.calls.length;
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(calls));
 });
 
 it('keeps run requests closed during a workspace switch', async () => {

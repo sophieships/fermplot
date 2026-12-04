@@ -4,6 +4,7 @@ import { IconChevronRight } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import type * as React from 'react';
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ExperimentLink } from '@/features/runs/components/experiment-link';
 import {
   ANALYSIS_READ_DENIED,
-  analysisErrorMessage,
+  isAnalysisReadDenied,
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
 import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
@@ -27,19 +28,19 @@ import { cn } from '@/lib/utils';
 
 function LatestAnalysisSummary({ runId }: { runId: string }) {
   // limit 1: every listed run carries its whole nested `results` tree.
-  const { data, isPending, isError, error } = useRunAnalysisRuns(runId, 1);
+  const { data, isPending, isError, error, refetch } = useRunAnalysisRuns(runId, 1);
   const latest = data?.analysis_runs[0];
   const warningCount = latest?.warnings?.length ?? 0;
 
   let summary: React.ReactNode;
   if (isPending) {
     summary = <Skeleton className="mt-0.5 h-4 w-48" />;
-  } else if (isError) {
+  } else if (isError && isAnalysisReadDenied(error)) {
     summary = (
-      <span className="min-w-0 break-words text-muted-foreground">
-        Could not load — {analysisErrorMessage(error, ANALYSIS_READ_DENIED)}
-      </span>
+      <span className="min-w-0 break-words text-muted-foreground">{ANALYSIS_READ_DENIED}</span>
     );
+  } else if (isError) {
+    summary = <LoadError error={error} onRetry={() => void refetch()} />;
   } else if (!latest) {
     summary = <span className="text-muted-foreground">No analysis yet</span>;
   } else {

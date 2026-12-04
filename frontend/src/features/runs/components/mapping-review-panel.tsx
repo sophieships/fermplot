@@ -2,6 +2,7 @@
 
 import { IconCircleCheck, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +20,6 @@ import {
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -188,7 +188,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [owedReprocess, setOwedReprocess] = useState<ReadonlySet<string>>(new Set());
   const [lastReprocessId, setLastReprocessId] = useState<string | null>(null);
@@ -202,7 +202,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   const load = useCallback(() => {
     const generation = ++latestLoad.current;
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     metricMappingsAPI
       .listForRun(runId, { limit: MAPPINGS_PAGE_SIZE, offset })
       .then((response) => {
@@ -211,7 +211,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         setTotal(response.total);
       })
       .catch((err: unknown) => {
-        if (generation === latestLoad.current) setError(getApiErrorMessage(err));
+        if (generation === latestLoad.current) setLoadError(err);
       })
       .finally(() => {
         if (generation === latestLoad.current) setLoading(false);
@@ -230,7 +230,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
     done: string
   ) {
     setPendingId(mapping.id);
-    setError(null);
+    setLoadError(null);
     setMessage(null);
     const updated = await write();
     setPendingId(null);
@@ -245,7 +245,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
 
   async function confirmAndReprocess(mapping: MetricMapping, unitId: string) {
     setPendingId(mapping.id);
-    setError(null);
+    setLoadError(null);
     setMessage(null);
     const updated = await command.confirmWithUnit(mapping.id, unitId);
     if (updated === null) {
@@ -273,8 +273,6 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
     }
   }
 
-  const shownError = error ?? command.error;
-
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -285,9 +283,10 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        {shownError && (
+        {loadError != null && <LoadError error={loadError} onRetry={load} />}
+        {command.error && (
           <p role="alert" className="text-sm text-destructive">
-            {shownError}
+            {command.error}
           </p>
         )}
         {message && (

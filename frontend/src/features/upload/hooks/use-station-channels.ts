@@ -6,17 +6,10 @@ import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { type StagedSourceFileReceipt, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ambrRefusalText } from '../lib/ambr-refusals';
 import { fileIdentity } from '../lib/upload-destination';
 import { plainUploadRefusal } from './use-plain-upload';
-
-function readError(failure: unknown): string {
-  return (
-    (isAPIError(failure) ? ambrRefusalText(failure.body) : null) ?? getApiErrorMessage(failure)
-  );
-}
 
 /** Stages a station ZIP once and reads the channels an upload of it can name. */
 export function useStationChannels(file: File) {
@@ -47,10 +40,13 @@ export function useStationChannels(file: File) {
     retry: false,
   });
 
+  const refusal = isAPIError(channels.error) ? ambrRefusalText(channels.error.body) : null;
   return {
     stagedId,
     channels: channels.data?.channels ?? null,
     reading: stage.busy || channels.isFetching,
-    error: stage.error ?? (channels.error ? readError(channels.error) : null),
+    error: stage.error ?? refusal,
+    loadError: refusal ? null : channels.error,
+    reload: () => void channels.refetch(),
   };
 }

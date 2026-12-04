@@ -1,6 +1,7 @@
 'use client';
 
 import { IconAlertCircle, IconCheck, IconEdit, IconTrash } from '@tabler/icons-react';
+import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -45,20 +46,6 @@ function MetricDetailSkeleton() {
   );
 }
 
-function MetricDetailError() {
-  return (
-    <div className="flex items-center justify-center p-12">
-      <div className="text-center space-y-2">
-        <IconAlertCircle className="h-12 w-12 text-muted-foreground mx-auto" />
-        <h3 className="text-lg font-semibold">Failed to load metric</h3>
-        <p className="text-sm text-muted-foreground">
-          The metric could not be found or there was an error loading it.
-        </p>
-      </div>
-    </div>
-  );
-}
-
 export function MetricDetailPanel({
   metricCode,
   onEdit,
@@ -67,10 +54,17 @@ export function MetricDetailPanel({
   isReviewing = false,
   canManage = false,
 }: MetricDetailPanelProps) {
-  const { data: metric, isLoading, error } = useMetricDetail(metricCode);
+  const { data: metric, isLoading, error, refetch } = useMetricDetail(metricCode);
 
   if (isLoading) return <MetricDetailSkeleton />;
-  if (error || !metric) return <MetricDetailError />;
+  if (error) {
+    return (
+      <div className="p-6">
+        <LoadError error={error} onRetry={() => void refetch()} />
+      </div>
+    );
+  }
+  if (!metric) return null;
 
   return (
     <div className="space-y-6 p-6">

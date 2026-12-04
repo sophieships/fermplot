@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,7 +23,6 @@ import {
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
 import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
 import type { SourceProfileRevision } from '@/lib/api/endpoints/source-profiles';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { BATCH_ROWS_MAX, useBatchPlan } from '../hooks/use-batch-plan';
 import { BATCH_ROW_MESSAGES, fileStem } from '../lib/batch-rows';
 import { BatchControls, ZoneOptions } from './batch-controls';
@@ -164,11 +164,15 @@ export function BatchTable({
   const [picking, setPicking] = useState<Picking | null>(null);
   const { listing, rows, problems, refused, planning } = plan;
   if (listing.isPending) return <Skeleton className="h-40" />;
-  if (listing.isError) return <CommandError error={getApiErrorMessage(listing.error)} />;
+  const loadError = listing.isError && (
+    <LoadError error={listing.error} onRetry={() => void listing.refetch()} />
+  );
+  if (!listing.data) return loadError;
   const asked = plan.zone !== null;
   const sent = rows.filter((row) => row.file.duplicate === null).length;
   return (
     <div className="flex flex-col gap-4">
+      {loadError}
       <BatchControls plan={plan} profileId={profileId} disabled={planning} />
       {listing.data.more && (
         <Alert variant="warning">

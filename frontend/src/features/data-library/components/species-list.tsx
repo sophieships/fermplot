@@ -2,10 +2,9 @@
 
 import { IconFlask, IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
+import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -17,7 +16,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import type { Species } from '@/lib/api/endpoints/species';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { SPECIES_PAGE_SIZE, useSpecies } from '../hooks/use-species';
 
 function formulaKindLabel(kind: Species['formula_kind']): string | null {
@@ -77,26 +75,22 @@ function SpeciesTable({ rows }: { rows: Species[] }): React.ReactElement {
 
 export function SpeciesList(): React.ReactElement {
   const [searchInput, setSearchInput] = useState('');
-  const { species, total, offset, setOffset, search, setSearch, isLoading, isError, refetch } =
-    useSpecies();
+  const {
+    species,
+    total,
+    offset,
+    setOffset,
+    search,
+    setSearch,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useSpecies();
 
   let body: React.ReactNode;
   if (isError) {
-    body = (
-      <EmptyState
-        icon={IconFlask}
-        title="Failed to load species"
-        action={
-          <Button
-            onClick={() => {
-              refetch().catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
-            }}
-          >
-            Try again
-          </Button>
-        }
-      />
-    );
+    body = <LoadError error={error} onRetry={() => void refetch()} />;
   } else if (isLoading) {
     body = <Skeleton className="h-64 w-full" />;
   } else if (species.length === 0) {

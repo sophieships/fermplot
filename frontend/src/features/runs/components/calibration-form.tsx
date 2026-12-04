@@ -1,6 +1,7 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 import { z } from 'zod';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { type CommandHold, commandSignature } from '@/hooks/use-command-replay';
@@ -10,7 +11,6 @@ import {
   runCalibrationsAPI,
 } from '@/lib/api/endpoints/run-calibrations';
 import { type RunDetail, type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useUnitCatalogue } from '../hooks/use-unit-symbols';
@@ -174,83 +174,90 @@ export function CalibrationForm({
 
   const error = metrics.error ?? units.error ?? study.error;
   return (
-    <form className="grid gap-4" onSubmit={(event) => void save(event)}>
+    <>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {getApiErrorMessage(error)}
-        </p>
-      )}
-      <fieldset className="grid min-w-0 gap-4" disabled={busy}>
-        <MetricSelect
-          {...field('metric_id', 'Metric')}
-          metrics={opticalDensity}
-          disabled={busy || !opticalDensity.length}
-          placeholder="Choose an optical density metric"
-          required
+        <LoadError
+          error={error}
+          onRetry={() => {
+            if (metrics.error) void metrics.refetch();
+            if (units.error) units.refetch();
+            if (study.error) void study.refetch();
+          }}
         />
-        <div className="grid gap-2">
-          <NumberField
-            {...field('g_per_l_per_unit', `g/L per ${unit ?? (metric ? 'unit' : 'AU')}`)}
+      )}
+      <form className="grid gap-4" onSubmit={(event) => void save(event)}>
+        <fieldset className="grid min-w-0 gap-4" disabled={busy}>
+          <MetricSelect
+            {...field('metric_id', 'Metric')}
+            metrics={opticalDensity}
+            disabled={busy || !opticalDensity.length}
+            placeholder="Choose an optical density metric"
             required
           />
-          {factor.success && (
-            <output
-              htmlFor="calibration-g_per_l_per_unit"
-              className="text-sm text-muted-foreground"
-            >
-              {unit && unit !== 'AU' ? unit : 'OD'} 10 is {dryWeightAtTen(factor.data)} g/L of dry
-              weight.
-            </output>
+          <div className="grid gap-2">
+            <NumberField
+              {...field('g_per_l_per_unit', `g/L per ${unit ?? (metric ? 'unit' : 'AU')}`)}
+              required
+            />
+            {factor.success && (
+              <output
+                htmlFor="calibration-g_per_l_per_unit"
+                className="text-sm text-muted-foreground"
+              >
+                {unit && unit !== 'AU' ? unit : 'OD'} 10 is {dryWeightAtTen(factor.data)} g/L of dry
+                weight.
+              </output>
+            )}
+          </div>
+          <TextField
+            {...field('note', 'Note', noteTooLong ? 'Use 500 characters or fewer.' : undefined)}
+            required
+          />
+          {experimentId && study.isPending && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Loading study runs…
+            </p>
           )}
-        </div>
-        <TextField
-          {...field('note', 'Note', noteTooLong ? 'Use 500 characters or fewer.' : undefined)}
-          required
-        />
-        {experimentId && study.isPending && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Loading study runs…
-          </p>
-        )}
-        {others.length > 0 && (
-          <fieldset className="grid min-w-0 gap-1">
-            <legend className="text-sm font-medium">Also apply to</legend>
-            {others.map(({ id, name }) => (
-              <label key={id} className="flex min-h-8 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(id)}
-                  onChange={(event) =>
-                    setSelected(
-                      event.target.checked
-                        ? [...selected, id]
-                        : selected.filter((entry) => entry !== id)
-                    )
-                  }
-                />
-                <span className="wrap-anywhere">{name}</span>
-              </label>
+          {others.length > 0 && (
+            <fieldset className="grid min-w-0 gap-1">
+              <legend className="text-sm font-medium">Also apply to</legend>
+              {others.map(({ id, name }) => (
+                <label key={id} className="flex min-h-8 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(id)}
+                    onChange={(event) =>
+                      setSelected(
+                        event.target.checked
+                          ? [...selected, id]
+                          : selected.filter((entry) => entry !== id)
+                      )
+                    }
+                  />
+                  <span className="wrap-anywhere">{name}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </fieldset>
+        {outcomes.length > 0 && (
+          <ul aria-live="polite" className="grid gap-1 text-sm">
+            {outcomes.map(({ id, name, status }) => (
+              <li key={id} className="wrap-anywhere">
+                <strong>{name}</strong> · {status}
+              </li>
             ))}
-          </fieldset>
+          </ul>
         )}
-      </fieldset>
-      {outcomes.length > 0 && (
-        <ul aria-live="polite" className="grid gap-1 text-sm">
-          {outcomes.map(({ id, name, status }) => (
-            <li key={id} className="wrap-anywhere">
-              <strong>{name}</strong> · {status}
-            </li>
-          ))}
-        </ul>
-      )}
-      <DialogFooter>
-        <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-          Back
-        </Button>
-        <Button type="submit" disabled={busy || !metric || !factor.success || !noteValid}>
-          Save calibration
-        </Button>
-      </DialogFooter>
-    </form>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+            Back
+          </Button>
+          <Button type="submit" disabled={busy || !metric || !factor.success || !noteValid}>
+            Save calibration
+          </Button>
+        </DialogFooter>
+      </form>
+    </>
   );
 }

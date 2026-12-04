@@ -76,12 +76,17 @@ describe('artifacts list', () => {
   it('offers a retry when the list cannot be loaded', async () => {
     list.mockRejectedValue(new APIError(500, 'Server error'));
     await renderWithProviders(<ArtifactsView />);
-    expect(await screen.findByText('The artifacts could not be loaded.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(
+      await screen.findByText('The server could not complete that. Try again shortly.')
+    ).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(
       screen.queryByText('No artifact has been saved in this workspace yet.')
     ).not.toBeInTheDocument();
+
+    const calls = list.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(calls));
   });
 
   it('says a stale cursor belongs to another search rather than reporting a failure', async () => {

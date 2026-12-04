@@ -3,7 +3,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { analysisAPI } from '@/lib/api/endpoints/analysis';
 import { isAPIError } from '@/lib/api/errors';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 
@@ -16,9 +15,8 @@ export const ANALYSIS_READ_DENIED =
 
 // The 403 carries
 // `detail: {"code": ...}`, an object the shared extractor cannot turn into a sentence.
-export function analysisErrorMessage(error: unknown, permissionDenied: string): string {
-  if (isAPIError(error) && error.status === 403) return permissionDenied;
-  return getApiErrorMessage(error);
+export function isAnalysisReadDenied(error: unknown): boolean {
+  return isAPIError(error) && error.status === 403;
 }
 
 // `limit` is part of the key: every row carries its whole `results` tree, so the overview

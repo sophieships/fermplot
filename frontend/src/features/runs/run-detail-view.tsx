@@ -4,8 +4,6 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banner';
 import { RunDetailSkeleton, RunNotFound } from '@/features/runs/components/run-detail-states';
 import { RunHeader } from '@/features/runs/components/run-header';
@@ -14,7 +12,6 @@ import { useRunDetail } from '@/features/runs/hooks/use-run-detail';
 import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { useRunTab } from '@/features/runs/hooks/use-run-tab';
 import { landingRunTab } from '@/features/runs/lib/run-detail-tabs';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -55,7 +52,7 @@ export default function RunDetailView() {
   if (error) {
     return (
       <PageContainer>
-        <LoadError message={error} onRetry={reload} />
+        <LoadError error={error} onRetry={reload} />
       </PageContainer>
     );
   }
@@ -81,14 +78,7 @@ export default function RunDetailView() {
       )}
 
       {chartEvents.error && (
-        <Alert variant="error" className="flex items-center gap-3">
-          <AlertDescription className="flex-1">
-            {`Could not load events: ${getApiErrorMessage(chartEvents.error)}`}
-          </AlertDescription>
-          <Button variant="outline" size="sm" onClick={() => void chartEvents.refetch()}>
-            Retry
-          </Button>
-        </Alert>
+        <LoadError error={chartEvents.error} onRetry={() => void chartEvents.refetch()} />
       )}
 
       <RunTabs

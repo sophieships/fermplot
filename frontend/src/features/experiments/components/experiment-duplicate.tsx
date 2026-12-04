@@ -2,6 +2,7 @@
 
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -238,15 +239,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                 />
               )}
               {units.error ? (
-                <div role="alert" className="space-y-2 text-sm">
-                  <p>
-                    Could not verify selected units. A follow-up can copy at most 500 active units;
-                    larger experiments need an explicit selection.
-                  </p>
-                  <Button type="button" variant="outline" onClick={() => void units.refetch()}>
-                    Reload selected units
-                  </Button>
-                </div>
+                <LoadError error={units.error} onRetry={() => void units.refetch()} />
               ) : units.isFetching ? (
                 <p role="status" className="text-sm">
                   Checking the selected design…

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ArtifactEvidence } from '@/features/artifacts/components/artifact-evidence';
@@ -14,6 +15,7 @@ export interface MaterializationResult {
   data: ArtifactMaterializationRead | undefined;
   isPending: boolean;
   error: unknown;
+  refetch: () => void;
 }
 
 /**
@@ -46,16 +48,16 @@ export function BoardItemEvidence({
   if (result.isPending) return <Skeleton className="h-40 w-full" />;
 
   if (result.error || !materialization) {
-    const missing = isAPIError(result.error) && result.error.status === 404;
-    return (
-      <Alert variant="error">
-        <AlertDescription>
-          {missing
-            ? 'The evidence this item shows is no longer visible in this workspace.'
-            : 'The evidence this item shows could not be loaded.'}
-        </AlertDescription>
-      </Alert>
-    );
+    if (isAPIError(result.error) && result.error.status === 404) {
+      return (
+        <Alert variant="error">
+          <AlertDescription>
+            The evidence this item shows is no longer visible in this workspace.
+          </AlertDescription>
+        </Alert>
+      );
+    }
+    return <LoadError error={result.error} onRetry={result.refetch} />;
   }
 
   if (!rendered?.supported) {

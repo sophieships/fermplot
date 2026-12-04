@@ -4,6 +4,7 @@ import { IconDeviceFloppy, IconRotate, IconShieldExclamation } from '@tabler/ico
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
+import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -261,7 +262,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const metrics = metricList.data?.metrics ?? NO_METRICS;
   const selected = rows.data ?? NO_POINTS;
   const readError = history.error ?? metricList.error ?? rows.error;
-  const shownError = error ?? command.error ?? (readError ? getApiErrorMessage(readError) : null);
+  const shownError = error ?? command.error;
 
   const finishMutation = useCallback(
     async (
@@ -567,6 +568,16 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
             </p>
           ) : null}
           {shownError && <p className="text-sm text-destructive">{shownError}</p>}
+          {readError && (
+            <LoadError
+              error={readError}
+              onRetry={() => {
+                if (history.error) void refetchHistory();
+                if (metricList.error) void refetchMetrics();
+                if (rows.error) void refetchRows();
+              }}
+            />
+          )}
           {message && <p className="text-sm text-muted-foreground">{message}</p>}
           {reverseJob.active && (
             <p role="status" className="text-sm text-muted-foreground">

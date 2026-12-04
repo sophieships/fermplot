@@ -2,12 +2,11 @@
 
 import { IconActivity, IconChartLine, IconRoute2 } from '@tabler/icons-react';
 import { Link, linkOptions } from '@tanstack/react-router';
-import { Button } from '@/components/ui/button';
+import { LoadError } from '@/components/load-error';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDashboardActivity } from '@/features/dashboard/hooks/use-dashboard-data';
 import type { ActivityEvent } from '@/lib/api/endpoints/activity';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatZonelessTimestamp, localZoneName } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
@@ -70,15 +69,7 @@ export function RecentActivity(): React.ReactElement {
 
   let body: React.ReactNode;
   if (isError) {
-    body = (
-      <div className="space-y-3">
-        <p className="text-sm font-medium">Recent activity could not load.</p>
-        <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
-        <Button variant="outline" size="sm" onClick={refetch}>
-          Try again
-        </Button>
-      </div>
-    );
+    body = <LoadError error={error} onRetry={refetch} />;
   } else if (isLoading) {
     body = (
       <div className="space-y-2">

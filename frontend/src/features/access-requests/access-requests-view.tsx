@@ -3,6 +3,7 @@
 import { IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -149,12 +150,7 @@ export default function AccessRequestsView(): React.ReactElement {
       </Tabs>
 
       {query.isError ? (
-        <div className="text-destructive flex items-center gap-3 text-sm">
-          Could not load access requests.
-          <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
       ) : query.isPending ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : requests.length === 0 ? (

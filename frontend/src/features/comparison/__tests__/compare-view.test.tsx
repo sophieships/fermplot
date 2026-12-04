@@ -149,7 +149,7 @@ describe('CompareView', () => {
     vi.mocked(runsAPI.compare).mockRejectedValue(new Error('metrics unavailable'));
     await renderView(<CompareView />);
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Could not load metrics: metrics unavailable');
+    expect(alert).toHaveTextContent('metrics unavailable');
     const before = vi.mocked(runsAPI.compare).mock.calls.length;
     await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
     await waitFor(() =>
@@ -296,7 +296,7 @@ describe('CompareView', () => {
     try {
       await act(async () => focusManager.setFocused(true));
       const notice = await screen.findByTestId('comparison-refresh-error');
-      expect(notice).toHaveTextContent('Could not load metrics: metrics unavailable');
+      expect(notice).toHaveTextContent('metrics unavailable');
       expect(within(notice).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
       expect(screen.getByTestId('cohort-panel-grid')).toBeInTheDocument();
     } finally {

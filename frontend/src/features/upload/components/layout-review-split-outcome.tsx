@@ -1,6 +1,7 @@
 'use client';
 
 import { Link } from '@tanstack/react-router';
+import { LoadError } from '@/components/load-error';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -17,6 +18,13 @@ import { StatusUnavailable } from './status-unavailable';
 
 /** Each series' run and outcome, and the failures grouped by reason, as the split's jobs end. */
 export function SplitOutcome({ outcome }: { outcome: LayoutSplit['outcome'] }) {
+  if (!outcome.data) {
+    return outcome.isError ? (
+      <LoadError error={outcome.error} onRetry={() => void outcome.refetch()} />
+    ) : (
+      <Skeleton className="h-40 w-full" />
+    );
+  }
   const unavailable = outcome.isError && (
     <StatusUnavailable
       error={outcome.error}
@@ -24,7 +32,6 @@ export function SplitOutcome({ outcome }: { outcome: LayoutSplit['outcome'] }) {
       fetching={outcome.isFetching}
     />
   );
-  if (!outcome.data) return unavailable || <Skeleton className="h-40 w-full" />;
   const { series, failures, active } = outcome.data;
   return (
     <div className="space-y-4">
