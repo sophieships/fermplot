@@ -3,7 +3,6 @@
 import { AppSidebar } from '@/components/app-sidebar';
 import { BreadcrumbTitleProvider } from '@/components/breadcrumb-title-provider';
 import { DemoBanner } from '@/components/demo-banner';
-import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provider';
 import { HelpModal } from '@/components/modals/help-modal';
 import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-modal';
@@ -76,9 +75,9 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
             <StaleCatalogueBanner />
             {/* min-h-0: lets a page that scrolls its own body (the runs table) size against this
                 box instead of overflowing it. */}
-            <FeatureErrorBoundary key={scopeKey} featureName="Application">
-              <div className="flex min-h-0 flex-1 flex-col">{content}</div>
-            </FeatureErrorBoundary>
+            <div key={scopeKey} className="flex min-h-0 flex-1 flex-col">
+              {content}
+            </div>
           </SidebarInset>
         </BreadcrumbTitleProvider>
         <KeyboardShortcutsModal />

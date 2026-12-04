@@ -67,11 +67,6 @@ function currentUser(scopeKey: string) {
   };
 }
 
-function BrokenWorkspace({ shouldThrow }: { shouldThrow: boolean }): React.ReactElement {
-  if (shouldThrow) throw new Error('workspace A failed');
-  return <p>Workspace B content</p>;
-}
-
 function StatefulWorkspace(): React.ReactElement {
   const [selectionCount, setSelectionCount] = useState(0);
   return (
@@ -110,28 +105,6 @@ describe('WorkspaceAppShell', () => {
     await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>);
     expect(screen.queryByText(/Demo workspace/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Request access' })).not.toBeInTheDocument();
-  });
-
-  it('resets the application error boundary when scope changes', async () => {
-    const rendered = await renderAt(
-      '/runs',
-      <WorkspaceAppShell>
-        <BrokenWorkspace shouldThrow />
-      </WorkspaceAppShell>
-    );
-
-    expect(screen.getByText('Application is temporarily unavailable')).toBeInTheDocument();
-    expect(screen.getByText('workspace A failed')).toBeInTheDocument();
-
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser('principal:workspace-b') as never);
-    rendered.rerender(
-      <WorkspaceAppShell>
-        <BrokenWorkspace shouldThrow={false} />
-      </WorkspaceAppShell>
-    );
-
-    expect(screen.getByText('Workspace B content')).toBeInTheDocument();
-    expect(screen.queryByText('Application is temporarily unavailable')).not.toBeInTheDocument();
   });
 
   it('remounts route state when the workspace scope changes', async () => {
