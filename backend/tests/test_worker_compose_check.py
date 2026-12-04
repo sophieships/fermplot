@@ -140,6 +140,12 @@ def test_development_rejects_non_loopback_ports(rendered, binding):
         check_worker_compose.verify(rendered, production=False)
 
 
+def test_development_rejects_an_ephemeral_wildcard_port(rendered):
+    rendered["services"]["frontend"]["ports"] = [{"target": 3000}]
+    with pytest.raises(AssertionError, match="frontend publishes port 3000 outside loopback"):
+        check_worker_compose.verify(rendered, production=False)
+
+
 def test_a_production_service_without_a_restart_policy_is_refused(rendered):
     del rendered["services"]["frontend"]["restart"]
     with pytest.raises(AssertionError, match="frontend would stay down after a host reboot"):

@@ -149,7 +149,8 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
         for name, service in config["services"].items():
             for port in service.get("ports", []):
                 assert ip_address(port.get("host_ip", "0.0.0.0")).is_loopback, (
-                    f"{name} publishes port {port['published']} outside loopback"
+                    f"{name} publishes port {port.get('published') or port.get('target')} "
+                    "outside loopback"
                 )
         return f"Development compose workers verified: storage parent={shared}."
     unrestarted = sorted(
