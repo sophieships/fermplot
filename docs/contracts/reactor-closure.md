@@ -215,6 +215,8 @@ with signed cumulative `oxygen_uptake` and `carbon_dioxide_release` inputs in gr
 A gas form's inlet and outlet mole fractions accept an explicit dimensionless identity.
 A water or inert input that its outlet-flow method does not read supplies buckets for a
 resolved acquisition, and its unresolved context or invalid readings do not refuse.
+An `out_of_range` gas fraction or inlet line refusal names its `gas.<path>`; any other
+refusal of the gas form names `gas`.
 The method reads no species list or catalog formulas. An `all` window runs from the
 first to the last admitted scale or volume reading. Every counted input must cover the
 selected interval.

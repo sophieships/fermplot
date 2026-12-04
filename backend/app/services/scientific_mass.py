@@ -24,7 +24,7 @@ from app.schemas.balance_specs import (
 from app.schemas.gas_specs import CompositionGas
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
-from app.services.reactor_gas import GasTotals
+from app.services.reactor_gas import GasFractionRefusal, GasTotals
 from app.services.reactor_mass import MassClosure, mass_closure
 from app.services.reactor_record import (
     ControllerVolume,
@@ -197,6 +197,8 @@ def evaluate_mass_closure(
     closure, gas = _reduce(
         spec, calculation.parameters, admitted.series, admitted.bounds, identities
     )
+    if isinstance(closure, GasFractionRefusal):
+        return refused(admitted.result, closure, f"gas.{closure.path}")
     if isinstance(closure, Refusal):
         role = "gas" if gas == "gas" else _refusal_role(spec, closure)
         return refused(admitted.result, closure, role)

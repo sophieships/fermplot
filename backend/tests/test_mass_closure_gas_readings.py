@@ -79,3 +79,18 @@ def test_inert_and_water_readings_the_measured_outlet_flow_leaves_unread_cannot_
     assert {key: result.accounting[key] for key in unread} == dict.fromkeys(
         unread, ObservationAccounting()
     )
+
+
+def test_an_outlet_fraction_above_one_refuses_at_its_role():
+    gas, points = closure.composition_gas()
+    points["gas.outlet.carbon_dioxide"] = [(0, 0.18), (5, 1.18), (10, 0.18)]
+
+    result = evaluate_mass_closure(*_ledger(gas, points), IDENTITIES)
+
+    assert (result.outcome, result.reason, result.role, result.time_hours, result.value) == (
+        "incompatible",
+        "out_of_range",
+        "gas.outlet.carbon_dioxide",
+        5,
+        None,
+    )
