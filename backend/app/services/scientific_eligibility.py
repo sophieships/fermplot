@@ -78,20 +78,41 @@ def record_assay_unit_evidence(
     catalogue_fingerprint: str,
     basis: SpeciesBasis | None = None,
 ) -> None:
-    """Pin assay unit meaning even when a text result has no canonical numeric value.
-
-    A value converted through a species also pins the species and the molar mass used.
-    """
+    """Pin assay unit meaning even when a text result has no canonical numeric value."""
     metadata = dict(result.result_metadata or {})
     if EVIDENCE_KEY in metadata or REVIEW_KEY in metadata:
         raise ValueError("Scientific unit evidence is server-owned")
+    metadata[EVIDENCE_KEY] = assay_unit_evidence(
+        result,
+        metric,
+        source_unit,
+        canonical_unit,
+        catalogue_fingerprint=catalogue_fingerprint,
+        basis=basis,
+    )
+    result.result_metadata = metadata
+
+
+def assay_unit_evidence(
+    result: AssayResult,
+    metric: MeasurementType,
+    source_unit: Unit | None,
+    canonical_unit: Unit | None,
+    *,
+    catalogue_fingerprint: str,
+    basis: SpeciesBasis | None = None,
+) -> dict[str, object]:
+    """Return the unit evidence of one assay result in ``source_unit``.
+
+    A value converted through a species also pins the species and the molar mass used.
+    """
     evidence: dict[str, object] = {
         "schema_version": 1,
         "catalogue_fingerprint": catalogue_fingerprint,
         "assay_result_id": str(result.id),
         "metric_id": str(metric.id),
         "metric_version": result.measurement_type_version,
-        "source_unit_id": str(result.unit_id) if result.unit_id is not None else None,
+        "source_unit_id": str(source_unit.id) if source_unit is not None else None,
         "canonical_unit_id": str(canonical_unit.id) if canonical_unit is not None else None,
         "unit_resolution": (
             "absent"
@@ -105,8 +126,7 @@ def record_assay_unit_evidence(
     }
     if basis is not None:
         evidence |= {"species": basis.species, "molar_mass": basis.molar_mass}
-    metadata[EVIDENCE_KEY] = evidence
-    result.result_metadata = metadata
+    return evidence
 
 
 def assay_ineligibility_reason(
