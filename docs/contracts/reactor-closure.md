@@ -212,6 +212,7 @@ The `solutions` map gives one `cumulative_mass_delivered` input in grams for eac
 solution. `sampled_volume` is a cumulative input in liters. `mass_removed` is a
 `cumulative_amount_removed` input in grams. Supply net exchange with a `gas` form or
 with signed cumulative `oxygen_uptake` and `carbon_dioxide_release` inputs in grams.
+A gas form's inlet and outlet mole fractions accept an explicit dimensionless identity.
 The method reads no species list or catalog formulas. An `all` window runs from the
 first to the last admitted scale or volume reading. Every counted input must cover the
 selected interval.

@@ -45,7 +45,7 @@ from app.services.scientific_balance import (
     one_run,
     refused,
 )
-from app.services.scientific_gas import gas_totals, unused_gas_inputs
+from app.services.scientific_gas import fraction_inputs, gas_totals, unused_gas_inputs
 from app.services.scientific_methods import Outcome, RunEvaluationInput
 
 _CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
@@ -166,23 +166,17 @@ def evaluate_closure(
         if code != REQUIRED_GAS.get(element) and element_weight(item.composition, element) == 0
         for role in spec.species[index].inputs
     }
-    gas_roles = gas_inputs(spec.gas) if spec.gas is not None else {}
-    if element is Element.NITROGEN:
-        unused.update(gas_roles)
+    if element is Element.NITROGEN and spec.gas is not None:
+        unused.update(gas_inputs(spec.gas))
     elif isinstance(spec.gas, CompositionGas):
         unused.update(unused_gas_inputs(spec.gas))
-    dimensionless = {
-        key
-        for key, given in gas_roles.items()
-        if {"inlet_gas_fraction", "outlet_gas_fraction"}.intersection(given.kinds)
-    }
     admitted = admit_inputs(
         empty,
         spec,
         inputs,
         offline=offline,
         unused=unused,
-        dimensionless=dimensionless,
+        dimensionless=set() if spec.gas is None else fraction_inputs(spec.gas),
         calibrations=calibrations,
     )
     if isinstance(admitted, BalanceResult):

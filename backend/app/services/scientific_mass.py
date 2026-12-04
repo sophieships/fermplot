@@ -46,7 +46,7 @@ from app.services.scientific_balance import (
     one_run,
     refused,
 )
-from app.services.scientific_gas import gas_totals
+from app.services.scientific_gas import fraction_inputs, gas_totals
 from app.services.scientific_methods import (
     REASON_OUTCOME,
     Outcome,
@@ -183,7 +183,13 @@ def evaluate_mass_closure(
         {},
         interval_withheld="not_propagated_through_balance",
     )
-    admitted = admit_inputs(empty, spec, inputs, offline=())
+    admitted = admit_inputs(
+        empty,
+        spec,
+        inputs,
+        offline=(),
+        dimensionless=set() if spec.gas is None else fraction_inputs(spec.gas),
+    )
     if isinstance(admitted, BalanceResult):
         return admitted
     closure, gas = _reduce(
