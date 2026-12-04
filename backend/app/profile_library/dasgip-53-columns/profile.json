@@ -105,6 +105,21 @@
     "DO process value / DOFLSCN11.PV [%DO]": {"action": "metric", "metric": "do", "unit": "%"},
     "Temperature process value / TFLSCN11.PV [°C]": {"action": "metric", "metric": "temperature", "unit": "C"},
     "Stirrer process value / NFLSCN11.PV [rpm]": {"action": "metric", "metric": "agitation", "unit": "RPM"},
-    "Air flow rate  process value / FAirFLSCN11.PV [sL/h]": {"action": "metric", "metric": "airflow_lpm"}
+    "Air flow rate  process value / FAirFLSCN11.PV [sL/h]": {"action": "metric", "metric": "airflow_lpm"},
+    "pH process process value / pHFLSCN8_AOX1.PV [pH]": {"action": "metric", "metric": "ph", "unit": "pH"},
+    "DO process value / DOFLSCN8_AOX1.PV [%DO]": {"action": "metric", "metric": "do", "unit": "%"},
+    "Temperature process value / TFLSCN8_AOX1.PV [°C]": {"action": "metric", "metric": "temperature", "unit": "C"},
+    "Stirrer process value / NFLSCN8_AOX1.PV [rpm]": {"action": "metric", "metric": "agitation", "unit": "RPM"},
+    "Air flow rate  process value / FAirFLSCN8_AOX1.PV [sL/h]": {"action": "metric", "metric": "airflow_lpm"},
+    "pH process process value / pHMUTs.PV [pH]": {"action": "metric", "metric": "ph", "unit": "pH"},
+    "DO process value / DOMUTs.PV [%DO]": {"action": "metric", "metric": "do", "unit": "%"},
+    "Temperature process value / TMUTs.PV [°C]": {"action": "metric", "metric": "temperature", "unit": "C"},
+    "Stirrer process value / NMUTs.PV [rpm]": {"action": "metric", "metric": "agitation", "unit": "RPM"},
+    "Air flow rate  process value / FAirMUTs.PV [sL/h]": {"action": "metric", "metric": "airflow_lpm"},
+    "pH process process value / pHXUMP–.PV [pH]": {"action": "metric", "metric": "ph", "unit": "pH"},
+    "DO process value / DOXUMP–.PV [%DO]": {"action": "metric", "metric": "do", "unit": "%"},
+    "Temperature process value / TXUMP–.PV [°C]": {"action": "metric", "metric": "temperature", "unit": "C"},
+    "Stirrer process value / NXUMP–.PV [rpm]": {"action": "metric", "metric": "agitation", "unit": "RPM"},
+    "Air flow rate  process value / FAirXUMP–.PV [sL/h]": {"action": "metric", "metric": "airflow_lpm"}
   }
 }
