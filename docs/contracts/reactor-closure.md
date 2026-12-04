@@ -212,14 +212,17 @@ The `solutions` map gives one `cumulative_mass_delivered` input in grams for eac
 solution. `sampled_volume` is a cumulative input in liters. `mass_removed` is a
 `cumulative_amount_removed` input in grams. Supply net exchange with a `gas` form or
 with signed cumulative `oxygen_uptake` and `carbon_dioxide_release` inputs in grams.
-A gas form's inlet and outlet mole fractions accept an explicit dimensionless identity.
-A water or inert input that its outlet-flow method does not read supplies buckets for a
-resolved acquisition, and its unresolved context or invalid readings do not refuse.
-An `out_of_range` gas fraction or inlet line refusal names its `gas.<path>`; any other
-refusal of the gas form names `gas`.
 The method reads no species list or catalog formulas. An `all` window runs from the
 first to the last admitted scale or volume reading. Every counted input must cover the
 selected interval.
+
+A gas form is read on the ledger's interval: its gap cap, coverage and divisor volume are
+checked there only, as a closure checks them on its assay interval (`reactor-gas.md`,
+"Clocks"). Its inlet and outlet mole fractions accept an explicit dimensionless identity.
+A water or inert input that its outlet-flow method does not read supplies buckets for a
+resolved acquisition, and its unresolved context or invalid readings do not refuse. An
+`out_of_range` gas fraction or inlet line refusal names its `gas.<path>`; any other
+refusal of the gas form names `gas`.
 
 `evaluate_mass_closure` (`services/scientific_mass.py`) evaluates one run from the spec,
 its inputs keyed as `spec_inputs` keys them, and the metric facts of the role check;

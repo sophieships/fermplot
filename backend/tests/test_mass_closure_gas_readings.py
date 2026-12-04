@@ -94,3 +94,19 @@ def test_an_outlet_fraction_above_one_refuses_at_its_role():
         5,
         None,
     )
+
+
+def test_a_gas_gap_before_the_first_scale_reading_does_not_refuse():
+    gas, _ = closure.RATES
+    points = {
+        "gas.oxygen_uptake.rate": [(-20, 0.0), (5, 0.0), (10, 0.0)],
+        "gas.carbon_dioxide_release.rate": [(-20, 0.18), (5, 0.18), (10, 0.18)],
+    }
+
+    result = evaluate_mass_closure(
+        *_ledger(gas, points, released_mol=0.9, hours=(5, 7.5, 10)), IDENTITIES
+    )
+
+    # The 25 h gas segment ends where the scale starts; 0.18 mol/h over 5 to 10 h is 0.9 mol.
+    assert (result.outcome, result.reason, result.segment_start_hours) == ("value", None, None)
+    assert result.value == pytest.approx(1.0)

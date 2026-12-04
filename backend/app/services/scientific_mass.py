@@ -112,7 +112,9 @@ def _reduce(
     gap = parameters.max_bracket_gap_hours
     gas = None
     if spec.gas is not None:
-        gas = gas_totals(spec.gas, series, identities, max_bracket_gap_hours=gap)
+        gas = gas_totals(
+            spec.gas, series, identities, max_bracket_gap_hours=gap, assay_times=(start, end)
+        )
         if isinstance(gas, Refusal):
             return gas, "gas"
         exchanges = {
