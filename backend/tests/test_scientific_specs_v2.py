@@ -6,12 +6,8 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.composition import FormulaKind, read_formula
-from app.schemas.balance_specs import (
-    MetricIdentity,
-    ScientificSpecV2,
-    SpeciesIdentity,
-    balance_role_problems,
-)
+from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity, balance_role_problems
+from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.scientific_specs import ScientificSpecV1
 
 VOLUME, SAMPLED, GLUCOSE, GLUCOSE_FED, ETHANOL, BIOMASS, UNCLASSIFIED = (

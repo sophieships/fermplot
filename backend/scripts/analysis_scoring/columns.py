@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from app.schemas.balance_specs import MetricIdentity, ScientificSpecV2, spec_inputs
+from app.schemas.balance_roles import MetricIdentity
+from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.gas_specs import RateSpec
 from app.schemas.scientific_specs import SpecInput
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput

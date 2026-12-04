@@ -290,7 +290,8 @@ Only `closure:v1` also reads a species list ("Closures" below).
 | `closure:v1` | `volume` | `sampled_volume` | mol/mol |
 
 A role names its metric; nothing is chosen by name or sort order. `balance_role_problems`
-checks the catalogue facts its caller passes in, and queries nothing: each role's metric
+(`schemas/balance_roles.py`) checks the catalogue facts its caller passes in, and queries
+nothing: each role's metric
 has the role's quantity kind (`volume` for `volume`, `cumulative_volume_withdrawn` for
 `sampled_volume`, `concentration` for a concentration role, `cumulative_amount_delivered`
 for a delivered role), a species' concentration and delivered metrics carry one species

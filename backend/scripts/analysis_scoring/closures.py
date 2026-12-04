@@ -11,12 +11,12 @@ from collections.abc import Mapping
 from typing import Literal
 
 from app.core.composition import Formula, FormulaKind, mass_from_amount, read_formula
+from app.schemas.balance_roles import SpeciesIdentity
 from app.schemas.balance_specs import (
     ClosureCalculation,
     ClosureParameters,
     ScientificSpecV2,
     SpeciesEntry,
-    SpeciesIdentity,
 )
 from app.schemas.gas_specs import RatesGas
 from app.services.scientific_balance import BalanceResult

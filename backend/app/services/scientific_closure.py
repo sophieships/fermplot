@@ -13,15 +13,8 @@ from dataclasses import replace
 from typing import get_args
 from uuid import UUID
 
-from app.schemas.balance_specs import (
-    ClosureCalculation,
-    EntryRole,
-    MetricIdentity,
-    ScientificSpecV2,
-    SpeciesIdentity,
-    balance_role_problems,
-    entry_key,
-)
+from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity, balance_role_problems
+from app.schemas.balance_specs import ClosureCalculation, EntryRole, ScientificSpecV2, entry_key
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import (
     CARBON_DIOXIDE,

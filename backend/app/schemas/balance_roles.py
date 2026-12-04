@@ -1,0 +1,208 @@
+"""The catalogue facts a version 2 spec's inputs are checked against, and the role checks."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import NamedTuple
+from uuid import UUID
+
+from app.core.composition import Formula
+from app.core.gas_references import MOLAR_FLOW_ROOT
+from app.core.quantity_kinds import GAS_FLOW_KINDS
+from app.schemas.balance_specs import (
+    SPECIES_ROLES,
+    BalanceRole,
+    ClosureCalculation,
+    EntryRole,
+    MassClosureCalculation,
+    ScientificSpecV2,
+    entry_key,
+)
+from app.schemas.gas_specs import EXCHANGE_SPECIES, gas_inputs
+from app.schemas.species import UsedByCells
+
+_ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
+    "volume": "volume",
+    "sampled_volume": "cumulative_volume_withdrawn",
+    "concentration": "concentration",
+    "delivered": "cumulative_amount_delivered",
+    "formed_concentration": "concentration",
+    "formed_delivered": "cumulative_amount_delivered",
+    "consumed_concentration": "concentration",
+    "consumed_delivered": "cumulative_amount_delivered",
+    "vessel_mass": "vessel_mass",
+    "density": "density",
+    "mass_removed": "cumulative_amount_removed",
+    "oxygen_uptake": "cumulative_net_gas_exchange",
+    "carbon_dioxide_release": "cumulative_net_gas_exchange",
+}
+_ENTRY_QUANTITY_KINDS: Mapping[EntryRole, str] = {
+    "concentration": "concentration",
+    "delivered": "cumulative_amount_delivered",
+    "removed": "cumulative_amount_removed",
+}
+
+
+class MetricIdentity(NamedTuple):
+    """The catalogue facts a balance input is checked against.
+
+    ``molar`` marks a metric held in a molar unit, which the caller converts to grams
+    through its species' formula with ``mass_from_amount``.
+    ``canonical_symbol`` identifies the unit in which the metric's values are held.
+    """
+
+    quantity_kind: str | None
+    species: str | None
+    molar: bool = False
+    canonical_symbol: str | None = None
+
+
+class SpeciesIdentity(NamedTuple):
+    """The catalogue facts of a species a closure weighs."""
+
+    formula: Formula | None
+    used_by_cells: UsedByCells
+
+
+_NO_SPECIES: Mapping[str, SpeciesIdentity] = MappingProxyType({})
+
+
+def _kind_problem(identity: MetricIdentity, *kinds: str) -> str | None:
+    if identity.quantity_kind in kinds:
+        return None
+    needed = " or ".join(kinds)
+    return f"needs a {needed} metric, not {identity.quantity_kind or 'an unclassified one'}"
+
+
+def _formula_problem(code: str | None, species: Mapping[str, SpeciesIdentity]) -> str | None:
+    if code is None:
+        return "names no species"
+    return f"species {code} has no formula" if species[code].formula is None else None
+
+
+def balance_role_problems(
+    spec: ScientificSpecV2,
+    identities: Mapping[UUID, MetricIdentity],
+    species: Mapping[str, SpeciesIdentity] = _NO_SPECIES,
+) -> dict[str, str]:
+    """Return why each input's metric does not fit; empty when every input fits.
+
+    A role needs a metric of its quantity kind, a species' concentration and delivered
+    metrics name one species, and a yield's formed and consumed species differ. A metric
+    held in a molar unit needs a species with a formula. The species entries are checked
+    by ``_entry_problems`` and the gas form by ``_gas_problems``.
+
+    Raises:
+        KeyError: ``identities`` lacks a metric the spec names, or ``species`` a species
+            whose formula a check reads.
+    """
+    found = {role: identities[spec_input.metric_id] for role, spec_input in spec.inputs.items()}
+    problems: dict[str, str] = {
+        role: problem
+        for role, identity in found.items()
+        if (problem := _kind_problem(identity, _ROLE_QUANTITY_KINDS[role])) is not None
+    }
+    if isinstance(spec.calculation, MassClosureCalculation):
+        for role, gas in EXCHANGE_SPECIES.items():
+            if role in found and role not in problems and found[role].species != gas:
+                problems[role] = f"needs an exchange metric for {gas}"
+        for name, given in spec.solutions.items():
+            if problem := _kind_problem(identities[given.metric_id], "cumulative_mass_delivered"):
+                problems[f"solutions.{name}"] = problem
+        return problems | _gas_problems(spec, identities, species)
+    fitting = found.keys() - problems.keys()
+    for concentration, delivered in SPECIES_ROLES.items():
+        if {concentration, delivered} <= fitting:
+            expected, actual = found[concentration].species, found[delivered].species
+            if actual != expected:
+                problems[delivered] = f"is species {actual}, but {concentration} is {expected}"
+    if {"formed_concentration", "consumed_concentration"} <= fitting:
+        formed = found["formed_concentration"].species
+        if found["consumed_concentration"].species == formed:
+            problems["consumed_concentration"] = f"is species {formed}, the species formed"
+    for role in fitting - problems.keys():
+        if found[role].molar and (problem := _formula_problem(found[role].species, species)):
+            problems[role] = f"is held in a molar unit, and {problem}"
+    problems |= _entry_problems(spec, identities, species)
+    return problems | _gas_problems(spec, identities, species)
+
+
+def _entry_problems(
+    spec: ScientificSpecV2,
+    identities: Mapping[UUID, MetricIdentity],
+    species: Mapping[str, SpeciesIdentity],
+) -> dict[str, str]:
+    """Key each entry's problem by ``species.<index>``, or by its input's key.
+
+    An entry's metrics have its inputs' kinds and name one species, which has a formula,
+    is listed once, and is not a gas the spec declares absent. Carbon dioxide's removed
+    term is net of the inlet, so it has no delivered input.
+    """
+    problems: dict[str, str] = {}
+    listed: dict[str, str] = {}
+    for index, entry in enumerate(spec.species):
+        key = f"species.{index}"
+        found = {role: identities[given.metric_id] for role, given in entry.inputs.items()}
+        kinds = {
+            entry_key(index, role): problem
+            for role, identity in found.items()
+            if (problem := _kind_problem(identity, _ENTRY_QUANTITY_KINDS[role])) is not None
+        }
+        if kinds:
+            problems |= kinds
+            continue
+        named = {identity.species for identity in found.values()}
+        if None in named:
+            problems[key] = "has a metric that names no species"
+            continue
+        codes = sorted(code for code in named if code is not None)
+        if len(codes) > 1:
+            problems[key] = f"names the species {', '.join(codes)}, not one"
+            continue
+        (code,) = codes
+        if code in listed:
+            problems[key] = f"is species {code}, as {listed[code]} is"
+            continue
+        listed[code] = key
+        if problem := _formula_problem(code, species):
+            problems[key] = problem
+        elif code in spec.absent_gases:
+            problems[key] = f"is species {code}, which the spec declares absent"
+        elif spec.gas is not None and code in EXCHANGE_SPECIES.values():
+            problems[key] = f"is species {code}, which the gas form gives"
+        elif code == "carbon_dioxide" and "delivered" in entry.inputs:
+            problems[entry_key(index, "delivered")] = (
+                "carbon dioxide has no delivered input: its removed term is net of the inlet"
+            )
+    return problems
+
+
+def _gas_problems(
+    spec: ScientificSpecV2,
+    identities: Mapping[UUID, MetricIdentity],
+    species: Mapping[str, SpeciesIdentity],
+) -> dict[str, str]:
+    """Key each gas input's problem by its ``gas.<path>``; a gas without a formula by ``gas``.
+
+    A flow binds a process flow of its direction held in mol/h. Each fraction, rate or
+    total binds a metric of its kind that names its gas.
+    """
+    if spec.gas is None:
+        return {}
+    problems: dict[str, str] = {}
+    for key, needed in gas_inputs(spec.gas).items():
+        identity = identities[needed.spec_input.metric_id]
+        canonical = identity.canonical_symbol
+        if problem := _kind_problem(identity, *needed.kinds):
+            problems[key] = problem
+        elif identity.quantity_kind in GAS_FLOW_KINDS and canonical != MOLAR_FLOW_ROOT:
+            actual = repr(canonical) if canonical else "no unit"
+            problems[key] = f"needs canonical unit {MOLAR_FLOW_ROOT}, found {actual}"
+        elif identity.species != needed.species:
+            problems[key] = f"is species {identity.species}, not {needed.species}"
+    if isinstance(spec.calculation, ClosureCalculation):
+        for code in EXCHANGE_SPECIES.values():
+            if problem := _formula_problem(code, species):
+                problems["gas"] = problem
+    return problems

@@ -13,14 +13,13 @@ from dataclasses import replace
 from typing import Literal
 from uuid import UUID
 
+from app.schemas.balance_roles import MetricIdentity, balance_role_problems
 from app.schemas.balance_specs import (
     ClosureDensityConstant,
     ClosureDensityValue,
     MassClosureCalculation,
     MassClosureParameters,
-    MetricIdentity,
     ScientificSpecV2,
-    balance_role_problems,
 )
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage

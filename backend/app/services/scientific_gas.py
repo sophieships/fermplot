@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from uuid import UUID
 
-from app.schemas.balance_specs import MetricIdentity
+from app.schemas.balance_roles import MetricIdentity
 from app.schemas.gas_specs import (
     CompositionGas,
     GasConstant,

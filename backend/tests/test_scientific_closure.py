@@ -10,12 +10,8 @@ from uuid import UUID
 import pytest
 
 from app.core.composition import FormulaKind, molar_mass, read_formula
-from app.schemas.balance_specs import (
-    MetricIdentity,
-    ScientificSpecV2,
-    SpeciesIdentity,
-    entry_key,
-)
+from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
+from app.schemas.balance_specs import ScientificSpecV2, entry_key
 from app.services.reactor_balance import RefusalReason
 from app.services.reactor_elements import Basis
 from app.services.reactor_record import VolumeSource, WithdrawalSource
