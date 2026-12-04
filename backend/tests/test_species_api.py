@@ -320,7 +320,7 @@ def test_a_body_outside_the_schema_is_refused_before_any_rule(client, body):
             {
                 "code": "species_formula_in_use",
                 "species": "water",
-                "dependent": "aluminum_potassium_sulfate_dodecahydrate",
+                "dependent": "aluminum_chloride_hexahydrate",
             },
         ),
         (
@@ -373,7 +373,7 @@ def test_a_clash_on_one_name_holds_beside_a_second_name_that_differs_only_in_the
         (
             "water",
             {"formula": "H4O2", "formula_kind": "molecular"},
-            {"species": "aluminum_potassium_sulfate_dodecahydrate", "element": "H"},
+            {"species": "aluminum_chloride_hexahydrate", "element": "H"},
         ),
         (
             "glucose",
