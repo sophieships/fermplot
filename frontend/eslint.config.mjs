@@ -1,3 +1,4 @@
+import { plugin as shadcn } from '@shadcn/lint';
 import importPlugin from 'eslint-plugin-import';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 import react from 'eslint-plugin-react';
@@ -125,6 +126,15 @@ const eslintConfig = [
         ...restrictedSyntax,
         ...sharedSchemaCopies,
       ],
+    },
+  },
+  {
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
+    plugins: { shadcn },
+    rules: {
+      'shadcn/no-unknown-classes': ['error', { allow: ['toaster'] }],
+      'shadcn/no-raw-colors': 'error',
     },
   },
   {
