@@ -43,6 +43,10 @@ resource "aws_iam_role" "data_snapshots" {
       Effect    = "Allow"
       Principal = { Service = "dlm.amazonaws.com" }
       Action    = "sts:AssumeRole"
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        ArnLike      = { "aws:SourceArn" = "arn:aws:dlm:${var.region}:${data.aws_caller_identity.current.account_id}:policy/*" }
+      }
     }]
   })
 }
@@ -65,11 +69,13 @@ resource "aws_iam_role_policy" "data_snapshots" {
         Action   = "ec2:CreateSnapshot"
         Resource = aws_ebs_volume.data.arn
       },
-      # The volume statement above limits which volume is snapshotted.
       {
         Effect   = "Allow"
         Action   = ["ec2:CreateSnapshot", "ec2:CreateTags"]
         Resource = local.data_snapshot_arns
+        Condition = {
+          ArnEquals = { "ec2:ParentVolume" = aws_ebs_volume.data.arn }
+        }
       },
       {
         Effect   = "Allow"
