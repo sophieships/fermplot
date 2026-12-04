@@ -365,6 +365,8 @@ def _entry_problems(
             problems[entry_key(index, "delivered")] = (
                 "carbon dioxide has no delivered input: its removed term is net of the inlet"
             )
+        elif code == "carbon_dioxide" and entry.sort == "unassayed":
+            problems[key] = "carbon dioxide removal requires the flow_only sort"
     return problems
 
 

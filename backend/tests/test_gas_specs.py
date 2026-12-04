@@ -4,6 +4,7 @@ The composition is the wet outlet of the gas-basis checks: one ``air`` line and 
 with a measured water fraction and a measured outlet flow.
 """
 
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -16,6 +17,9 @@ from app.schemas.balance_specs import (
     SpeciesIdentity,
     balance_role_problems,
 )
+from app.services.scientific_closure import evaluate_closure
+from app.services.scientific_methods import ObservationAccounting, Outcome, ReasonCode, Unresolved
+from tests import scientific_closure_fixtures as closure
 
 KINDS = {
     "volume": ("volume", None),
@@ -299,3 +303,117 @@ def test_a_gas_form_gives_both_gases_and_nothing_else_does():
     ):
         with pytest.raises(ValidationError, match=message):
             ScientificSpecV2.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("oxygen", "carbon_dioxide", "inert", "error"),
+    [
+        pytest.param(
+            {"constant": 0.21},
+            -0.1,
+            0.0,
+            "inlet line blend carbon_dioxide",
+            id="negative-fraction",
+        ),
+        pytest.param(
+            {"constant": 1.01},
+            0.0,
+            0.0,
+            "inlet line blend oxygen",
+            id="fraction-above-one",
+        ),
+        pytest.param(
+            {"constant": 0.95},
+            0.18,
+            0.0,
+            "inlet line blend static mole fractions",
+            id="static-total-above-one",
+        ),
+        pytest.param(
+            _ref("o2_in"),
+            0.95,
+            0.18,
+            "inlet line blend static mole fractions",
+            id="mixed-static-subtotal-above-one",
+        ),
+        pytest.param({"constant": 0.09}, 0.32, 0.59, None, id="rounded-total-of-one"),
+        pytest.param(_ref("o2_in"), 0.05, 0.70, None, id="valid-mixed-line"),
+    ],
+)
+def test_static_inlet_fractions_fit_their_named_line(oxygen, carbon_dioxide, inert, error):
+    gas = _composition(
+        _air(inert={"constant": 0.70}),
+        _outlet(inert={"gas": "nitrogen", "fraction": _ref("n2_out")}),
+    )
+    gas["lines"]["blend"] = _air(
+        oxygen=oxygen,
+        carbon_dioxide={"constant": carbon_dioxide},
+        inert={"constant": inert},
+    )
+    payload = _payload(gas)
+    if error is None:
+        ScientificSpecV2.model_validate(payload)
+    else:
+        with pytest.raises(ValidationError, match=error):
+            ScientificSpecV2.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("basis", "flow_basis", "required"),
+    [
+        pytest.param("dry", "dry", False, id="dry-measured"),
+        pytest.param("wet", "wet", False, id="wet-measured"),
+        pytest.param("wet", "dry", True, id="basis-conversion"),
+        pytest.param("wet", None, True, id="wet-remainder"),
+    ],
+)
+def test_unavailable_outlet_water_only_refuses_if_the_method_reads_it(basis, flow_basis, required):
+    form, points = closure.composition_gas(fraction_basis=basis)
+    outlet = form["outlet"]
+    if flow_basis is None:
+        outlet["flow"] = None
+        del points["gas.outlet.flow"]
+    else:
+        outlet["flow"]["basis"] = flow_basis
+    metric = UUID(int=500)
+    outlet["water"] = closure.metric_ref(metric)
+    identities = closure.IDENTITIES | {metric: MetricIdentity("outlet_gas_fraction", "water")}
+    spec = closure.closure_spec("carbon", closure.ANAEROBIC, gas=form)
+    role = "gas.outlet.water"
+    reason = ReasonCode.ACQUISITION_NONE_ELIGIBLE
+    water = replace(closure.run_input([]), acquisition=Unresolved(reason))
+
+    result = evaluate_closure(
+        spec,
+        closure.run_inputs(closure.ANAEROBIC, points) | {role: water},
+        identities,
+        closure.SPECIES,
+    )
+    if required:
+        assert (result.outcome, result.reason, result.role) == (Outcome.MISSING, reason, role)
+    else:
+        assert (result.outcome, result.reason, result.role) == (Outcome.VALUE, None, None)
+        # Ethanol, biomass and CO2 account for 5.9 mol C of the 6 mol fed.
+        assert result.value == pytest.approx(0.9833333333333333, abs=1e-9)
+        assert result.gas is not None
+        assert result.gas.outlet_flow_method == "measured"
+    assert result.accounting[role] == ObservationAccounting()
+
+
+@pytest.mark.parametrize(
+    ("element", "run"),
+    [
+        ("nitrogen", closure.NITROGEN),
+        ("carbon", closure.ANAEROBIC),
+        ("electrons", closure.ANAEROBIC),
+    ],
+)
+def test_process_flow_requires_dimensioned_identity(element, run):
+    declaration, points = closure.composition_gas()
+    spec = closure.closure_spec(element, run, gas=declaration)
+    inputs = closure.run_inputs(run, points)
+    role = "gas.outlet.flow"
+    inputs[role] = replace(inputs[role], values_unit_id=None, values_dimensionless=True)
+
+    with pytest.raises(ValueError, match=r"gas\.outlet\.flow values are in the input's basis"):
+        evaluate_closure(spec, inputs, closure.IDENTITIES, closure.SPECIES)

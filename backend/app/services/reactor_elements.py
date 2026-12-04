@@ -71,7 +71,7 @@ class Basis(StrEnum):
 
 
 _SYMBOLS = {Element.CARBON: "C", Element.NITROGEN: "N"}
-_REQUIRED = {Element.CARBON: CARBON_DIOXIDE, Element.ELECTRONS: OXYGEN}
+REQUIRED_GAS = {Element.CARBON: CARBON_DIOXIDE, Element.ELECTRONS: OXYGEN}
 
 
 def _finite(value: float, name: str) -> None:
@@ -239,7 +239,9 @@ class _Closure:
         gap: float,
     ) -> None:
         self.record, self.entries, self.element, self.gap = record, species, element, gap
-        self.weights = {name: _weight(item.composition, element) for name, item in species.items()}
+        self.weights = {
+            name: element_weight(item.composition, element) for name, item in species.items()
+        }
         self.names = [name for name, weight in self.weights.items() if weight != 0]
         self.oxygen_g_per_mol: float | None = None
         if element is Element.ELECTRONS and OXYGEN in species:
@@ -287,7 +289,7 @@ class _Closure:
         return balances if isinstance(balances, Refusal) else self.weigh(balances).totals()
 
     def missing(self, absent: Collection[str]) -> tuple[str, ...]:
-        required = _REQUIRED.get(self.element)
+        required = REQUIRED_GAS.get(self.element)
         if required is None or required in absent:
             return ()
         held = self.record.delivered_g if required == OXYGEN else self.record.removed_g
@@ -370,7 +372,8 @@ def _check(
             raise ValueError(f"unassayed species {name!r} does not say whether the cells use it")
 
 
-def _weight(composition: Composition, element: Element) -> float | None:
+def element_weight(composition: Composition, element: Element) -> float | None:
+    """Return moles of the element per gram, or None when the composition cannot be weighed."""
     if element is Element.ELECTRONS:
         return electrons_per_gram(composition)
     return element_moles_per_gram(composition, _SYMBOLS[element])

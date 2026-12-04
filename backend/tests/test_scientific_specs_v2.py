@@ -4,7 +4,6 @@ from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
-from test_scientific_closure import FORMULAS
 
 from app.core.composition import FormulaKind, read_formula
 from app.schemas.balance_specs import (
@@ -14,6 +13,7 @@ from app.schemas.balance_specs import (
     balance_role_problems,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
+from tests.scientific_closure_fixtures import FORMULAS
 
 VOLUME, SAMPLED, GLUCOSE, GLUCOSE_FED, ETHANOL, BIOMASS, UNCLASSIFIED = (
     UUID(int=index) for index in range(1, 8)

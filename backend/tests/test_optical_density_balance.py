@@ -5,17 +5,6 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
-from test_scientific_closure import (
-    IDENTITIES,
-    METRICS,
-    NITROGEN,
-    SIX_PLACES,
-    SPECIES,
-    VOLUME,
-    _flat,
-    _input,
-    _run_inputs,
-)
 from test_scientific_specs_v2 import PHASE_WINDOW, _closure, _entry, _spec
 
 from app.schemas.balance_specs import MetricIdentity
@@ -31,6 +20,23 @@ from app.services.scientific_methods import (
     ReasonCode,
     ResolvedInterval,
     Unresolved,
+)
+from tests.scientific_closure_fixtures import (
+    IDENTITIES,
+    METRICS,
+    NITROGEN,
+    SIX_PLACES,
+    SPECIES,
+    VOLUME,
+)
+from tests.scientific_closure_fixtures import (
+    constant_series as _flat,
+)
+from tests.scientific_closure_fixtures import (
+    run_input as _input,
+)
+from tests.scientific_closure_fixtures import (
+    run_inputs as _run_inputs,
 )
 
 OD_600 = UUID(int=300)

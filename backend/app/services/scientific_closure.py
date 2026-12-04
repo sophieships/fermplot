@@ -21,16 +21,19 @@ from app.schemas.balance_specs import (
     balance_role_problems,
     entry_key,
 )
+from app.schemas.gas_specs import CompositionGas, gas_inputs
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import (
     CARBON_DIOXIDE,
     OXYGEN,
+    REQUIRED_GAS,
     ClosureEntry,
     Coverage,
     Element,
     UsedByCells,
     element_closure,
+    element_weight,
 )
 from app.services.reactor_gas import GasTotals
 from app.services.reactor_record import (
@@ -48,7 +51,7 @@ from app.services.scientific_balance import (
     one_run,
     refused,
 )
-from app.services.scientific_gas import gas_totals
+from app.services.scientific_gas import gas_totals, unused_water_inputs
 from app.services.scientific_methods import Outcome, RunEvaluationInput
 
 _CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
@@ -160,17 +163,42 @@ def evaluate_closure(
         accounting={},
         interval_withheld="not_propagated_through_balance",
     )
+    element = Element(calculation.parameters.element)
+    gap = calculation.parameters.max_bracket_gap_hours
     offline = {
         entry_key(index, role)
         for index in range(len(codes))
         for role in ("concentration", "optical_density")
     }
-    admitted = admit_inputs(empty, spec, inputs, offline=offline, calibrations=calibrations)
+    unused = {
+        entry_key(index, role)
+        for index, (code, item) in enumerate(entries.items())
+        if code != REQUIRED_GAS.get(element) and element_weight(item.composition, element) == 0
+        for role in spec.species[index].inputs
+    }
+    gas_roles = gas_inputs(spec.gas) if spec.gas is not None else {}
+    if element is Element.NITROGEN:
+        unused.update(gas_roles)
+    elif isinstance(spec.gas, CompositionGas):
+        unused.update(unused_water_inputs(spec.gas))
+    dimensionless = {
+        key
+        for key, given in gas_roles.items()
+        if {"inlet_gas_fraction", "outlet_gas_fraction"}.intersection(given.kinds)
+    }
+    admitted = admit_inputs(
+        empty,
+        spec,
+        inputs,
+        offline=offline,
+        unused=unused,
+        dimensionless=dimensionless,
+        calibrations=calibrations,
+    )
     if isinstance(admitted, BalanceResult):
         return admitted
-    element, gap = calculation.parameters.element, calculation.parameters.max_bracket_gap_hours
     gas = None
-    if spec.gas is not None and element != "nitrogen":
+    if spec.gas is not None and element is not Element.NITROGEN:
         gas = gas_totals(spec.gas, admitted.series, identities, max_bracket_gap_hours=gap)
         if isinstance(gas, Refusal):
             return refused(admitted.result, gas, "gas")
@@ -181,7 +209,7 @@ def evaluate_closure(
     closure = element_closure(
         _record(spec, codes, admitted.series, gas),
         entries,
-        Element(element),
+        element,
         *admitted.bounds,
         absent=spec.absent_gases,
         max_bracket_gap_hours=gap,

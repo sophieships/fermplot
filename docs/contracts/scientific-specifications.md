@@ -403,7 +403,8 @@ and whether the cells use it. It checks that:
 - the entry's metrics name one species, and that species has a formula;
 - no species is listed twice, and none is a gas the spec declares absent or the gas form
   gives;
-- carbon dioxide has no delivered input, because its removed term is net of the inlet.
+- carbon dioxide has no delivered input, because its removed term is net of the inlet,
+  and an unmeasured carbon dioxide entry must be `flow_only`.
 
 An entry's problem is keyed `species.<index>`, counting from 0, and an input's problem
 `species.<index>.<input>`.
@@ -415,8 +416,16 @@ and the evidence says so for each species.
 one input per role and per entry input (keyed by role or entry key, as `spec_inputs` keys
 them) and the facts of the role check. A spec whose metrics do not fit is a caller defect.
 The inputs are bucketed as above. An entry's concentration and optical density keep the
-requested window. Its delivered and removed inputs are online. The arithmetic is
-`element_closure`'s.
+requested window. Its delivered and removed inputs are online. An unassayed entry's
+delivered counter also includes pre-window observations so the balance can check the
+history that establishes opening inventory.
+
+A zero-weight species supplies observation buckets for each resolved acquisition. Its
+unresolved context or non-finite readings do not refuse the closure, except for a gas
+term required for coverage. Explicit binding contradictions still raise, even when a
+unit is unresolved. Inputs, including zero-weight species, must share the phase
+instance when a phase window is selected. The alternate biomass input described above
+is skipped before these checks. The arithmetic is `element_closure`'s.
 
 A closure that lacks a term its element needs is `missing` with `partial_coverage`. It
 publishes no value. Its evidence still holds the ratio and the unaccounted amount over the
@@ -450,8 +459,9 @@ error names the stream: `outlet`, the inlet line's name, `oxygen_uptake` or
 - `totals`: for each, the total metric and its sign.
 
 A flow is always a metric. An inlet fraction and a rate's volume can be a declared
-constant (`{"constant": 0.2095}`); every other value is a metric. Whether a line's flow
-is a setpoint comes from its metric's kind.
+constant (`{"constant": 0.2095}`). Each declared mole fraction must be in `[0, 1]`,
+and the sum of declared constants on an inlet line must be at most 1. Whether a line's
+flow is a setpoint comes from its metric's kind.
 
 `balance_role_problems` keys each gas input's problem `gas.<path>`, as
 `gas.lines.air.flow`, `gas.outlet.water` or `gas.oxygen_uptake.divided_by`. It checks
@@ -470,9 +480,14 @@ that:
 - oxygen and carbon dioxide have a formula in the catalogue, keyed `gas`.
 
 Each gas input's basis is fixed by its kind: a mole fraction, mol/h for a flow,
-mol/(L·h) for a rate per litre, mol/h for a rate of the vessel, g for a total. Every gas
-input is online. The evaluator builds the totals (`scientific_gas.gas_totals`) and puts
+mol/(L·h) for a rate per litre, mol/h for a rate of the vessel, g for a total. Inlet and
+outlet mole fractions accept an explicit dimensionless identity. Every gas input is
+online. The evaluator builds the totals (`scientific_gas.gas_totals`) and puts
 them in the record as oxygen delivered and carbon dioxide removed, both flow-only. A
 closure's `gas` holds those totals with their form, outlet-flow method and setpoint lines.
-A nitrogen closure builds no gas totals, so a gas refusal never refuses it. A carbon or
-electron closure whose gas form is refused has that refusal's code, with the input `gas`.
+A nitrogen closure accounts for gas observations and checks their context for caller
+errors. Unresolved gas context and non-finite gas readings do not refuse nitrogen, which
+builds no gas totals. A carbon or electron closure whose gas form is refused has that
+refusal's code, with the input `gas`. A declared water input supplies buckets for a
+resolved acquisition and can refuse the closure only if basis conversion or a wet
+remainder uses its readings.
