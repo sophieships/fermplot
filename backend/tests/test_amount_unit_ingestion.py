@@ -27,7 +27,9 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
 
 def _symbol(unit_id) -> str:
     with SessionLocal() as db:
-        return db.get(Unit, unit_id).symbol
+        unit = db.get(Unit, unit_id)
+    assert unit is not None
+    return unit.symbol
 
 
 @pytest.mark.parametrize("volume", ["Vessel Volume [mL]", "Vessel Volume (ml)"])
@@ -53,6 +55,7 @@ def test_grams_and_milliliters_are_stored_in_the_metric_unit(ingest_env, client,
         "g",
         "kg",
     )
+    assert base.norm_metadata is not None
     assert base.norm_metadata["conversion_rule"] == "g[1/1000,0]>kg|kg"
     assert stored_unit_values(run_id, "base_weight") == ({"kg"}, [0.25, 0.5])
     assert stored_unit_values(run_id, "vessel_volume") == ({"L"}, [0.0043, 1.5])
@@ -70,6 +73,7 @@ def test_millimoles_on_a_mass_metric_wait_at_unit_review(ingest_env, client):
 
     row = normalized_rows(run_id, "Glucose Delivered (mmol)")[0]
     assert (row.unit_resolution, row.value_numeric) == ("incompatible", 12.0)
+    assert row.norm_metadata is not None
     assert row.norm_metadata["source_unit_symbol"] == "mmol"
     assert "conversion_rule" not in row.norm_metadata
     assert "glucose_delivered" not in curated_codes(run_id)
