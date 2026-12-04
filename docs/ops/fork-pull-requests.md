@@ -22,9 +22,10 @@ anyone read the code.
 - GitHub gives a fork's run a read-only token and no secrets. `Detect changed areas`
   skips its "Cancel this pull request's runs for older heads" step for a fork, and
   `Public text` runs the patterns without `REPO_GATES_PRIVATE_TERMS`.
-- The `Merge train` job starts on `pull_request_target` with a write token but checks
-  out nothing, so a `queue` label on a fork pull request runs only repo-gates code from
-  `main`.
+- A label starts the `Merge train` workflow through `pull_request`, and its job skips a
+  pull request whose head is in another repository, so a `queue` label on a fork pull
+  request runs no train. The train runs only on this repository's events, with the
+  workflow from `main` or from a branch here.
 - Each workflow run from an outside contributor waits for a maintainer's approval.
 
 ## What changes when the commits move
