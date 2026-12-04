@@ -12,4 +12,5 @@ def within_runtime_budget() -> Iterator[None]:
     """Fail the enclosed simulation when it runs longer than the shared budget."""
     started = perf_counter()
     yield
-    assert perf_counter() - started < BUDGET_SECONDS
+    elapsed = perf_counter() - started
+    assert elapsed < BUDGET_SECONDS, f"took {elapsed:.2f} s, budget {BUDGET_SECONDS} s"
