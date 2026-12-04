@@ -45,8 +45,10 @@ older generation's completion time. An uploaded file follows the moves in
 
 ## Lease and claim
 
-- The worker uses the shared job loop. An idle ingestion thread polls every five
-  seconds by default. `INGESTION_WORKER_POLL_SECONDS` sets the interval.
+- The worker uses the shared job loop. Queuing a generation wakes an idle ingestion
+  thread when the queuing transaction commits. The thread also polls every five
+  seconds by default, so a job whose wake is lost waits for the next poll.
+  `INGESTION_WORKER_POLL_SECONDS` sets the interval.
 - A shared claim adds one attempt and issues a lease token. In that transaction,
   the ingestion kind sets the generation's step to `claimed` and clears the previous
   attempt's failure. It records `IMAGE_TAG` as provenance, as an inline run does.

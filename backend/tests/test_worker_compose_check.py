@@ -74,8 +74,8 @@ def test_a_shared_storage_parent_passes_and_is_reported(rendered: dict[str, Any]
     assert check_worker_compose.verify_shared_storage(rendered) == SHARED_SOURCE
     summary = check_worker_compose.verify(rendered)
     assert f"storage parent={SHARED_SOURCE}" in summary
-    assert "API=10, worker=3, worker jobs=17, projected=30" in summary
-    assert "server headroom=70" in summary
+    assert "API=10, worker=3, worker jobs=18, projected=31" in summary
+    assert "server headroom=69" in summary
 
 
 def test_a_worker_on_another_storage_parent_is_refused(rendered: dict[str, Any]):

@@ -13,8 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVER_CONNECTIONS = 100
 RESERVED_CONNECTIONS = 20
 # Unpooled, on top of the worker's pool: each of the four job threads holds its loop, its
-# heartbeat and its body's control and science connections at once, plus the reaper's one.
-WORKER_JOB_CONNECTIONS = 17
+# heartbeat and its body's control and science connections at once, plus the reaper's one
+# and the wake listener's one.
+WORKER_JOB_CONNECTIONS = 18
 # The parent, not `uploads`: the retained-file exclusion locks are created beside
 # `uploads`, so a service mounting only `uploads` holds locks nothing else can see.
 STORAGE_PARENT = "/app/storage"

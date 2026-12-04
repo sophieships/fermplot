@@ -3,7 +3,7 @@
 Each kind has one loop thread that claims one job at a time and calls its body in this
 process under ``run_watched``. The exit is confirmed when the body returns; the backend
 is confirmed by the backend stop. A reaper thread recovers jobs that no loop of this
-process is running.
+process is running, and a wake thread starts an idle loop when an enqueue commits.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from app.workers import response_control as response_control
 from app.workers.attempt_updates import control_engine
 from app.workers.job_kinds import JobKind, registered_kinds
 from app.workers.job_loop import JobReaper, KindLoop
+from app.workers.job_wake import JobWake
 from app.workers.job_watch import ExitProcess
 
 
@@ -37,7 +38,7 @@ def _poll_seconds(kind: JobKind) -> float:
 def start_job_threads(
     stopping: threading.Event, *, exit_process: ExitProcess = os._exit
 ) -> tuple[list[threading.Thread], list[Engine]]:
-    """Start a loop per job kind and the reaper.
+    """Start a loop per job kind, the reaper and the wake listener.
 
     Returns the started threads and the engines to dispose once they have joined.
 
@@ -56,11 +57,15 @@ def start_job_threads(
         for name, kind in kinds.items()
     }
     reaper = JobReaper(engines["job-reaper"], list(loops.values()))
+    wake = JobWake(DATABASE_URL, [kind.name for kind in kinds.values()])
     threads = [
         threading.Thread(
             target=loop.run_until_stopped,
             args=(stopping,),
-            kwargs={"poll_seconds": _poll_seconds(kinds[name])},
+            kwargs={
+                "poll_seconds": _poll_seconds(kinds[name]),
+                "wake": wake.event(kinds[name].name),
+            },
             name=name,
         )
         for name, loop in loops.items()
@@ -71,6 +76,9 @@ def start_job_threads(
             args=(stopping, reaper_interval()),
             name="job-reaper",
         )
+    )
+    threads.append(
+        threading.Thread(target=wake.run_until_stopped, args=(stopping,), name="job-wake")
     )
     for thread in threads:
         thread.start()
