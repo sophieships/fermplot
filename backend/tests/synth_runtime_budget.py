@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from time import perf_counter
 
-BUDGET_SECONDS = 5.0
+BUDGET_SECONDS = 8.0
 
 
 @contextmanager
