@@ -157,7 +157,8 @@ services:
       - POSTGRES_INITDB_ARGS
       - POSTGRES_INITDB_WALDIR
       - POSTGRES_HOST_AUTH_METHOD
-      - PGDATA
+      # Not bare: an unset bare entry removes the image's PGDATA, and postgres then exits.
+      - PGDATA=${PGDATA:-/var/lib/postgresql/data}
     volumes:
       # Replaces the base file's `fermplot_pgdata` mount (compose keys volumes by container
       # path): a named volume sits on the root volume, where `down -v` deletes it.

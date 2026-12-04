@@ -168,6 +168,9 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     assert db_credentials.isdisjoint(db_env), (
         "the database received API or application connection credentials"
     )
+    assert config["services"]["db"]["environment"].get("PGDATA", "") is not None, (
+        "an unset bare PGDATA removes the postgres image's data directory"
+    )
     api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])
     worker_ceiling = int(worker_env["POOL_SIZE"]) + int(
         worker_env["POOL_MAX_OVERFLOW"]

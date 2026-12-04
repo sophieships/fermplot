@@ -128,6 +128,12 @@ def test_services_that_receive_the_api_signing_key_are_refused(rendered, service
         check_worker_compose.verify(rendered)
 
 
+def test_a_database_whose_pgdata_renders_unset_is_refused(rendered: dict[str, Any]):
+    rendered["services"]["db"]["environment"]["PGDATA"] = None
+    with pytest.raises(AssertionError, match="postgres image's data directory"):
+        check_worker_compose.verify(rendered)
+
+
 def test_a_worker_without_a_stop_grace_period_is_refused(rendered: dict[str, Any]):
     del rendered["services"]["worker"]["stop_grace_period"]
     with pytest.raises(AssertionError, match="before it can requeue"):
