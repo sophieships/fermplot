@@ -166,6 +166,12 @@ class ConditionAssignment(Base):
             postgresql_where=text("kind = 'recorded' AND superseded_at IS NULL"),
         ),
         Index("idx_condition_assignments_factor_id", "factor_id"),
+        Index(
+            "idx_condition_assignments_current_unit",
+            "unit_id",
+            postgresql_where=text("superseded_at IS NULL"),
+        ),
+        Index("idx_condition_assignments_binding_id", "binding_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
