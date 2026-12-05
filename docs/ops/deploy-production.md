@@ -262,14 +262,7 @@ Docker Desktop gives the Mac node as many CPUs as its VM has (Settings > Resourc
 
 ### 1. GHCR login on the box
 
-The box pulls with a read-only classic PAT (`read:packages`, no expiry) that lives only
-on the Mac. Pipe it over SSH so it never reaches a shell history, a file on the box, or
-this repository:
-
-```bash
-ssh fermplot-alpha 'docker login ghcr.io -u sophieships --password-stdin' \
-  < <ghcr-token-file>
-```
+[Configure read-only registry access](host-maintenance.md#registry-access) for the deploy account.
 
 ### 2. Sync the deploy directory
 
@@ -678,6 +671,8 @@ a certificate error.
 ---
 
 ## (g) Routine deploy
+
+Use the [host maintenance procedure](host-maintenance.md) for system updates or a reboot.
 
 A release is one of four kinds. `deploy.sh --classify <tag>` on the box prints the kind
 and stops nothing.
