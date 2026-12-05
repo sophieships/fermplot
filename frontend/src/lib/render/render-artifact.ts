@@ -4,7 +4,13 @@ import type { ArtifactRendering, RenderNotice, RenderOptions } from './artifact-
 import { kpiContributorTable, kpiFacts, kpiNotices, kpiValue } from './kpi-rendering';
 import { cautionStatus } from './render-status';
 import { retainedPointTable, seriesCharts, seriesFacts, seriesNotices } from './series-rendering';
-import { matrixCoverage, matrixFacts, matrixNotices, matrixTable } from './table-rendering';
+import {
+  matrixCoverage,
+  matrixExclusionTable,
+  matrixFacts,
+  matrixNotices,
+  matrixTable,
+} from './table-rendering';
 
 export type RenderResult =
   | { supported: true; rendering: ArtifactRendering }
@@ -46,11 +52,14 @@ export function renderArtifact(
   }
   if (payload.kind === 'response_table:v1') {
     const coverage = matrixCoverage(payload.matrix);
+    const tables = [matrixTable(payload)];
+    const exclusions = matrixExclusionTable(payload.matrix);
+    if (exclusions) tables.push(exclusions);
     return {
       kind: payload.kind,
       title,
       charts: [],
-      tables: [matrixTable(payload)],
+      tables,
       facts: matrixFacts(payload, coverage),
       notices: matrixNotices(payload, coverage),
       kpi: null,

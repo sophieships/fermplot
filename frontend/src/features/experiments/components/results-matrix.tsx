@@ -16,7 +16,6 @@ import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import type {
   PreparedCell,
-  PreparedFactorColumn,
   PreparedResponse,
   PreparedRun,
   PreparedStudy,
@@ -26,6 +25,7 @@ import {
   blockLabel,
   cellDisplay,
   FRESHNESS_LABELS,
+  factorColumnLabel,
   freshnessDetail,
   jobFailureText,
   SAMPLE_ROLE_LABELS,
@@ -161,15 +161,6 @@ function RunHeading({ row }: { row: PreparedRun }) {
       {subtitle && <span className="text-muted-foreground mt-1 block text-xs">{subtitle}</span>}
     </th>
   );
-}
-
-export function factorColumnLabel(
-  column: PreparedFactorColumn,
-  columns: readonly PreparedFactorColumn[]
-) {
-  return columns.filter((entry) => entry.factor_name === column.factor_name).length > 1
-    ? `${column.factor_name} · ${column.factor_version_id}`
-    : column.factor_name;
 }
 
 function ColumnHeading({
@@ -799,8 +790,13 @@ export function MatrixPageControls({
         Previous
       </Button>
       <span className="text-muted-foreground text-xs">
-        Page {page} of {pages} · {study.rows.length} of {countLabel(matching, 'run')} shown
-        {study.filtered_runs != null && study.filtered_runs !== study.totals.runs
+        Page {page} of {pages} ·{' '}
+        {study.filter_coverage
+          ? `${countLabel(study.rows.length, 'run')} shown`
+          : `${study.rows.length} of ${countLabel(matching, 'run')} shown`}
+        {!study.filter_coverage &&
+        study.filtered_runs != null &&
+        study.filtered_runs !== study.totals.runs
           ? ` · ${countLabel(study.totals.runs, 'run')} in total`
           : ''}
       </span>
