@@ -1,7 +1,14 @@
 import { SERIES_LINE_WIDTH_PX, seriesLineDash } from './metric-panel-option';
 
-/** A series' line as the charts draw it: its color and its dash. */
-export function LineSample({ color, dash }: { color: string; dash?: number }) {
+export function LineSample({
+  color,
+  dash,
+  strokeWidth = SERIES_LINE_WIDTH_PX + 0.5,
+}: {
+  color: string;
+  dash?: number;
+  strokeWidth?: number;
+}) {
   return (
     <svg width="16" height="6" aria-hidden="true" className="shrink-0">
       <line
@@ -10,7 +17,7 @@ export function LineSample({ color, dash }: { color: string; dash?: number }) {
         x2="15"
         y2="3"
         stroke={color}
-        strokeWidth={SERIES_LINE_WIDTH_PX + 0.5}
+        strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeDasharray={seriesLineDash(dash)?.join(' ')}
       />

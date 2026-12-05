@@ -14,6 +14,7 @@ function renderStrip(overrides: Partial<Parameters<typeof CohortStrip>[0]> = {})
   const props = {
     runs: RUNS,
     cap: 12,
+    viewMode: 'grid' as const,
     slotColor: () => 'rgb(0, 0, 0)',
     highlightRunId: null,
     pinnedRunId: null,
@@ -73,13 +74,21 @@ describe('CohortStrip highlight', () => {
     );
   });
 
-  it('dashes a run that shares a color with an earlier one', () => {
-    renderStrip();
+  it('dashes a run that shares a color with an earlier one in Grid', () => {
+    renderStrip({ viewMode: 'grid' });
 
     const dashes = screen
       .getAllByTestId('cohort-chip')
       .map((chip) => chip.querySelector('line')?.getAttribute('stroke-dasharray') ?? null);
     expect(dashes).toEqual([null, '6 3']);
+  });
+
+  it('draws solid samples at the run line widths in Overlay', () => {
+    renderStrip({ viewMode: 'overlay' });
+
+    const samples = screen.getAllByTestId('cohort-chip').map((chip) => chip.querySelector('line'));
+    expect(samples.map((line) => line?.getAttribute('stroke-dasharray'))).toEqual([null, null]);
+    expect(samples.map((line) => line?.getAttribute('stroke-width'))).toEqual(['1.5', '2.5']);
   });
 });
 
