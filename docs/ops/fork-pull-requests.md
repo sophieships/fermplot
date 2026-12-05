@@ -13,12 +13,7 @@ anyone read the code.
 
 ## What keeps fork code away from tokens and runners
 
-- Every job that a fork's `pull_request` event can start runs on GitHub-hosted runners.
-  In `ci.yml`, the `runs-on` anchor of `Detect changed areas` (`&ci-runner`) selects
-  `ubuntu-24.04` for a fork, and the Backend and Browser journey jobs read that job's
-  `hosted` output. The other `pull_request` workflows use the same test on
-  `github.event.pull_request.head.repo.full_name`. A new workflow with a `pull_request`
-  trigger copies it.
+- All jobs run on GitHub-hosted runners.
 - GitHub gives a fork's run a read-only token and no secrets. `Detect changed areas`
   skips its "Cancel this pull request's runs for older heads" step for a fork, and
   `Public text` runs the patterns without `REPO_GATES_PRIVATE_TERMS`.
@@ -30,9 +25,9 @@ anyone read the code.
 
 ## What changes when the commits move
 
-On a branch here, the commits are same-repository code. The repository has no
-self-hosted runner and sets `CI_HOSTED=true`, so the carrier's CI and the train's batch
-run on GitHub-hosted runners, with the workflow's token and secrets:
+The carrier's CI and the train's batch run with the workflow's token and secrets.
+Registering a self-hosted runner to this repository would run carried code on it, so
+that is Sophie's decision.
 
 - `Detect changed areas` has `actions: write` and runs `scripts/ci_changed.py` and
   `scripts/test_changed.py` from the checkout;
@@ -40,8 +35,6 @@ run on GitHub-hosted runners, with the workflow's token and secrets:
 - `Public text` gets `REPO_GATES_PRIVATE_TERMS`.
 
 The review before the push is the boundary. Push nothing that you have not read.
-Registering a self-hosted runner to this repository, or deleting `CI_HOSTED`, would put
-carried code on that runner too; both are Sophie's decision.
 
 ## Checks before the push
 

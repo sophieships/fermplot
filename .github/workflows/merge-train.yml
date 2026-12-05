@@ -30,7 +30,7 @@ jobs:
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.label.name == 'queue' || github.event.label.name == 'queue-priority'))
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       actions: write

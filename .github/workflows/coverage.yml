@@ -19,11 +19,7 @@ concurrency:
 jobs:
   backend:
     name: Backend coverage
-    runs-on: &coverage-runner >-
-      ${{ (vars.CI_HOSTED == 'true' ||
-           (github.event_name == 'pull_request' &&
-            github.event.pull_request.head.repo.full_name != github.repository))
-          && 'ubuntu-24.04' || fromJSON('["self-hosted","fermplot-full"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     services:
       postgres:
@@ -51,8 +47,7 @@ jobs:
       - name: Toolchain
         uses: ./.github/actions/toolchain
 
-      - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
-        if: runner.environment == 'github-hosted'
+      - name: Install Graphviz
         run: |
           sudo apt-get update
           sudo apt-get install -y graphviz libgraphviz-dev
@@ -71,8 +66,8 @@ jobs:
 
       - name: Measure backend coverage
         env:
-          CI_UNIT_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '4' }}
-          CI_INTEGRATION_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '4' }}
+          CI_UNIT_WORKERS: "2"
+          CI_INTEGRATION_WORKERS: "2"
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
         run: make coverage
@@ -87,7 +82,7 @@ jobs:
 
   frontend:
     name: Frontend coverage
-    runs-on: *coverage-runner
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -119,8 +114,6 @@ jobs:
       !cancelled() &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
-    # Always a fresh GitHub-hosted VM: this job can mint an OIDC token, and a self-hosted
-    # host keeps files from earlier jobs that could read it.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
