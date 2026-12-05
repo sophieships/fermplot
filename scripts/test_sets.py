@@ -21,6 +21,7 @@ SCIENTIFIC_ROOTS = (
     "app.services.growth_window",
     "app.services.scientific_balance",
     "app.services.scientific_closure",
+    "app.services.scientific_mass",
 )
 SCIENTIFIC_DIRECT = ("app.services.scientific_readiness",)
 GOLDEN_OPENAPI = REPO_ROOT / "docs/contracts/fixtures/golden/openapi.json"
@@ -64,7 +65,7 @@ def scientific_modules(graph: dict[str, set[str]]) -> set[str]:
     ``retained_execution`` are the evaluator and the resolver; they hold
     ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``scientific_queries`` and
     ``scientific_admission`` are the public read path whose answers the regression records
-    in each baseline's ``reads`` section. Growth windows, balances, and closures are
+    in each baseline's ``reads`` section. Growth windows, balances, closures and mass closures are
     explicit roots so changes to their calculation paths select the regression.
     The hand-kept list also selected ``scientific_readiness``. Its imports reach the
     upload API and layout readers, so following them would run the regression on most

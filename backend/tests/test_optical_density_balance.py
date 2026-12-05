@@ -7,7 +7,7 @@ from uuid import UUID
 import pytest
 from test_scientific_specs_v2 import PHASE_WINDOW, _closure, _entry, _spec
 
-from app.schemas.balance_specs import MetricIdentity
+from app.schemas.balance_roles import MetricIdentity
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_volumes import MetricReference
 from app.services.reactor_balance import RefusalReason

@@ -12,15 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from uuid import UUID
 
-from app.schemas.balance_specs import (
-    ClosureCalculation,
-    EntryRole,
-    MetricIdentity,
-    ScientificSpecV2,
-    SpeciesIdentity,
-    balance_role_problems,
-    entry_key,
-)
+from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity, balance_role_problems
+from app.schemas.balance_specs import ClosureCalculation, EntryRole, ScientificSpecV2, entry_key
 from app.schemas.gas_specs import CompositionGas, TotalsGas, gas_inputs
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.services.reactor_balance import MIN_BALANCE_OBSERVATIONS, Channel, Refusal, RefusalReason
@@ -52,7 +45,7 @@ from app.services.scientific_balance import (
     one_run,
     refused,
 )
-from app.services.scientific_gas import gas_totals, unused_gas_inputs
+from app.services.scientific_gas import fraction_inputs, gas_totals, unused_gas_inputs
 from app.services.scientific_methods import Outcome, RunEvaluationInput
 
 _CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
@@ -147,7 +140,7 @@ def evaluate_closure(
     """
     calculation = spec.calculation
     if not isinstance(calculation, ClosureCalculation):
-        raise ValueError(f"{calculation.method} is evaluated by evaluate_balance")
+        raise ValueError(f"{calculation.method} is not evaluated by evaluate_closure")
     problems = balance_role_problems(spec, identities, species)
     if problems:
         raise ValueError(f"the metrics do not fit the spec: {problems}")
@@ -173,23 +166,17 @@ def evaluate_closure(
         if code != REQUIRED_GAS.get(element) and element_weight(item.composition, element) == 0
         for role in spec.species[index].inputs
     }
-    gas_roles = gas_inputs(spec.gas) if spec.gas is not None else {}
-    if element is Element.NITROGEN:
-        unused.update(gas_roles)
+    if element is Element.NITROGEN and spec.gas is not None:
+        unused.update(gas_inputs(spec.gas))
     elif isinstance(spec.gas, CompositionGas):
         unused.update(unused_gas_inputs(spec.gas))
-    dimensionless = {
-        key
-        for key, given in gas_roles.items()
-        if {"inlet_gas_fraction", "outlet_gas_fraction"}.intersection(given.kinds)
-    }
     admitted = admit_inputs(
         empty,
         spec,
         inputs,
         offline=offline,
         unused=unused,
-        dimensionless=dimensionless,
+        dimensionless=set() if spec.gas is None else fraction_inputs(spec.gas),
         calibrations=calibrations,
     )
     if isinstance(admitted, BalanceResult):

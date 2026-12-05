@@ -9,23 +9,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Literal
-from uuid import UUID
 
 from app.core.composition import Formula, FormulaKind, mass_from_amount, read_formula
+from app.schemas.balance_roles import SpeciesIdentity
 from app.schemas.balance_specs import (
     ClosureCalculation,
     ClosureParameters,
-    MetricIdentity,
     ScientificSpecV2,
     SpeciesEntry,
-    SpeciesIdentity,
-    spec_inputs,
 )
-from app.schemas.gas_specs import RatesGas, RateSpec
-from app.schemas.scientific_specs import SpecInput
+from app.schemas.gas_specs import RatesGas
 from app.services.scientific_balance import BalanceResult
 from app.services.scientific_closure import evaluate_closure
-from app.services.scientific_methods import RunEvaluationInput
 from scripts.analysis_scoring.columns import (
     CER,
     DRY_CELL_WEIGHT,
@@ -38,9 +33,9 @@ from scripts.analysis_scoring.columns import (
     OUR,
     SAMPLED_VOLUME,
     VOLUME,
-    run_input,
+    ScoringMetrics,
 )
-from scripts.analysis_scoring.corpus import CorpusRun, Readings
+from scripts.analysis_scoring.corpus import CorpusRun
 
 Element = Literal["carbon", "electrons"]
 
@@ -92,16 +87,18 @@ class ClosureSpec:
     """The scoring spec of one run's closure: its inputs, metrics and catalogue facts."""
 
     def __init__(self, run: CorpusRun, element: Element) -> None:
-        self.metrics: dict[UUID, MetricIdentity] = {}
-        self.readings: dict[UUID, RunEvaluationInput] = {}
+        self.metrics = ScoringMetrics()
         self.species: dict[str, SpeciesIdentity] = {
             code: SpeciesIdentity(formula, "not_known") for code, formula in _GAS_SPECIES.items()
         }
-        volume = self._metric("volume", None, run.channels.get(VOLUME))
+        volume_readings = run.channels.get(VOLUME)
+        volume = self.metrics.add("volume", None, volume_readings)
         inputs = {"volume": volume}
         if SAMPLED_VOLUME in run.channels:
             sampled = run.channels[SAMPLED_VOLUME]
-            inputs["sampled_volume"] = self._metric("cumulative_volume_withdrawn", None, sampled)
+            inputs["sampled_volume"] = self.metrics.add(
+                "cumulative_volume_withdrawn", None, sampled
+            )
         entries = []
         for column, (code, formula, molar) in _CLOSURE_COLUMNS.items():
             readings = run.channels.get(column)
@@ -110,19 +107,24 @@ class ClosureSpec:
             formula = _run_biomass(run) if formula is None else formula
             self.species[code] = SpeciesIdentity(formula, "not_known")
             scale = mass_from_amount(formula, 1 / MMOL_PER_MOL) if molar else 1.0
-            entry = {"concentration": self._metric("concentration", code, readings, scale)}
+            entry = {"concentration": self.metrics.add("concentration", code, readings, scale)}
             delivered = run.channels.get(_DELIVERED_COLUMNS.get(code, ""))
             if delivered is not None:
                 kind = "cumulative_amount_delivered"
-                entry["delivered"] = self._metric(kind, code, delivered, GRAMS_PER_KG)
+                entry["delivered"] = self.metrics.add(kind, code, delivered, GRAMS_PER_KG)
             entries.append(SpeciesEntry(inputs=entry))
         gas = None
         if OUR in run.channels and CER in run.channels:
             gas = RatesGas(
                 form="rates",
-                oxygen_uptake=self._rate("volumetric_consumption_rate", "oxygen", run, OUR),
-                carbon_dioxide_release=self._rate(
-                    "volumetric_evolution_rate", "carbon_dioxide", run, CER
+                oxygen_uptake=self.metrics.rate(
+                    "volumetric_consumption_rate", "oxygen", run.channels[OUR], volume_readings
+                ),
+                carbon_dioxide_release=self.metrics.rate(
+                    "volumetric_evolution_rate",
+                    "carbon_dioxide",
+                    run.channels[CER],
+                    volume_readings,
                 ),
             )
         self.spec = ScientificSpecV2(
@@ -138,22 +140,8 @@ class ClosureSpec:
             ),
         )
 
-    def _metric(
-        self, kind: str, species: str | None, readings: Readings | None, scale: float = 1.0
-    ) -> SpecInput:
-        metric = UUID(int=len(self.metrics) + 1)
-        self.metrics[metric] = MetricIdentity(kind, species)
-        self.readings[metric] = run_input(readings, scale)
-        return SpecInput(metric_id=metric, source_kind="measurements")
-
-    def _rate(self, kind: str, species: str, run: CorpusRun, column: str) -> RateSpec:
-        rate = self._metric(kind, species, run.channels[column], 1 / MMOL_PER_MOL)
-        volume = self._metric("volume", None, run.channels.get(VOLUME))
-        return RateSpec(rate=rate, sign="as_named", divided_by=volume)
-
     def evaluate(self) -> BalanceResult:
         """Return ``closure:v1`` on the run's readings."""
-        inputs = {
-            key: self.readings[given.metric_id] for key, given in spec_inputs(self.spec).items()
-        }
-        return evaluate_closure(self.spec, inputs, self.metrics, self.species)
+        return evaluate_closure(
+            self.spec, self.metrics.inputs(self.spec), self.metrics.identities, self.species
+        )
