@@ -421,6 +421,26 @@ def test_reads_are_private_paged_and_scoped_to_their_own_cursor(series_study):
     assert series_study.client.get("/api/artifacts", params={"limit": 101}).status_code == 422
 
 
+def test_artifact_search_matches_literal_titles_and_scopes_the_cursor(series_study):
+    for title in ("Methanol %_ chart", "Methanol AB chart", "Methanol %_ overlay"):
+        _created_artifact(series_study, {**_timeseries_spec(series_study), "title": title})
+
+    params = {"search": "mEtHaNoL %_", "freshness": "fresh", "limit": 1}
+    first = series_study.client.get("/api/artifacts", params=params)
+    assert first.status_code == 200, first.text
+    assert [item["title"] for item in first.json()["items"]] == ["Methanol %_ overlay"]
+    cursor = first.json()["next_cursor"]
+    assert cursor
+    second = series_study.client.get("/api/artifacts", params={**params, "cursor": cursor})
+    assert second.status_code == 200, second.text
+    assert [item["title"] for item in second.json()["items"]] == ["Methanol %_ chart"]
+    wrong_search = series_study.client.get(
+        "/api/artifacts", params={**params, "search": "methanol", "cursor": cursor}
+    )
+    assert wrong_search.status_code == 422
+    assert wrong_search.json()["detail"]["code"] == "invalid_cursor"
+
+
 def test_commands_require_the_current_revision_and_a_key(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     missing = series_study.client.post(

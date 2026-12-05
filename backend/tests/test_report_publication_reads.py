@@ -55,6 +55,30 @@ def test_reads_are_private_paged_scoped_and_generic(study):
     assert detail.headers["ETag"] == f'"report_publication:{published[0]}:1"'
 
 
+def test_publication_search_matches_frozen_titles_and_scopes_the_cursor(study):
+    artifact, head = _artifact(study, _timeseries_spec(study))
+    items = [_pin("chart", artifact, head)]
+    for title in ("FP-510 Methanol review", "FP-510 Methanol results", "FP-510 glucose review"):
+        _place(study, items, title=title)
+        _published(study, items, title=title)
+
+    params = {"search": "mEtHaNoL", "limit": 1}
+    first = study.client.get("/api/report-publications", params=params)
+    assert first.status_code == 200, first.text
+    assert [item["title"] for item in first.json()["items"]] == ["FP-510 Methanol results"]
+    cursor = first.json()["next_cursor"]
+    assert cursor
+    second = study.client.get("/api/report-publications", params={**params, "cursor": cursor})
+    assert second.status_code == 200, second.text
+    assert [item["title"] for item in second.json()["items"]] == ["FP-510 Methanol review"]
+    assert second.json()["next_cursor"] is None
+    wrong_search = study.client.get(
+        "/api/report-publications", params={**params, "search": "glucose", "cursor": cursor}
+    )
+    assert wrong_search.status_code == 422
+    assert wrong_search.json()["detail"]["code"] == "invalid_cursor"
+
+
 def test_archived_source_leaves_the_stored_edition_and_its_etag_unchanged(study):
     items = _document(study)
     _place(study, items)

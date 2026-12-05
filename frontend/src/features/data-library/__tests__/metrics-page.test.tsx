@@ -59,7 +59,7 @@ beforeEach(() => {
 });
 
 async function openDeleteDialog() {
-  await renderAt('/', <MetricsPage />);
+  await renderAt('/data-library/metrics', <MetricsPage />);
   await userEvent.click(screen.getByRole('button', { name: /pH/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
   return screen.getByRole('alertdialog', { name: 'Delete ph?' });
