@@ -1,6 +1,81 @@
 {
+  "src/components/app-sidebar.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/components/charts/metric-panel-chart.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
   "src/components/keyboard-shortcuts-provider.tsx": {
     "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/modals/search-modal.tsx": {
+    "shadcn/no-restyle": {
+      "count": 6
+    }
+  },
+  "src/components/nav-group.tsx": {
+    "shadcn/no-restyle": {
+      "count": 8
+    }
+  },
+  "src/components/nav-user.tsx": {
+    "shadcn/no-restyle": {
+      "count": 23
+    }
+  },
+  "src/components/option-select.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/components/site-header.tsx": {
+    "shadcn/no-restyle": {
+      "count": 6
+    }
+  },
+  "src/components/stale-catalogue-banner.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/components/theme-toggle.tsx": {
+    "shadcn/no-restyle": {
+      "count": 6
+    }
+  },
+  "src/features/access-requests/access-requests-view.tsx": {
+    "shadcn/no-restyle": {
+      "count": 3
+    }
+  },
+  "src/features/access-requests/components/approve-dialog.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
+  "src/features/analytics/components/recent-analyses.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
+  "src/features/artifacts/components/artifact-jobs.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
+  "src/features/artifacts/components/save-view-form.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/features/auth/components/demo-entry.tsx": {
+    "shadcn/no-restyle": {
       "count": 1
     }
   },
@@ -9,9 +84,34 @@
       "count": 1
     }
   },
+  "src/features/boards/components/publication-dialog.tsx": {
+    "shadcn/no-restyle": {
+      "count": 14
+    }
+  },
   "src/features/comparison/compare-view.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
+    }
+  },
+  "src/features/comparison/components/add-column-popover.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
+  "src/features/comparison/components/add-runs-sheet.tsx": {
+    "shadcn/no-restyle": {
+      "count": 6
+    }
+  },
+  "src/features/comparison/components/cohort-mobile-sheet.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/features/comparison/components/compare-controls.tsx": {
+    "shadcn/no-restyle": {
+      "count": 4
     }
   },
   "src/features/comparison/hooks/use-comparison-data.ts": {
@@ -22,6 +122,26 @@
   "src/features/comparison/hooks/use-run-library.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
+    }
+  },
+  "src/features/dashboard/components/recent-activity.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
+  "src/features/dashboard/components/stats-cards.tsx": {
+    "shadcn/no-restyle": {
+      "count": 8
+    }
+  },
+  "src/features/data-library/components/metric-detail-panel.tsx": {
+    "shadcn/no-restyle": {
+      "count": 6
+    }
+  },
+  "src/features/data-library/components/metric-form.tsx": {
+    "shadcn/no-restyle": {
+      "count": 4
     }
   },
   "src/features/experiments/components/binding-selection.tsx": {
@@ -54,18 +174,84 @@
       "count": 2
     }
   },
+  "src/features/experiments/components/response-history.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
   "src/features/experiments/hooks/use-response-refresh.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
+  "src/features/runs/components/archived-run-banner.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/features/runs/components/assay-entry-form.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
   "src/features/runs/components/data-tab.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2
+    },
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/features/runs/components/filter-chip-bar.tsx": {
+    "shadcn/no-restyle": {
+      "count": 5
     }
   },
   "src/features/runs/components/mapping-review-panel.tsx": {
     "react-hooks/set-state-in-effect": {
+      "count": 1
+    },
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/features/runs/components/metric-panel-boundary.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/features/runs/components/overview-tab.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/features/runs/components/run-actions-menu.tsx": {
+    "shadcn/no-restyle": {
+      "count": 6
+    }
+  },
+  "src/features/runs/components/run-calibrations-dialog.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
+  "src/features/runs/components/run-solutions-dialog.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
+  "src/features/runs/components/runs-toolbar.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "src/features/runs/components/solution-additions.tsx": {
+    "shadcn/no-restyle": {
+      "count": 3
+    }
+  },
+  "src/features/runs/components/solution-line-fields.tsx": {
+    "shadcn/no-restyle": {
       "count": 1
     }
   },
@@ -79,14 +265,34 @@
       "count": 1
     }
   },
+  "src/features/settings/agent-credentials-view.tsx": {
+    "shadcn/no-restyle": {
+      "count": 4
+    }
+  },
+  "src/features/settings/components/create-credential-dialog.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
   "src/features/upload-batch/components/batch-controls.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
+  "src/features/upload-batch/components/batch-table.tsx": {
+    "shadcn/no-restyle": {
+      "count": 4
+    }
+  },
   "src/features/upload-batch/hooks/use-batch-ingest.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
+    }
+  },
+  "src/features/upload/components/layout-review-split.tsx": {
+    "shadcn/no-restyle": {
+      "count": 3
     }
   },
   "src/features/upload/hooks/use-destination-upload-section.ts": {
