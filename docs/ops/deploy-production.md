@@ -306,7 +306,7 @@ The production stack runs one API process and one worker from the same
 backend image. The worker waits for the API health check, so the entrypoint has applied
 migrations and readiness checks before it claims jobs. The API and worker bind the same `/srv/fermplot/storage` parent at `/app/storage`, with
 uploads under it. Default connection ceilings are 10 for the API and 3 for the worker;
-the worker's job threads add seventeen unpooled connections. `make ci-compose` renders the production overlays and enforces the shared
+the worker's job threads add eighteen unpooled connections. `make ci-compose` renders the production overlays and enforces the shared
 image, storage mount, worker command,
 and connection budget, including the 20-connection operator and maintenance reserve.
 
