@@ -54,7 +54,7 @@ class PilotCatalogueRegistration(Base):
     Attributes:
         id: Registration identity pinned by jobs and current result pointers.
         plan: Canonical validated ``PilotCataloguePlan`` JSON.
-        plan_digest: SHA-256 of the canonical plan; unique.
+        plan_digest: SHA-256 of the canonical plan, unique within a catalog epoch.
         catalogue_digest: Digest of the catalogue content the plan was validated against.
         catalogue_epoch: Shared catalogue epoch read last during validation.
         reviewer: Reviewer named in the plan.
@@ -66,7 +66,9 @@ class PilotCatalogueRegistration(Base):
 
     __tablename__ = "pilot_catalogue_registrations"
     __table_args__ = (
-        UniqueConstraint("plan_digest", name="uq_pilot_catalogue_registrations_plan"),
+        UniqueConstraint(
+            "plan_digest", "catalogue_epoch", name="uq_pilot_catalogue_registrations_plan_epoch"
+        ),
         CheckConstraint(
             "plan_digest ~ '^[0-9a-f]{64}$' AND catalogue_digest ~ '^[0-9a-f]{64}$'",
             name="chk_pilot_catalogue_registrations_digests",

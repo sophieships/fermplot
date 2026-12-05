@@ -152,9 +152,9 @@ writes catalogue rows does too. The active registration keeps the epoch it was
 registered at, so it is stale from then on. A stale plan blocks refresh jobs and
 previews: they refuse until a plan is registered and activated again with the commands
 above. Screens still show observations; they withhold observations only for stale unit
-evidence on stored channels, which `stale` in `/api/catalogue-status` reports. An
-identical plan reuses its old registration and stays stale, so set `reviewed_at` (and
-`expected_catalogue_digest`, when the snapshot gives a new one) before registering.
+evidence on stored channels, which `stale` in `/api/catalogue-status` reports. If the
+catalog digest is unchanged, register and activate the same plan file. If the digest
+changed, review the new snapshot and update the plan before registering it.
 
 ## 6. Corpus
 

@@ -11,11 +11,11 @@ import json
 from dataclasses import dataclass
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
-from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
+from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest, signed_lock_key
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AuditAction,
@@ -90,10 +90,15 @@ def register_pilot_plan(
     if not report["ready"]:
         raise PlanRegistrationError(report)
     payload, digest = canonical_plan(plan)
+    registration_key = signed_lock_key(f"pilot-catalogue-registration:{digest}:{epoch}".encode())
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": registration_key})
     fence_catalog_epoch(db, epoch)
     ctx = AuditContext(actor_name=operator, source="system")
     registration = db.execute(
-        select(PilotCatalogueRegistration).where(PilotCatalogueRegistration.plan_digest == digest)
+        select(PilotCatalogueRegistration).where(
+            PilotCatalogueRegistration.plan_digest == digest,
+            PilotCatalogueRegistration.catalogue_epoch == epoch,
+        )
     ).scalar_one_or_none()
     if registration is None:
         registration_id = uuid4()
