@@ -84,7 +84,7 @@ export function UploadCompleteAlert({
   profile?: SourceProfileReference | null;
 }): React.ReactElement {
   return (
-    <Alert variant="success" className="mt-4 p-4">
+    <Alert variant="success" size="lg" className="mt-4">
       <AlertTitle className="mb-2">
         {response.is_duplicate ? 'Duplicate upload recognized' : 'Ingestion complete'}
       </AlertTitle>

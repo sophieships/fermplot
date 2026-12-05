@@ -314,7 +314,12 @@ export default function CompareView() {
         )}
 
         {fallbackNotice && (
-          <Alert variant="info" className="mt-3 px-3 py-2" data-testid="alignment-fallback-notice">
+          <Alert
+            variant="info"
+            size="compact"
+            className="mt-3"
+            data-testid="alignment-fallback-notice"
+          >
             <AlertDescription className="block">{fallbackNotice}</AlertDescription>
           </Alert>
         )}
@@ -354,7 +359,9 @@ export default function CompareView() {
           {comparison && (error || metricsError) && (
             <Alert
               variant="error"
-              className="mb-3 flex items-center justify-between gap-3 px-3 py-2"
+              layout="row"
+              size="compact"
+              className="mb-3 justify-between"
               data-testid="comparison-refresh-error"
             >
               <AlertDescription className="block">
@@ -369,7 +376,7 @@ export default function CompareView() {
             </Alert>
           )}
           {metricsError && !comparison ? (
-            <Alert variant="error" className="flex items-center gap-3">
+            <Alert variant="error" layout="row">
               <AlertDescription className="flex-1">
                 {`Could not load metrics: ${getApiErrorMessage(metricsError)}`}
               </AlertDescription>

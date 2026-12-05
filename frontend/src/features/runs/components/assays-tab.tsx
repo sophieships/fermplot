@@ -300,7 +300,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
         </CardHeader>
         <CardContent>
           {!loading && !error && (samplesTruncated || resultsTruncated) && (
-            <Alert variant="warning" className="mb-3 px-3 py-2">
+            <Alert variant="warning" size="compact" className="mb-3">
               <AlertDescription className="block">
                 Assay data is incomplete.
                 {resultsTruncated && ` Loaded ${results.length} of ${resultTotal} results.`}

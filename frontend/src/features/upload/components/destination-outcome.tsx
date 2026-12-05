@@ -105,7 +105,7 @@ export function DestinationBoundAlert({
   children?: React.ReactNode;
 }) {
   return (
-    <Alert variant="success" className="mt-4 p-4" data-testid="destination-bound">
+    <Alert variant="success" size="lg" className="mt-4" data-testid="destination-bound">
       <AlertTitle className="mb-2">File ingested into its planned unit</AlertTitle>
       <AlertDescription className="block text-xs">
         <p>

@@ -30,7 +30,7 @@ export function OpenUploads({
         />
       ))}
       {message && (
-        <Alert variant="error" className="mt-4 p-3">
+        <Alert variant="error" size="sm" className="mt-4">
           <AlertDescription className="block text-center">{message}</AlertDescription>
         </Alert>
       )}

@@ -530,7 +530,7 @@ function RunsViewContent() {
       {/* A failed reload keeps the rows already loaded; only a first load with nothing to show
           gets the bare error. */}
       {error ? (
-        <Alert variant="error" className="flex shrink-0 items-center gap-3">
+        <Alert variant="error" layout="row" className="shrink-0">
           <AlertDescription className="flex-1">
             {hasLoaded ? `Could not refresh the list: ${error}` : `Could not load runs: ${error}`}
           </AlertDescription>
@@ -541,7 +541,7 @@ function RunsViewContent() {
       ) : null}
 
       {facetsError ? (
-        <Alert variant="error" className="flex shrink-0 items-center gap-3">
+        <Alert variant="error" layout="row" className="shrink-0">
           <AlertDescription className="flex-1">
             {`Could not load filters: ${facetsError}`}
           </AlertDescription>

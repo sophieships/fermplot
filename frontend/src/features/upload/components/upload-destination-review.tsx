@@ -39,7 +39,7 @@ export function UploadDestinationReview({
 }) {
   if (error && !context) {
     return (
-      <Alert variant="error" className="flex flex-wrap items-center gap-3">
+      <Alert variant="error" layout="row" className="flex-wrap">
         <AlertDescription className="flex-1">
           Could not load the destination: {getApiErrorMessage(error)}
         </AlertDescription>

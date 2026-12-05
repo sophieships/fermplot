@@ -431,7 +431,7 @@ export default function TemplatesView() {
         <PageHeader title="Starter templates" />
 
         {query.error ? (
-          <Alert variant="error" className="flex items-center gap-3">
+          <Alert variant="error" layout="row">
             <AlertDescription className="flex-1">
               Could not load the starter templates: {getApiErrorMessage(query.error)}
             </AlertDescription>

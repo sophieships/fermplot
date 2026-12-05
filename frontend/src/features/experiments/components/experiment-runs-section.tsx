@@ -114,7 +114,7 @@ function RunsSection({
 
   if (isAccessRefusal(query.error)) {
     return (
-      <Alert variant="error" className="flex items-center gap-3">
+      <Alert variant="error" layout="row">
         <AlertDescription className="flex-1">This experiment is unavailable.</AlertDescription>
         <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
           Retry
@@ -200,7 +200,7 @@ function RunsSection({
         />
       )}
       {query.error ? (
-        <Alert variant="error" className="flex items-center gap-3">
+        <Alert variant="error" layout="row">
           <AlertDescription className="flex-1">
             {response ? 'Could not refresh runs: ' : 'Could not load runs: '}
             {getApiErrorMessage(query.error)}

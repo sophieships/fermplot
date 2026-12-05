@@ -32,7 +32,9 @@ export function ArchivedRunBanner({ run, workspaceRole }: ArchivedRunBannerProps
   return (
     <Alert
       variant="warning"
-      className="flex flex-wrap items-center justify-between gap-3 p-3"
+      layout="row"
+      size="sm"
+      className="flex-wrap justify-between"
       data-testid="run-archived-banner"
     >
       <AlertDescription className="flex items-center gap-2">

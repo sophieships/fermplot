@@ -13,6 +13,16 @@ const alertVariants = cva(
         success: 'border-success/30 bg-success-bg text-success',
         error: 'border-error/30 bg-error-bg text-error',
       },
+      size: {
+        default: '',
+        compact: 'px-3 py-2',
+        sm: 'p-3',
+        lg: 'p-4',
+      },
+      layout: {
+        default: '',
+        row: 'flex items-center gap-3',
+      },
     },
     defaultVariants: {
       variant: 'info',
@@ -27,6 +37,8 @@ const alertVariants = cva(
 function Alert({
   className,
   variant = 'info',
+  size,
+  layout,
   role,
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>) {
@@ -34,7 +46,7 @@ function Alert({
     <div
       data-slot="alert"
       role={role ?? (variant === 'error' ? 'alert' : 'status')}
-      className={cn(alertVariants({ variant }), className)}
+      className={cn(alertVariants({ variant, size, layout }), className)}
       {...props}
     />
   );
