@@ -32,7 +32,7 @@ from app.schemas.samples import (
     AssayResultCorrectRequest,
     AssayResultCreateRequest,
     AssayResultListResponse,
-    CorrectionRead,
+    CorrectionHistoryRead,
     SampleCorrectRequest,
     SampleCreateRequest,
     SampleListResponse,
@@ -435,27 +435,31 @@ def record_assay_correction(
         )
 
 
-@router.get("/samples/{sample_id}/corrections", response_model=list[CorrectionRead])
+@router.get("/samples/{sample_id}/corrections", response_model=CorrectionHistoryRead)
 @limiter.limit(DATA_LIMIT)
 def list_sample_corrections(
     request: Request,
     sample_id: UUID,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-) -> list[CorrectionRead]:
+) -> CorrectionHistoryRead:
     """Read the sample's corrections in revision order."""
     sample = _get_scoped_observation(db, Sample, sample_id, principal)
-    return [CorrectionRead.model_validate(entry) for entry in sample.correction_history]
+    return CorrectionHistoryRead.model_validate(
+        {"observation_id": sample.id, "corrections": sample.correction_history}
+    )
 
 
-@router.get("/assay-results/{result_id}/corrections", response_model=list[CorrectionRead])
+@router.get("/assay-results/{result_id}/corrections", response_model=CorrectionHistoryRead)
 @limiter.limit(DATA_LIMIT)
 def list_assay_corrections(
     request: Request,
     result_id: UUID,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-) -> list[CorrectionRead]:
+) -> CorrectionHistoryRead:
     """Read the assay result's corrections in revision order."""
     result = _get_scoped_observation(db, AssayResult, result_id, principal)
-    return [CorrectionRead.model_validate(entry) for entry in result.correction_history]
+    return CorrectionHistoryRead.model_validate(
+        {"observation_id": result.id, "corrections": result.correction_history}
+    )

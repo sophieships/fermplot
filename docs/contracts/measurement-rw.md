@@ -487,9 +487,10 @@ for canonical-unit adoption and scientific readiness.
   to a censored result changes its bound and keeps its direction. A projection is corrected at its source
   reading. Adding an independent replicate uses the existing assay creation command.
 - The current row supplies every current read, including the sample withdrawal.
-  `GET` on either correction path returns the prior and corrected fields, reason,
-  actor, timestamp, and resulting run revision in correction order. Conversion evidence
-  is kept with the assay value it describes.
+  `GET` on either correction path returns one observation's history, with its
+  `observation_id` and `corrections` in revision order. Each correction records the
+  prior and corrected fields, reason, actor, timestamp, and resulting run revision.
+  Conversion evidence is kept with the assay value it describes.
 - Assay imports continue to fill missing sample metadata and refuse conflicts on
   uncorrected fields. A corrected time or volume takes precedence over the file for
   that field. A time correction also governs the raw timestamp and its time zone.

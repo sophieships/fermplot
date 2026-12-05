@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { z } from 'zod';
 import { LoadError } from '@/components/load-error';
@@ -35,6 +35,7 @@ import { textareaClass } from '@/lib/textarea-class';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useSampleCommand } from '../hooks/use-sample-command';
+import { runKeys } from '../lib/query-keys';
 
 type Target = { result: AssayResultRead; sampleCode: string } | { samples: SampleRead[] };
 
@@ -101,19 +102,18 @@ export function AssayCorrectionDialog({ runId, target, canCorrect, onCorrected }
   const [open, setOpen] = useState(false);
   const [sampleId, setSampleId] = useState('');
   const { scopeKey } = useCurrentUser();
-  const queryClient = useQueryClient();
   const command = useSampleCommand(runId, 'Only scientists and admins can correct observations.');
   const result = 'result' in target ? target.result : undefined;
   const samples = 'samples' in target ? target.samples : [];
   const sample = samples.find((item) => item.id === sampleId);
   const id = result?.id ?? sample?.id;
-  const queryKey = ['observation-corrections', scopeKey, runId, result ? 'assay' : 'sample', id];
   const history = useQuery({
-    queryKey,
+    queryKey: runKeys.correctionHistory(scopeKey, runId, result ? 'assay_result' : 'sample', id),
     enabled: open && id !== undefined,
     queryFn: () =>
       result ? assayResultsAPI.corrections(result.id) : samplesAPI.corrections(sampleId),
   });
+  const edits = history.data?.corrections;
   const [formError, setFormError] = useState<string | null>(null);
   const subject = result ? 'result' : 'sample';
   const action = canCorrect ? `Correct ${subject}` : `${result ? 'Result' : 'Sample'} history`;
@@ -165,7 +165,6 @@ export function AssayCorrectionDialog({ runId, target, canCorrect, onCorrected }
       });
     }
     if (receipt) {
-      await queryClient.invalidateQueries({ queryKey });
       onCorrected(receipt.result.data_revision);
       setOpen(false);
     }
@@ -283,8 +282,8 @@ export function AssayCorrectionDialog({ runId, target, canCorrect, onCorrected }
           <LoadError error={history.error} onRetry={() => void history.refetch()} />
         )}
         {id !== undefined && history.isPending && <p role="status">Loading history…</p>}
-        {history.data?.length ? <CorrectionHistory edits={history.data} assay={!!result} /> : null}
-        {!canCorrect && history.data?.length === 0 && <p>No corrections recorded.</p>}
+        {edits?.length ? <CorrectionHistory edits={edits} assay={!!result} /> : null}
+        {!canCorrect && edits?.length === 0 && <p>No corrections recorded.</p>}
       </DialogContent>
     </Dialog>
   );

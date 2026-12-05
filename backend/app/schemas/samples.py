@@ -212,6 +212,13 @@ class CorrectionRead(ResponseModel):
     after: dict[str, Any]
 
 
+class CorrectionHistoryRead(ResponseModel):
+    """Correction evidence for one recorded observation."""
+
+    observation_id: UUID
+    corrections: list[CorrectionRead]
+
+
 class AssayResultListResponse(ResponseModel):
     """Paginated assay result list."""
 

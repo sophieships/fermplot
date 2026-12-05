@@ -21,17 +21,20 @@ describe('AssayCorrectionDialog', () => {
   it('corrects an existing result and shows its prior reported value', async () => {
     const result = makeAssay({ id: 'r1', unit_symbol: 'g/L', value_numeric: 4.2 });
     const changed = vi.fn();
-    vi.mocked(assayResultsAPI.corrections).mockResolvedValue([
-      {
-        actor: 'Alex',
-        actor_principal_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-        reason: 'Reviewed instrument output',
-        corrected_at: '2025-02-19T20:00:00Z',
-        data_revision: '3',
-        before: { value_numeric: 4.1 },
-        after: { value_numeric: 4.2 },
-      },
-    ]);
+    vi.mocked(assayResultsAPI.corrections).mockResolvedValue({
+      observation_id: 'r1',
+      corrections: [
+        {
+          actor: 'Alex',
+          actor_principal_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          reason: 'Reviewed instrument output',
+          corrected_at: '2025-02-19T20:00:00Z',
+          data_revision: '3',
+          before: { value_numeric: 4.1 },
+          after: { value_numeric: 4.2 },
+        },
+      ],
+    });
     vi.mocked(assayResultsAPI.correct).mockResolvedValue(
       commandReceipt('assay_result.correct', 'assay_result', 'r1', '4')
     );
@@ -72,7 +75,7 @@ describe('AssayCorrectionDialog', () => {
     Element.prototype.scrollIntoView = vi.fn();
     const sample = makeSample({ id: 's2', sample_code: 'S-2', volume_ml: 20 });
     const changed = vi.fn();
-    vi.mocked(samplesAPI.corrections).mockResolvedValue([]);
+    vi.mocked(samplesAPI.corrections).mockResolvedValue({ observation_id: 's2', corrections: [] });
     vi.mocked(samplesAPI.correct).mockResolvedValue(
       commandReceipt('sample.correct', 'sample', 's2', '5')
     );

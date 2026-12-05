@@ -104,7 +104,9 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
         (row,) = csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))
         assert (row["value"], row["reported_value"]) == ("5.5", "5500.0")
 
-    (sample_edit,) = client.get(sample_path, headers=headers).json()
+    sample_history = client.get(sample_path, headers=headers).json()
+    assert sample_history["observation_id"] == sample["id"]
+    (sample_edit,) = sample_history["corrections"]
     assert (sample_edit["before"]["sample_time_hours"], sample_edit["before"]["volume_ml"]) == (
         8,
         100,
@@ -112,7 +114,9 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
     assert sample_edit["reason"] == "Checked collection log"
     assert sample_edit["data_revision"] == str(before + 1)
     assert sample_edit["actor"] and sample_edit["corrected_at"]
-    edits = client.get(assay_path, headers=headers).json()
+    assay_history = client.get(assay_path, headers=headers).json()
+    assert assay_history["observation_id"] == assay["id"]
+    edits = assay_history["corrections"]
     assert [
         (edit["before"]["value_numeric"], edit["after"]["value_numeric"], edit["reason"])
         for edit in edits
@@ -231,7 +235,10 @@ def test_identical_correction_returns_the_current_revision_without_history(clien
     corrected = client.post(f"{path}/corrections", headers=keyed(headers), json=body)
     assert corrected.status_code == 200, corrected.text
     assert corrected.json()["result"] == created.json()["result"]
-    assert client.get(f"{path}/corrections", headers=headers).json() == []
+    assert client.get(f"{path}/corrections", headers=headers).json() == {
+        "observation_id": created.json()["result"]["id"],
+        "corrections": [],
+    }
 
 
 def test_sample_correction_requires_a_scientist_and_valid_fields(client, headers, monkeypatch):
@@ -259,7 +266,10 @@ def test_sample_correction_requires_a_scientist_and_valid_fields(client, headers
         json={"volume_ml": 10, "reason": "Checked volume"},
     )
     assert response.status_code == 403, response.text
-    assert client.get(path, headers={"X-Api-Key": technician}).json() == []
+    assert client.get(path, headers={"X-Api-Key": technician}).json() == {
+        "observation_id": created.json()["result"]["id"],
+        "corrections": [],
+    }
     with SessionLocal() as db:
         assert db.query(Run).filter_by(id=UUID(run_id)).one().data_revision == 1
 
