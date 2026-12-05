@@ -507,8 +507,7 @@
         "Osmolality (mOsm/kg)",
         "IVCD (10^6 cell day/mL)",
         "Cell Specific Productivity (pg/cell/day)",
-        "Cell Diameter (um)",
-        "Yield (%)"
+        "Cell Diameter (um)"
       ],
       "name": "assay",
       "noise_fraction": 0.015,

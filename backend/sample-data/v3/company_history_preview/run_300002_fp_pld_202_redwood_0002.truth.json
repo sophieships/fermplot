@@ -399,8 +399,6 @@
         "Glucose (g/L)",
         "Dry Cell Weight (g/L)",
         "Product Concentration (g/L)",
-        "Productivity (g/L/h)",
-        "Yield (%)",
         "Acetate (g/L)"
       ],
       "name": "assay",
