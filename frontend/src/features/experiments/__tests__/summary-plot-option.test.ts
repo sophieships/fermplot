@@ -1,3 +1,7 @@
+import { ScatterChart } from 'echarts/charts';
+import { GridComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
 import { describe, expect, it } from 'vitest';
 import type { SummaryPlotCondition, SummaryPlotPoint } from '@/lib/api/endpoints/study-results';
 import { UNSTYLED_CHART_THEME as theme } from '@/lib/chart-theme';
@@ -92,6 +96,41 @@ function fixture() {
 }
 
 describe('Summary plot projection', () => {
+  it('renders round numeric ticks on both axes around the data and objective limits', () => {
+    const { response, runs } = fixture();
+    const [first, second] = response.plot.points;
+    const plotted = {
+      ...response,
+      response: { ...response.response, range_low: '0.5', range_high: '4' },
+      blocks: response.blocks.slice(0, 1),
+      factor: null,
+      plot: {
+        points: [
+          { ...first, primary: primary('0.006'), value: 1 },
+          { ...second, primary: primary('0.0375'), value: 5 },
+        ],
+      },
+    };
+    const model = summaryPlotModel(plotted, runs, options, theme);
+    echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, SVGRenderer]);
+    const chart = echarts.init(null, undefined, {
+      renderer: 'svg',
+      ssr: true,
+      width: 640,
+      height: 260,
+    });
+    try {
+      chart.setOption(summaryPlotOption(model.panels[0], model, plotted, options, theme));
+      const svg = chart.renderToSVGString();
+      expect(svg).toContain('>0.01</text>');
+      expect(svg).toContain('>0.05</text>');
+      expect(svg).toContain('>2</text>');
+      expect(svg).toContain('>6</text>');
+    } finally {
+      chart.dispose();
+    }
+  });
+
   it('labels a point with an unfamiliar sample role', () => {
     const { response, runs } = fixture();
     Reflect.set(runs[0], 'sample_role', '__proto__');
@@ -155,8 +194,7 @@ describe('Summary plot projection', () => {
     expect(
       regular.every((panel) => new Set(panel.points.map((point) => point.level.key)).size === 2)
     ).toBe(true);
-    expect(regular[0].xDomain).toEqual(regular[1].xDomain);
-    expect(regular[0].xDomain![0]).toBeGreaterThan(0);
+    expect(regular[0].xExtent).toEqual(regular[1].xExtent);
     expect(model.panels.flatMap((panel) => panel.points)).toHaveLength(6);
     const missing = model.panels.find((panel) => panel.missing && panel.block === 'B')!;
     expect(missing.points[0].x).toBe('No recorded value');
@@ -170,8 +208,9 @@ describe('Summary plot projection', () => {
       expect(option.yAxis).toMatchObject({
         type: 'value',
         scale: true,
-        min: model.yDomain![0],
-        max: model.yDomain![1],
+        min: 0,
+        max: 20,
+        interval: 5,
       });
       expect(option.series).toMatchObject([
         {},
@@ -181,8 +220,6 @@ describe('Summary plot projection', () => {
         },
       ]);
     }
-    expect(model.yDomain![0]).toBeLessThan(2);
-    expect(model.yDomain![1]).toBeGreaterThan(14);
   });
 
   it('uses stable horizontal pixel offsets across colours without changing raw numeric precision', () => {
