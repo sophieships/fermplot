@@ -124,6 +124,13 @@ export default function CompareView() {
     () => (columns.length > 0 ? columns : defaultSummaryColumns(plottedCodes)),
     [columns, plottedCodes]
   );
+  const showSummary =
+    panels.length > 0 ||
+    (!loading &&
+      !metricsLoading &&
+      !error &&
+      !metricsError &&
+      columns.some((column) => !plottedCodes.includes(column.metricCode)));
 
   const cohortName = useMemo(
     () => cohortLabel(selectedRunIds.map((runId) => runNames.get(runId) ?? runId)),
@@ -448,13 +455,14 @@ export default function CompareView() {
         />
       )}
 
-      {panels.length > 0 && (
+      {showSummary && (
         <div className="mt-4">
           <CohortSummaryTable
             cohort={cohort}
             runsById={runsById}
             panels={panels}
             metricOptions={metrics}
+            plottedMetrics={plottedMetrics}
             columns={summaryColumns}
             onColumnsChange={params.setColumns}
             slotColor={slotColor}

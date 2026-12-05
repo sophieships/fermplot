@@ -355,3 +355,9 @@ the `good` and `suspect` readings with a value, on every quality filter. A `bad`
 reading the filter returned is never the final, extreme or nearest reading, never
 enters a mean and never makes a tie. The chart series still draw every reading the
 filter returns, and the tie rules above are unchanged.
+
+## Cohort summary metric selection
+
+Add column offers only metrics in the current plot selection. A configured column stays in
+the table when its metric leaves that selection, and its cells read "not plotted". When
+the metric is selected again, the cells use its returned plot series.

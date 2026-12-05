@@ -97,6 +97,7 @@ interface CohortSummaryTableProps {
   runsById: ReadonlyMap<string, RunSummary>;
   panels: readonly CohortPanel[];
   metricOptions: readonly { code: string; name: string; unit: string | null }[];
+  plottedMetrics: CohortSummaryTableProps['metricOptions'];
   columns: readonly CompareColumn[];
   onColumnsChange: (columns: readonly CompareColumn[]) => void;
   slotColor: (slot: number) => string;
@@ -109,6 +110,7 @@ export function CohortSummaryTable({
   runsById,
   panels,
   metricOptions,
+  plottedMetrics,
   columns,
   onColumnsChange,
   slotColor,
@@ -127,6 +129,10 @@ export function CohortSummaryTable({
       cohort.map((run) => {
         const cells: Record<string, SummaryCell> = {};
         for (const column of columns) {
+          if (!plottedMetrics.some((metric) => metric.code === column.metricCode)) {
+            cells[columnKey(column)] = { value: null, note: 'not plotted' };
+            continue;
+          }
           const panel = panelByCode.get(column.metricCode);
           const matches = panels
             .filter((entry) => entry.metricCode === column.metricCode)
@@ -169,7 +175,7 @@ export function CohortSummaryTable({
           cells,
         };
       }),
-    [cohort, runsById, columns, panelByCode, panels, failedRunIds, seriesCounts]
+    [cohort, runsById, columns, plottedMetrics, panelByCode, panels, failedRunIds, seriesCounts]
   );
 
   const tableColumns = useMemo(
@@ -300,7 +306,7 @@ export function CohortSummaryTable({
         </h2>
         <span className="flex-1" />
         <AddColumnPopover
-          metrics={metricOptions}
+          metrics={plottedMetrics}
           columns={columns}
           onAdd={(column) => onColumnsChange([...columns, column])}
         />
