@@ -1,8 +1,10 @@
 """Shared private-response policies, bounded batch validation and command transport."""
 
-from collections.abc import Callable, Coroutine, Generator, Iterable
+import inspect
+from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
+from types import CodeType, FunctionType, ModuleType
 from typing import Any
 from uuid import UUID
 
@@ -420,28 +422,81 @@ def declare_idempotency_keys(routes: Iterable[BaseRoute], document: dict[str, An
             )
 
 
-_COMMAND_CONFLICT = "The request conflicts with the current state, or was busy"
+_RUNNERS: tuple[Callable[..., object], ...] = (
+    _execute_command,
+    replay_command,
+    execute_platform_command,
+)
+
+
+def _names(code: CodeType) -> Iterator[str]:
+    yield from code.co_names
+    for constant in code.co_consts:
+        if isinstance(constant, CodeType):
+            yield from _names(constant)
+
+
+def _referenced(function: FunctionType) -> Iterator[object]:
+    names = set(_names(function.__code__))
+    for name in names:
+        value = function.__globals__.get(name)
+        if isinstance(value, ModuleType):
+            if value.__name__.startswith("app."):
+                yield from (getattr(value, member) for member in names if hasattr(value, member))
+        elif value is not None:
+            yield value
+    for cell in function.__closure__ or ():
+        try:
+            value = cell.cell_contents
+        except ValueError:
+            continue
+        yield value
+
+
+def _reaches_runner(call: object, seen: set[int]) -> bool:
+    # Read from the code each function references: a route's runner is called in its body,
+    # not taken as a dependency.
+    call = inspect.unwrap(call) if callable(call) else call
+    if any(call is runner for runner in _RUNNERS):
+        return True
+    if (
+        not isinstance(call, FunctionType)
+        or not call.__module__.startswith("app.")
+        or id(call) in seen
+    ):
+        return False
+    seen.add(id(call))
+    return any(_reaches_runner(value, seen) for value in _referenced(call))
+
+
+def _runs_command(dependant: Dependant, seen: set[int]) -> bool:
+    return _reaches_runner(dependant.call, seen) or any(
+        _runs_command(inner, seen) for inner in dependant.dependencies
+    )
+
+
+_CONFLICT = "The request conflicts with the current state"
 _SHARED_REFUSALS: tuple[tuple[Callable[..., object], int, str], ...] = (
-    (require_idempotency_key, 409, _COMMAND_CONFLICT),
-    (optional_idempotency_key, 409, _COMMAND_CONFLICT),
+    (require_idempotency_key, 409, _CONFLICT),
+    (optional_idempotency_key, 409, _CONFLICT),
     (get_authorization_context, 403, "The caller sees the object, but its role may not do this"),
     (get_authorization_context, 404, "No such workspace or object, or the caller cannot see it"),
     (get_authorization_context, 409, "The request names no workspace, or conflicts with its state"),
     (require_platform_admin, 403, "The caller is not a platform administrator"),
 )
-_READ_METHODS = frozenset({"GET", "HEAD"})
 
 
 def declare_shared_refusals(routes: Iterable[BaseRoute], document: dict[str, Any]) -> None:
-    """Declare the 403, 404 and 409 that each route's authorization or command dependency answers.
+    """Declare the 403, 404 and 409 that each route's authorization dependency or command answers.
 
     Each is the coded ``Refused`` body beside the details the route names itself. A route
-    with an idempotency key runs a command, and a platform-admin write runs a platform
-    command; the 409 of either names the ``Retry-After`` that ``command_busy`` sets.
+    that calls the workspace or platform command runner also names ``command_busy`` and
+    the ``Retry-After`` it sets in its 409.
     """
-    document["components"]["schemas"][REFUSED] = refusal_body(
-        {"$ref": "#/components/schemas/CodedRefusal"}
-    )
+    schemas = document["components"]["schemas"]
+    schemas[REFUSED] = refusal_body({"$ref": "#/components/schemas/CodedRefusal"})
+    schemas["CommandBusy"] = refusal_body(coded_refusal("command_busy"))
+    busy = {"command_busy": {"$ref": "#/components/schemas/CommandBusy"}}
     for route in routes:
         if not isinstance(route, APIRoute) or not route.include_in_schema:
             continue
@@ -449,20 +504,17 @@ def declare_shared_refusals(routes: Iterable[BaseRoute], document: dict[str, Any
         for dependency, status_code, description in _SHARED_REFUSALS:
             if _takes(route.dependant, dependency):
                 declared.setdefault(status_code, description)
-        platform_command = _takes(route.dependant, require_platform_admin) and bool(
-            route.methods - _READ_METHODS
-        )
-        if platform_command:
-            declared.setdefault(409, _COMMAND_CONFLICT)
-        command = (
-            platform_command
-            or _takes(route.dependant, require_idempotency_key)
-            or _takes(route.dependant, optional_idempotency_key)
-        )
+        command = _runs_command(route.dependant, set())
+        if command:
+            declared[409] = f"{declared.get(409, _CONFLICT)}, or was busy"
         for method in route.methods:
             operation = document["paths"][route.path_format][method.lower()]
             for status_code, description in declared.items():
-                busy = command and status_code == 409
+                runner = command and status_code == 409
                 declare_refusal(
-                    operation, status_code, description, headers=RETRY_AFTER if busy else None
+                    operation,
+                    status_code,
+                    description,
+                    headers=RETRY_AFTER if runner else None,
+                    named=busy if runner else None,
                 )
