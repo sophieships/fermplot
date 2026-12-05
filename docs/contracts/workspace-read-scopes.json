@@ -20,6 +20,7 @@
   "POST /api/metrics/resolve": {"scope": "global", "owner": "metric catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/organisms": {"scope": "global", "owner": "organism catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/organisms/{organism_code}": {"scope": "global", "owner": "organism catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
+  "GET /api/organisms/{organism_code}/dry-weight-factors": {"scope": "global", "owner": "organism catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/species": {"scope": "global", "owner": "species catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/metric-types/{metric_id}/quality-rules": {"scope": "global", "owner": "metric catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/units": {"scope": "global", "owner": "unit catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},

@@ -7,6 +7,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.db.database import SessionLocal
+from app.db.seeds.od_dry_weight_factors import DRY_WEIGHT_FACTORS
 from app.models.domain import AuditLog, Run, Workspace
 from tests.delegated_fixtures import HUMAN, _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
@@ -100,6 +101,65 @@ def test_one_organism_reads_by_code_also_when_inactive_and_an_unknown_code_is_40
         404,
         {"detail": {"code": "organism_not_found"}},
     )
+
+
+@pytest.mark.core
+def test_published_factors_only_count_600_nm_in_the_range(client):
+    response = client.get("/api/organisms/escherichia_coli/dry-weight-factors")
+    expected = [row for row in DRY_WEIGHT_FACTORS if row.organism_code == "escherichia_coli"]
+    at_600_nm = [row for row in expected if row.wavelength_nm == 600]
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["organism_code"] == "escherichia_coli"
+    assert body["range_600_nm"] == {
+        "factor_min_g_per_l_per_od": min(row.factor_min_g_per_l_per_od for row in at_600_nm),
+        "factor_max_g_per_l_per_od": max(row.factor_max_g_per_l_per_od for row in at_600_nm),
+        "count": len(at_600_nm),
+    }
+    assert len(body["rows"]) == len(expected)
+    other_wavelengths = [row for row in body["rows"] if row["wavelength_nm"] != 600]
+    assert [row["wavelength_nm"] for row in other_wavelengths] == [660]
+    assert (other_wavelengths[0]["authors"], other_wavelengths[0]["doi"]) == (
+        "Link H, Anselment B, Weuster-Botz D",
+        "10.1007/s11306-008-0114-6",
+    )
+
+
+def test_catalog_organism_without_published_factors_has_no_range(client):
+    response = client.get("/api/organisms/homo_sapiens/dry-weight-factors")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"organism_code": "homo_sapiens", "range_600_nm": None, "rows": []}
+
+
+def test_published_factors_use_the_catalog_not_found_refusal(client):
+    response = client.get("/api/organisms/contract_nonexistent_organism/dry-weight-factors")
+
+    assert (response.status_code, response.json()) == (
+        404,
+        {"detail": {"code": "organism_not_found"}},
+    )
+
+
+def test_published_factors_require_catalog_authentication(requires_postgres, api_client, monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    client = api_client()
+
+    catalogue = client.get("/api/organisms")
+    factors = client.get("/api/organisms/escherichia_coli/dry-weight-factors")
+
+    assert factors.status_code == catalogue.status_code == 401
+    assert factors.json() == catalogue.json()
+    assert factors.headers["WWW-Authenticate"] == catalogue.headers["WWW-Authenticate"]
+
+
+def test_every_published_factor_names_an_active_catalog_organism(client):
+    response = client.get("/api/organisms", params={"limit": 200})
+
+    assert response.status_code == 200, response.text
+    active_codes = {organism["code"] for organism in response.json()["organisms"]}
+    assert {row.organism_code for row in DRY_WEIGHT_FACTORS} <= active_codes
 
 
 def test_each_catalogue_change_writes_one_audit_row(client):

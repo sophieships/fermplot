@@ -44,6 +44,7 @@
   "POST /api/metrics/{code}/review": "platform_admin",
   "GET /api/organisms": "authenticated",
   "GET /api/organisms/{organism_code}": "authenticated",
+  "GET /api/organisms/{organism_code}/dry-weight-factors": "authenticated",
   "POST /api/organisms": "platform_admin",
   "PATCH /api/organisms/{organism_code}": "platform_admin",
   "GET /api/species": "authenticated",
