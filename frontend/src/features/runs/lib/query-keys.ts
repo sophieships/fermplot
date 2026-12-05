@@ -56,3 +56,5 @@ export const runKeys = {
 // No workspace in the key: units and organisms are global (`docs/contracts/workspace-ownership.md`).
 export const unitsKey = () => ['units'] as const;
 export const organismsKey = () => ['organisms'] as const;
+export const dryWeightFactorsKey = (organismCode: string) =>
+  [...organismsKey(), 'dry-weight-factors', organismCode] as const;

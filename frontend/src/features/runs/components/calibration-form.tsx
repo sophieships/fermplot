@@ -25,6 +25,7 @@ import {
   statedNumber,
   TextField,
 } from './declaration-fields';
+import { DryWeightFactorHint } from './dry-weight-factor-hint';
 
 const PAGE_SIZE = 200;
 const FACTOR = statedNumber('Enter a factor.').pipe(z.number().positive());
@@ -199,6 +200,7 @@ export function CalibrationForm({
               {...field('g_per_l_per_unit', `g/L per ${unit ?? (metric ? 'unit' : 'AU')}`)}
               required
             />
+            {run.organism && <DryWeightFactorHint organism={run.organism} />}
             {factor.success && (
               <output
                 htmlFor="calibration-g_per_l_per_unit"
