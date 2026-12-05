@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import {
@@ -11,7 +12,8 @@ import {
   runComparisonTemplate,
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderAt } from '@/__tests__/memory-router';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
@@ -58,6 +60,8 @@ vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
 }));
 
 const get = vi.mocked(boardsAPI.get);
+const renderWithProviders = (ui: ReactElement) =>
+  renderAt('/', ui, { wrapper: testQueryWrapper() });
 
 beforeEach(() => {
   vi.clearAllMocks();

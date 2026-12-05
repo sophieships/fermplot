@@ -2,7 +2,8 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderAt } from '@/__tests__/memory-router';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { DesignFactorsPanel } from '../components/design-factors-panel';
 import { id, snapshot } from './experiment-design-fixtures';
@@ -45,7 +46,9 @@ beforeEach(() => {
 it('shows the failed factor read and refetches it on Retry', async () => {
   const user = userEvent.setup();
   vi.mocked(experimentDesignAPI.factors).mockRejectedValue(new Error('connection reset'));
-  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderAt('/', <DesignFactorsPanel experimentId={id} active readOnlyReason={null} />, {
+    wrapper: testQueryWrapper(),
+  });
   expect(await screen.findByText('connection reset')).toBeVisible();
   vi.mocked(experimentDesignAPI.factors).mockResolvedValue(snapshot);
   await user.click(screen.getByRole('button', { name: 'Retry' }));

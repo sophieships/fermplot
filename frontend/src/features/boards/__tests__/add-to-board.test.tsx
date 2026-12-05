@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import {
@@ -11,8 +12,9 @@ import {
   chartItem,
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
+import { renderAt } from '@/__tests__/memory-router';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { APIError, UnsentRequestError } from '@/lib/api/errors';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
@@ -41,6 +43,8 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const update = vi.mocked(boardsAPI.update);
+const renderWithProviders = (ui: ReactElement) =>
+  renderAt('/', ui, { wrapper: testQueryWrapper() });
 const OTHER_CHART = '30000000-0000-4000-8000-000000000001';
 
 function submitted(): BoardDocument {

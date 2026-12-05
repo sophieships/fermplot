@@ -1,12 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import {
   runComparisonTemplate,
   studyResponseTemplate,
 } from '@/__tests__/fixtures/board-test-fixtures';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderAt } from '@/__tests__/memory-router';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
 import TemplatesView from '../templates-view';
@@ -34,6 +36,8 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const list = vi.mocked(templatesAPI.list);
+const renderWithProviders = (ui: ReactElement) =>
+  renderAt('/', ui, { wrapper: testQueryWrapper() });
 
 beforeEach(() => {
   vi.clearAllMocks();
