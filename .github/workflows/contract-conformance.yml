@@ -18,11 +18,7 @@ concurrency:
 jobs:
   sweep:
     name: Golden OpenAPI conformance sweep
-    runs-on: >-
-      ${{ (vars.CI_HOSTED == 'true' ||
-           (github.event_name == 'pull_request' &&
-            github.event.pull_request.head.repo.full_name != github.repository))
-          && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
       postgres:
@@ -69,7 +65,7 @@ jobs:
 
       - name: Run the conformance sweep
         env:
-          CI_INTEGRATION_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '4' }}
+          CI_INTEGRATION_WORKERS: "2"
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
         run: make test-contract-conformance BACKEND_GROUPS="--group test" 2>&1 | tee "$RUNNER_TEMP/sweep.log"
@@ -100,7 +96,7 @@ jobs:
     name: Track the sweep in an issue
     needs: sweep
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       issues: write

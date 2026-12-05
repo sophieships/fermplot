@@ -171,14 +171,15 @@ git checkout main && git pull
 make publish-images
 ```
 
-`make publish-images` refuses a dirty tree, a non-`main` branch and a local `main` behind
-`origin/main`. `FORCE=1` overrides the tree checks and then deliberately does
-**not** move `:latest`. It also refuses a commit without a successful `ci.yml` run on
-`main` (push or dispatch) for that exact SHA, which `FORCE=1` does not override. Main
-coalesces runs, so not every merged commit has one; publish the head of a green main run.
-It builds `linux/arm64,linux/amd64` through the buildx builder
-`fermplot-multiarch`, pushes `sha-<short>` for the backend and frontend images,
-and moves `:latest` only after both are pushed.
+`make publish-images` exports the `HEAD` commit with `git archive` and uses the export
+for both Dockerfiles and every build context. Local edits and files outside the commit
+are excluded. Every publish requires a successful `ci.yml` run on `main` (push or
+dispatch) or a successful merge train status for that exact commit.
+
+By default, the checkout must be clean and on `main` at `origin/main`. `FORCE=1`
+skips those checkout checks. The buildx builder `fermplot-multiarch` builds
+`linux/arm64,linux/amd64` for the backend and frontend under `sha-<short>`.
+Only a clean, unforced publish moves `:latest`, after both release tags are available.
 
 **A published `sha-<short>` tag never moves.** Before it builds an image,
 `make publish-images` asks the registry for that image's `sha-<short>` tag:
@@ -190,10 +191,9 @@ and moves `:latest` only after both are pushed.
 - Any other answer (no network, no login, a registry error): the recipe stops before it
   builds.
 
-A `-dirty` tag (`FORCE=1` on a dirty tree) that already exists is refused: commit, then
-publish the commit. To replace a bad image, merge a fix and publish the new commit. Do
-not delete a tag to publish it again: a rebuild gives a new digest, and the deploy log
-and the slot records name the old one.
+To replace a bad image, merge a fix and publish the new commit. Do not delete a tag to
+publish it again: a rebuild gives a new digest, and the deploy log and the slot records
+name the old one.
 
 The frontend image holds no settings, so one image serves every deployment. The browser
 asks the backend for the auth mode, and `AUTH_MODE` in `.env.prod` sets it.
@@ -360,9 +360,9 @@ RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592
 DEMO_WORKSPACE_SLUG=alpha-studies
 ```
 
-`IMAGE_TAG` is never blank. `make publish-images` moves `:latest` and the backend
-entrypoint runs `alembic upgrade head`, so an unpinned stack migrates the database on
-whatever `pull` happens next.
+Set `IMAGE_TAG` to a published release tag. A clean, unforced publish moves `:latest`,
+and the backend entrypoint runs `alembic upgrade head`, so the next pull of an
+unpinned stack can migrate the database.
 
 Alpha enables all five workbench capabilities (`docs/ops/workbench-capabilities.md`).
 Artifacts, boards, templates and reports run inside the seven containers.
@@ -743,8 +743,8 @@ tail -n 5 ~/.config/fermplot/alpha-deploys.log   # the tags and digests that ran
 scripts/ops/alpha-deploy.sh sha-<short>
 ```
 
-`sha-<short>` is the short commit the image was published from; every publish pushes
-one. `docker buildx imagetools inspect ghcr.io/sophieships/fermplot-backend:sha-<short>`
+`sha-<short>` identifies the commit the images were built from.
+`docker buildx imagetools inspect ghcr.io/sophieships/fermplot-backend:sha-<short>`
 confirms a tag exists before you pin it. A tag never moves (c), so its digest is the
 `from_images=` of the log line. The way back of `alpha-deploy.sh` and
 `alpha-slot.sh rollback` start the recorded digests and pull nothing.

@@ -29,15 +29,9 @@ concurrency:
 jobs:
   clean-clone:
     name: Start a clean clone and draw a demo run
-    # Self-hosted runners have only runc, no sysbox, gVisor or KVM, so the nested daemon
-    # runs --privileged. That keeps host files, images, volumes and .env out of the start,
-    # but code in the box could still reach the host, as any self-hosted job can.
-    runs-on: >-
-      ${{ (vars.CI_HOSTED == 'true' ||
-           (github.event_name == 'pull_request' &&
-            (github.event.pull_request.user.login == 'dependabot[bot]' ||
-             github.event.pull_request.head.repo.full_name != github.repository)))
-          && 'ubuntu-24.04' || fromJSON('["self-hosted","fermplot-full"]') }}
+    # The nested Docker daemon starts with a clean filesystem. Its privileged
+    # container can still reach the runner VM.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -46,6 +40,4 @@ jobs:
           persist-credentials: false
 
       - name: Start the committed tree in a fresh Docker daemon and draw a page
-        run: $HOST_SLOT .github/clean-clone/run.sh
-        env:
-          HOST_SLOT: ${{ runner.environment == 'self-hosted' && 'ci-slot fermplot --' || '' }}
+        run: .github/clean-clone/run.sh

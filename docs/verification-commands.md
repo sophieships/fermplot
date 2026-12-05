@@ -124,17 +124,17 @@ that change `backend/pyproject.toml` or `backend/uv.lock`, and weekly on main
 (`.github/workflows/dependency-audit.yml`). Run the same workflow on demand with
 `gh workflow run dependency-audit.yml --ref <branch>`. It also runs
 `bun audit --audit-level=high` in `frontend/`, which fails on a high or
-critical advisory in `frontend/bun.lock`. The synthetic-data
-tests run on pull requests that change them and nightly
+critical advisory in `frontend/bun.lock`. Dependabot's 7-day cooldown in
+`.github/dependabot.yml` holds each version update until the release is a week old.
+The synthetic-data tests run on pull requests that change them and nightly
 (`.github/workflows/synth-tests.yml`). The generative contract-conformance sweep runs
 nightly and on manual dispatch, never on pull requests or main
 (`.github/workflows/contract-conformance.yml`): a failing night opens or
 comments on the one open `contract-conformance` issue, never `main-red`, and the next
 passing night closes it. Each CI job has a time budget in seconds in `.repo-gates.toml`
 (`[ci_budget.jobs."ci.yml"]`). The daily audit (`.github/workflows/ci-audit.yml`)
-checks those medians and the workflow's p95 host slot wait (`[ci_budget.slot_wait_p95]`)
-over the last 60 completed pull-request runs. It reports budget overruns in the
-`CI over budget` issue. The metrics report (`.github/workflows/metrics-report.yml`)
+checks those medians over the last 60 completed pull-request runs and reports
+budget overruns in the `CI over budget` issue. The metrics report (`.github/workflows/metrics-report.yml`)
 checks progress against configured due dates on Mondays at 15:00 UTC and on manual
 dispatch. It reports metrics behind pace or overdue in the `Weekly metrics report` issue.
 The coverage workflow (`.github/workflows/coverage.yml`) runs `make coverage` and
@@ -178,26 +178,15 @@ input until the train's `targeted-input` setting names it.
 
 ### CI runner selection
 
-All `pull_request` jobs for fork PRs run on GitHub's `ubuntu-24.04` runners, the
-Ubuntu release of the self-hosted runners (`ubuntu-latest` is 26.04, where `pygraphviz`
-1.14 does not build). Maintainer approval still applies to a new contributor's first workflow run.
-Same-repository PRs, Dependabot's included, pushes, merge-train batches and scheduled
-jobs default to the self-hosted runners on the runner host. Those runners run as a user with
-no sudo, no `docker` group and no credentials; jobs use that user's rootless Docker.
-Dependabot's 7-day cooldown in `.github/dependabot.yml` holds each version update until
-the release is a week old. Only Sophie sets or deletes
-`CI_HOSTED`, which selects GitHub-hosted runners for all jobs when set to `true`
-(`ubuntu-24.04` in `ci.yml`, `ubuntu-latest` elsewhere).
+Each job specifies a GitHub-hosted runner, either `ubuntu-24.04` or `ubuntu-latest`.
+In `ci.yml`, the browser journey uses `ubuntu-latest` and the other jobs use
+`ubuntu-24.04`. This also applies to merge-train runs. The Backend job uses
+`ubuntu-24.04` for compiler compatibility with `pygraphviz` 1.14.
 
-The merge train accepts only branches in this repository and runs every batch on the
-self-hosted runners. A fork pull request lands through a carrier branch
-([ops/fork-pull-requests.md](ops/fork-pull-requests.md)). A manual `workflow_dispatch` of CI with `use_hosted` set runs every
-job on `ubuntu-24.04`.
+Maintainer approval applies to a new contributor's first workflow run. A fork pull
+request lands through a [carrier branch](ops/fork-pull-requests.md).
 
-On self-hosted runners, the Backend and Browser journey lanes use `fermplot-full`.
-They wait for one of the host's two heavy-command slots (`ci-slot`) before backend
-integration tests or the browser journey's production build and tests. Jobs assigned
-to the self-hosted runners queue while those runners are down.
+### CI recovery
 
 `.github/workflows/ci-recovery.yml` reruns the failed jobs of
 a pull-request run's first attempt once when the only failures are jobs no runner
