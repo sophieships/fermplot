@@ -386,15 +386,15 @@ def _display_invariance(
         )
         assert displayed["point_budget"] == budget
         assert displayed["discovered_series"] == 1
-        assert displayed["original_point_count"] == 12
+        assert displayed["original_point_count"] == 193
         assert displayed["retained_point_count"] <= budget
         counts.append(displayed["retained_point_count"])
         assert _queries(client, experiment_id, fixture.run_id, versions, {})[0] == matrix
         assert _preview(fixture, spec, context, identities) == _scalar(
             context["result"], identities
         )
-    assert counts == [4, 12]
-    return {"point_budgets": [4, 2000], "retained_points": counts, "original_points": 12}
+    assert counts == [4, 193]
+    return {"point_budgets": [4, 2000], "retained_points": counts, "original_points": 193}
 
 
 def _literal_runs(fixture):
@@ -648,8 +648,8 @@ def readback(fixture, case, publications, actual) -> dict:
                 experiment_id,
                 versions,
                 matrix,
-                specs["product-max"],
-                contexts["product-max"],
+                specs["temperature-offset-min"],
+                contexts["temperature-offset-min"],
                 identities,
             )
             reads["summary"] = _summary(client, fixture, plan_id)

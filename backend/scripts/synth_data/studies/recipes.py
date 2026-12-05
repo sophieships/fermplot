@@ -99,6 +99,8 @@ def history_runs() -> list[CampaignRun]:
                 "run_start_day": weekday(20 + counter * 6),
                 "tags": ["alpha_studies", "history", defaults["model_key"], profile],
             }
+            if (program, index) == ("FP-KOM-510", 3):
+                overrides["reported_productivity_g_l_h"] = 0.025
             runs.append(
                 CampaignRun(
                     name=name,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -9,11 +10,14 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select
 
+from app.api.endpoints import upload
 from app.core.elapsed import elapsed_hours
+from app.core.source_interpretation import current_interpretation
 from app.db.database import SessionLocal
 from app.models.domain import (
     DataSource,
     IngestionJob,
+    Measurement,
     MeasurementChannel,
     MeasurementType,
     Run,
@@ -96,6 +100,34 @@ def test_every_channel_equals_the_curated_rows_of_its_generation(client, api_key
     if path is RANGE_EXCURSION:
         assert any(channel.flag_detail for channel in _channels(detail["data_source_id"]))
         assert any(channel.quality for channel in _channels(detail["data_source_id"]))
+
+
+def test_plain_csv_ingests_with_unrelated_interpretation_options(client, api_key, monkeypatch):
+    monkeypatch.setattr(
+        upload,
+        "current_interpretation",
+        lambda kind, timezone: replace(
+            current_interpretation(kind, timezone), options='{"label":"pilot"}'
+        ),
+    )
+
+    detail = _ingest_text(
+        client, api_key, "readings.csv", "Time (h),Temperature (C),pH\n0,30,7.1\n1,32,7.2\n"
+    )
+
+    with SessionLocal() as db:
+        readings = db.execute(
+            select(MeasurementType.code, Measurement.time_hours, Measurement.value_numeric)
+            .join(Measurement, Measurement.measurement_type_id == MeasurementType.id)
+            .where(Measurement.ingestion_job_id == UUID(detail["id"]))
+            .order_by(MeasurementType.code, Measurement.time_hours)
+        ).all()
+    assert readings == [
+        ("ph", 0, 7.1),
+        ("ph", 1, 7.2),
+        ("temperature", 0, 30),
+        ("temperature", 1, 32),
+    ]
 
 
 def test_non_finite_points_keep_their_condition_in_the_channel(client, api_key, ambr_station_zip):

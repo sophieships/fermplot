@@ -326,5 +326,5 @@ def test_phases_and_events_cover_the_run(baseline: CleanSimulation) -> None:
 
 
 def test_assay_plan_defers_product_columns(baseline: CleanSimulation) -> None:
-    for column in ("Penicillin (g/L)", "Product Concentration (g/L)", "Productivity (g/L/h)"):
+    for column in ("Penicillin (g/L)", "Product Concentration (g/L)"):
         assert baseline.assay_plan[column]["from_h"] == PROGRAM["feed_start_h"]

@@ -343,8 +343,6 @@ def test_phases_and_events_stay_inside_the_run(baseline: CleanSimulation) -> Non
         assert 0.0 <= event.time_hours <= 48.0
 
 
-def test_assay_plan_only_delays_the_derived_columns(baseline: CleanSimulation) -> None:
-    assert set(baseline.assay_plan) == {"Productivity (g/L/h)", "Yield (%)"}
-    assert all(plan["from_h"] > 0.0 for plan in baseline.assay_plan.values())
+def test_sampling_includes_inoculation_and_harvest(baseline: CleanSimulation) -> None:
     assert baseline.sample_times_h[0] == 0.0
     assert baseline.sample_times_h[-1] == pytest.approx(48.0)

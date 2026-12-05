@@ -129,7 +129,7 @@ as `TRUE` or `FALSE`.
 
 ## Plain CSV reading
 
-The plain time-series CSV parser, `fermplot_csv_v3`, reads a file in full or refuses it.
+The plain time-series CSV parser, `fermplot_csv_v3`, reads all selected columns or refuses the file.
 It never drops a cell it cannot read and ingests the rest. A refusal stages no row and
 fails the job under the rule's code, naming the row, column and cell text
 (`ingestion-worker.md`, "Rejected parse values").
@@ -154,6 +154,12 @@ fails the job under the rule's code, naming the row, column and cell text
 - Down a `Time (h)` column, a time earlier than the last non-missing time above it is
   `clock_restart`, and the detail names both rows. A repeated time is not a restart.
 - A file that holds no reading at all is `no_rows_parsed`.
+
+The synthetic corpus loader is the only writer of `excluded_columns` in plain CSV
+`interpretation_options`. It stores the sorted list of source headers transferred to the
+separate assay upload. The plain time-series parser skips those headers on ingestion and
+reprocessing while retaining the original file. When the key is absent, the parser excludes
+no columns under this option.
 
 A source recorded as `fermplot_csv_v2` read the same cells but dropped a cell it could
 not read. No parser implements it now, so such a source answers

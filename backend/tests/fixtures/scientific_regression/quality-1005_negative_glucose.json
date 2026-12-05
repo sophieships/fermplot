@@ -4,24 +4,24 @@
   "sources": [
     {
       "path": "sample-data/v2/qa/run_1005_negative_glucose.csv",
-      "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+      "sha256": "b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
     },
     {
       "path": "sample-data/v2/qa/run_1005_negative_glucose.truth.json",
-      "sha256": "361dec6b5042fad1a11dd2638797aac9f0742587cc79dbc23dbf51109353901c"
+      "sha256": "8e603f23759c716a5313d23ea437db4984b595166a9d67484673c122ae46e2e6"
     }
   ],
   "ingestion": {
-    "measurements_raw": 2021,
-    "measurements_normalized": 2021,
-    "measurements": 2021,
+    "measurements_raw": 2218,
+    "measurements_normalized": 2218,
+    "measurements": 2218,
     "expected_measurements": null,
     "jobs": [
       {
         "status": "completed",
         "steps": {
           "intake": {
-            "checksum": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+            "checksum": "b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
           },
           "parse": {
             "variables": [
@@ -38,14 +38,14 @@
                   }
                 ],
                 "column_name": "OD 600",
-                "point_count": 13
+                "point_count": 23
               },
               {
                 "unit": "kg",
                 "time_range": [
                   {
                     "kind": "finite",
-                    "hexadecimal": "0x0.0p+0"
+                    "hexadecimal": "0x1.819999999999ap+3"
                   },
                   {
                     "kind": "finite",
@@ -206,6 +206,21 @@
                 "point_count": 193
               },
               {
+                "unit": "L",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.8000000000000p+5"
+                  }
+                ],
+                "column_name": "Sampled Volume (L)",
+                "point_count": 193
+              },
+              {
                 "unit": "g/L",
                 "time_range": [
                   {
@@ -218,7 +233,7 @@
                   }
                 ],
                 "column_name": "Glucose (g/L)",
-                "point_count": 13
+                "point_count": 23
               },
               {
                 "unit": "g/L",
@@ -233,14 +248,14 @@
                   }
                 ],
                 "column_name": "Dry Cell Weight (g/L)",
-                "point_count": 13
+                "point_count": 23
               },
               {
                 "unit": "g/L",
                 "time_range": [
                   {
                     "kind": "finite",
-                    "hexadecimal": "0x0.0p+0"
+                    "hexadecimal": "0x1.819999999999ap+3"
                   },
                   {
                     "kind": "finite",
@@ -249,40 +264,10 @@
                 ],
                 "column_name": "Product Concentration (g/L)",
                 "point_count": 13
-              },
-              {
-                "unit": "g/L/h",
-                "time_range": [
-                  {
-                    "kind": "finite",
-                    "hexadecimal": "0x0.0p+0"
-                  },
-                  {
-                    "kind": "finite",
-                    "hexadecimal": "0x1.8000000000000p+5"
-                  }
-                ],
-                "column_name": "Productivity (g/L/h)",
-                "point_count": 13
-              },
-              {
-                "unit": "%",
-                "time_range": [
-                  {
-                    "kind": "finite",
-                    "hexadecimal": "0x0.0p+0"
-                  },
-                  {
-                    "kind": "finite",
-                    "hexadecimal": "0x1.8000000000000p+5"
-                  }
-                ],
-                "column_name": "Yield (%)",
-                "point_count": 13
               }
             ],
             "total_rows": 193,
-            "rows_parsed": 2021,
+            "rows_parsed": 2218,
             "origin_ts_utc": "2026-01-01T00:00:00+00:00",
             "origin_rebased": false,
             "original_columns": [
@@ -300,12 +285,11 @@
               "Agitation (RPM)",
               "Base Weight (kg)",
               "Vessel Volume (L)",
+              "Sampled Volume (L)",
               "Time (h).2",
               "Glucose (g/L)",
               "Dry Cell Weight (g/L)",
-              "Product Concentration (g/L)",
-              "Productivity (g/L/h)",
-              "Yield (%)"
+              "Product Concentration (g/L)"
             ],
             "origin_provenance": "relative_frame",
             "origin_rows_rebased": 0,
@@ -314,10 +298,10 @@
           },
           "normalize": {
             "rows_skipped": 0,
-            "columns_matched": 17,
+            "columns_matched": 16,
             "ignored_columns": {},
-            "rows_normalized": 2021,
-            "columns_resolved": 17,
+            "rows_normalized": 2218,
+            "columns_resolved": 16,
             "unresolved_units": {
               "columns": [],
               "row_count": 0
@@ -336,11 +320,10 @@
                 "OD 600",
                 "Product (kg)",
                 "Product Concentration (g/L)",
-                "Productivity (g/L/h)",
+                "Sampled Volume (L)",
                 "Temperature (C)",
                 "Vessel Volume (L)",
                 "Vessel Weight (kg)",
-                "Yield (%)",
                 "pH"
               ],
               "ambiguous": {},
@@ -351,116 +334,29 @@
             "rows_normalization_failed": 0
           },
           "validate": {
-            "rows_flagged": 22,
+            "rows_flagged": 1,
             "duplicate_time": {
               "groups": [],
               "row_count": 0
             },
-            "rows_validated": 2021
+            "rows_validated": 2218
           },
           "curate": {
-            "rows_curated": 2021
+            "rows_curated": 2218
           }
         }
       }
     ],
     "quality_flags": [
       {
-        "metric": "base_weight",
-        "origin": {
-          "column_name": "Base Weight (kg)",
-          "row_index": 1
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.0000000000000p-2"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.5a07b352a8438p-11"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "base_weight",
-        "origin": {
-          "column_name": "Base Weight (kg)",
-          "row_index": 4
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.0000000000000p+0"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.a0cf1800a7c5bp-9"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "base_weight",
-        "origin": {
-          "column_name": "Base Weight (kg)",
-          "row_index": 6
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.8000000000000p+0"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.47ae147ae147bp-10"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
         "metric": "glucose",
         "origin": {
           "column_name": "Glucose (g/L)",
-          "row_index": 3
+          "row_index": 10
         },
         "time_hours": {
           "kind": "finite",
-          "hexadecimal": "0x1.8000000000000p+3"
+          "hexadecimal": "0x1.819999999999ap+3"
         },
         "quality": "suspect",
         "flags": [
@@ -481,577 +377,11 @@
             "severity": "warn"
           }
         ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 0
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x0.0p+0"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.08c3f3e0370cep-10"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 1
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.0000000000000p-2"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.30164840e171ap-11"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 3
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.8000000000000p-1"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.bb05faebc408ep-9"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 5
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.4000000000000p+0"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.10a137f38c543p-11"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 6
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.8000000000000p+0"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.1148fd9fd36f8p-8"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 7
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.c000000000000p+0"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.8e757928e0c9ep-13"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 8
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.0000000000000p+1"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.450efdc9c4da9p-11"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 9
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.2000000000000p+1"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.0624dd2f1a9fcp-10"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 11
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.6000000000000p+1"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.22fad6cb53501p-10"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 14
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.c000000000000p+1"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.10a137f38c543p-12"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 16
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.0000000000000p+2"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.93b3a68b19a41p-11"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 18
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.2000000000000p+2"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.b328b6d86ec18p-9"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 21
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.5000000000000p+2"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.b328b6d86ec18p-11"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 24
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.8000000000000p+2"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.7ebaf102363b2p-9"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 26
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.a000000000000p+2"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.797cc39ffd60fp-14"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 29
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.d000000000000p+2"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.8e757928e0c9ep-11"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "glucose_delivered",
-        "origin": {
-          "column_name": "Glucose Delivered (kg)",
-          "row_index": 34
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.1000000000000p+3"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.89374bc6a7efap-9"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
-      },
-      {
-        "metric": "productivity",
-        "origin": {
-          "column_name": "Productivity (g/L/h)",
-          "row_index": 1
-        },
-        "time_hours": {
-          "kind": "finite",
-          "hexadecimal": "0x1.0000000000000p+2"
-        },
-        "quality": "suspect",
-        "flags": [
-          {
-            "rule": "below_range",
-            "params": {
-              "min": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "value": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.0068db8bac711p-6"
-              }
-            },
-            "message": "Value fell below the configured minimum",
-            "severity": "warn"
-          }
-        ]
       }
     ]
   },
   "catalogue": {
     "seed": {
-      "product_concentration": {
-        "code": "product_concentration",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
-      "temperature": {
-        "code": "temperature",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
-        "quality_rules": [
-          {
-            "rule": "range",
-            "params": {},
-            "severity": "warn"
-          },
-          {
-            "rule": "warmup",
-            "params": {
-              "min_deviation": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p+1"
-              },
-              "duration_hours": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p-2"
-              }
-            },
-            "severity": "warn"
-          }
-        ]
-      },
       "glucose": {
         "code": "glucose",
         "version": 1,
@@ -1074,6 +404,18 @@
             "severity": "warn"
           }
         ]
+      },
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
       },
       "do": {
         "code": "do",
@@ -1103,6 +445,38 @@
               "threshold_sigma": {
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "temperature": {
+        "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
               }
             },
             "severity": "warn"
@@ -1211,14 +585,14 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Product Concentration (g/L)",
+        "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Product Concentration (g/L)",
         "run_id": "run:quality-1005_negative_glucose",
         "source_kind": "timeseries",
         "identity_status": "recorded",
         "native_origin": {
           "schema_version": 1,
           "kind": "source_relative",
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         },
         "instrument_label": null,
         "channel_label": null,
@@ -1252,15 +626,15 @@
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.c7a493c89f40ap+1"
+          "hexadecimal": "0x1.822d0e5604189p+1"
         },
         "reason": null,
         "origin_ids": [
           {
             "column_name": "Product Concentration (g/L)",
-            "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
             "kind": "source_cell",
-            "row_index": 12
+            "row_index": 22
           }
         ],
         "tie_count": 1,
@@ -1294,13 +668,13 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246,
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "sha256": "b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "byte_length": 15670,
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         }
       ],
-      "prepared_input_digest": "25acf023a9958ee53b20f52269fb85f7fe6a2fcc5264cf1153bf498fcc220e79",
+      "prepared_input_digest": "8f95f523aef2709a8d4bd23528a34fb72a41eb066ff7e90fdf74b3435fb33986",
       "prepared_input_count": 13
     },
     "quality-min-good": {
@@ -1383,14 +757,14 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+        "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Glucose (g/L)",
         "run_id": "run:quality-1005_negative_glucose",
         "source_kind": "timeseries",
         "identity_status": "recorded",
         "native_origin": {
           "schema_version": 1,
           "kind": "source_relative",
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         },
         "instrument_label": null,
         "channel_label": null,
@@ -1408,7 +782,7 @@
         "reason": null,
         "evidence": {}
       },
-      "selected_count": 13,
+      "selected_count": 23,
       "resolver_exclusions": {},
       "result": {
         "run_id": "run:quality-1005_negative_glucose",
@@ -1420,22 +794,64 @@
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 12
+          "included": 22
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "-0x1.743e963dc486bp-7"
+          "hexadecimal": "0x0.0p+0"
         },
         "reason": null,
         "origin_ids": [
           {
             "column_name": "Glucose (g/L)",
-            "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
             "kind": "source_cell",
             "row_index": 8
+          },
+          {
+            "column_name": "Glucose (g/L)",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+            "kind": "source_cell",
+            "row_index": 9
+          },
+          {
+            "column_name": "Glucose (g/L)",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+            "kind": "source_cell",
+            "row_index": 11
+          },
+          {
+            "column_name": "Glucose (g/L)",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+            "kind": "source_cell",
+            "row_index": 12
+          },
+          {
+            "column_name": "Glucose (g/L)",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+            "kind": "source_cell",
+            "row_index": 13
+          },
+          {
+            "column_name": "Glucose (g/L)",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+            "kind": "source_cell",
+            "row_index": 14
+          },
+          {
+            "column_name": "Glucose (g/L)",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+            "kind": "source_cell",
+            "row_index": 15
+          },
+          {
+            "column_name": "Glucose (g/L)",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+            "kind": "source_cell",
+            "row_index": 16
           }
         ],
-        "tie_count": 1,
+        "tie_count": 14,
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
@@ -1459,14 +875,14 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246,
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "sha256": "b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "byte_length": 15670,
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         }
       ],
-      "prepared_input_digest": "4475e1f501f00c22db75cf52fd68d53446721fd6536f93b7cccf8a39ef702dee",
-      "prepared_input_count": 13
+      "prepared_input_digest": "f9360d9ce093ec7c0da7d07d1bce564ade64d0e3886aaec71ab992169bf03cef",
+      "prepared_input_count": 23
     },
     "quality-min-suspect": {
       "schema_version": 1,
@@ -1549,14 +965,14 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+        "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Glucose (g/L)",
         "run_id": "run:quality-1005_negative_glucose",
         "source_kind": "timeseries",
         "identity_status": "recorded",
         "native_origin": {
           "schema_version": 1,
           "kind": "source_relative",
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         },
         "instrument_label": null,
         "channel_label": null,
@@ -1574,7 +990,7 @@
         "reason": null,
         "evidence": {}
       },
-      "selected_count": 13,
+      "selected_count": 23,
       "resolver_exclusions": {},
       "result": {
         "run_id": "run:quality-1005_negative_glucose",
@@ -1586,7 +1002,7 @@
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 13
+          "included": 23
         },
         "value": {
           "kind": "finite",
@@ -1596,9 +1012,9 @@
         "origin_ids": [
           {
             "column_name": "Glucose (g/L)",
-            "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
             "kind": "source_cell",
-            "row_index": 3
+            "row_index": 10
           }
         ],
         "tie_count": 1,
@@ -1625,14 +1041,14 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246,
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "sha256": "b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "byte_length": 15670,
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         }
       ],
-      "prepared_input_digest": "4475e1f501f00c22db75cf52fd68d53446721fd6536f93b7cccf8a39ef702dee",
-      "prepared_input_count": 13
+      "prepared_input_digest": "f9360d9ce093ec7c0da7d07d1bce564ade64d0e3886aaec71ab992169bf03cef",
+      "prepared_input_count": 23
     },
     "quality-mean-good": {
       "schema_version": 1,
@@ -1714,14 +1130,14 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+        "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Glucose (g/L)",
         "run_id": "run:quality-1005_negative_glucose",
         "source_kind": "timeseries",
         "identity_status": "recorded",
         "native_origin": {
           "schema_version": 1,
           "kind": "source_relative",
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         },
         "instrument_label": null,
         "channel_label": null,
@@ -1739,7 +1155,7 @@
         "reason": null,
         "evidence": {}
       },
-      "selected_count": 13,
+      "selected_count": 23,
       "resolver_exclusions": {},
       "result": {
         "run_id": "run:quality-1005_negative_glucose",
@@ -1751,11 +1167,11 @@
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 12
+          "included": 22
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.58b1af3a14cecp+1"
+          "hexadecimal": "0x1.8684306843068p+2"
         },
         "reason": null,
         "origin_ids": [],
@@ -1783,14 +1199,14 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246,
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "sha256": "b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "byte_length": 15670,
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         }
       ],
-      "prepared_input_digest": "4475e1f501f00c22db75cf52fd68d53446721fd6536f93b7cccf8a39ef702dee",
-      "prepared_input_count": 13
+      "prepared_input_digest": "f9360d9ce093ec7c0da7d07d1bce564ade64d0e3886aaec71ab992169bf03cef",
+      "prepared_input_count": 23
     },
     "quality-mean-suspect": {
       "schema_version": 1,
@@ -1873,14 +1289,14 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+        "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Glucose (g/L)",
         "run_id": "run:quality-1005_negative_glucose",
         "source_kind": "timeseries",
         "identity_status": "recorded",
         "native_origin": {
           "schema_version": 1,
           "kind": "source_relative",
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         },
         "instrument_label": null,
         "channel_label": null,
@@ -1898,7 +1314,7 @@
         "reason": null,
         "evidence": {}
       },
-      "selected_count": 13,
+      "selected_count": 23,
       "resolver_exclusions": {},
       "result": {
         "run_id": "run:quality-1005_negative_glucose",
@@ -1910,11 +1326,11 @@
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 13
+          "included": 23
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.39418e0e3a977p+1"
+          "hexadecimal": "0x1.742565f46ca21p+2"
         },
         "reason": null,
         "origin_ids": [],
@@ -1942,14 +1358,14 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "byte_length": 20246,
-          "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
-          "uploaded_file_id": "upload:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64"
+          "sha256": "b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "byte_length": 15670,
+          "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+          "uploaded_file_id": "upload:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d"
         }
       ],
-      "prepared_input_digest": "4475e1f501f00c22db75cf52fd68d53446721fd6536f93b7cccf8a39ef702dee",
-      "prepared_input_count": 13
+      "prepared_input_digest": "f9360d9ce093ec7c0da7d07d1bce564ade64d0e3886aaec71ab992169bf03cef",
+      "prepared_input_count": 23
     }
   },
   "reads": {
@@ -1977,15 +1393,15 @@
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "0x1.c7a493c89f40ap+1"
+            "hexadecimal": "0x1.822d0e5604189p+1"
           },
           "reason": null,
           "origin_ids": [
             {
               "column_name": "Product Concentration (g/L)",
-              "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
               "kind": "source_cell",
-              "row_index": 12
+              "row_index": 22
             }
           ],
           "tie_count": 1,
@@ -2009,7 +1425,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Product Concentration (g/L)",
+            "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Product Concentration (g/L)",
             "source_kind": "timeseries",
             "instrument_label": null,
             "channel_label": null,
@@ -2043,22 +1459,64 @@
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 12
+            "included": 22
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "-0x1.743e963dc486bp-7"
+            "hexadecimal": "0x0.0p+0"
           },
           "reason": null,
           "origin_ids": [
             {
               "column_name": "Glucose (g/L)",
-              "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
               "kind": "source_cell",
               "row_index": 8
+            },
+            {
+              "column_name": "Glucose (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+              "kind": "source_cell",
+              "row_index": 9
+            },
+            {
+              "column_name": "Glucose (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+              "kind": "source_cell",
+              "row_index": 11
+            },
+            {
+              "column_name": "Glucose (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+              "kind": "source_cell",
+              "row_index": 12
+            },
+            {
+              "column_name": "Glucose (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+              "kind": "source_cell",
+              "row_index": 13
+            },
+            {
+              "column_name": "Glucose (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+              "kind": "source_cell",
+              "row_index": 14
+            },
+            {
+              "column_name": "Glucose (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+              "kind": "source_cell",
+              "row_index": 15
+            },
+            {
+              "column_name": "Glucose (g/L)",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
+              "kind": "source_cell",
+              "row_index": 16
             }
           ],
-          "tie_count": 1,
+          "tie_count": 14,
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
@@ -2079,7 +1537,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+            "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Glucose (g/L)",
             "source_kind": "timeseries",
             "instrument_label": null,
             "channel_label": null,
@@ -2095,7 +1553,7 @@
             "reason": null,
             "evidence": {}
           },
-          "selected_count": 13,
+          "selected_count": 23,
           "resolver_exclusions": {}
         }
       },
@@ -2113,7 +1571,7 @@
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 13
+            "included": 23
           },
           "value": {
             "kind": "finite",
@@ -2123,9 +1581,9 @@
           "origin_ids": [
             {
               "column_name": "Glucose (g/L)",
-              "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+              "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
               "kind": "source_cell",
-              "row_index": 3
+              "row_index": 10
             }
           ],
           "tie_count": 1,
@@ -2149,7 +1607,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+            "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Glucose (g/L)",
             "source_kind": "timeseries",
             "instrument_label": null,
             "channel_label": null,
@@ -2165,7 +1623,7 @@
             "reason": null,
             "evidence": {}
           },
-          "selected_count": 13,
+          "selected_count": 23,
           "resolver_exclusions": {}
         }
       },
@@ -2183,11 +1641,11 @@
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 12
+            "included": 22
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "0x1.58b1af3a14cecp+1"
+            "hexadecimal": "0x1.8684306843068p+2"
           },
           "reason": null,
           "origin_ids": [],
@@ -2212,7 +1670,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+            "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Glucose (g/L)",
             "source_kind": "timeseries",
             "instrument_label": null,
             "channel_label": null,
@@ -2228,7 +1686,7 @@
             "reason": null,
             "evidence": {}
           },
-          "selected_count": 13,
+          "selected_count": 23,
           "resolver_exclusions": {}
         }
       },
@@ -2246,11 +1704,11 @@
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 13
+            "included": 23
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "0x1.39418e0e3a977p+1"
+            "hexadecimal": "0x1.742565f46ca21p+2"
           },
           "reason": null,
           "origin_ids": [],
@@ -2275,7 +1733,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64/parser_column:Glucose (g/L)",
+            "id": "acquisition:source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d/parser_column:Glucose (g/L)",
             "source_kind": "timeseries",
             "instrument_label": null,
             "channel_label": null,
@@ -2291,7 +1749,7 @@
             "reason": null,
             "evidence": {}
           },
-          "selected_count": 13,
+          "selected_count": 23,
           "resolver_exclusions": {}
         }
       }
@@ -2311,15 +1769,15 @@
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.c7a493c89f40ap+1"
+          "hexadecimal": "0x1.822d0e5604189p+1"
         },
         "reason": null,
         "origin_ids": [
           {
             "column_name": "Product Concentration (g/L)",
-            "data_source_id": "source:quality-1005_negative_glucose:b505a482c0c8b99ff22535a81e9068b563bd33ad859f5b8fa588af8e1ec65f64",
+            "data_source_id": "source:quality-1005_negative_glucose:b3a3128bf7538f8389e333ecfebae0c3e37b4a61970c1c674a4e6fd6e27f814d",
             "kind": "source_cell",
-            "row_index": 12
+            "row_index": 22
           }
         ],
         "tie_count": 1,

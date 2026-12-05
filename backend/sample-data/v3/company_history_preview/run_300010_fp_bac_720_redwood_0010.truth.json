@@ -528,9 +528,7 @@
         "Total Nitrogen (g/L)",
         "Acetate (g/L)",
         "Protease Activity (AU/mL)",
-        "Foam Proxy",
-        "Productivity (g/L/h)",
-        "Yield (%)"
+        "Foam Proxy"
       ],
       "name": "assay",
       "noise_fraction": 0.015,

@@ -98,7 +98,7 @@ def test_the_inventory_counts_the_manifest_and_an_empty_ledger(session):
     assert inventory.corpus_name == "company_history_preview"
     assert inventory.entry_count == 12
     assert inventory.selected_count == 12
-    assert inventory.expected_measurement_count == 94899
+    assert inventory.expected_measurement_count == 94497
     assert (inventory.already_completed, inventory.previously_failed) == (0, 0)
     assert inventory.never_attempted == 12
     assert inventory.is_resume is False
@@ -153,7 +153,7 @@ def test_the_inventory_lines_name_the_workspace_and_the_corpus(session):
     lines = "\n".join(build_inventory(session, PREVIEW_MANIFEST, workspace).lines())
     assert "company_history_preview" in lines
     assert "demo-lab" in lines
-    assert "94,899" in lines
+    assert "94,497" in lines
 
 
 def test_an_undeclared_measurement_total_reads_as_undeclared():

@@ -517,7 +517,7 @@ class TestStepValidate:
     @pytest.mark.parametrize(
         ("fixture_name", "metric_name", "metric_code", "flagged"),
         [
-            ("run_1002_do_probe_spike.csv", "DO (%)", "do", {(12.5, "spike")}),
+            ("run_1002_do_probe_spike.csv", "DO (%)", "do", {(7.75, "spike"), (12.5, "spike")}),
             (
                 "run_1003_ph_probe_flatline.csv",
                 "pH",
@@ -525,7 +525,7 @@ class TestStepValidate:
                 {(round(24.0 + index * 0.25, 2), "flatline") for index in range(97)},
             ),
             ("run_1004_temp_warmup.csv", "Temperature (C)", "temperature", {(0.0, "warmup")}),
-            ("run_1005_negative_glucose.csv", "Glucose (g/L)", "glucose", {(12.0, "impossible")}),
+            ("run_1005_negative_glucose.csv", "Glucose (g/L)", "glucose", {(12.05, "impossible")}),
             (
                 "run_1006_range_excursion.csv",
                 "Temperature (C)",
@@ -596,7 +596,7 @@ class TestStepValidate:
 
         IngestionPipeline(db)._step_validate(job)
 
-        assert len(norm_rows) == 3 * 193 + 13
+        assert len(norm_rows) == 602
         assert all(row.validation_flags is None for row in norm_rows)
         assert all(row.quality == "good" for row in norm_rows)
         assert job.step_details["validate"]["rows_flagged"] == 0

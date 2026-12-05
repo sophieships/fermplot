@@ -51,7 +51,7 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
         if study["run_ids"] and study["responses"]
     ]
     lead, review, comparison = select_board_studies(studies, lead_bounds)
-    lead_metrics = _response_metrics(lead, metrics)[
+    lead_metrics = _timeseries_response_metrics(lead, metrics)[
         : min(LEAD_METRICS, SERIES_CEILING // len(lead["run_ids"]))
     ]
     alignment = _alignment(api, lead["run_ids"])
@@ -167,16 +167,20 @@ def _lead_candidates(studies: list[dict], bounds: tuple[int, int]) -> list[dict]
     )
 
 
-def _response_metrics(study: dict, metrics: dict[str, dict]) -> list[dict]:
+def _timeseries_response_metrics(study: dict, metrics: dict[str, dict]) -> list[dict]:
     chosen: list[dict] = []
     for response in study["responses"]:
-        metric_id = response["active_spec"]["metric_id"]
+        version = response["active_spec"]
+        metric_id = version["metric_id"]
         if metric_id not in metrics:
             raise ValueError(
                 f"Study {study['name']!r}: response {response['label']!r} names metric "
                 f"{metric_id}, which is not in the active catalog"
             )
-        if metrics[metric_id] not in chosen:
+        if (
+            version["spec"]["input"]["source_kind"] == "measurements"
+            and metrics[metric_id] not in chosen
+        ):
             chosen.append(metrics[metric_id])
     return chosen
 
@@ -395,7 +399,7 @@ def _review_template(api: StudyApi, study: dict) -> dict:
 
 
 def _comparison_template(api: StudyApi, study: dict, metrics: dict[str, dict]) -> dict:
-    metric = _response_metrics(study, metrics)[0]
+    metric = _timeseries_response_metrics(study, metrics)[0]
     return _template(
         api,
         "run-comparison",

@@ -34,8 +34,10 @@ that the samples took (seed 11 of the `PROGRAMS` recipes in `campaign_factory.py
 CHO exports its simulated amino-acid assay in g/L alongside glucose, plus cumulative
 glucose and amino-acid delivery records in kg. The truth sidecar records these in its
 existing `assay` and `process` series groups respectively; the metric catalog identifies
-them as offline assays and process variables. CHO yield retains its product-mass over
-glucose-plus-amino-acid disappearance formula, using these observed exported inputs.
+them as offline assays and process variables.
+
+The FP-510 history reference `KOM510-HIST-0003` has one source-reported productivity value at
+harvest. The generator writes no yield column.
 
 The six families share that core and differ only in their rate laws, feeds and columns:
 

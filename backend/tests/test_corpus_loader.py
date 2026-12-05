@@ -23,10 +23,6 @@ from sqlalchemy.orm import sessionmaker
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.fingerprint import manifest_fingerprint_payload as _manifest_fingerprint_payload
 from app.db.corpus.loader import (
-    SOURCE_IDENTITY_MARKER,
-    _changed_artifacts,
-    _remove_orphaned_retained_sources,
-    _source_identity,
     _validate_artifacts,
     corpus_timeline,
     load_corpus,
@@ -35,6 +31,12 @@ from app.db.corpus.loader import (
     read_manifest as _read_manifest,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.corpus.retained_sources import (
+    SOURCE_IDENTITY_MARKER,
+    changed_artifacts,
+    remove_orphaned_retained_sources,
+    source_identity,
+)
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
@@ -708,7 +710,7 @@ def _retained_copy(base_dir, entry, storage_root, workspace_id, *, with_truth=Tr
     shutil.copy2(base_dir / entry["csv_path"], directory / entry["csv_path"])
     if with_truth:
         shutil.copy2(base_dir / entry["truth_path"], directory / entry["truth_path"])
-    (directory / SOURCE_IDENTITY_MARKER).write_bytes(_source_identity(source_id, workspace_id))
+    (directory / SOURCE_IDENTITY_MARKER).write_bytes(source_identity(source_id, workspace_id))
     return source_id, directory
 
 
@@ -721,7 +723,7 @@ def test_reconcile_plans_only_artifacts_whose_retained_bytes_differ(tmp_path):
     )
     csv_path, truth_path = base_dir / entry["csv_path"], base_dir / entry["truth_path"]
 
-    missing_truth = _changed_artifacts(
+    missing_truth = changed_artifacts(
         source_id,
         workspace_id,
         csv_path,
@@ -735,7 +737,7 @@ def test_reconcile_plans_only_artifacts_whose_retained_bytes_differ(tmp_path):
 
     shutil.copy2(truth_path, directory / truth_path.name)
     assert (
-        _changed_artifacts(
+        changed_artifacts(
             source_id,
             workspace_id,
             csv_path,
@@ -748,7 +750,7 @@ def test_reconcile_plans_only_artifacts_whose_retained_bytes_differ(tmp_path):
     )
 
     assay_csv = b"sample_code,analyte,value,unit,sample_time_hours\nS1,titer,1,g/L,0\n"
-    missing_assays = _changed_artifacts(
+    missing_assays = changed_artifacts(
         source_id,
         workspace_id,
         csv_path,
@@ -762,7 +764,7 @@ def test_reconcile_plans_only_artifacts_whose_retained_bytes_differ(tmp_path):
     missing_assays.paths[0].write_bytes(assay_csv)
 
     (directory / csv_path.name).write_bytes(csv_path.read_bytes() + b"\n")
-    changed_csv = _changed_artifacts(
+    changed_csv = changed_artifacts(
         source_id,
         workspace_id,
         csv_path,
@@ -793,9 +795,11 @@ def test_orphan_sweep_deletes_only_unheld_unpinned_directories(tmp_path, monkeyp
         if paths == (pinned,):
             raise RetainedStorageError("retained_evidence_pinned")
 
-    monkeypatch.setattr("app.db.corpus.loader.assert_retained_paths_unpinned", refuse_pinned)
+    monkeypatch.setattr(
+        "app.db.corpus.retained_sources.assert_retained_paths_unpinned", refuse_pinned
+    )
     with retained_file_exclusion(storage_root, (held,)):
-        _remove_orphaned_retained_sources(db, workspace_id, storage_root=storage_root, warnings=[])
+        remove_orphaned_retained_sources(db, workspace_id, storage_root=storage_root, warnings=[])
 
     assert held.exists()
     assert pinned.exists()
@@ -1229,7 +1233,7 @@ def test_orphan_sweep_propagates_unexpected_storage_refusal(
             storage_root = tmp_path / "retained"
             _, directory = _retained_copy(base_dir, entry, storage_root, workspace.id)
             monkeypatch.setattr(
-                "app.db.corpus.loader.assert_retained_paths_unpinned",
+                "app.db.corpus.retained_sources.assert_retained_paths_unpinned",
                 MagicMock(side_effect=RetainedStorageError("retained_path_invalid")),
             )
             with pytest.raises(RetainedStorageError, match="retained_path_invalid"):
@@ -1258,7 +1262,7 @@ def test_failed_item_is_recorded_before_orphan_sweep_refusal(
             def fail_before_commit(stage, key):
                 if stage == "before_entry_commit":
                     monkeypatch.setattr(
-                        "app.db.corpus.loader._remove_orphaned_retained_sources",
+                        "app.db.corpus.loader.remove_orphaned_retained_sources",
                         MagicMock(side_effect=RetainedStorageError("retained_path_invalid")),
                     )
                     raise RuntimeError("original entry failure")
