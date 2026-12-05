@@ -1,4 +1,4 @@
-version = "21c76be3836265220c88a8bf7e6e31de08facb03"
+version = "acb8a0163e3dcedbe71497e406925723456eab2b"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
@@ -241,17 +241,20 @@ kind = "lines"
 file = "frontend/scripts/fixtures/dependency-cruiser-known-edges.txt"
 removals_tighten = true
 
+[ci_budget]
+include_hosted = true
+
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, integration, security, docs)" = 1686
 "Browser journey (production build)" = 340
-"CI success" = 7
+"CI success" = 5
 "Detect changed areas" = 13
 "Frontend (lint, typecheck, unit tests, build)" = 475
 "Metrics ratchet" = 42
 "Pull-request gate (static, selected tests, core set)" = 380
 
 [ci_budget.slot_wait_p95]
-"ci.yml" = 120
+"ci.yml" = 0
 
 # Lines that `repo-gates public-text` patterns may not fail. An entry exempts its whole
 # line from every pattern (never from a private term), so each entry names the

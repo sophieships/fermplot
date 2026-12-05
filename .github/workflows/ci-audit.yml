@@ -35,7 +35,7 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: sophieships/repo-gates/ci-audit@21c76be3836265220c88a8bf7e6e31de08facb03
+      - uses: sophieships/repo-gates/ci-audit@acb8a0163e3dcedbe71497e406925723456eab2b
         with:
           workflow: ci.yml
           runs: "60"
