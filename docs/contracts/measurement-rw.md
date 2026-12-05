@@ -103,9 +103,9 @@ gives the source cell, metric, elapsed hours, effective value and quality, inges
 validation flags, and the latest applied curation that set the quality, if any.
 The request can select a source cell by `data_source_id`, `column_name` and `row_index`.
 The Runs list and Dashboard link to this list on the run's Quality tab. A metric link
-there opens Data with the selected reading visible and focuses the chart at its elapsed
-time. The chart includes invalidated points for a `bad` reading and applies its usual
-unit eligibility rules.
+there opens Data with the selected reading visible and reads one hour of its metric
+centered on its elapsed time. The chart uses the same window, includes invalidated
+points for a `bad` reading, and applies its usual unit eligibility rules.
 
 ## Curations
 

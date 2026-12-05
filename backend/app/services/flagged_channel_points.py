@@ -1,6 +1,5 @@
 """Selection of suspect or bad channel points and the runs that hold them."""
 
-import math
 from uuid import UUID
 
 import numpy as np
@@ -132,25 +131,29 @@ def list_flagged_points(
     channels = fetch_stored_channels(
         db, run.workspace_id, run_ids=[run.id], channel_ids=candidates, include_quality_actions=True
     )
-    ranked = []
-    for index, stored in enumerate(channels):
+    flagged_positions = []
+    flagged_times = []
+    for stored in channels:
         flagged = np.isin(stored.quality, _FLAGGED_CODES)
         if row_index is not None:
             flagged &= stored.row_index == row_index
         positions = np.flatnonzero(flagged)
-        times = stored.time_hours[positions]
-        ranked.extend(
-            (
-                stored.metric_code_rank,
-                float(time) if math.isfinite(time) else math.inf,
-                index,
-                int(pos),
-            )
-            for time, pos in zip(times, positions, strict=True)
-        )
-    ranked.sort()
+        flagged_positions.append(positions)
+        flagged_times.append(stored.time_hours[positions])
+    sizes = [positions.size for positions in flagged_positions]
+    total = sum(sizes)
+    if offset >= total:
+        return FlaggedPointsResponse(total=total, limit=limit, offset=offset, points=[])
+
+    positions = np.concatenate(flagged_positions)
+    times = np.concatenate(flagged_times)
+    times[~np.isfinite(times)] = np.inf
+    channel_indices = np.repeat(np.arange(len(channels), dtype=np.intp), sizes)
+    metric_ranks = np.repeat([stored.metric_code_rank for stored in channels], sizes)
+    order = np.lexsort((positions, channel_indices, times, metric_ranks))[offset : offset + limit]
     page = [
-        (channels[index], position) for _, _, index, position in ranked[offset : offset + limit]
+        (channels[index], position)
+        for index, position in zip(channel_indices[order], positions[order], strict=True)
     ]
     details = {
         channel_id: flags
@@ -191,4 +194,4 @@ def list_flagged_points(
                 curation=actions[action_id] if action_id is not None else None,
             )
         )
-    return FlaggedPointsResponse(total=len(ranked), limit=limit, offset=offset, points=points)
+    return FlaggedPointsResponse(total=total, limit=limit, offset=offset, points=points)

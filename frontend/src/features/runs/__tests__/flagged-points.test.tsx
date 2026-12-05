@@ -113,8 +113,8 @@ it('lists automatic and manual flags and opens the selected reading in Data', as
       'run-1',
       expect.objectContaining({
         metrics: ['ph'],
-        start_hours: 18.5,
-        end_hours: 18.5,
+        start_hours: 18,
+        end_hours: 19,
         quality: 'good,suspect,bad',
       }),
       expect.anything()

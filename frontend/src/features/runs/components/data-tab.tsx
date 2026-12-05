@@ -85,6 +85,10 @@ export function DataTab({
   const plot = useRunPlotParams();
   const { pointHour, showInvalidated } = plot;
   const focusedMetric = pointHour === null ? undefined : plot.metrics?.[0];
+  const focusedWindow = useMemo<ChartWindow | null>(
+    () => (pointHour === null ? null : [pointHour - 0.5, pointHour + 0.5]),
+    [pointHour]
+  );
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
   const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
   const [previousRunId, setPreviousRunId] = useState(runId);
@@ -99,13 +103,13 @@ export function DataTab({
     () => ({
       ...selection,
       metrics: focusedMetric === undefined ? selection.metrics : [focusedMetric],
-      start_hours: pointHour ?? selection.start_hours,
-      end_hours: pointHour ?? selection.end_hours,
+      start_hours: focusedWindow?.[0] ?? selection.start_hours,
+      end_hours: focusedWindow?.[1] ?? selection.end_hours,
       catalog: catalogFingerprint,
       release: serverRelease ?? undefined,
       quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
     }),
-    [selection, focusedMetric, pointHour, showInvalidated, catalogFingerprint, serverRelease]
+    [selection, focusedMetric, focusedWindow, showInvalidated, catalogFingerprint, serverRelease]
   );
   const {
     data,
@@ -253,15 +257,15 @@ export function DataTab({
       new Map(
         groups.flatMap((group) => {
           const shown: ChartWindow | null =
-            group.domain && pointHour !== null
-              ? [pointHour - 0.5, pointHour + 0.5]
+            group.domain && focusedWindow
+              ? focusedWindow
               : groups.length === 1 && visibleWindow
                 ? visibleWindow
                 : group.domain;
           return shown ? [[group.key, shown] as const] : [];
         })
       ),
-    [groups, pointHour, visibleWindow]
+    [groups, focusedWindow, visibleWindow]
   );
   const clockAvailable =
     panels.length > 0 && panels.every((panel) => seriesClockOriginMs(panel.descriptor) !== null);
