@@ -537,12 +537,16 @@ def prepare_series(
     )
     timed_anchors = _anchor_alignment(anchors, diagnostics)
     _phase_diagnostics(db, selection, diagnostics)
+    anchored = selection.event_anchor is not None and selection.alignment != "absolute"
+    metric_codes = selection.metric_codes
+    if at_times is not None and metric_codes is not None:
+        metric_codes = tuple(sorted(set(metric_codes) | at_times.metric_codes))
 
     result = read_channel_series(
         db,
         actor,
         run_ids=list(selection.run_ids),
-        metric_codes=list(selection.metric_codes) if selection.metric_codes is not None else None,
+        metric_codes=list(metric_codes) if metric_codes is not None else None,
         acquisition_ids=list(selection.acquisition_ids)
         if selection.acquisition_ids is not None
         else None,
@@ -551,6 +555,19 @@ def prepare_series(
         end_hours=selection.end_hours,
         phase_type=selection.phase_filter,
     )
+    if at_times is not None:
+        at_times.read_channels(
+            result,
+            {
+                run_id: anchor.event_ts_utc
+                for run_id, anchor in timed_anchors.items()
+                if anchor.event_ts_utc is not None
+            },
+            anchored=anchored,
+            absolute=selection.alignment == "absolute",
+        )
+        if selection.metric_codes is not None:
+            result = result.for_metrics(selection.metric_codes)
 
     metric_units: dict[str, set[str]] = {}
     metric_methods: dict[str, set[str]] = {}
@@ -580,7 +597,6 @@ def prepare_series(
         )
     )
 
-    anchored = selection.event_anchor is not None and selection.alignment != "absolute"
     if not anchored:
         timed_anchors = {}
     views = {
@@ -604,9 +620,6 @@ def prepare_series(
         ineligible_keys.discard(exclusion.identity.key)
 
     if at_times is not None:
-        for identity in discovered.values():
-            if identity.variable_name in at_times.metric_codes:
-                at_times.register_channel(identity)
         at_times.read_assays(
             db,
             {
@@ -671,8 +684,6 @@ def prepare_series(
                 )
             )
             continue
-        if at_times is not None and variable_name in at_times.metric_codes:
-            at_times.read_channel(item, anchor_ts)
         decimated = decimate_series(
             points.time_hours,
             points.value,

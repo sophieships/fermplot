@@ -365,6 +365,7 @@ The "at t" column uses eligible full-resolution observations in the series' hour
 Event alignment measures hours from the anchor. Clock alignment measures hours from the run origin.
 Independent assays use the sample collection time and the run-data assay eligibility rules.
 Compare retains acquisition and unit identity. A run and metric with multiple series yields no value.
+The chart's metric filter leaves the column's observations and series identities unchanged.
 
 Compare and [`event_value:v1`](scientific-specifications.md#methods) use the same nearest rule.
 Both compare exact distances between binary64 times and include observations exactly on the
@@ -380,7 +381,7 @@ observation hour and its distance. If the distance exceeds the limit, the cell r
 `at_times` requests the metric and hour for each column. `at_time_results` returns one cell
 per requested hour, metric, and run. The columns share the chart's input revisions, catalog,
 and alignment. They leave the chart fingerprint unchanged. Unfiltered requests also list
-eligible timed assay metrics in `assay_metrics` for the column picker.
+eligible timed assay metrics without a channel series identity in `assay_metrics` for the picker.
 
 ## Cohort summary metric selection
 

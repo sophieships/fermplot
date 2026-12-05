@@ -43,12 +43,7 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
     select: (response) => ({
       events: response.events,
       metrics: response.metrics.map(metricOption),
-      assayMetrics: (response.assay_metrics ?? [])
-        .filter(
-          (assay) =>
-            !response.metrics.some((metric) => metric.variable_name === assay.variable_name)
-        )
-        .map(metricOption),
+      assayMetrics: (response.assay_metrics ?? []).map(metricOption),
     }),
   });
   const metrics = query.data?.metrics ?? [];

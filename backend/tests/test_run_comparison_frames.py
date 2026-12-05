@@ -160,6 +160,12 @@ def test_at_time_uses_full_resolution_and_inclusive_reading_tolerance(
             max_points_per_series=10,
             at_times=[{"metric_code": METRIC_CODE, "requested_hours": 7.0}],
         )
+        summary_only = _compare(
+            client,
+            [run_id],
+            metrics=["od_600"],
+            at_times=[{"metric_code": METRIC_CODE, "requested_hours": 7.0}],
+        )
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -168,6 +174,9 @@ def test_at_time_uses_full_resolution_and_inclusive_reading_tolerance(
     [cell] = body["at_time_results"]
     assert (cell["value"], cell["requested_hours"], cell["observation_hours"]) == (0.5, 7.0, 7.0)
     assert cell["distance_hours"] == 0.0
+    assert summary_only.status_code == 200, summary_only.text
+    assert summary_only.json()["series"] == []
+    assert summary_only.json()["at_time_results"] == [cell]
 
     cohort = _seed_cohort(guarded_database.database_url, timedelta(0))
     with TestClient(app) as client:

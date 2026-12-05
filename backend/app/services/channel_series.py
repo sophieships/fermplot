@@ -227,6 +227,19 @@ class ChannelSeriesRead:
     quality_exclusions: tuple[ChannelQualityExclusion, ...]
     eligibility_exclusions: tuple[dict, ...]
 
+    def for_metrics(self, codes: Sequence[str]) -> ChannelSeriesRead:
+        """Keep only the series and exclusions that belong to the selected metrics."""
+        selected = set(codes)
+        return ChannelSeriesRead(
+            tuple(item for item in self.series if item.identity.variable_name in selected),
+            tuple(
+                item for item in self.quality_exclusions if item.identity.variable_name in selected
+            ),
+            tuple(
+                item for item in self.eligibility_exclusions if item["variable_name"] in selected
+            ),
+        )
+
 
 @dataclass
 class _Gathered:

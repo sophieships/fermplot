@@ -22,7 +22,7 @@ from app.schemas.runs import (
 )
 from app.schemas.series import SeriesView
 from app.services.assay_reads import assay_projection
-from app.services.channel_series import ChannelSeries, ChannelSeriesIdentity
+from app.services.channel_series import ChannelSeries, ChannelSeriesIdentity, ChannelSeriesRead
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import run_assay_ineligibility_reason
 
@@ -73,20 +73,43 @@ class ComparisonAtTimes:
         self.metric_codes = {column.metric_code for column in columns}
         self._series: dict[tuple[str, str], dict[tuple, _TimedSeries]] = defaultdict(dict)
 
-    def register_channel(self, identity: ChannelSeriesIdentity) -> _TimedSeries:
-        """Retain the channel identity even when the selection has no usable reading."""
+    def _register_channel(self, identity: ChannelSeriesIdentity) -> _TimedSeries:
         series = self._series[identity.run_id, identity.variable_name]
         return series.setdefault(
             ("measurements", identity.key), _TimedSeries(identity.acquisition.id, identity.unit, 1)
         )
 
-    def read_channel(self, series: ChannelSeries, anchor_ts: datetime | None) -> None:
-        """Collect eligible channel readings before chart decimation."""
-        readings = self.register_channel(series.identity).readings
+    def read_channels(
+        self,
+        result: ChannelSeriesRead,
+        anchors: dict[str, datetime],
+        *,
+        anchored: bool,
+        absolute: bool,
+    ) -> None:
+        """Register each requested channel identity and collect its placeable readings."""
+        for exclusion in result.quality_exclusions:
+            if exclusion.identity.variable_name in self.metric_codes:
+                self._register_channel(exclusion.identity)
+        for series in result.series:
+            identity = series.identity
+            if identity.variable_name not in self.metric_codes:
+                continue
+            channel = self._register_channel(identity)
+            anchor = anchors.get(identity.run_id) if anchored else None
+            if anchored and anchor is None:
+                continue
+            if (anchored or absolute) and series.points.missing_instant_count:
+                continue
+            self._collect_channel(series, channel, anchor)
+
+    def _collect_channel(
+        self, series: ChannelSeries, channel: _TimedSeries, anchor_ts: datetime | None
+    ) -> None:
         for position in series.points.plottable.nonzero()[0]:
             point = series.points.point(int(position))
             if point.quality != "bad" and isfinite(point.value):
-                readings.append((point.view_hours(anchor_ts), point.value))
+                channel.readings.append((point.view_hours(anchor_ts), point.value))
 
     def read_assays(
         self,
@@ -200,14 +223,17 @@ def _eligible_assays(db: Session, run_ids: list[str]) -> Select:
     )
 
 
-def comparison_assay_metrics(db: Session, run_ids: list[str]) -> list[RunComparisonMetric]:
-    """List the metrics with eligible timed independent assays for the column picker."""
+def comparison_assay_metrics(
+    db: Session, run_ids: list[str], channel_codes: set[str]
+) -> list[RunComparisonMetric]:
+    """List the metrics with eligible timed assays and no channel series identity."""
     rows = (
         _eligible_assays(db, run_ids)
         .with_only_columns(
             MeasurementType.code, MeasurementType.name, Unit.symbol, AssayResult.run_id
         )
         .where(
+            MeasurementType.code.not_in(channel_codes),
             AssayResult.quality.in_(("good", "suspect")),
             or_(Sample.sample_time_hours.isnot(None), Sample.sample_ts_utc.isnot(None)),
         )

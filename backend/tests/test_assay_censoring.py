@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import zipfile
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from math import nextafter
 from uuid import uuid4
@@ -15,12 +16,15 @@ from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
     AssayResult,
     DataSource,
     Measurement,
+    MeasurementChannel,
     MeasurementNormalized,
     MeasurementType,
     Run,
+    RunEvent,
     Sample,
     Unit,
     UploadedFile,
@@ -101,6 +105,109 @@ def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest
         with pytest.raises(IntegrityError) as refused:
             _censor(result_id, censoring)
         assert refused.value.orig.diag.constraint_name == "chk_assay_results_censoring"
+
+
+def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, client):
+    headers = {"X-Api-Key": ingest_env}
+    run_id = create_run("at-time-chart-filter")
+    ingestion = ingest(
+        client, ingest_env, "readings.csv", "Time (h),Glucose (g/L)\n0,1\n1,2\n", run_id
+    )
+    assert ingestion["status"] == "completed", ingestion
+    _manual_result(
+        client,
+        headers,
+        _manual_sample(client, headers, run_id),
+        measurement_type_code="glucose",
+        unit_symbol="g/L",
+        value_numeric=9,
+    )
+    with SessionLocal() as db:
+        for channel in db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
+        ):
+            channel.quality = [CHANNEL_QUALITY_CODES.index("bad")] * channel.point_count
+        db.commit()
+
+    body = {
+        "series_representation": "acquisition-v1",
+        "run_ids": [run_id],
+        "at_times": [{"metric_code": "glucose", "requested_hours": 12}],
+    }
+    plotted = client.post(
+        "/api/runs/compare", json={**body, "metrics": ["glucose"]}, headers=headers
+    )
+    unplotted = client.post(
+        "/api/runs/compare", json={**body, "metrics": ["od_600"]}, headers=headers
+    )
+    catalog = client.post("/api/runs/compare", json=body, headers=headers)
+
+    for response in (plotted, unplotted, catalog):
+        assert response.status_code == 200, response.text
+        [cell] = response.json()["at_time_results"]
+        assert (cell["series_count"], cell["value"]) == (2, None)
+    assert plotted.json()["at_time_results"] == unplotted.json()["at_time_results"]
+    assert unplotted.json()["quality_exclusions"] == []
+    assert catalog.json().get("assay_metrics", []) == []
+
+
+def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category(
+    ingest_env, client
+):
+    headers = {"X-Api-Key": ingest_env}
+    run_id = create_run("at-time-sample-frame")
+    origin = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
+        assert run is not None and metric is not None
+        run.origin_ts_utc, run.origin_kind = origin, "declared"
+        metric.measurement_category = None
+        db.add(
+            RunEvent(
+                run_id=run.id,
+                event_type="inoculation",
+                event_ts_utc=origin + timedelta(hours=3),
+                time_source="manual",
+            )
+        )
+        db.commit()
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={
+            "sample_code": "timed-assay",
+            "sample_ts_utc": (origin + timedelta(hours=8)).isoformat(),
+        },
+        headers=keyed(headers),
+    )
+    assert sample.status_code == 201, sample.text
+    _manual_result(
+        client,
+        headers,
+        sample.json()["result"]["id"],
+        measurement_type_code="glucose",
+        unit_symbol="g/L",
+        value_numeric=9,
+    )
+    for mode, requested, expected_hour in (("absolute", 4, 8), ("relative", 1, 5)):
+        response = client.post(
+            "/api/runs/compare",
+            json={
+                "series_representation": "acquisition-v1",
+                "run_ids": [run_id],
+                "alignment": mode,
+                "event_anchor": "inoculation",
+                "at_times": [{"metric_code": "glucose", "requested_hours": requested}],
+            },
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        [cell] = response.json()["at_time_results"]
+        assert (cell["value"], cell["observation_hours"], cell["distance_hours"]) == (
+            9.0,
+            expected_hour,
+            4.0,
+        )
 
 
 def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_censored(
@@ -316,7 +423,9 @@ def test_a_censored_result_never_enters_the_mean_or_decides_the_acquisition(scal
     assert prepared.context.result.reason == "acquisition_ambiguous"
 
 
-def test_a_projection_of_a_curated_measurement_is_never_censored(scalar_fixture):
+def test_a_projection_of_a_curated_measurement_is_never_censored_or_counted_twice(
+    scalar_fixture, client
+):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
         run = db.get(Run, fixture.run_id)
@@ -358,3 +467,15 @@ def test_a_projection_of_a_curated_measurement_is_never_censored(scalar_fixture)
     with pytest.raises(IntegrityError) as refused:
         _censor(projection_id, "left", session=partial(Session, fixture.engine))
     assert refused.value.orig.diag.constraint_name == "chk_assay_results_censoring"
+
+    response = client.post(
+        "/api/runs/compare",
+        json={
+            "series_representation": "acquisition-v1",
+            "run_ids": [str(fixture.run_id)],
+            "at_times": [{"metric_code": "glucose", "requested_hours": 0}],
+        },
+    )
+    assert response.status_code == 200, response.text
+    [cell] = response.json()["at_time_results"]
+    assert (cell["series_count"], cell["value"]) == (1, 1.0)
