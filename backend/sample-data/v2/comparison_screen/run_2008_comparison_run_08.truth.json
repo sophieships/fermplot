@@ -1,33 +1,452 @@
 {
+  "anomaly_profile": "normal",
   "balance": {
+    "base_volume_l": 0.02743,
+    "carbon_biomass_mol": 1.37707,
     "carbon_closure_fraction": 0.0,
-    "gas_closure_fraction": 0.01,
-    "substrate_balance_residual_g": 1.6e-05,
-    "substrate_consumed_g": 219.138,
-    "substrate_uptake_integral_g": 219.138,
+    "carbon_co2_mol": 2.89194,
+    "carbon_input_mol": 4.91339,
+    "carbon_product_mol": 0.18669,
+    "carbon_residual_mol": {
+      "acetate": 0.0,
+      "glucose": 0.00024,
+      "inclusion_bodies": 0.05991,
+      "lysate": 0.25746
+    },
+    "carbon_sampled_mol": 0.14008,
+    "clean_trajectory_carbon_audit": {
+      "accounted_carbon_mol": 4.91339,
+      "biomass_carbon_mol": 1.377068,
+      "byproduct_carbon_mol": 0.317369,
+      "closure_fraction": 0.0,
+      "input_carbon_mol": 4.91339,
+      "offgas_co2_carbon_mol": 2.891939,
+      "product_carbon_mol": 0.186685,
+      "residual_substrate_carbon_mol": 0.000244,
+      "sampled_carbon_mol": 0.140084
+    },
+    "element_closure": {
+      "biomass": {
+        "amount_unit": "g",
+        "ash_fraction": 0.0,
+        "degree_of_reduction": 4.2,
+        "dry_mass_g_per_amount_unit": 1.0,
+        "formula": "CH1.8O0.5N0.2",
+        "molar_mass_g_per_c_mol": 24.63
+      },
+      "carbon": {
+        "expected": {
+          "accumulated_mol": 1.563993715,
+          "closure": 0.9326915155,
+          "in_mol": 4.913389738,
+          "out_mol": 3.018683206,
+          "unaccounted_mol": 0.330712817
+        },
+        "pools": {
+          "acetate": {
+            "delivered_mol": 0.0,
+            "end_mol": 3.942943203e-06,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.001441039349
+          },
+          "biomass": {
+            "delivered_mol": 0.0,
+            "end_mol": 1.377068248,
+            "start_mol": 0.006744198389,
+            "withdrawn_mol": 0.1002046542
+          },
+          "carbon_dioxide": {
+            "removed_mol": 2.8919387
+          },
+          "glucose": {
+            "delivered_mol": 4.330558013,
+            "end_mol": 0.0002402039738,
+            "start_mol": 0.5760875271,
+            "withdrawn_mol": 0.01949138964
+          },
+          "inclusion_bodies": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.0599063796,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.002365414074
+          },
+          "lysate": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.2574626217,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.009533420305
+          },
+          "product": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.1866852635,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.007048461881
+          }
+        },
+        "simulated": {
+          "accumulated_mol": 1.88136666,
+          "closure": 1.0,
+          "in_mol": 4.913389738,
+          "out_mol": 3.032023079,
+          "unaccounted_mol": -9.999998607e-10
+        }
+      },
+      "electrons": {
+        "expected": {
+          "accumulated_mol": 6.5593913,
+          "closure": 0.3605953077,
+          "in_mol": 19.65490779,
+          "out_mol": 0.5280762228,
+          "unaccounted_mol": 12.56744027
+        },
+        "pools": {
+          "acetate": {
+            "delivered_mol": 0.0,
+            "end_mol": 1.577177281e-05,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.005764157396
+          },
+          "biomass": {
+            "delivered_mol": 0.0,
+            "end_mol": 5.783686641,
+            "start_mol": 0.02832563323,
+            "withdrawn_mol": 0.4208595474
+          },
+          "glucose": {
+            "delivered_mol": 17.32223205,
+            "end_mol": 0.0009608158951,
+            "start_mol": 2.304350108,
+            "withdrawn_mol": 0.07796555855
+          },
+          "inclusion_bodies": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.2486114753,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.009816468406
+          },
+          "lysate": {
+            "delivered_mol": 0.0,
+            "end_mol": 1.081343011,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.04004036528
+          },
+          "oxygen": {
+            "removed_mol": 11.18184902
+          },
+          "product": {
+            "delivered_mol": 0.0,
+            "end_mol": 0.7747438435,
+            "start_mol": 0.0,
+            "withdrawn_mol": 0.02925111681
+          }
+        },
+        "simulated": {
+          "accumulated_mol": 7.889361558,
+          "closure": 0.9999999999,
+          "in_mol": 19.65490779,
+          "out_mol": 11.76554623,
+          "unaccounted_mol": 1.999999277e-09
+        }
+      },
+      "gas_reference": {
+        "flow_basis": "dry gas at the reference temperature and pressure",
+        "fraction_basis": "dry",
+        "inlet_air_o2_fraction": 0.2095,
+        "inlet_co2_fraction": 0.0004,
+        "molar_volume_l_per_mol": 22.4,
+        "pressure_atm": 1.0,
+        "temperature_c": 0.0
+      },
+      "nitrogen": null,
+      "unobserved_terms": {
+        "acetate": [
+          "end",
+          "withdrawn"
+        ],
+        "inclusion_bodies": [
+          "end",
+          "withdrawn"
+        ],
+        "lysate": [
+          "end",
+          "withdrawn"
+        ],
+        "oxygen": [
+          "removed"
+        ]
+      }
+    },
+    "evaporated_volume_l": 0.005873384326209532,
+    "evaporation_fraction_per_h": 0.0001,
+    "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
+    "gas_closure_fraction": 0.05325,
+    "initial_working_volume_l": 1.2,
+    "mass_closure": {
+      "density_g_per_l": 1020.0,
+      "ratio": 1.0045715287319437,
+      "removed_g": 5.873384326209532
+    },
+    "maximum_working_volume_l": 1.3136204471709079,
+    "sampled_volume_l": 0.176,
+    "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "species_ledger": {
+      "acetate": {
+        "consumed_g": 2.562474388,
+        "delivered_g": 0.0,
+        "final_g": 0.0001183908126,
+        "formed_g": 2.605861426,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.04326864749
+      },
+      "biomass": {
+        "consumed_g": 6.576112514,
+        "delivered_g": 0.0,
+        "final_g": 33.91719094,
+        "formed_g": 42.79523448,
+        "initial_g": 0.1661096063,
+        "withdrawn_g": 2.468040632
+      },
+      "glucose": {
+        "consumed_g": 146.7344782,
+        "delivered_g": 130.0293349,
+        "final_g": 0.007212364517,
+        "formed_g": 0.0,
+        "initial_g": 17.29760409,
+        "withdrawn_g": 0.5852484653
+      },
+      "inclusion_bodies": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 1.33830852,
+        "formed_g": 1.391151871,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.05284335041
+      },
+      "lysate": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 6.341304372,
+        "formed_g": 6.576112514,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.2348081421
+      },
+      "product": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 4.170548786,
+        "formed_g": 4.328011425,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.1574626384
+      }
+    },
+    "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
+  "events": [
+    {
+      "description": "Inoculation",
+      "event_type": "inoculation",
+      "time_hours": 0.0
+    },
+    {
+      "description": "Feed start",
+      "event_type": "feed_start",
+      "time_hours": 7.38
+    },
+    {
+      "description": "Production induction",
+      "event_type": "induction",
+      "time_hours": 12.58
+    },
+    {
+      "description": "Harvest",
+      "event_type": "harvest",
+      "time_hours": 48.0
+    }
+  ],
   "expected_validation_flags": [],
+  "model_key": "ecoli_glucose_baseline",
+  "operation_mode": "fed_batch",
   "organism": "E. coli K-12",
   "parameters": {
     "Ks_g_per_L": 0.05,
     "Yxs_g_per_g": 0.4887,
     "alpha_g_per_g": 0.0263,
+    "anomaly_death_factor": 1.0,
+    "anomaly_qp_factor": 1.0,
+    "batch_glucose_g_per_L": 14.415,
     "beta_g_per_g_per_h": 0.0044,
-    "feed_start_h": 7.374,
-    "induction_h": 12.573,
-    "ms_g_per_g_per_h": 0.025,
-    "mu_max_1_per_h": 0.7121
+    "clone_modifiers": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "feed_start_h": 7.38,
+    "induction_h": 12.58,
+    "kla_max_1_per_h": 420.0,
+    "medium_modifiers": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "ms_g_per_g_per_h": 0.045,
+    "mu_max_1_per_h": 0.7121,
+    "mu_set_feed_1_per_h": 0.2,
+    "qs_crit_g_per_g_per_h": 0.75
   },
   "pathologies": [],
+  "phases": [
+    {
+      "end_time_hours": 7.38,
+      "phase_type": "batch",
+      "start_time_hours": 0.0
+    },
+    {
+      "end_time_hours": 12.58,
+      "phase_type": "feed",
+      "start_time_hours": 7.38
+    },
+    {
+      "end_time_hours": 48.0,
+      "phase_type": "production",
+      "start_time_hours": 12.58
+    }
+  ],
+  "planned_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 30.0,
+    "feed_rate_g_l_h": 4.5,
+    "feed_start_h": 7.4,
+    "inducer_mm": 0.5,
+    "induction_h": 12.6,
+    "inoculum_density": 0.15,
+    "medium": "M1",
+    "ph_setpoint": 7.0,
+    "production_temperature_c": 30.0,
+    "temperature_c": 37.0,
+    "temperature_shift_h": 12.6
+  },
+  "product": "recombinant protein",
+  "program": null,
   "recipe": "comparison_run_08",
+  "recorded_conditions": {
+    "clone": "parent",
+    "do_setpoint_percent": 31.5,
+    "feed_rate_g_l_h": 4.416,
+    "feed_start_h": 7.38,
+    "inducer_mm": 0.4933,
+    "induction_h": 12.58,
+    "inoculum_density": 0.1384,
+    "medium": "M1",
+    "ph_setpoint": 6.997,
+    "production_start_h": 12.58,
+    "production_temperature_c": 30.1,
+    "temperature_c": 37.0,
+    "temperature_shift_h": 12.58
+  },
+  "sample_times_h": [
+    0.0,
+    1.0,
+    1.9,
+    3.0,
+    4.05,
+    5.1,
+    5.9,
+    6.95,
+    7.9,
+    10.1,
+    12.05,
+    16.15,
+    19.95,
+    24.05,
+    25.95,
+    28.0,
+    29.9,
+    31.85,
+    33.95,
+    36.15,
+    39.95,
+    44.0,
+    48.0
+  ],
+  "scale_l": 2.0,
   "seed": 2008,
+  "series_groups": [
+    {
+      "interval_h": 4.0,
+      "metrics": [
+        "OD 600",
+        "Product (kg)"
+      ],
+      "name": "offline",
+      "noise_fraction": 0.01,
+      "time_column": "Time (h)"
+    },
+    {
+      "interval_h": 0.25,
+      "metrics": [
+        "DO (%)",
+        "Glucose Delivered (kg)",
+        "Feed Delivered (kg)",
+        "CER (mmol/L*hr)",
+        "Vessel Weight (kg)",
+        "pH",
+        "Temperature (C)",
+        "Agitation (RPM)",
+        "Base Weight (kg)",
+        "Vessel Volume (L)",
+        "Sampled Volume (L)"
+      ],
+      "name": "process",
+      "noise_fraction": 0.002,
+      "time_column": "Time (h).1"
+    },
+    {
+      "interval_h": 8.0,
+      "metrics": [
+        "Glucose (g/L)",
+        "Dry Cell Weight (g/L)",
+        "Product Concentration (g/L)"
+      ],
+      "name": "assay",
+      "noise_fraction": 0.015,
+      "time_column": "Time (h).2"
+    }
+  ],
+  "signatures": {
+    "acetate_at_induction_g_per_L": 0.022,
+    "batch_glucose_depletion_h": 7.02,
+    "doubling_time_h": 1.112,
+    "exponential_phase_r2": 0.99989,
+    "exponential_window_h": [
+      1.5,
+      7.0
+    ],
+    "lag_h": 1.11,
+    "max_acetate_g_per_L": 1.531,
+    "max_co2_offgas_percent": 1.96,
+    "min_do_percent": 20.48,
+    "mu_max_fit_1_per_h": 0.6232,
+    "peak_our_mmol_per_l_h": 94.31,
+    "rq_max_production": 1.046,
+    "rq_mean_batch": 1.07,
+    "rq_mean_feed_phase": 1.056,
+    "rq_mean_production": 1.028,
+    "sample_count": 23,
+    "soluble_product_fraction": 0.757
+  },
+  "site": null,
+  "tags": [],
   "truth_metrics": {
-    "Yxs_observed_g_per_g": 0.3118,
-    "final_product_g_per_L": 3.791,
-    "max_dcw_g_per_L": 29.207,
-    "mu_max_observed_1_per_h": 0.6937,
-    "peak_OUR_mmol_per_L_per_h": 114.847,
-    "productivity_g_per_L_per_h": 0.079
+    "Yxs_formed_g_per_g": 0.2917,
+    "Yxs_net_g_per_g": 0.2468,
+    "Yxs_observed_g_per_g": 0.2291,
+    "final_product_g_per_L": 3.194,
+    "max_acetate_g_per_L": 1.531,
+    "max_dcw_g_per_L": 25.978,
+    "mu_max_observed_1_per_h": 0.6396,
+    "peak_OUR_mmol_per_L_per_h": 94.313,
+    "productivity_g_per_L_per_h": 0.0665,
+    "total_product_g_per_L": 4.219
   }
 }

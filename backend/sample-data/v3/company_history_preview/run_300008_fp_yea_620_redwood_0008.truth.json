@@ -415,9 +415,7 @@
         "Glucose (g/L)",
         "Ethanol (g/L)",
         "Glycerol (g/L)",
-        "Total Nitrogen (g/L)",
-        "Productivity (g/L/h)",
-        "Yield (%)"
+        "Total Nitrogen (g/L)"
       ],
       "name": "assay",
       "noise_fraction": 0.015,

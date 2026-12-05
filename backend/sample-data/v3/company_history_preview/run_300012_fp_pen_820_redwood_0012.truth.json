@@ -459,9 +459,7 @@
         "Glucose (g/L)",
         "Lactose (g/L)",
         "Ammonia (mM)",
-        "Broth Viscosity (cP)",
-        "Productivity (g/L/h)",
-        "Yield (%)"
+        "Broth Viscosity (cP)"
       ],
       "name": "assay",
       "noise_fraction": 0.015,
