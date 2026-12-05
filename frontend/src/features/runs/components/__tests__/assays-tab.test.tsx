@@ -303,7 +303,7 @@ describe('AssaysTab', () => {
       'Dilution',
       'Created',
     ]);
-    expect(headers).toHaveLength(9);
+    expect(headers.at(-1)).toHaveTextContent('Actions');
 
     for (const row of rows.slice(1)) {
       const cells = Array.from(row.querySelectorAll('td'));
@@ -311,6 +311,7 @@ describe('AssaysTab', () => {
         .map((cell, index) => (isSecondaryColumn(cell) ? index : -1))
         .filter((index) => index >= 0);
       expect(hiddenCells).toEqual([5, 6, 8]);
+      expect(within(row).getByRole('button', { name: 'Result history' })).toBeVisible();
     }
   });
 

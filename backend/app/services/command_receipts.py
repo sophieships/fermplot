@@ -22,7 +22,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
-from app.core.digests import ASCII_COMPACT_STR, canonical_digest, signed_lock_key
+from app.core.digests import canonical_request_hash, signed_lock_key
 from app.core.env import env_int
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.kernel.database_waits import is_bounded_wait_error
@@ -54,7 +54,9 @@ UNGATED_OPERATIONS = frozenset(
         "data_source.clock_alignment.withdraw",
         "data_source.channel_rules.apply",
         "sample.create",
+        "sample.correct",
         "assay_result.create",
+        "assay_result.correct",
         "curation.mark_invalid",
         "curation.mark_suspect",
         "curation.restore_quality",
@@ -145,17 +147,6 @@ def command_statement_timeout_ms() -> int:
         invalid="must be an integer number of milliseconds",
         below_minimum="must be positive",
     )
-
-
-def canonical_request_hash(
-    *,
-    path: Mapping[str, Any],
-    body: Mapping[str, Any],
-    precondition: str | None,
-) -> str:
-    """Return the SHA-256 of the canonical JSON form of a command's request."""
-    request = {"path": dict(path), "body": dict(body), "precondition": precondition}
-    return canonical_digest(request, ASCII_COMPACT_STR)
 
 
 def command_body(body: BaseModel, *, partial: bool = False) -> dict[str, Any]:

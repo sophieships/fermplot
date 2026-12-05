@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Query, Session
+from sqlalchemy.orm import Query, Session, undefer
 
 from app.core.assay_rows import ParsedAssayRow
 from app.core.clock import database_now
@@ -88,6 +88,7 @@ from app.services.assay_samples import (
     ASSAY_SAMPLE_FIELDS,
     AssaySampleRefused,
     assay_sample_hours,
+    corrected_assays,
     reconcile_assay_sample,
 )
 from app.services.attempt_lease import AttemptProgress
@@ -1604,6 +1605,7 @@ class IngestionPipeline:
             channel_kind="assay_results",
             coordinate_frame="sample_collection",
         )
+        corrected = corrected_assays(self._db, run_id, data_source_id)
         samples_by_code: dict[str, Sample] = {}
         samples_created = 0
         result_count = 0
@@ -1644,6 +1646,7 @@ class IngestionPipeline:
                 sample_metadata = sample_metadata_by_code[row.sample_code]
                 sample = (
                     self._db.query(Sample)
+                    .options(undefer(Sample.correction_history))
                     .filter(Sample.run_id == run_id, Sample.sample_code == row.sample_code)
                     .one_or_none()
                 )
@@ -1688,6 +1691,11 @@ class IngestionPipeline:
                     ) from exc
                 self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
+
+            correction = corrected.get((sample.id, metric.id))
+            if correction is not None:
+                correction.ingestion_job_id = job.id
+                continue
 
             result_metadata = {
                 "source_row_number": row.row_number,
@@ -2022,6 +2030,7 @@ class IngestionPipeline:
             self._db.query(AssayResult).filter(
                 AssayResult.data_source_id == data_source.id,
                 AssayResult.ingestion_job_id.is_distinct_from(job.id),
+                AssayResult.correction_history == [],
             ).delete(synchronize_session=False)
             self._db.query(SampleImport).filter(
                 SampleImport.data_source_id == data_source.id,

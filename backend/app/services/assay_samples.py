@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.kernel.refusals import CodedError
-from app.models.domain import Sample, SampleImport
+from app.models.domain import AssayResult, Sample, SampleImport
 from app.services.assay_csv import ResolvedSampleMetadata
 from app.services.run_frame_hours import ElapsedHoursDisagree, hours_on_origin
 
@@ -18,10 +19,26 @@ ASSAY_SAMPLE_FIELDS = (
     "phase_label",
     "volume_ml",
 )
+SAMPLE_TIME_FIELDS = frozenset({"sample_time_hours", "sample_ts_utc"})
+CORRECTABLE_SAMPLE_FIELDS = SAMPLE_TIME_FIELDS | {"volume_ml"}
 
 
 class AssaySampleRefused(CodedError, ValueError):
     """An assay file's sample cannot be stored on the run as the file gives it."""
+
+
+def corrected_assays(
+    db: Session, run_id: str, data_source_id: str
+) -> dict[tuple[UUID, UUID], AssayResult]:
+    """Find corrected observations by their stable identity within this assay source."""
+    return {
+        (result.sample_id, result.measurement_type_id): result
+        for result in db.query(AssayResult).filter(
+            AssayResult.run_id == run_id,
+            AssayResult.data_source_id == data_source_id,
+            AssayResult.correction_history != [],
+        )
+    }
 
 
 def assay_sample_hours(
@@ -81,11 +98,14 @@ def reconcile_assay_sample(
             sample a different value, or ``time_inconsistent`` when the hours and
             timestamp it fills disagree on a declared origin.
     """
+    corrected = CORRECTABLE_SAMPLE_FIELDS.intersection(
+        field for correction in sample.correction_history for field in correction["after"]
+    )
     times_before = (sample.sample_time_hours, sample.sample_ts_utc)
     for field in ASSAY_SAMPLE_FIELDS:
         incoming = getattr(metadata, field)
         existing = getattr(sample, field)
-        if incoming is None:
+        if incoming is None or field in corrected:
             continue
         # A supported run rebase changes elapsed hours, not the physical instant;
         # replaying retained source hours must not undo that rebase (#644).
@@ -121,10 +141,11 @@ def reconcile_assay_sample(
             )
         if existing is None:
             setattr(sample, field, incoming)
-    if sample.sample_ts_raw is None:
-        sample.sample_ts_raw = metadata.sample_ts_raw
-    if sample.timezone is None:
-        sample.timezone = metadata.timestamp_timezone
+    if not SAMPLE_TIME_FIELDS & corrected:
+        if sample.sample_ts_raw is None:
+            sample.sample_ts_raw = metadata.sample_ts_raw
+        if sample.timezone is None:
+            sample.timezone = metadata.timestamp_timezone
     if (sample.sample_time_hours, sample.sample_ts_utc) != times_before:
         sample.sample_time_hours = assay_sample_hours(
             row_number, sample, origin, origin_declared=origin_declared

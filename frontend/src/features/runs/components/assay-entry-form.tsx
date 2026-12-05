@@ -116,7 +116,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
         return;
       }
       if (knownSampleId(sampleCode.trim())) {
-        setError('This sample already exists; its volume is recorded only when it is created.');
+        setError("Use Correct sample to change an existing sample's withdrawal volume.");
         return;
       }
     }

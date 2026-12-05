@@ -1,17 +1,35 @@
 """Manual sample and assay-result commands, staged for the scoped command runner."""
 
+from datetime import UTC
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.clock import database_now
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AuditAction, MeasurementType, Run, Sample, TargetType, Unit
-from app.schemas.samples import AssayResultCreateRequest, SampleCreateRequest
+from app.models.domain import (
+    AssayResult,
+    AuditAction,
+    MeasurementType,
+    Run,
+    Sample,
+    TargetType,
+    Unit,
+)
+from app.schemas.samples import (
+    AssayResultCorrectRequest,
+    AssayResultCreateRequest,
+    SampleCorrectRequest,
+    SampleCreateRequest,
+)
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_frame_hours import hours_on_origin
+from app.services.sample_writes import convert_assay_value
 from app.services.sample_writes import (
     create_assay_result as write_assay_result,
 )
@@ -24,6 +42,7 @@ from app.services.scientific_catalog import (
     read_catalog_epoch,
     unit_evidence_fingerprints,
 )
+from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, UnitFingerprints
 from app.services.species_conversion import Formulas
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
@@ -46,6 +65,7 @@ def visible_sample(db: Session, workspace_id: UUID, sample_id: UUID) -> Sample:
         db.query(Sample)
         .join(Run, Sample.run_id == Run.id)
         .filter(Run.workspace_id == workspace_id, Sample.id == sample_id)
+        .populate_existing()
         .first()
     )
     if sample is None:
@@ -53,10 +73,26 @@ def visible_sample(db: Session, workspace_id: UUID, sample_id: UUID) -> Sample:
     return sample
 
 
-def _created(db: Session, run: Run, kind: str, result_id: UUID) -> CommandResult:
+def visible_assay_result(db: Session, workspace_id: UUID, result_id: UUID) -> AssayResult:
+    """Return the assay result whose run is inside the workspace."""
+    result = (
+        db.query(AssayResult)
+        .join(Run, AssayResult.run_id == Run.id)
+        .filter(Run.workspace_id == workspace_id, AssayResult.id == result_id)
+        .populate_existing()
+        .first()
+    )
+    if result is None:
+        raise workspace_not_found()
+    return result
+
+
+def _changed(
+    db: Session, run: Run, kind: str, result_id: UUID, *, status_code: int = 201
+) -> CommandResult:
     (revision,) = bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
     return CommandResult(
-        status_code=201,
+        status_code=status_code,
         result_kind=kind,
         result_id=result_id,
         record_revision=revision.data_revision,
@@ -112,7 +148,7 @@ def create_sample(
         },
         workspace_id=run.workspace_id,
     )
-    return _created(db, run, "sample", sample.id)
+    return _changed(db, run, "sample", sample.id)
 
 
 def _measurement_type(db: Session, code: str) -> MeasurementType:
@@ -128,17 +164,19 @@ def _measurement_type(db: Session, code: str) -> MeasurementType:
 
 
 def _unit(
-    payload: AssayResultCreateRequest,
     metric: MeasurementType,
     resolver: UnitResolver,
     formulas: Formulas,
+    *,
+    unit_id: UUID | None,
+    unit_symbol: str | None = None,
 ) -> Unit:
-    if payload.unit_id is not None:
-        unit = resolver.binding_by_id(payload.unit_id)
-        supplied = str(payload.unit_id)
+    if unit_id is not None:
+        unit = resolver.binding_by_id(unit_id)
+        supplied = str(unit_id)
     else:
-        unit = resolver.resolve(payload.unit_symbol).unit
-        supplied = payload.unit_symbol
+        unit = resolver.resolve(unit_symbol).unit
+        supplied = unit_symbol
     if unit is None:
         accepted = resolver.accepted_symbols(metric, formulas)
         raise Refusal(
@@ -152,6 +190,14 @@ def _unit(
             accepted_units=accepted,
         )
     return unit
+
+
+def _assay_catalogue(db: Session, epoch: int) -> tuple[UnitResolver, UnitFingerprints]:
+    resolver = load_unit_resolver(db)
+    fingerprints = unit_evidence_fingerprints(db)
+    if read_catalog_epoch(db) != epoch:
+        raise CatalogueEpochChanged("Scientific catalog changed during assay conversion")
+    return resolver, fingerprints
 
 
 def create_assay_result(
@@ -169,11 +215,14 @@ def create_assay_result(
     run = locked_run(db, context, sample.run_id)
     catalogue_epoch = read_catalog_epoch(db)
     metric = _measurement_type(db, payload.measurement_type_code)
-    resolver = load_unit_resolver(db)
-    fingerprints = unit_evidence_fingerprints(db)
-    if read_catalog_epoch(db) != catalogue_epoch:
-        raise CatalogueEpochChanged("Scientific catalog changed during assay conversion")
-    unit = _unit(payload, metric, resolver, fingerprints.formulas)
+    resolver, fingerprints = _assay_catalogue(db, catalogue_epoch)
+    unit = _unit(
+        metric,
+        resolver,
+        fingerprints.formulas,
+        unit_id=payload.unit_id,
+        unit_symbol=payload.unit_symbol,
+    )
     result_metadata = dict(payload.metadata) if payload.metadata else {}
     if payload.note:
         result_metadata["note"] = payload.note
@@ -210,6 +259,148 @@ def create_assay_result(
         },
         workspace_id=run.workspace_id,
     )
-    created = _created(db, run, "assay_result", result.id)
+    created = _changed(db, run, "assay_result", result.id)
     fence_catalog_epoch(db, catalogue_epoch)
     return created
+
+
+def _record_correction(
+    db: Session,
+    context: CommandContext,
+    run: Run,
+    target: Sample | AssayResult,
+    kind: TargetType,
+    reason: str,
+    before: dict[str, Any],
+    after: dict[str, Any],
+) -> CommandResult:
+    changed = _changed(db, run, kind.value, target.id, status_code=200)
+    evidence = {
+        "actor": context.audit.actor_name,
+        "actor_principal_id": str(context.actor.id),
+        "corrected_at": database_now(db).isoformat(),
+        "data_revision": str(changed.record_revision),
+        "reason": reason,
+        "before": before,
+        "after": after,
+    }
+    target.correction_history = [*target.correction_history, evidence]
+    stage_required_audit(
+        db,
+        ctx=context.audit,
+        action=AuditAction.UPDATE,
+        target_type=kind,
+        target_id=str(target.id),
+        before=before,
+        after={**after, "reason": reason, "data_revision": changed.record_revision},
+        workspace_id=run.workspace_id,
+    )
+    return changed
+
+
+def _sample_time(sample: Sample) -> dict[str, Any]:
+    return {
+        "sample_time_hours": sample.sample_time_hours,
+        "sample_ts_utc": sample.sample_ts_utc.isoformat() if sample.sample_ts_utc else None,
+        "sample_ts_raw": sample.sample_ts_raw,
+        "timezone": sample.timezone,
+        "time_source": sample.time_source,
+    }
+
+
+def correct_sample(
+    db: Session, context: CommandContext, sample_id: UUID, payload: SampleCorrectRequest
+) -> CommandResult:
+    """Replace a sample's time or volume and keep the evidence on the locked run."""
+    run = locked_run(db, context, visible_sample(db, context.workspace_id, sample_id).run_id)
+    sample = visible_sample(db, context.workspace_id, sample_id)
+    before: dict[str, Any] = {}
+    after: dict[str, Any] = {}
+    if payload.sample_time_hours is not None or payload.sample_ts_utc is not None:
+        before.update(_sample_time(sample))
+        timestamp = payload.sample_ts_utc
+        if timestamp is not None:
+            timestamp = (
+                timestamp.replace(tzinfo=UTC)
+                if timestamp.tzinfo is None
+                else timestamp.astimezone(UTC)
+            )
+        sample.sample_time_hours = hours_on_origin(
+            "sample_time_hours", timestamp, run.origin_ts_utc, payload.sample_time_hours
+        )
+        sample.sample_ts_utc = timestamp
+        sample.sample_ts_raw = sample.timezone = None
+        sample.time_source = "manual"
+        after.update(_sample_time(sample))
+    if payload.volume_ml is not None:
+        before["volume_ml"] = sample.volume_ml
+        sample.volume_ml = after["volume_ml"] = payload.volume_ml
+    return _record_correction(
+        db, context, run, sample, TargetType.SAMPLE, payload.reason, before, after
+    )
+
+
+def _assay_value(result: AssayResult) -> dict[str, Any]:
+    metadata = result.result_metadata or {}
+    return {
+        "value_numeric": result.value_numeric,
+        "value_text": result.value_text,
+        "value_json": result.value_json,
+        "censoring": result.censoring,
+        "unit_id": str(result.unit_id) if result.unit_id else None,
+        "canonical_value_numeric": result.canonical_value_numeric,
+        "canonical_unit_id": str(result.canonical_unit_id) if result.canonical_unit_id else None,
+        **{key: metadata[key] for key in (EVIDENCE_KEY, REVIEW_KEY) if key in metadata},
+    }
+
+
+def correct_assay_result(
+    db: Session, context: CommandContext, result_id: UUID, payload: AssayResultCorrectRequest
+) -> CommandResult:
+    """Replace an independent assay value and refresh its canonical evidence on the locked run."""
+    visible = visible_assay_result(db, context.workspace_id, result_id)
+    run = locked_run(db, context, visible.run_id)
+    result = visible_assay_result(db, context.workspace_id, result_id)
+    if (
+        result.measurement_id is not None
+        or (result.observation_origin or {}).get("kind") == "source_cell"
+    ):
+        raise Refusal(
+            RefusalKind.INVALID,
+            "assay_projection",
+            message="Correct the source reading for this assay projection",
+        )
+    epoch = read_catalog_epoch(db)
+    metric = db.query(MeasurementType).filter_by(id=result.measurement_type_id).one()
+    resolver, fingerprints = _assay_catalogue(db, epoch)
+    unit = (
+        _unit(metric, resolver, fingerprints.formulas, unit_id=result.unit_id)
+        if result.unit_id is not None
+        else None
+    )
+    before = _assay_value(result)
+    result.value_numeric, result.value_text, result.value_json = (
+        payload.value_numeric,
+        payload.value_text,
+        payload.value_json,
+    )
+    if payload.value_numeric is None:
+        result.censoring = None
+    result.result_metadata = {
+        key: value
+        for key, value in (result.result_metadata or {}).items()
+        if key not in (EVIDENCE_KEY, REVIEW_KEY)
+    }
+    convert_assay_value(result, metric, unit, resolver, fingerprints[str(metric.id)], fingerprints)
+    changed = _record_correction(
+        db,
+        context,
+        run,
+        result,
+        TargetType.ASSAY_RESULT,
+        payload.reason,
+        before,
+        _assay_value(result),
+    )
+    fence_catalog_epoch(db, epoch)
+    return changed
