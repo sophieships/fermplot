@@ -1211,3 +1211,8 @@ yeast_nitrogen_base_with_amino_acids,"Yeast Nitrogen Base, with amino acids",,,0
 yeast_nitrogen_base_without_amino_acids,"Yeast Nitrogen Base, without amino acids",,,0,,,,,,,"Difco Yeast Nitrogen Base without Amino Acids|YNB|yeast nitrogen base with ammonium sulfate, without amino acids|YNB w/ ammonium sulfate w/o amino acids",,,yes,
 yeast_nitrogen_base_without_amino_acids_and,"Yeast Nitrogen Base, without amino acids and ammonium sulfate",,,0,,,,,,,Difco Yeast Nitrogen Base without Amino Acids and Ammonium Sulfate|YNB w/o AA and AS,,,yes,
 zeocin,Zeocin,,,0,,,,,,,Zeo,,,no,
+heptamolybdate,Heptamolybdate,Mo7O24,molecular,-6,,,,,,,Heptamolybdate(6-)|Paramolybdate|Mo7O24(6-),,,not_known,
+ammonium_paramolybdate_tetrahydrate,Ammonium paramolybdate tetrahydrate,H32Mo7N6O28,molecular,0,,ammonium|heptamolybdate|water,6|1|4,,,,(NH4)6Mo7O24 x 4 H2O|(NH4)6Mo7O24.4H2O|(NH4)6Mo7O24·4H2O|(NH4)6Mo7O24 . 4H2O|Ammonium heptamolybdate tetrahydrate|Ammonium molybdate tetrahydrate|Ammonium molybdate.4H2O|Molybdic acid ammonium salt tetrahydrate,,,not_known,
+hypoxanthine_sodium,Hypoxanthine sodium salt,C5H3N4NaO,molecular,0,,,,,,,"Hypoxanthine sodium|Hypoxanthine monosodium|Hypoxanthine monosodium salt|1,7-Dihydro-6H-purin-6-one monosodium salt",KSQGJUORFCVRTI-UHFFFAOYSA-M,137051602,yes,158.09
+sodium_sulfide,Sodium sulfide,Na2S,molecular,0,,sodium|sulfide,2|1,,,,"Na2S|Sodium sulfide, anhydrous|Sodium sulfide (anhydrous)|Anhydrous sodium sulfide|Sodium sulphide|Sodium sulphide anhydrous|Disodium monosulfide|Sodium monosulfide",GRVFOGOEDUUMBP-UHFFFAOYSA-N,14804,not_known,78.05
+titanium_iii_citrate,Titanium(III) citrate,,,0,,,,,,,Ti(III) citrate|Ti(III)-citrate|Titanium(III)-citrate|Titanium (III) citrate,,,not_known,
