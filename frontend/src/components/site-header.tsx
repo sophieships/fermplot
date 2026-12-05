@@ -28,14 +28,14 @@ function HeaderBreadcrumbs(): React.ReactElement {
 
   return (
     <Breadcrumb className="min-w-0">
-      <BreadcrumbList className="flex-nowrap sm:gap-2">
+      <BreadcrumbList className="flex-nowrap">
         {crumbs.map((crumb, index) => {
           const isLast = index === crumbs.length - 1;
           return (
             <Fragment key={crumb.href ?? crumb.label}>
               <BreadcrumbItem className={isLast ? 'min-w-0 flex-1' : 'shrink-0'}>
                 {isLast ? (
-                  <BreadcrumbPage className="truncate font-medium">{crumb.label}</BreadcrumbPage>
+                  <BreadcrumbPage truncate>{crumb.label}</BreadcrumbPage>
                 ) : crumb.href ? (
                   <BreadcrumbLink asChild className="whitespace-nowrap">
                     <Link to={crumb.href} activeOptions={{ exact: true }}>
@@ -66,12 +66,7 @@ export function SiteHeader(): React.ReactElement {
         <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
         <HeaderBreadcrumbs />
         <div className="flex-1" />
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-muted-foreground shrink-0 gap-2 font-normal"
-          onClick={() => openModal('search')}
-        >
+        <Button variant="picker" size="sm" className="shrink-0" onClick={() => openModal('search')}>
           <IconSearch className="h-4 w-4" />
           <span className="hidden sm:inline">Search…</span>
           {/* eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160) */}

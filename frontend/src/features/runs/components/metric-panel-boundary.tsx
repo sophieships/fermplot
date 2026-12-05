@@ -74,7 +74,7 @@ export function PanelFailureBanner({
         The rest are current.
       </span>
       <span className="flex-1" />
-      <Button variant="ghost" size="sm" className="text-error" onClick={onRetry}>
+      <Button variant="ghost" size="sm" onClick={onRetry}>
         <IconRefresh aria-hidden="true" />
         Retry {pluralize(failedCount, 'failed panel')}
       </Button>

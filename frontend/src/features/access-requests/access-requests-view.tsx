@@ -46,16 +46,16 @@ const STATUS_TABS: { value: AccessRequestStatus; label: string }[] = [
 function StatusBadge({ status }: { status: AccessRequestStatus }): React.ReactElement {
   switch (status) {
     case 'approved':
-      return <Badge className="capitalize">{status}</Badge>;
+      return <Badge labelCase="capitalize">{status}</Badge>;
     case 'declined':
       return (
-        <Badge variant="outline" className="capitalize">
+        <Badge variant="outline" labelCase="capitalize">
           {status}
         </Badge>
       );
     case 'pending':
       return (
-        <Badge variant="secondary" className="capitalize">
+        <Badge variant="secondary" labelCase="capitalize">
           {status}
         </Badge>
       );

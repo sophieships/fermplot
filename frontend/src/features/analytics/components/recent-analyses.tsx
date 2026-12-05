@@ -78,7 +78,9 @@ export function RecentAnalyses(): React.ReactElement {
                   )}
                 </TableCell>
                 <TableCell>{analysis.analysis_type}</TableCell>
-                <TableCell className="text-muted-foreground">{analysis.method_version}</TableCell>
+                <TableCell>
+                  <span className="text-muted-foreground">{analysis.method_version}</span>
+                </TableCell>
                 <TableCell>{analysis.status}</TableCell>
                 <TableCell className="text-right">{analysis.warnings?.length ?? 0}</TableCell>
                 <TableCell>

@@ -63,8 +63,11 @@ const FileRow = memo(function FileRow({
     return (
       <TableRow>
         {nameCell}
-        <TableCell colSpan={asked ? 3 : 2} className="text-muted-foreground">
-          Skipped: {BATCH_ROW_MESSAGES[`duplicate_${file.duplicate}`] ?? 'Unknown duplicate status'}
+        <TableCell colSpan={asked ? 3 : 2}>
+          <span className="text-muted-foreground">
+            Skipped:{' '}
+            {BATCH_ROW_MESSAGES[`duplicate_${file.duplicate}`] ?? 'Unknown duplicate status'}
+          </span>
         </TableCell>
       </TableRow>
     );
@@ -183,9 +186,10 @@ export function BatchTable({
       )}
       <Table
         aria-label="Staged files"
-        containerClassName="max-h-[40rem] overflow-y-auto rounded-md border"
+        variant="bordered"
+        containerClassName="max-h-[40rem] overflow-y-auto"
       >
-        <TableHeader className="bg-background sticky top-0">
+        <TableHeader className="sticky top-0">
           <TableRow>
             <TableHead>File</TableHead>
             <TableHead>Destination</TableHead>

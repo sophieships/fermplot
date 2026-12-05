@@ -243,13 +243,13 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
           <div className="space-y-2">
             <Label htmlFor="assay-quality">Quality</Label>
             <Select value={quality} onValueChange={(next) => setQuality(next as Quality)}>
-              <SelectTrigger id="assay-quality" className="w-full capitalize">
+              <SelectTrigger id="assay-quality" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {QUALITY_OPTIONS.map((option) => (
-                  <SelectItem key={option} value={option} className="capitalize">
-                    {option}
+                  <SelectItem key={option} value={option}>
+                    <span className="capitalize">{option}</span>
                   </SelectItem>
                 ))}
               </SelectContent>

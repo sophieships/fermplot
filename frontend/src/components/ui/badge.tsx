@@ -23,12 +23,16 @@ const badgeVariants = cva(
       },
       tone: {
         neutral: 'text-status-neutral bg-status-neutral-bg border-current/25',
+        success: 'text-success bg-success-bg border-current/25',
         caution: 'text-warning bg-warning-bg border-current/25',
         blocked: 'text-error bg-error-bg border-current/25',
       },
       size: {
         default: '',
         sm: 'h-5 py-0',
+      },
+      labelCase: {
+        capitalize: 'capitalize',
       },
     },
     defaultVariants: {
@@ -42,6 +46,7 @@ function Badge({
   variant,
   tone,
   size,
+  labelCase,
   asChild = false,
   ...props
 }: React.ComponentProps<'span'> & VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
@@ -50,7 +55,7 @@ function Badge({
   return (
     <Comp
       data-slot="badge"
-      className={cn(badgeVariants({ variant, tone, size }), className)}
+      className={cn(badgeVariants({ variant, tone, size, labelCase }), className)}
       {...props}
     />
   );

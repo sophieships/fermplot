@@ -5,19 +5,29 @@ import { cn } from '@/lib/utils';
 function Table({
   className,
   containerClassName,
+  variant,
   ...props
 }: React.ComponentProps<'table'> & {
   /** Classes for the scroll container; a sticky header resolves against it, not the table. */
   containerClassName?: string;
+  variant?: 'bordered';
 }) {
   return (
     <div
       data-slot="table-container"
-      className={cn('relative w-full overflow-x-auto', containerClassName)}
+      className={cn(
+        'relative w-full overflow-x-auto',
+        variant === 'bordered' && 'rounded-md border',
+        containerClassName
+      )}
     >
       <table
         data-slot="table"
-        className={cn('w-full caption-bottom text-sm', className)}
+        className={cn(
+          'w-full caption-bottom text-sm',
+          variant === 'bordered' && '*:data-[slot=table-header]:bg-background',
+          className
+        )}
         {...props}
       />
     </div>
@@ -64,12 +74,13 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
   );
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
+function TableCell({ className, size, ...props }: React.ComponentProps<'td'> & { size?: 'sm' }) {
   return (
     <td
       data-slot="table-cell"
       className={cn(
         'p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
+        size === 'sm' && 'text-xs',
         className
       )}
       {...props}

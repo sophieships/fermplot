@@ -189,8 +189,8 @@ export function CreateCredentialDialog({
                         disabled={!runIds.includes(run.id) && runIds.length >= FIXED_RUN_MAX}
                         onCheckedChange={() => setRunIds((current) => toggle(current, run.id))}
                       />
-                      <Label htmlFor={`credential-run-${run.id}`} className="truncate">
-                        {run.name}
+                      <Label htmlFor={`credential-run-${run.id}`} className="min-w-0">
+                        <span className="truncate">{run.name}</span>
                       </Label>
                     </div>
                   ))

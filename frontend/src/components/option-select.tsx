@@ -54,7 +54,7 @@ export function OptionSelect<T extends string>({
       disabled={disabled}
     >
       <SelectTrigger
-        className={cn('w-full min-w-0 bg-background', className)}
+        className={cn('w-full min-w-0', className)}
         aria-label={ariaLabel}
         title={title}
       >

@@ -49,7 +49,11 @@ function BreadcrumbLink({
   );
 }
 
-function BreadcrumbPage({ className, ...props }: React.ComponentProps<'span'>) {
+function BreadcrumbPage({
+  className,
+  truncate,
+  ...props
+}: React.ComponentProps<'span'> & { truncate?: boolean }) {
   return (
     // shadcn pattern: the current page is intentionally non-interactive.
     <span
@@ -57,7 +61,7 @@ function BreadcrumbPage({ className, ...props }: React.ComponentProps<'span'>) {
       role="link"
       aria-disabled="true"
       aria-current="page"
-      className={cn('text-foreground font-normal', className)}
+      className={cn('text-foreground font-normal', truncate && 'truncate', className)}
       {...props}
     />
   );

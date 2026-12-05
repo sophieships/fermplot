@@ -159,7 +159,9 @@ export default function AgentCredentialsView(): React.ReactElement {
                 {credentials.map((credential) => (
                   <TableRow key={credential.id}>
                     <TableCell className="font-medium">{credential.name}</TableCell>
-                    <TableCell className="font-mono text-xs">{credential.fingerprint}</TableCell>
+                    <TableCell size="sm" className="font-mono">
+                      {credential.fingerprint}
+                    </TableCell>
                     <TableCell>
                       {Object.hasOwn(RESOURCE_MODE_LABELS, credential.resource_mode)
                         ? RESOURCE_MODE_LABELS[credential.resource_mode]
@@ -170,15 +172,15 @@ export default function AgentCredentialsView(): React.ReactElement {
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className="text-xs">
+                    <TableCell size="sm">
                       {credential.scopes
                         .map((scope) =>
                           Object.hasOwn(SCOPE_LABELS, scope) ? SCOPE_LABELS[scope] : 'Unknown scope'
                         )
                         .join(', ')}
                     </TableCell>
-                    <TableCell className="text-xs">{when(credential.expires_at)}</TableCell>
-                    <TableCell className="text-xs">{when(credential.last_used_at)}</TableCell>
+                    <TableCell size="sm">{when(credential.expires_at)}</TableCell>
+                    <TableCell size="sm">{when(credential.last_used_at)}</TableCell>
                     <TableCell>
                       <StatusBadge credential={credential} />
                     </TableCell>

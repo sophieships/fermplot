@@ -274,12 +274,7 @@ export function FilterChipBar({
       </Popover>
 
       {chips.length > 0 ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onClearAll}
-          className="text-muted-foreground h-[26px] px-2 text-xs"
-        >
+        <Button variant="ghost" size="xs" onClick={onClearAll}>
           <IconX aria-hidden="true" className="size-3" />
           Clear all
         </Button>
@@ -321,7 +316,7 @@ function FreeTextStep({
         value={value}
         aria-describedby={hintId}
         onChange={(event) => setValue(event.target.value)}
-        className="h-8 px-2 text-sm"
+        className="h-8"
       />
       <p id={hintId} className="text-muted-foreground text-xs">
         {hint}

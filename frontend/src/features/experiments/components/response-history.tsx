@@ -218,7 +218,7 @@ export function ResponseHistory({
           if (trigger.current instanceof HTMLElement) trigger.current.focus();
         }}
       >
-        <SheetHeader className="pr-12">
+        <SheetHeader reserveCloseSpace>
           <SheetTitle>Response history</SheetTitle>
           <SheetDescription>
             {target.runName} · {target.responseLabel}

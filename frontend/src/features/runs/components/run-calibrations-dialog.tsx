@@ -63,7 +63,7 @@ export function RunCalibrationsDialog({
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
-        <DialogHeader className="px-6 sm:pl-0">
+        <DialogHeader reserveCloseSpace>
           <DialogTitle>
             {removing
               ? `Remove ${removing.metric.name} calibration?`

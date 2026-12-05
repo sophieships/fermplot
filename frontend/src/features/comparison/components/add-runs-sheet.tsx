@@ -309,7 +309,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
           )}
         </div>
 
-        <SheetFooter className="flex-row items-center gap-2 border-t">
+        <SheetFooter bordered className="flex-row items-center">
           <span className="mr-auto text-xs whitespace-nowrap text-muted-foreground">
             <span className="font-mono tabular-nums">{draft.length}</span> of{' '}
             <span className="font-mono tabular-nums">{cap}</span> selected
@@ -361,12 +361,9 @@ function FilterSelect({
   const selected = options.find((option) => option.value === value);
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger
-        className="h-[26px] max-w-[220px] rounded-sm px-2 text-xs data-[size=default]:h-[26px] *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
-        aria-label={label}
-      >
+      <SelectTrigger size="compact" className="max-w-[220px]" aria-label={label}>
         <SelectValue placeholder={label}>
-          {selected ? `${label}: ${selected.label}` : label}
+          <span className="truncate">{selected ? `${label}: ${selected.label}` : label}</span>
         </SelectValue>
       </SelectTrigger>
       <SelectContent>

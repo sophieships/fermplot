@@ -135,12 +135,10 @@ export function NavUser(): React.ReactElement {
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
-              className="h-auto min-h-12 group-data-[collapsible=icon]:min-h-0 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+              className="h-auto min-h-12 group-data-[collapsible=icon]:min-h-0"
             >
               <Avatar shape="square">
-                <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground text-xs font-semibold">
-                  {principalInitials}
-                </AvatarFallback>
+                <AvatarFallback>{principalInitials}</AvatarFallback>
               </Avatar>
               <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
                 <span className="font-medium break-words">{principal.display_name}</span>
@@ -155,18 +153,16 @@ export function NavUser(): React.ReactElement {
           {/* align="start" plus the Radix available-height cap: anchored to its bottom edge, the
               menu ran off the viewport from the sidebar footer. */}
           <DropdownMenuContent
-            className="max-h-(--radix-dropdown-menu-content-available-height) w-(--radix-dropdown-menu-trigger-width) min-w-56 overflow-y-auto rounded-lg"
+            className="max-h-(--radix-dropdown-menu-content-available-height) w-(--radix-dropdown-menu-trigger-width) min-w-56 overflow-y-auto"
             side={isMobile ? 'top' : 'right'}
             align="start"
             sideOffset={4}
             collisionPadding={12}
           >
-            <DropdownMenuLabel className="p-0 font-normal">
+            <DropdownMenuLabel variant="plain">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                 <Avatar shape="square">
-                  <AvatarFallback className="text-xs font-semibold">
-                    {principalInitials}
-                  </AvatarFallback>
+                  <AvatarFallback>{principalInitials}</AvatarFallback>
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-medium">{principal.display_name}</span>
@@ -179,7 +175,7 @@ export function NavUser(): React.ReactElement {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel className="font-normal">
+            <DropdownMenuLabel variant="plain">
               {/* eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160) */}
               <span className="text-muted-foreground block text-[11px] font-medium uppercase tracking-wide">
                 Workspace
@@ -194,7 +190,7 @@ export function NavUser(): React.ReactElement {
             {principal.platform_roles.length > 0 && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel className="font-normal">
+                <DropdownMenuLabel variant="plain">
                   {/* eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160) */}
                   <span className="text-muted-foreground block text-[11px] font-medium uppercase tracking-wide">
                     Platform role
