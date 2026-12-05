@@ -629,6 +629,14 @@ export with `409 completion_responses_unavailable`.
 
 ## Response history
 
+`GET /api/analysis-runs` and `GET /api/analysis-runs/{analysis_run_id}` label retained scalar
+results with the input metric name and output unit from the execution's manifest. They
+include the current experiment name and response label when a response job links the
+execution to a study. `group_responses=true` on the list returns the newest execution
+for each run and stable response ID, with a count of earlier executions. `older_than`
+lists the earlier executions of the run and response identified by that analysis run ID.
+Both modes apply the list's offset and limit after selecting the matching executions.
+
 `GET /api/experiments/{experiment_id}/responses/{response_id}/history` and `/diff` show a
 viewer the earlier results of one cell and compare two of them. They read the immutable
 links between job, execution, result and manifest, in the same workspace. A foreign or

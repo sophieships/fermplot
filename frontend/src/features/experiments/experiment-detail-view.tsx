@@ -1,7 +1,7 @@
 'use client';
 
 import { IconRoute2 } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
+import { getRouteApi, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
@@ -37,6 +37,8 @@ import { ExperimentStatusBadge } from './components/experiment-status-badge';
 import { StudyResults } from './components/study-results';
 import { experimentDisplayName, experimentRunsLink } from './lib/experiment-utils';
 
+const experimentRoute = getRouteApi('/_dashboard/experiments/$id');
+
 function DescriptionSection({ experiment }: { experiment: Experiment }) {
   const description = experiment.description?.trim();
   return (
@@ -58,18 +60,25 @@ function DescriptionSection({ experiment }: { experiment: Experiment }) {
   );
 }
 
-function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
+function ExperimentDetailContent({
+  experimentId,
+  initialTab,
+}: {
+  experimentId: string;
+  initialTab: 'results' | 'overview';
+}) {
   // A malformed id is a 422 server-side; it can name nothing, so it reads as not found
   // without a request.
   const validId = UuidSchema.safeParse(experimentId).success ? experimentId : null;
   const query = useExperiment(validId);
-  const [tab, setTab] = useState('overview');
+  const [selectedTab, setTab] = useState<string>(initialTab);
   const [bindingRequest, setBindingRequest] = useState(0);
   const capabilities = useSessionCapabilities();
   // No tab and no read while the session does not advertise response reads; a hidden
   // capability leaves nothing behind, not even a placeholder.
   const showResults = capabilities.retains('responses.read');
-  if (!showResults && tab === 'results') setTab('overview');
+  const tab = !showResults && selectedTab === 'results' ? 'overview' : selectedTab;
+  if (!showResults && !capabilities.isLoading && selectedTab === 'results') setTab('overview');
   const experiment = isAccessRefusal(query.error) ? undefined : query.data;
 
   usePublishBreadcrumbTitle(experiment ? experimentDisplayName(experiment) : null);
@@ -248,9 +257,18 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
 }
 
 export default function ExperimentDetailView({ experimentId }: { experimentId: string }) {
+  const requestedTab = experimentRoute.useSearch({
+    shouldThrow: false,
+    select: (search) => search.tab,
+  });
+  const initialTab = requestedTab === 'results' ? 'results' : 'overview';
   return (
     <PageContainer className="min-w-0">
-      <ExperimentDetailContent experimentId={experimentId} />
+      <ExperimentDetailContent
+        key={initialTab}
+        experimentId={experimentId}
+        initialTab={initialTab}
+      />
     </PageContainer>
   );
 }

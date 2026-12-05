@@ -1013,6 +1013,12 @@
             "title": "Method Version",
             "type": "string"
           },
+          "older_execution_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Older Execution Count",
+            "type": "integer"
+          },
           "parameters": {
             "anyOf": [
               {
@@ -1061,6 +1067,16 @@
           "status": {
             "$ref": "#/components/schemas/AnalysisRunStatus"
           },
+          "study_response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisStudyResponseRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "warnings": {
             "anyOf": [
               {
@@ -1089,6 +1105,8 @@
           "status",
           "created_at",
           "created_by",
+          "study_response",
+          "older_execution_count",
           "results"
         ],
         "title": "AnalysisRunRead",
@@ -1101,6 +1119,37 @@
         ],
         "title": "AnalysisRunStatus",
         "type": "string"
+      },
+      "AnalysisStudyResponseRead": {
+        "description": "Study and response labels for a retained execution published by a response job.",
+        "properties": {
+          "experiment_id": {
+            "format": "uuid",
+            "title": "Experiment Id",
+            "type": "string"
+          },
+          "experiment_name": {
+            "title": "Experiment Name",
+            "type": "string"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "response_label": {
+            "title": "Response Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "experiment_name",
+          "response_id",
+          "response_label"
+        ],
+        "title": "AnalysisStudyResponseRead",
+        "type": "object"
       },
       "ArtifactAttribution": {
         "additionalProperties": false,
@@ -35459,6 +35508,33 @@
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_responses",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Group Responses",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "older_than",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Older Than"
             }
           },
           {

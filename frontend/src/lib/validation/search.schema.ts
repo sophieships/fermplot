@@ -75,6 +75,8 @@ export const ExperimentsSearchSchema = z.object({
 
 export type ExperimentsSearch = z.infer<typeof ExperimentsSearchSchema>;
 
+export const ExperimentSearchSchema = z.object({ tab: SearchValueSchema });
+
 export const UploadSearchSchema = z.object({
   experiment_id: SearchValueSchema,
   unit_id: SearchValueSchema,
