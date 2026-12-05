@@ -27,12 +27,6 @@ export interface NavGroupProps {
 
 const BADGE_CAP = 99;
 
-const GROUP_LABEL_CLASS =
-  // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
-  'text-muted-foreground font-mono text-[10.5px] tracking-[0.06em] uppercase';
-
-const ACTIVE_ITEM_CLASS = 'data-[active=true]:[&>svg]:text-primary';
-
 function formatBadge(count: number): string {
   return count > BADGE_CAP ? `${BADGE_CAP}+` : String(count);
 }
@@ -40,28 +34,19 @@ function formatBadge(count: number): string {
 export function NavGroup({ label, items, activeUrl }: NavGroupProps): React.ReactElement {
   return (
     <SidebarGroup>
-      {label ? <SidebarGroupLabel className={GROUP_LABEL_CLASS}>{label}</SidebarGroupLabel> : null}
+      {label ? <SidebarGroupLabel>{label}</SidebarGroupLabel> : null}
       <SidebarGroupContent>
         <SidebarMenu>
           {items.map((item) => (
             <SidebarMenuItem key={item.url}>
-              <SidebarMenuButton
-                asChild
-                tooltip={item.title}
-                isActive={item.url === activeUrl}
-                className={ACTIVE_ITEM_CLASS}
-              >
+              <SidebarMenuButton asChild tooltip={item.title} isActive={item.url === activeUrl}>
                 <Link to={item.url} activeOptions={{ exact: true }}>
                   <item.icon />
                   <span>{item.title}</span>
                 </Link>
               </SidebarMenuButton>
               {item.badge ? (
-                <SidebarMenuBadge
-                  role="status"
-                  aria-label={`${item.badge} pending`}
-                  className="bg-primary text-primary-foreground"
-                >
+                <SidebarMenuBadge role="status" aria-label={`${item.badge} pending`}>
                   {formatBadge(item.badge)}
                 </SidebarMenuBadge>
               ) : null}

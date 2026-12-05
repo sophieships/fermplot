@@ -21,19 +21,15 @@ export function ThemeToggle(): React.ReactElement {
         }}
         className="grid w-full grid-cols-3"
       >
-        <ToggleGroupItem value="light" aria-label="Light theme" className="flex flex-col gap-1 p-3">
+        <ToggleGroupItem value="light" aria-label="Light theme" layout="stacked">
           <IconSun className="h-4 w-4" />
           <span className="text-xs">Light</span>
         </ToggleGroupItem>
-        <ToggleGroupItem value="dark" aria-label="Dark theme" className="flex flex-col gap-1 p-3">
+        <ToggleGroupItem value="dark" aria-label="Dark theme" layout="stacked">
           <IconMoon className="h-4 w-4" />
           <span className="text-xs">Dark</span>
         </ToggleGroupItem>
-        <ToggleGroupItem
-          value="system"
-          aria-label="System theme"
-          className="flex flex-col gap-1 p-3"
-        >
+        <ToggleGroupItem value="system" aria-label="System theme" layout="stacked">
           <IconDeviceDesktop className="h-4 w-4" />
           <span className="text-xs">System</span>
         </ToggleGroupItem>

@@ -327,7 +327,6 @@ export function MetricPanel({
                     onSelect={(event) => {
                       if (logUnavailableReason !== null) event.preventDefault();
                     }}
-                    className={logUnavailableReason !== null ? 'opacity-50' : undefined}
                     aria-describedby={logUnavailableReason !== null ? logReasonId : undefined}
                   >
                     Log₁₀

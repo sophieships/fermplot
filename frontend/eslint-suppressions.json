@@ -1,47 +1,7 @@
 {
-  "src/components/app-sidebar.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "src/components/charts/metric-panel-chart.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
   "src/components/keyboard-shortcuts-provider.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "src/components/modals/search-modal.tsx": {
-    "shadcn/no-restyle": {
-      "count": 6
-    }
-  },
-  "src/components/nav-group.tsx": {
-    "shadcn/no-restyle": {
-      "count": 8
-    }
-  },
-  "src/components/nav-user.tsx": {
-    "shadcn/no-restyle": {
-      "count": 13
-    }
-  },
-  "src/components/option-select.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "src/components/site-header.tsx": {
-    "shadcn/no-restyle": {
-      "count": 6
-    }
-  },
-  "src/components/theme-toggle.tsx": {
-    "shadcn/no-restyle": {
-      "count": 6
     }
   },
   "src/features/access-requests/access-requests-view.tsx": {

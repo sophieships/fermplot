@@ -29,6 +29,9 @@ const toggleGroupItemVariants = cva(
         segmented:
           'h-6 flex-none gap-1.25 rounded-sm px-2 text-xs text-muted-foreground first:rounded-l-sm last:rounded-r-sm hover:text-foreground',
       },
+      layout: {
+        stacked: 'flex-col gap-1 p-3',
+      },
     },
   }
 );
@@ -65,8 +68,11 @@ function ToggleGroupItem({
   children,
   variant,
   size,
+  layout,
   ...props
-}: React.ComponentProps<typeof ToggleGroupPrimitive.Item> & VariantProps<typeof toggleVariants>) {
+}: React.ComponentProps<typeof ToggleGroupPrimitive.Item> &
+  VariantProps<typeof toggleVariants> &
+  Pick<VariantProps<typeof toggleGroupItemVariants>, 'layout'>) {
   const context = React.useContext(ToggleGroupContext);
   const itemVariant = context.variant || variant;
 
@@ -80,7 +86,7 @@ function ToggleGroupItem({
           variant: itemVariant,
           size: context.size || size,
         }),
-        toggleGroupItemVariants({ variant: itemVariant }),
+        toggleGroupItemVariants({ variant: itemVariant, layout }),
         className
       )}
       {...props}

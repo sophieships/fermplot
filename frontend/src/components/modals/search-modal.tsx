@@ -261,7 +261,6 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
           aria-controls="palette-results"
           aria-expanded={items.length > 0}
           aria-label="Search runs, filters, and pages"
-          className="h-6 border-0 p-0 shadow-none focus-visible:ring-0"
           onChange={(event) => {
             setQuery(event.target.value);
             setActiveIndex(0);
@@ -345,7 +344,7 @@ export function SearchModal(): React.ReactElement {
 
   return (
     <Dialog open={isModalOpen('search')} onOpenChange={(open) => !open && close()}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent variant="flush" className="overflow-hidden sm:max-w-xl">
         <DialogHeader className="sr-only">
           <DialogTitle>Command palette</DialogTitle>
           <DialogDescription>
