@@ -4,16 +4,6 @@
       "count": 1
     }
   },
-  "src/features/access-requests/access-requests-view.tsx": {
-    "shadcn/no-restyle": {
-      "count": 3
-    }
-  },
-  "src/features/access-requests/components/approve-dialog.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
   "src/features/analytics/components/recent-analyses.tsx": {
     "shadcn/no-restyle": {
       "count": 1
@@ -111,16 +101,6 @@
   },
   "src/features/runs/runs-view.tsx": {
     "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/settings/agent-credentials-view.tsx": {
-    "shadcn/no-restyle": {
-      "count": 4
-    }
-  },
-  "src/features/settings/components/create-credential-dialog.tsx": {
-    "shadcn/no-restyle": {
       "count": 1
     }
   },

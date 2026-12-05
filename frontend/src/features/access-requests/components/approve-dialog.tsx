@@ -81,9 +81,7 @@ export function ApproveDialog({
                 onCheckedChange={(value) => setGrantDemo(value === true)}
                 disabled={submitting}
               />
-              <Label htmlFor="approve-grant-demo" className="leading-tight">
-                Add to the example workspace
-              </Label>
+              <Label htmlFor="approve-grant-demo">Add to the example workspace</Label>
             </div>
             <div className="flex items-start gap-2">
               <Checkbox
@@ -92,9 +90,7 @@ export function ApproveDialog({
                 onCheckedChange={(value) => setPlatformAdmin(value === true)}
                 disabled={submitting}
               />
-              <Label htmlFor="approve-platform-admin" className="leading-tight">
-                Also grant platform admin
-              </Label>
+              <Label htmlFor="approve-platform-admin">Also grant platform admin</Label>
             </div>
             {error && (
               <p role="alert" className="text-destructive text-sm">

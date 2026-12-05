@@ -74,12 +74,13 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
   );
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
+function TableCell({ className, size, ...props }: React.ComponentProps<'td'> & { size?: 'sm' }) {
   return (
     <td
       data-slot="table-cell"
       className={cn(
         'p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
+        size === 'sm' && 'text-xs',
         className
       )}
       {...props}
