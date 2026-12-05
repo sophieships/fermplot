@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { z } from 'zod';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,7 +18,6 @@ import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { type DeclaredSolution, runSolutionsAPI } from '@/lib/api/endpoints/run-solutions';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { commandRefusal, SOLUTIONS_DENIED } from '../lib/run-write';
@@ -171,12 +171,13 @@ export function RunSolutionsDialog({
                 </Button>
               </DialogFooter>
             </>
-          ) : declared.error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {getApiErrorMessage(declared.error)}
-            </p>
           ) : declared.data ? (
             <>
+              {declared.error && (
+                <div className="mb-3">
+                  <LoadError error={declared.error} onRetry={() => void declared.refetch()} />
+                </div>
+              )}
               {declared.data.solutions.length > 0 ? (
                 <ul className="grid gap-3">
                   {declared.data.solutions.map((solution) => (
@@ -222,6 +223,8 @@ export function RunSolutionsDialog({
                 <Button onClick={() => setEditing('new')}>Declare solution</Button>
               </DialogFooter>
             </>
+          ) : declared.error ? (
+            <LoadError error={declared.error} onRetry={() => void declared.refetch()} />
           ) : (
             <p role="status" className="text-sm text-muted-foreground">
               Loading solutions…

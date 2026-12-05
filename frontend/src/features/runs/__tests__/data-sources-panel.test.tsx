@@ -32,6 +32,7 @@ import {
   type RunDataSource,
   type RunDataSourceListResponse,
 } from '@/lib/api/endpoints/data-sources';
+import { APIError } from '@/lib/api/errors';
 
 const runId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const elapsedId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -88,6 +89,20 @@ describe('DataSourcesPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     auth.role = 'technician';
+  });
+
+  it('reports a failed sources read and reads again on retry', async () => {
+    vi.mocked(dataSourcesAPI.listForRun)
+      .mockRejectedValueOnce(new APIError(500, 'Server Error', { detail: 'Sources are offline.' }))
+      .mockResolvedValue(listing(source(elapsedId, 'elapsed.csv')));
+
+    await renderPanel();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sources are offline.');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('elapsed.csv')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows an unaligned elapsed-time source as unchecked and no control for a timestamped one', async () => {

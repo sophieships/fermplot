@@ -2,6 +2,7 @@
 
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api';
@@ -29,7 +30,6 @@ import {
   UploadCompleteAlert,
 } from './plain-upload-outcome';
 import { StageFiles } from './stage-files';
-import { StatusUnavailable } from './status-unavailable';
 import type { DestinationSelection } from './upload-destination-picker';
 import {
   DestinationUnconfirmedAlert,
@@ -81,6 +81,8 @@ export default function FileUpload({
   const [isDragOver, setIsDragOver] = useState(false);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
   const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>('loading');
+  const [timezoneError, setTimezoneError] = useState<unknown>(null);
+  const [timezoneAttempt, setTimezoneAttempt] = useState(0);
   const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
   const plainUpload = usePlainUpload();
   const staging = useStageFiles();
@@ -140,20 +142,27 @@ export default function FileUpload({
         const timezone = data.timezone?.trim();
         if (!timezone) throw new Error('Default timezone response was empty');
         if (cancelled) return;
-        setSelectedTimezone(timezone);
+        // A retry keeps a timezone the user chose while the default was unavailable.
+        setSelectedTimezone((current) => (timezoneAttempt > 0 && current ? current : timezone));
         setTimezoneStatus('ready');
       })
       .catch((error: unknown) => {
         logError(error, { operation: 'fetchDefaultTimezone' });
         if (cancelled) return;
         // UTC is not a safe implicit fallback: clearing the field makes the user choose before upload.
-        setSelectedTimezone('');
+        if (timezoneAttempt === 0) setSelectedTimezone('');
+        setTimezoneError(error);
         setTimezoneStatus('error');
       });
 
     return () => {
       cancelled = true;
     };
+  }, [timezoneAttempt]);
+
+  const retryTimezone = useCallback(() => {
+    setTimezoneStatus('loading');
+    setTimezoneAttempt((attempt) => attempt + 1);
   }, []);
 
   const firstFile = selectedFiles[0] ?? null;
@@ -362,6 +371,8 @@ export default function FileUpload({
             timezone={selectedTimezone}
             onTimezoneChange={setSelectedTimezone}
             timezoneStatus={timezoneStatus}
+            timezoneError={timezoneError}
+            onTimezoneRetry={retryTimezone}
           />
           {(!readAs || readAs === 'timeseries' || readAs === 'assay') && (
             <div className="text-center">

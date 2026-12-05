@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -193,15 +194,15 @@ export function CreateCredentialDialog({
                       </Label>
                     </div>
                   ))
+                ) : runs.isError && !isSwitching ? (
+                  <LoadError error={runs.error} onRetry={() => void runs.refetch()} />
                 ) : (
                   <p role="status" className="text-muted-foreground text-sm">
                     {isSwitching || runs.isPending
                       ? 'Loading runs…'
-                      : runs.isError
-                        ? 'Runs could not be loaded.'
-                        : offset === 0
-                          ? 'This workspace holds no runs yet.'
-                          : 'No runs on this page.'}
+                      : offset === 0
+                        ? 'This workspace holds no runs yet.'
+                        : 'No runs on this page.'}
                   </p>
                 )}
                 <div className="flex flex-wrap items-center gap-2">

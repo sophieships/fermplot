@@ -2,6 +2,7 @@
 
 import { Link, type LinkOptions } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import type { PlannedUnit, PlannedUnitPage } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
@@ -15,7 +16,6 @@ import { prepareUnits, type UnitDraft, unitDraft } from '../lib/design-drafts';
 import { DESIGN_PAGE_SIZE, plannedUnitLabel, UNIT_CAPACITY } from '../lib/design-utils';
 import {
   DesignCommandFeedback,
-  DesignLoadError,
   DesignPageNav,
   DesignSaveActions,
   DesignUnavailable,
@@ -245,7 +245,15 @@ export function DesignUnitsPanel({
         </Button>
       )}
       {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
-      {Boolean(query.error) && <DesignLoadError retry={() => void query.refetch()} />}
+      {Boolean(query.error || count.error) && (
+        <LoadError
+          error={query.error ?? count.error}
+          onRetry={() => {
+            if (query.error) void query.refetch();
+            if (count.error) void count.refetch();
+          }}
+        />
+      )}
       {!snapshot ? (
         !query.error && (
           <p role="status" className="text-muted-foreground text-sm">

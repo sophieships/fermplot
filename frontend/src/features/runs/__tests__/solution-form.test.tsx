@@ -119,6 +119,19 @@ describe('SolutionForm', () => {
     }));
   });
 
+  it('reports a failed metric catalogue and reads it again on retry without submitting', async () => {
+    vi.mocked(metricsAPI.list).mockRejectedValueOnce(
+      new APIError(500, 'Server Error', { detail: 'Metrics are offline.' })
+    );
+    const user = await open();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(runSolutionsAPI.declare).not.toHaveBeenCalled();
+  });
+
   it('offers the fixed species units grouped by basis', async () => {
     const user = await open();
     await user.click(screen.getByRole('button', { name: 'Add line' }));

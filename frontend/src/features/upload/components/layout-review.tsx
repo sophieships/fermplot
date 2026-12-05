@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,7 +9,6 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/api/endpoints/upload';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
 import {
@@ -104,9 +104,9 @@ export function LayoutReview({
         <LayoutRefusalAlert title="Too large to preview" refusal={bound} />
       </div>
     ) : (
-      <Alert variant="error" className="mt-6">
-        <AlertDescription>{getApiErrorMessage(inspection.error)}</AlertDescription>
-      </Alert>
+      <div className="mt-6">
+        <LoadError error={inspection.error} onRetry={() => void inspection.refetch()} />
+      </div>
     );
   }
   const { sample, refusal, channels } = inspection.data;
@@ -229,7 +229,11 @@ export function LayoutReview({
           rule={ruleControls(review.rules, channels, working)}
         />
       )}
-      {previewBound && <LayoutRefusalAlert title="Too large to preview" refusal={previewBound} />}
+      {previewBound ? (
+        <LayoutRefusalAlert title="Too large to preview" refusal={previewBound} />
+      ) : draft.profile && preview.isError ? (
+        <LoadError error={preview.error} onRetry={() => void preview.refetch()} />
+      ) : null}
       <div className="mx-auto max-w-sm space-y-1.5">
         <Label htmlFor={NAME_ID}>Profile name</Label>
         <Input

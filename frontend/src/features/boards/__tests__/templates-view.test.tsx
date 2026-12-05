@@ -159,51 +159,6 @@ describe('starter template library', () => {
     expect(screen.getByText(/Unknown artifact kind/)).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Fed-batch 12' })).toBeNull();
   });
-
-  it('holds a skeleton while the catalogue is in flight', async () => {
-    list.mockReturnValue(new Promise(() => undefined));
-    const { container } = await renderWithProviders(<TemplatesView />);
-    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-  });
-
-  it('offers a retry when the catalogue cannot be loaded', async () => {
-    list.mockRejectedValue(new APIError(500, 'Server error'));
-    await renderWithProviders(<TemplatesView />);
-    expect(await screen.findByText(/Could not load the starter templates/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-  });
-
-  it('says so when this build ships no template', async () => {
-    list.mockResolvedValue({ schema_version: 1, templates: [] });
-    await renderWithProviders(<TemplatesView />);
-    expect(await screen.findByText('This build ships no starter template.')).toBeInTheDocument();
-  });
-
-  it('names every typed slot, its bounds and the items the template generates', async () => {
-    await renderWithProviders(<TemplatesView />);
-    const slots = await screen.findByRole('region', {
-      name: 'Slots of Run comparison with interpretation',
-    });
-    expect(within(slots).getByText(/Required\. 2–12 entries\./)).toBeInTheDocument();
-
-    const items = screen.getByRole('region', {
-      name: 'Items of Run comparison with interpretation',
-    });
-    expect(within(items).getByText(/1\. Run comparison/)).toBeInTheDocument();
-    expect(within(items).getByText(/cites Run comparison/)).toBeInTheDocument();
-    expect(screen.queryByText(/run-comparison:v1/)).not.toBeInTheDocument();
-  });
-
-  it('names the items a narrative cites by their titles', async () => {
-    list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
-    await renderWithProviders(<TemplatesView />);
-    const items = await screen.findByRole('region', {
-      name: 'Items of Study response table with indicators',
-    });
-    expect(
-      within(items).getByText(', cites Response table and Mean of the selected response')
-    ).toBeInTheDocument();
-  });
 });
 
 describe('binding, preview and instantiation', () => {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +15,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { type LayoutSplit, useLayoutSplit } from '../hooks/use-layout-split';
 import type { SplitPlace, SplitRow } from '../lib/layout-split';
@@ -234,9 +234,7 @@ export function LayoutReviewSplit({
       ) : listing.isPending ? (
         <Skeleton className="h-40 w-full" />
       ) : listing.isError ? (
-        <Alert variant="error">
-          <AlertDescription>{getApiErrorMessage(listing.error)}</AlertDescription>
-        </Alert>
+        <LoadError error={listing.error} onRetry={() => void listing.refetch()} />
       ) : listing.data.refusal ? (
         <LayoutRefusalAlert title="This file cannot be split" refusal={listing.data.refusal} />
       ) : (

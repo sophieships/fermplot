@@ -4,8 +4,10 @@ import { IconDatabase, IconRulerMeasure, IconUpload } from '@tabler/icons-react'
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { Suspense, useCallback } from 'react';
 import { EmptyState } from '@/components/empty-state';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { StatusUnavailable } from '@/components/status-unavailable';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,7 +22,6 @@ import {
 } from '@/components/ui/table';
 import { IngestionStatus } from '@/features/upload/components/ingestion-status';
 import { JobOutput } from '@/features/upload/components/job-output';
-import { StatusUnavailable } from '@/features/upload/components/status-unavailable';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from '@/features/upload/hooks/use-ingestion-jobs';
 import { useQueryWriter } from '@/hooks/use-query-writer';
 import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
@@ -112,7 +113,7 @@ function DataLibraryContent(): React.ReactElement {
 
   let sources: React.ReactNode;
   if (isError && !data) {
-    sources = null;
+    sources = <LoadError error={error} onRetry={retry} />;
   } else if (isPending) {
     sources = <Skeleton className="h-64 w-full" />;
   } else if (jobs.length === 0 && total > 0) {
@@ -190,7 +191,9 @@ function DataLibraryContent(): React.ReactElement {
           )}
         </CardHeader>
         <CardContent className="space-y-3">
-          {isError && <StatusUnavailable error={error} retry={retry} fetching={isFetching} />}
+          {isError && data && (
+            <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
+          )}
           {sources}
         </CardContent>
       </Card>

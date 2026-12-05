@@ -1,19 +1,36 @@
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { screen, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { fireEvent, screen, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { PLATE, splitOutcome } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import type { SourceFileSplit } from '@/lib/api/endpoints/source-files';
 import { SplitOutcome } from '../layout-review-split-outcome';
 
-function Outcome({ read }: { read: SourceFileSplit }) {
+function Outcome({ read }: { read: SourceFileSplit | (() => Promise<SourceFileSplit>) }) {
   const outcome = useQuery({
     queryKey: ['source-file-split'],
-    queryFn: async () => read,
+    queryFn: typeof read === 'function' ? read : async () => read,
   });
   return <SplitOutcome outcome={outcome} />;
 }
+
+it('shows why the outcome failed to load and reads it again on retry', async () => {
+  const read = vi
+    .fn<() => Promise<SourceFileSplit>>()
+    .mockRejectedValueOnce(new Error('Split outcome unavailable'))
+    .mockResolvedValue(splitOutcome(PLATE, {}));
+  await renderAt(
+    '/',
+    <QueryClientProvider client={createTestQueryClient()}>
+      <Outcome read={read} />
+    </QueryClientProvider>
+  );
+
+  expect(await screen.findByText('Split outcome unavailable')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('table', { name: 'Series outcomes' })).toBeVisible();
+});
 
 it('shows each of 96 series with its run and outcome, failures grouped by reason', async () => {
   const failed = {

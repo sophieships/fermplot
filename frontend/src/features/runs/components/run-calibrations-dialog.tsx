@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,7 +16,6 @@ import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { type DeclaredCalibration, runCalibrationsAPI } from '@/lib/api/endpoints/run-calibrations';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { CALIBRATIONS_DENIED, commandRefusal } from '../lib/run-write';
@@ -103,12 +103,11 @@ export function RunCalibrationsDialog({
                 </Button>
               </DialogFooter>
             </>
-          ) : declared.error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {getApiErrorMessage(declared.error)}
-            </p>
           ) : declared.data ? (
             <>
+              {declared.error && (
+                <LoadError error={declared.error} onRetry={() => void declared.refetch()} />
+              )}
               {declared.data.calibrations.length > 0 && (
                 <ul className="grid gap-3">
                   {declared.data.calibrations.map(({ id, metric, g_per_l_per_unit, note }) => (
@@ -137,6 +136,8 @@ export function RunCalibrationsDialog({
                 <Button onClick={() => setView('declare')}>Declare calibration</Button>
               </DialogFooter>
             </>
+          ) : declared.error ? (
+            <LoadError error={declared.error} onRetry={() => void declared.refetch()} />
           ) : (
             <p role="status" className="text-sm text-muted-foreground">
               Loading calibrations…

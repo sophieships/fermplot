@@ -90,6 +90,17 @@ it('shows neutral labels for unfamiliar classifications in metric detail', async
   expect(screen.getByText('Unknown quantity kind')).toBeInTheDocument();
 });
 
+it('shows why the metric list failed and loads it again on retry', async () => {
+  mocks.list
+    .mockRejectedValueOnce(new Error('Metric list unavailable'))
+    .mockResolvedValueOnce(listing([metric('ph', 'pH')]));
+  await renderPage();
+
+  expect(await screen.findByText('Metric list unavailable')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('button', { name: /pH/ })).toBeVisible();
+});
+
 it('keeps the Create metric dialog closed after a save succeeds during a list error', async () => {
   const user = userEvent.setup();
   const search = deferred<ReturnType<typeof listing>>();
@@ -114,7 +125,8 @@ it('keeps the Create metric dialog closed after a save succeeds during a list er
   expect(await within(dialog).findByRole('button', { name: 'Saving...' })).toBeDisabled();
 
   search.reject(new Error('Metric list unavailable'));
-  expect(await screen.findByRole('heading', { name: 'Failed to load metrics' })).toBeVisible();
+  expect(await screen.findByText('Metric list unavailable')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
   expect(dialog).not.toBeInTheDocument();
 
   save.resolve(titer);

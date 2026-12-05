@@ -125,7 +125,7 @@ describe('RecentActivity', () => {
 
     expect(screen.getByText('Activity unreachable')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { logError } from '@/lib/error-utils';
@@ -18,14 +18,20 @@ const NO_EXPERIMENTS: readonly Experiment[] = [];
 export function useWorkspaceExperiments(enabled: boolean): {
   experiments: readonly Experiment[];
   status: ExperimentsStatus;
+  error: unknown;
+  retry: () => void;
 } {
   const [experiments, setExperiments] = useState<readonly Experiment[]>(NO_EXPERIMENTS);
   const [status, setStatus] = useState<ExperimentsStatus>('idle');
+  const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     setStatus('loading');
+    setError(null);
     experimentsAPI
       .list({ limit: EXPERIMENT_PAGE_SIZE }, { signal: controller.signal })
       .then((response) => {
@@ -33,13 +39,14 @@ export function useWorkspaceExperiments(enabled: boolean): {
         setExperiments(response.experiments);
         setStatus('ready');
       })
-      .catch((error) => {
+      .catch((failure) => {
         if (controller.signal.aborted) return;
-        logError(error, { context: 'useWorkspaceExperiments' });
+        logError(failure, { context: 'useWorkspaceExperiments' });
+        setError(failure);
         setStatus('failed');
       });
     return () => controller.abort();
-  }, [enabled]);
+  }, [enabled, attempt]);
 
-  return { experiments, status };
+  return { experiments, status, error, retry };
 }

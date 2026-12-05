@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { LoadError } from '@/components/load-error';
 import type { AssayReaderName } from '@/lib/api/endpoints/source-files';
 import type { UploadFileKind } from '@/lib/api/endpoints/upload';
 
@@ -45,6 +45,8 @@ export function UploadReadOptions({
   timezone,
   onTimezoneChange,
   timezoneStatus,
+  timezoneError,
+  onTimezoneRetry,
 }: {
   choices: readonly ReadAs[];
   readAs: ReadAs | null;
@@ -54,6 +56,8 @@ export function UploadReadOptions({
   timezone: string;
   onTimezoneChange: (timezone: string) => void;
   timezoneStatus: TimezoneStatus;
+  timezoneError: unknown;
+  onTimezoneRetry: () => void;
 }) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -118,20 +122,9 @@ export function UploadReadOptions({
           </p>
         )}
         {timezoneStatus === 'error' && (
-          <Alert
-            id="timezone-status"
-            variant="warning"
-            // assertive: this fires mid-form, and the select it describes cannot be used correctly until read.
-            role="alert"
-            size="compact"
-            className="mt-2"
-          >
-            <AlertDescription size="sm" className="block">
-              {timezone
-                ? `The workspace default could not be loaded. Using your explicit selection: ${timezone}.`
-                : 'The workspace default timezone could not be loaded. Choose a timezone before uploading; UTC will only be used if you select it.'}
-            </AlertDescription>
-          </Alert>
+          <div id="timezone-status" className="mt-2">
+            <LoadError error={timezoneError} onRetry={onTimezoneRetry} />
+          </div>
         )}
       </div>
     </div>

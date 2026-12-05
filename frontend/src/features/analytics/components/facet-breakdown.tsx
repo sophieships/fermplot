@@ -1,11 +1,10 @@
 'use client';
 
-import { Button } from '@/components/ui/button';
+import { LoadError } from '@/components/load-error';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useWorkspaceRunFacets } from '@/features/dashboard/hooks/use-dashboard-data';
 import type { RunFacetField } from '@/lib/api/endpoints/runs';
-import { getApiErrorMessage } from '@/lib/error-utils';
 
 const MAX_BUCKETS = 5;
 
@@ -55,15 +54,7 @@ export function FacetBreakdown(): React.ReactElement {
 
   let body: React.ReactNode;
   if (isError) {
-    body = (
-      <div className="space-y-3">
-        <p className="text-sm font-medium">Run breakdown could not load.</p>
-        <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
-        <Button variant="outline" size="sm" onClick={() => void refetch()}>
-          Try again
-        </Button>
-      </div>
-    );
+    body = <LoadError error={error} onRetry={() => void refetch()} />;
   } else if (isPending) {
     body = (
       <div className="grid gap-6 md:grid-cols-3">

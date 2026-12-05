@@ -443,7 +443,10 @@ describe('the run library behind the sheet', () => {
     vi.mocked(runsAPI.list).mockRejectedValue(new Error('Network error'));
     renderSheet(cohortOf(1));
 
-    expect(await screen.findByText(/Network error/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network error');
+    const before = vi.mocked(runsAPI.list).mock.calls.length;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(before));
   });
 
   it('says the search matched nothing, rather than drawing nothing', async () => {

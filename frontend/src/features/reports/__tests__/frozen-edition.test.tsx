@@ -1,9 +1,11 @@
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
+import { APIError } from '@/lib/api/errors';
 import { ResponseTablePayloadSchema } from '@/lib/validation/artifacts.schema';
 import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
 import { SourceStatus } from '../components/source-status';
@@ -122,6 +124,21 @@ it('lists the reasons sources moved in words', async () => {
     />
   );
   expect(screen.getByText('Run changed, Source removed')).toBeInTheDocument();
+});
+it('shows a failed edition read and loads the edition on retry', async () => {
+  const response = versionedReport();
+  vi.mocked(reportsAPI.get)
+    .mockRejectedValueOnce(new APIError(503, 'Unavailable'))
+    .mockResolvedValue(response);
+  await renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />);
+  expect(
+    await screen.findByText('The server is unavailable. Try again shortly.')
+  ).toBeInTheDocument();
+
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+  expect(
+    await screen.findByRole('heading', { name: 'Titer study, edition 1' })
+  ).toBeInTheDocument();
 });
 it('renders the edition at a mobile viewport with table scrolling inside the evidence', async () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });

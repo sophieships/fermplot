@@ -2,6 +2,7 @@
 
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,6 +23,7 @@ const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
 export function SaveLinkFailedAlert() {
   return (
     <Alert variant="warning">
+      {/* eslint-disable-next-line no-restricted-syntax -- the save succeeded; this reports its follow-up link, not a query state. */}
       <AlertDescription>
         Saved, but the link could not be loaded.{' '}
         <Link className="underline" to="/artifacts">
@@ -133,11 +135,14 @@ export function SaveViewForm({
 
         {command.linkFailed ? <SaveLinkFailedAlert /> : null}
 
+        {kinds.isError ? (
+          <LoadError error={kinds.error} onRetry={() => void kinds.refetch()} />
+        ) : null}
+
         {[
           ...errors,
           previewError,
           command.error,
-          kinds.isError ? 'This view cannot be saved: the server did not answer.' : null,
           kinds.data && !entry
             ? 'This view cannot be saved: the server does not list this kind of artifact. Reload the page.'
             : null,

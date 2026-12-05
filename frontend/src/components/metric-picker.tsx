@@ -3,12 +3,12 @@
 import { IconChevronDown } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useDebounce } from 'use-debounce';
+import { LoadError } from '@/components/load-error';
 import { type PickerItem, PickerList } from '@/components/picker-list';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { METRIC_PAGE_SIZE, useMetricPage } from '@/hooks/use-metric-search';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 
 interface MetricSearchListProps {
@@ -61,12 +61,9 @@ export function MetricSearchList({
       }}
       footer={
         page.error ? (
-          <p role="alert" className="flex items-center gap-2 border-t px-3 py-2 text-xs">
-            {getApiErrorMessage(page.error)}
-            <Button type="button" size="sm" variant="outline" onClick={() => void page.refetch()}>
-              Retry
-            </Button>
-          </p>
+          <div className="border-t px-3 py-2">
+            <LoadError error={page.error} onRetry={() => void page.refetch()} />
+          </div>
         ) : offset > 0 || total > METRIC_PAGE_SIZE ? (
           <nav
             aria-label="Metric pages"

@@ -160,8 +160,12 @@ describe('DataLibraryView', () => {
     listIngestions.mockRejectedValue(new Error('Ingestions unreachable'));
     await renderView();
 
-    expect(await screen.findByText('Status unavailable')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry status' })).toBeInTheDocument();
+    expect(await screen.findByText('Ingestions unreachable')).toBeInTheDocument();
+    expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
+
+    listIngestions.mockResolvedValue(listing([job()]));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('fedbatch.csv')).toBeInTheDocument();
   });
 
   it('stops after ten failed reads until a retry, which is disabled while it reads', async () => {

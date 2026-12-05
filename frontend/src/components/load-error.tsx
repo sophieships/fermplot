@@ -1,16 +1,16 @@
-'use client';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { getApiErrorMessage } from '@/lib/error-utils';
 
-export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return (
-    <div className="flex flex-col items-center justify-center py-12 text-center">
-      <p className="text-destructive mb-4">{message}</p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="text-primary underline underline-offset-4 hover:text-primary/80"
-      >
-        Retry
-      </button>
-    </div>
+    <Alert variant="error">
+      <AlertDescription>
+        <p>{getApiErrorMessage(error)}</p>
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+          Retry
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { LoadError } from '@/components/load-error';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -16,7 +16,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useGrowthSuggestion } from '@/features/runs/hooks/use-growth-suggestion';
 import { useRunData } from '@/features/runs/hooks/use-run-data';
 import type { GrowthSuggestion } from '@/lib/api/endpoints/runs';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { acquisitionTitleSuffixes } from '@/lib/series-identity';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { DataRevision } from '@/lib/validation/common.schema';
@@ -145,14 +144,7 @@ export function GrowthSuggestionCard({
 
   let body: React.ReactNode;
   if (suggestion.isError) {
-    body = (
-      <div className="space-y-3">
-        <p className="text-sm text-destructive">{getApiErrorMessage(suggestion.error)}</p>
-        <Button variant="outline" size="sm" onClick={() => void suggestion.refetch()}>
-          Try again
-        </Button>
-      </div>
-    );
+    body = <LoadError error={suggestion.error} onRetry={() => void suggestion.refetch()} />;
   } else if (suggestion.isPending) {
     body = <Skeleton className="h-16 w-full" />;
   } else {

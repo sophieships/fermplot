@@ -123,6 +123,37 @@ it('refuses two rows naming the same new run before anything is sent', async () 
   expect(api.split).not.toHaveBeenCalled();
 });
 
+it('shows why the series failed to load and reads them again on retry', async () => {
+  api.series.mockRejectedValueOnce(new Error('Series unavailable'));
+  openSplit(['R1']);
+
+  expect(await screen.findByText('Series unavailable')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('combobox', { name: 'Destination of R1' })).toBeVisible();
+});
+
+it('shows why the run list failed and loads it again on retry', async () => {
+  const failure = new Error('Run list unavailable');
+  runs.list
+    .mockRejectedValueOnce(failure)
+    .mockRejectedValueOnce(failure)
+    .mockResolvedValue({
+      runs: [runListItemFixture({ id: RUN, name: 'Batch 7' })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    });
+  openSplit(['R1']);
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of R1' }), {
+    target: { value: 'run' },
+  });
+  const dialog = within(await screen.findByRole('dialog', { name: 'Run for R1' }));
+
+  expect(await dialog.findByText('Run list unavailable')).toBeVisible();
+  fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
+  expect(await dialog.findByRole('radio', { name: 'Batch 7' })).toBeVisible();
+});
+
 it('shows the rows the server refuses on those rows until they change', async () => {
   api.split.mockRejectedValue(
     new APIError(422, 'Unprocessable Content', {

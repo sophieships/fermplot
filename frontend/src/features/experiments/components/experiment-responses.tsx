@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
@@ -36,7 +37,6 @@ import {
 } from '../lib/response-drafts';
 import {
   DesignCommandFeedback,
-  DesignLoadError,
   DesignPageNav,
   DesignSaveActions,
   DesignUnavailable,
@@ -226,9 +226,10 @@ function ResponsesPanel({
   });
   const reload = useCallback(() => {
     void query.refetch();
+    void activeQuery.refetch();
     void catalog.refetch();
     void metrics.refetch();
-  }, [catalog, metrics, query]);
+  }, [activeQuery, catalog, metrics, query]);
   const denied = isAccessRefusal(query.error) || isAccessRefusal(activeQuery.error);
   const snapshot = query.data;
   const activeRows = activeQuery.data?.data.responses ?? [];
@@ -289,8 +290,11 @@ function ResponsesPanel({
     <section aria-label="Responses" className="min-w-0 space-y-4">
       <h2 className="text-base font-medium">Responses</h2>
       {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
-      {Boolean(query.error || catalog.error || metrics.error) && (
-        <DesignLoadError subject="responses" retry={reload} />
+      {Boolean(query.error || activeQuery.error || catalog.error || metrics.error) && (
+        <LoadError
+          error={query.error ?? activeQuery.error ?? catalog.error ?? metrics.error}
+          onRetry={reload}
+        />
       )}
       {!snapshot ? (
         !query.error && (

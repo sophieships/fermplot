@@ -7,7 +7,7 @@ import { chooseOption } from '@/__tests__/select-option';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { DeclaredSolution } from '@/lib/api/endpoints/run-solutions';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
-import { renderWithProviders as render } from './test-utils';
+import { failFirstRead, renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
@@ -51,15 +51,7 @@ function writes() {
   return requests().filter(({ method }) => method !== 'GET');
 }
 
-async function review({
-  recipes = [medium, stock],
-  existing = [],
-  selected,
-}: {
-  recipes?: DeclaredSolution[];
-  existing?: DeclaredSolution[];
-  selected: string[];
-}) {
+function serve(recipes: DeclaredSolution[], existing: DeclaredSolution[]) {
   let declarations = 0;
   const receiptIds = [
     'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
@@ -100,6 +92,18 @@ async function review({
     }
     throw new Error(`Unexpected ${method} ${url.pathname}`);
   });
+}
+
+async function review({
+  recipes = [medium, stock],
+  existing = [],
+  selected,
+}: {
+  recipes?: DeclaredSolution[];
+  existing?: DeclaredSolution[];
+  selected: string[];
+}) {
+  serve(recipes, existing);
   const user = userEvent.setup();
   await render(
     <RunSolutionsDialog runId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" open onOpenChange={vi.fn()} />
@@ -120,6 +124,26 @@ describe('Copy solutions from another run', () => {
     vi.stubGlobal('fetch', fetchRequests);
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('reports a failed source run search and searches again on retry', async () => {
+    serve([medium, stock], []);
+    failFirstRead(fetchRequests, '/api/runs', 'Runs are offline.');
+    const user = userEvent.setup();
+    await render(
+      <RunSolutionsDialog
+        runId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        open
+        onOpenChange={vi.fn()}
+      />
+    );
+    await user.click(await screen.findByRole('button', { name: 'Copy from another run' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Runs are offline.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('option', { name: 'Previous run' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 
   it('copies a recipe without its source run additions', async () => {
     const feed = {

@@ -95,6 +95,17 @@ describe('AccessRequestsView', () => {
     expect(accessRequestsAPI.list).not.toHaveBeenCalled();
   });
 
+  it('shows a failed list read and lists the requests on retry', async () => {
+    vi.mocked(accessRequestsAPI.list).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    renderView();
+    expect(
+      await screen.findByText('The server is unavailable. Try again shortly.')
+    ).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('New Person')).toBeInTheDocument();
+  });
+
   it('shows an unknown request status without decision actions', async () => {
     vi.mocked(accessRequestsAPI.list).mockResolvedValueOnce({
       requests: [{ ...pending, status: 'under_review' as AccessRequest['status'] }],

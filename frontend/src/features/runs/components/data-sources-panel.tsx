@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -18,7 +19,6 @@ import {
 } from '@/components/ui/table';
 import type { RunDataSource } from '@/lib/api/endpoints/data-sources';
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
@@ -114,13 +114,12 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
         {!canAlign && anyAlignable && (
           <p className="text-sm text-muted-foreground">{ALIGNMENT_DENIED}</p>
         )}
+        {sources.error && (
+          <LoadError error={sources.error} onRetry={() => void sources.refetch()} />
+        )}
         {sources.isPending ? (
           <Skeleton className="h-24 w-full" />
-        ) : sources.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {getApiErrorMessage(sources.error)}
-          </p>
-        ) : rows.length === 0 && offset === 0 ? (
+        ) : !sources.data ? null : rows.length === 0 && offset === 0 ? (
           <div className="py-8 text-center text-sm text-muted-foreground">
             No data sources recorded for this run.
           </div>

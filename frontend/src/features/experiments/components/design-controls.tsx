@@ -6,24 +6,6 @@ import { Button } from '@/components/ui/button';
 import type { useStudyCommand } from '../hooks/use-study-command';
 import { DESIGN_PAGE_SIZE } from '../lib/design-utils';
 
-export function DesignLoadError({
-  retry,
-  subject = 'design',
-}: {
-  retry: () => void;
-  subject?: 'design' | 'responses';
-}) {
-  return (
-    <Alert variant="error">
-      <AlertDescription>
-        Could not load this {subject} page.{' '}
-        <Button variant="outline" size="sm" onClick={retry}>
-          Retry
-        </Button>
-      </AlertDescription>
-    </Alert>
-  );
-}
 export function DesignUnavailable({ onDenied }: { onDenied?: () => void }) {
   const notify = useEffectEvent(() => onDenied?.());
   const notified = useRef(false);

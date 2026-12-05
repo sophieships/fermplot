@@ -2,6 +2,7 @@
 
 import { IconDeviceFloppy } from '@tabler/icons-react';
 import { useRef, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -237,14 +238,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
                 ))}
               </SelectContent>
             </Select>
-            {unitsError != null && (
-              <p className="text-sm text-destructive">
-                Units did not load: {getApiErrorMessage(unitsError)}{' '}
-                <button type="button" className="underline" onClick={retryUnits}>
-                  Retry
-                </button>
-              </p>
-            )}
+            {unitsError != null && <LoadError error={unitsError} onRetry={retryUnits} />}
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-quality">Quality</Label>

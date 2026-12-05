@@ -2,6 +2,7 @@
 
 import { IconPlus, IconX } from '@tabler/icons-react';
 import { useId, useMemo, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { type PickerItem, PickerList } from '@/components/picker-list';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,7 +62,12 @@ export function FilterChipBar({
   // Only at the experiment step: the list is one request, and a "+ Filter" that never
   // reaches this step must not cost it.
   const atExperimentStep = step.name === 'value' && step.attribute.kind === 'experiment';
-  const { experiments, status: experimentsStatus } = useWorkspaceExperiments(atExperimentStep);
+  const {
+    experiments,
+    status: experimentsStatus,
+    error: experimentsError,
+    retry: retryExperiments,
+  } = useWorkspaceExperiments(atExperimentStep);
   const experimentItems = useMemo<PickerItem[]>(
     () =>
       experiments.map((experiment) => ({
@@ -224,20 +230,24 @@ export function FilterChipBar({
           ) : null}
 
           {step.name === 'value' && step.attribute.kind === 'experiment' ? (
-            <PickerList
-              searchLabel="Choose an experiment"
-              placeholder="Experiment…"
-              items={experimentItems}
-              emptyLabel={
-                experimentsStatus === 'failed'
-                  ? 'Could not read this workspace’s experiments.'
-                  : experimentsStatus === 'ready'
+            experimentsStatus === 'failed' ? (
+              <div className="p-2">
+                <LoadError error={experimentsError} onRetry={retryExperiments} />
+              </div>
+            ) : (
+              <PickerList
+                searchLabel="Choose an experiment"
+                placeholder="Experiment…"
+                items={experimentItems}
+                emptyLabel={
+                  experimentsStatus === 'ready'
                     ? 'No experiments in this workspace.'
                     : 'Reading experiments…'
-              }
-              onSelect={(value) => apply({ experimentId: value })}
-              footnote="The 200 newest experiments."
-            />
+                }
+                onSelect={(value) => apply({ experimentId: value })}
+                footnote="The 200 newest experiments."
+              />
+            )
           ) : null}
 
           {step.name === 'value' && step.attribute.kind === 'text' ? (

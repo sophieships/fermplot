@@ -3,7 +3,7 @@
 import { IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useDebounce } from 'use-debounce';
-import { Button } from '@/components/ui/button';
+import { LoadError } from '@/components/load-error';
 import { Input } from '@/components/ui/input';
 import {
   DesignPageNav,
@@ -74,17 +74,13 @@ function ExperimentChoices({
       {selectedId && page && !onPage ? (
         <p className="text-muted-foreground text-xs">The chosen experiment is on another page.</p>
       ) : null}
-      {query.error ? (
-        <div role="alert" className="text-sm">
-          Could not load experiments.{' '}
-          <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </div>
-      ) : !page ? (
-        <p role="status" className="text-sm">
-          Loading experiments…
-        </p>
+      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : null}
+      {!page ? (
+        query.error ? null : (
+          <p role="status" className="text-sm">
+            Loading experiments…
+          </p>
+        )
       ) : page.experiments.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           {debouncedSearch
@@ -167,17 +163,13 @@ function UnitChoices({
       {selectedId && page && !onPage ? (
         <p className="text-muted-foreground text-xs">The chosen unit is on another page.</p>
       ) : null}
-      {query.error ? (
-        <div role="alert" className="text-sm">
-          Could not load planned units.{' '}
-          <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </div>
-      ) : !page ? (
-        <p role="status" className="text-sm">
-          Loading planned units…
-        </p>
+      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : null}
+      {!page ? (
+        query.error ? null : (
+          <p role="status" className="text-sm">
+            Loading planned units…
+          </p>
+        )
       ) : page.units.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           This experiment has no active planned units.

@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderOptions, screen } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
-import { vi } from 'vitest';
+import { type Mock, vi } from 'vitest';
+import { jsonResponse } from '@/__tests__/json-response';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { type Theme, ThemeProvider } from '@/components/theme-provider';
@@ -171,6 +172,19 @@ export function dataRows(): HTMLElement[] {
 
 export function runCheckbox(name: string): HTMLElement {
   return screen.getByRole('checkbox', { name: `Select ${name}` });
+}
+
+export function failFirstRead(requests: Mock<typeof fetch>, pathname: string, detail: string) {
+  const serve = requests.getMockImplementation();
+  if (!serve) throw new Error('The fetch double has no implementation to fall back to');
+  let failed = false;
+  requests.mockImplementation(async (input, init) => {
+    if (!failed && new URL(String(input)).pathname === pathname) {
+      failed = true;
+      return jsonResponse({ detail }, { status: 500 });
+    }
+    return serve(input, init);
+  });
 }
 
 export * from '@testing-library/react';

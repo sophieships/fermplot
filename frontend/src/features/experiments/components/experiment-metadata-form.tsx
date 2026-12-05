@@ -214,6 +214,7 @@ export function ExperimentMetadataForm({
         queryClient.removeQueries({ queryKey: ['experiment-reference', scopeKey] });
       } else if (committedId.current) {
         setError(
+          // eslint-disable-next-line no-restricted-syntax -- a command's follow-up read; the message says the change was saved.
           'Your change was saved, but the current experiment could not be loaded. Retry to load it without submitting another change.'
         );
       } else if (isAPIError(failure) && failure.status === 412) {
@@ -257,6 +258,7 @@ export function ExperimentMetadataForm({
         void queryClient.resetQueries({ queryKey: ['experiment', scopeKey] });
         void queryClient.resetQueries({ queryKey: ['experiments', scopeKey] });
         queryClient.removeQueries({ queryKey: ['experiment-reference', scopeKey] });
+        // eslint-disable-next-line no-restricted-syntax -- a conflict reload inside a command; the message says the draft is kept.
       } else setError('Could not load the latest version. Your draft is preserved; try again.');
     } finally {
       if (alive.current) setBusy(false);

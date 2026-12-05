@@ -1,7 +1,7 @@
 'use client';
 
+import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
@@ -172,17 +172,7 @@ export function ResponseSpecFields({
             }
           />
           {selectedMetric.error && (
-            <p role="alert" className="text-xs">
-              Could not load metric labels.{' '}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void selectedMetric.refetch()}
-              >
-                Retry metrics
-              </Button>
-            </p>
+            <LoadError error={selectedMetric.error} onRetry={() => void selectedMetric.refetch()} />
           )}
         </div>
         {draft.sourceKind === 'assay_results' && (

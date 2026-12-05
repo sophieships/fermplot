@@ -134,6 +134,12 @@ function kpiCard(title: string): HTMLElement {
   return card;
 }
 
+function cardTitled(title: string): HTMLElement {
+  const card = screen.getByText(title).closest<HTMLElement>('[data-slot="card"]');
+  if (!card) throw new Error(`No card is titled "${title}"`);
+  return card;
+}
+
 afterEach(() => {
   onlineManager.setOnline(true);
 });
@@ -306,12 +312,12 @@ describe('analytics summary', () => {
     listAnalyses.mockRejectedValue(new Error('Analyses unreachable'));
     await renderSummary();
 
-    expect(await screen.findByText('Recent analyses could not load.')).toBeInTheDocument();
-    expect(screen.getByText('Analyses unreachable')).toBeInTheDocument();
+    const card = cardTitled('Recent analyses');
+    expect(await within(card).findByText('Analyses unreachable')).toBeInTheDocument();
     expect(screen.queryByText(/No analyses in this workspace yet/)).not.toBeInTheDocument();
 
     listAnalyses.mockClear();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]);
+    await userEvent.click(within(card).getByRole('button', { name: 'Retry' }));
     expect(listAnalyses).toHaveBeenCalled();
   });
 
@@ -323,27 +329,23 @@ describe('analytics summary', () => {
       'href',
       '/runs/run-1'
     );
-    expect(screen.getByText(/Run names could not load/)).toBeInTheDocument();
-    expect(screen.queryByText('Recent analyses could not load.')).not.toBeInTheDocument();
+    expect(screen.getByText('Runs unreachable')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Fermentation 12')).toBeInTheDocument();
-    expect(screen.queryByText(/Run names could not load/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Runs unreachable')).not.toBeInTheDocument();
   });
 
   it('offers a retry rather than an empty breakdown when facets fail', async () => {
     getFacets.mockRejectedValue(new Error('Facets unreachable'));
     await renderSummary();
 
-    expect(await screen.findByText('Run breakdown could not load.')).toBeInTheDocument();
+    const card = cardTitled('Run breakdown');
+    expect(await within(card).findByText('Facets unreachable')).toBeInTheDocument();
     expect(screen.queryByText('No program recorded')).not.toBeInTheDocument();
 
     getFacets.mockClear();
-    await userEvent.click(
-      within(
-        screen.getByText('Run breakdown could not load.').closest('div') as HTMLElement
-      ).getByRole('button', { name: 'Try again' })
-    );
+    await userEvent.click(within(card).getByRole('button', { name: 'Retry' }));
     expect(getFacets).toHaveBeenCalled();
   });
 

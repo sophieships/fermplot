@@ -3,7 +3,6 @@ import {
   createRoute,
   createRouter,
   type ErrorComponentProps,
-  type ErrorRouteComponent,
   getRouteApi,
   notFound,
   Outlet,
@@ -14,11 +13,7 @@ import {
 } from '@tanstack/react-router';
 import { type ComponentType, lazy, useEffect } from 'react';
 import { CapabilityGate } from '@/components/capability-gate';
-import {
-  ErrorFallbackCard,
-  FeatureErrorBoundary,
-  FeatureErrorFallback,
-} from '@/components/feature-error-boundary';
+import { ErrorFallbackCard, FeatureErrorFallback } from '@/components/feature-error-boundary';
 import { NotFound } from '@/components/not-found';
 import { QueryProvider } from '@/components/query-provider';
 import { SessionBoundary } from '@/components/session-boundary';
@@ -177,11 +172,11 @@ function AppError({ error, reset }: ErrorComponentProps) {
   );
 }
 
-function AnalyticsError({ error, reset }: ErrorComponentProps) {
+function ViewError({ error, reset }: ErrorComponentProps) {
   useEffect(() => {
-    console.error('Analytics error:', error);
+    console.error(error);
   }, [error]);
-  return <FeatureErrorFallback error={asError(error)} reset={reset} featureName="Analytics" />;
+  return <FeatureErrorFallback error={asError(error)} reset={reset} featureName="This page" />;
 }
 
 function gated(capability: CapabilityName, View: ComponentType) {
@@ -192,14 +187,6 @@ function gated(capability: CapabilityName, View: ComponentType) {
       </CapabilityGate>
     );
   };
-}
-
-function CompareRoute() {
-  return (
-    <FeatureErrorBoundary featureName="Compare">
-      <CompareView />
-    </FeatureErrorBoundary>
-  );
 }
 
 const artifactRoute = getRouteApi('/_dashboard/artifacts/$id');
@@ -271,20 +258,15 @@ const dashboard = createRoute({
   errorComponent: AppError,
 });
 
-interface PageOptions {
-  title?: string;
-  errorComponent?: ErrorRouteComponent;
-}
-
 // backend/tests/test_browser_errors.py reads the page paths from these calls. They return
 // options rather than the route, so `createRoute` infers the parent and path types.
 function page<TParent, const TPath extends string>(
   parent: TParent,
   path: TPath,
   component: RouteComponent,
-  { title, ...options }: PageOptions = {}
+  { title }: { title?: string } = {}
 ) {
-  return { getParentRoute: () => parent, path, component, staticData: { title }, ...options };
+  return { getParentRoute: () => parent, path, component, staticData: { title } };
 }
 
 // nginx sends `no-referrer` with a direct load of a token page, but after client-side
@@ -299,8 +281,6 @@ function withoutReferrer(View: RouteComponent): RouteComponent {
     );
   };
 }
-
-const analyticsError = { errorComponent: AnalyticsError };
 
 // The routes are built outside `addChildren`: inside its argument, `createRoute` takes the id
 // and path types from the parameter's `AnyRoute`, and every route id widens to `any`.
@@ -333,9 +313,9 @@ const authPages = [
 const dashboardPages = [
   createRoute(page(dashboard, '/', DashboardView)),
   createRoute(page(dashboard, '/admin/access-requests', AccessRequestsView)),
-  createRoute(page(dashboard, '/analytics', AnalyticsView, analyticsError)),
+  createRoute(page(dashboard, '/analytics', AnalyticsView)),
   createRoute({
-    ...page(dashboard, '/analytics/compare', CompareRoute, analyticsError),
+    ...page(dashboard, '/analytics/compare', CompareView),
     validateSearch: CompareSearchSchema,
   }),
   createRoute(page(dashboard, '/artifacts', gated('artifacts', ArtifactsView))),
@@ -393,6 +373,7 @@ export function createAppRouter(history?: RouterHistory) {
     parseSearch,
     stringifySearch,
     caseSensitive: true,
+    defaultErrorComponent: ViewError,
     // A page opened for another id starts from fresh state, not the previous id's.
     defaultRemountDeps: ({ params }) => params,
   });

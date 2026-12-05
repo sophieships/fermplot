@@ -72,6 +72,32 @@ describe('RunVolumeDialog', () => {
     vi.mocked(runVolumesAPI.remove).mockResolvedValue(RECEIPT);
   });
 
+  it('reports a failed volume source read and reads again on retry', async () => {
+    vi.mocked(runVolumesAPI.get)
+      .mockRejectedValueOnce(new APIError(500, 'Server Error', { detail: 'Volumes are offline.' }))
+      .mockResolvedValue({ run_id: runId, volume_source: null });
+    await render(<RunVolumeDialog runId={runId} open onOpenChange={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Volumes are offline.');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByLabelText('Source')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('reports a failed metric catalogue and reads it again on retry', async () => {
+    vi.mocked(metricsAPI.list).mockRejectedValueOnce(
+      new APIError(500, 'Server Error', { detail: 'Metrics are offline.' })
+    );
+    await open(null);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(metricsAPI.list).toHaveBeenCalledTimes(2);
+  });
+
   it('declares a tared broth mass over a declared constant density', async () => {
     const user = userEvent.setup();
     const onOpenChange = await open(null);

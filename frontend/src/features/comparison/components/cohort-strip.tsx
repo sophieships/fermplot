@@ -182,6 +182,7 @@ function CohortChip({
       {run.failed && (
         <span className="inline-flex text-error">
           <IconAlertTriangle aria-hidden="true" className="size-3.5" />
+          {/* eslint-disable-next-line no-restricted-syntax -- a per-run marker; FailedRunBanner carries the retry. */}
           <span className="sr-only">did not load</span>
         </span>
       )}

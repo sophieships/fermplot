@@ -4,7 +4,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { SourceFileRefusal } from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { PreviewBoundRefusalSchema } from '@/lib/validation/source-files.schema';
 import type { RulePreview } from '../hooks/use-rule-preview';
 
@@ -24,7 +23,7 @@ export function previewReason(rules: RulePreview): string | null {
   if (preview.isError) {
     return boundRefusal(preview.error)
       ? 'The file is too large to preview.'
-      : getApiErrorMessage(preview.error);
+      : 'Retry the preview above.';
   }
   if (!preview.data || preview.isPlaceholderData || preview.isFetching) {
     return 'Reading the file under these answers…';

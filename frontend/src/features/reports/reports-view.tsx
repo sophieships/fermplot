@@ -1,6 +1,7 @@
 'use client';
 
 import { Link } from '@tanstack/react-router';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -26,17 +27,12 @@ export default function ReportsView() {
         <PageHeader title="Reports" />
         {query.isPending ? <Skeleton className="h-64 w-full" /> : null}
         {query.error ? (
-          <div role="alert" className="space-y-2">
-            <p>Could not load reports.</p>
-            <Button
-              variant="outline"
-              onClick={() =>
-                void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
-              }
-            >
-              Retry
-            </Button>
-          </div>
+          <LoadError
+            error={query.error}
+            onRetry={() =>
+              void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
+            }
+          />
         ) : null}
         {!query.isPending && !query.error && items.length === 0 ? (
           <div className="space-y-3">

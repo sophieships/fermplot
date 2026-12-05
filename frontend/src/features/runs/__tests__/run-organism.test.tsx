@@ -146,6 +146,18 @@ beforeEach(() => {
 });
 
 describe('set organism from run detail', () => {
+  it('reports a failed organism list and reads it again on retry', async () => {
+    state.listOrganisms.mockRejectedValueOnce(new Error('Organisms are offline.'));
+    await renderPage(`/runs/${runId}`);
+    const user = await openOrganismDialog();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Organisms are offline.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    await chooseOption(organismField(), 'Escherichia coli', user);
+  });
+
   it('sends the chosen organism and the trimmed strain, then shows them', async () => {
     state.update.mockImplementation(async () => {
       state.get.mockResolvedValue(run({ organism: ECOLI, strain: 'K-12', data_revision: '1' }));

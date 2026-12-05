@@ -234,6 +234,16 @@ it.each([
   expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
 });
 
+it('shows why the channel read failed and reads again on retry', async () => {
+  ambrChannels.mockRejectedValueOnce(new Error('Channel read unavailable'));
+  await choose('station.zip');
+  confirmClock();
+
+  expect(screen.getByText('Channel read unavailable')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('group', { name: 'Channels' })).toBeInTheDocument();
+});
+
 it('asks again when the confirmed timezone changes', async () => {
   await choose('station.zip');
   confirmClock();

@@ -38,6 +38,7 @@ export function useSpecies() {
     setSearch: debouncedSetSearch,
     isLoading: query.isLoading,
     isError: query.isError,
+    error: query.error,
     refetch: query.refetch,
   };
 }

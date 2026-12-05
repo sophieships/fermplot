@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import type { DesignCatalogUnit, Factor, FactorPage } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
@@ -19,7 +20,6 @@ import {
 } from '../lib/design-utils';
 import {
   DesignCommandFeedback,
-  DesignLoadError,
   DesignPageNav,
   DesignSaveActions,
   DesignUnavailable,
@@ -200,11 +200,13 @@ export function DesignFactorsPanel({
         </p>
       )}
       {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
-      {Boolean(query.error || catalog.error) && (
-        <DesignLoadError
-          retry={() => {
-            void query.refetch();
-            void catalog.refetch();
+      {Boolean(query.error || count.error || catalog.error) && (
+        <LoadError
+          error={query.error ?? count.error ?? catalog.error}
+          onRetry={() => {
+            if (query.error) void query.refetch();
+            if (count.error) void count.refetch();
+            if (catalog.error) void catalog.refetch();
           }}
         />
       )}

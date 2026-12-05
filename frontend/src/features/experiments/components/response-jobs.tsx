@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { type ResponseJob, type ResponseJobState } from '@/lib/api/endpoints/experiment-responses';
@@ -100,12 +100,7 @@ function JobRow({
 function JobDetail({ jobId, enabled }: { jobId: string; enabled: boolean }) {
   const query = useResponseJob(jobId, enabled);
   const job = query.data;
-  if (query.error)
-    return (
-      <Alert variant="error">
-        <AlertDescription>This job could not be read. Reload the jobs list.</AlertDescription>
-      </Alert>
-    );
+  if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
   if (!job)
     return (
       <p role="status" className="text-muted-foreground text-sm">
@@ -210,14 +205,7 @@ export function ResponseJobsPanel({
         </Button>
       </div>
       {Boolean(query.error) && (
-        <Alert variant="error">
-          <AlertDescription>
-            Could not load the job list.{' '}
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-              Retry
-            </Button>
-          </AlertDescription>
-        </Alert>
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
       )}
       {!page ? (
         !query.error && (

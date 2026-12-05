@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,12 +85,7 @@ export function StudyRunChoice({
         </Button>
       </div>
       {query.error ? (
-        <div role="alert" className="text-sm">
-          Could not load runs.{' '}
-          <Button type="button" variant="outline" size="sm" onClick={() => void query.refetch()}>
-            Retry run choices
-          </Button>
-        </div>
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
       ) : query.isPending ? (
         <p role="status" className="text-muted-foreground text-sm">
           Loading runs…

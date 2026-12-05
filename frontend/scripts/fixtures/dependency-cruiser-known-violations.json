@@ -722,15 +722,6 @@
   {
     "type": "dependency",
     "from": "src/features/data-library/data-library-view.tsx",
-    "to": "src/features/upload/components/status-unavailable.tsx",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/data-library/data-library-view.tsx",
     "to": "src/features/upload/hooks/use-ingestion-jobs.ts",
     "rule": {
       "severity": "error",

@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { FieldList } from '@/components/field-list';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -199,6 +200,10 @@ export function ResponseHistory({
   });
   const refused = isAccessRefusal(history.error) || isAccessRefusal(diff.error);
   const error = history.error ?? diff.error;
+  const retry = () => {
+    void history.refetch();
+    if (from && to && from !== to) void diff.refetch();
+  };
   return (
     <Sheet
       open
@@ -220,29 +225,22 @@ export function ResponseHistory({
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-4 pb-6">
-          {error && (
+          {refused ? (
+            <Alert variant="error">
+              <AlertDescription>This response history is unavailable.</AlertDescription>
+            </Alert>
+          ) : isAPIError(error) && error.status === 413 ? (
             <Alert variant="error">
               <AlertDescription>
-                {refused
-                  ? 'This response history is unavailable.'
-                  : isAPIError(error) && error.status === 413
-                    ? 'This history selection is too large to read. Choose another page or a smaller comparison.'
-                    : 'Could not load this history or comparison.'}
-                {!refused && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-2"
-                    onClick={() => {
-                      void history.refetch();
-                      if (from && to && from !== to) void diff.refetch();
-                    }}
-                  >
-                    Retry
-                  </Button>
-                )}
+                This history selection is too large to read. Choose another page or a smaller
+                comparison.
+                <Button variant="outline" size="sm" className="mt-2" onClick={retry}>
+                  Retry
+                </Button>
               </AlertDescription>
             </Alert>
+          ) : (
+            error && <LoadError error={error} onRetry={retry} />
           )}
           {!refused && (
             <>

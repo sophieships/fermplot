@@ -4,10 +4,9 @@ import { IconUpload } from '@tabler/icons-react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   type RunFacets,
@@ -260,6 +259,7 @@ function RunsViewContent() {
       .catch((error) => {
         if (controller.signal.aborted) return;
         logError(error, { context: 'RunsView.workspaceTotal' });
+        // eslint-disable-next-line no-restricted-syntax -- a background count beside the list, not the list's own state.
         toast.error('The number of runs in this workspace could not be read.');
       });
     return () => controller.abort();
@@ -527,34 +527,16 @@ function RunsViewContent() {
         </p>
       </PageHeader>
 
-      {/* A failed reload keeps the rows already loaded; only a first load with nothing to show
-          gets the bare error. */}
-      {error ? (
-        <Alert variant="error" layout="row" className="shrink-0">
-          <AlertDescription className="flex-1">
-            {hasLoaded ? `Could not refresh the list: ${error}` : `Could not load runs: ${error}`}
-          </AlertDescription>
-          <Button variant="outline" size="sm" onClick={reload}>
-            Retry
-          </Button>
-        </Alert>
-      ) : null}
-
-      {facetsError ? (
-        <Alert variant="error" layout="row" className="shrink-0">
-          <AlertDescription className="flex-1">
-            {`Could not load filters: ${facetsError}`}
-          </AlertDescription>
-          <Button variant="outline" size="sm" onClick={reload}>
-            Retry
-          </Button>
-        </Alert>
+      {error || facetsError ? (
+        <div className="shrink-0">
+          <LoadError error={error ?? facetsError} onRetry={reload} />
+        </div>
       ) : null}
 
       {summary.error ? (
-        <Alert variant="error" className="shrink-0">
-          <AlertDescription>{`Could not read the run summaries: ${summary.error}`}</AlertDescription>
-        </Alert>
+        <div className="shrink-0">
+          <LoadError error={summary.error} onRetry={summary.retry} />
+        </div>
       ) : null}
 
       {firstLoad ? (
@@ -657,11 +639,9 @@ function RunsViewContent() {
 export default function RunsView() {
   return (
     <PageContainer fill>
-      <FeatureErrorBoundary featureName="Runs" minHeightClassName="min-h-[50vh]">
-        <Suspense fallback={<RunsSkeleton />}>
-          <RunsViewContent />
-        </Suspense>
-      </FeatureErrorBoundary>
+      <Suspense fallback={<RunsSkeleton />}>
+        <RunsViewContent />
+      </Suspense>
     </PageContainer>
   );
 }

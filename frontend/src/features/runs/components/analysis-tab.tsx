@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,7 @@ import { GrowthSuggestionCard } from '@/features/runs/components/growth-suggesti
 import {
   ANALYSIS_READ_DENIED,
   ANALYSIS_RUN_PAGE_SIZE,
-  analysisErrorMessage,
+  isAnalysisReadDenied,
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
 import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
@@ -66,16 +67,12 @@ export function AnalysisTab({
   const historyTotal = history.data?.total;
 
   let historyBody: React.ReactNode;
-  if (history.isError) {
+  if (history.isError && isAnalysisReadDenied(history.error)) {
+    historyBody = <p className="text-sm text-muted-foreground">{ANALYSIS_READ_DENIED}</p>;
+  } else if (history.isError) {
     historyBody = (
       <div className="space-y-3">
-        <p className="text-sm font-medium">Analysis runs could not load.</p>
-        <p className="text-sm text-muted-foreground">
-          {analysisErrorMessage(history.error, ANALYSIS_READ_DENIED)}
-        </p>
-        <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
-          Try again
-        </Button>
+        <LoadError error={history.error} onRetry={() => void history.refetch()} />
         {historyOffset > 0 && (
           <Button variant="outline" size="sm" onClick={() => setHistoryPage(null)}>
             Back to the first page

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -119,14 +120,10 @@ export default function AgentCredentialsView(): React.ReactElement {
             </Alert>
           )}
           {list.error && (
-            <Alert variant="error">
-              <AlertDescription>
-                {credentialError(list.error, 'Your credentials could not be read.')}{' '}
-                <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
-                  Retry
-                </Button>
-              </AlertDescription>
-            </Alert>
+            <LoadError
+              error={credentialError(list.error, '') || list.error}
+              onRetry={() => void list.refetch()}
+            />
           )}
           {revoke.error && (
             <Alert variant="error">
@@ -140,7 +137,7 @@ export default function AgentCredentialsView(): React.ReactElement {
             <p role="status" className="text-muted-foreground text-sm">
               Loading credentials…
             </p>
-          ) : credentials.length === 0 ? (
+          ) : list.error && credentials.length === 0 ? null : credentials.length === 0 ? (
             <p role="status" className="text-muted-foreground text-sm">
               No agent credential has been minted for you in this workspace.
             </p>

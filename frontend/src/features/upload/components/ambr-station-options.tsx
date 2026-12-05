@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -150,6 +151,7 @@ export function AmbrStationOptions({
           <AlertDescription>{station.error}</AlertDescription>
         </Alert>
       )}
+      {station.loadError && <LoadError error={station.loadError} onRetry={station.reload} />}
       {station.channels && (
         <StationChannels
           channels={station.channels}

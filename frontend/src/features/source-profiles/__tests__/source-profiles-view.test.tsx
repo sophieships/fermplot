@@ -111,6 +111,49 @@ describe('source profiles list', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
+  it('shows why the list failed and loads it again on retry', async () => {
+    vi.mocked(sourceProfilesAPI.list)
+      .mockRejectedValueOnce(new Error('Profile list unavailable'))
+      .mockResolvedValueOnce({
+        schema_version: 1,
+        items: [summary(PROFILE_ID, 'Bioreactor export')],
+        next_cursor: null,
+      });
+
+    await renderWithProviders(<SourceProfilesView />);
+
+    expect(await screen.findByText('Profile list unavailable')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: 'Bioreactor export' })).toBeInTheDocument();
+  });
+
+  it('keeps the loaded profiles when the next page fails and fetches that page on retry', async () => {
+    vi.mocked(sourceProfilesAPI.list)
+      .mockResolvedValueOnce({
+        schema_version: 1,
+        items: [summary(PROFILE_ID, 'Bioreactor export')],
+        next_cursor: 'next',
+      })
+      .mockRejectedValueOnce(new Error('Next page unavailable'))
+      .mockResolvedValueOnce({
+        schema_version: 1,
+        items: [summary(RETIRED_ID, 'Old HPLC', MOMENT)],
+        next_cursor: null,
+      });
+
+    await renderWithProviders(<SourceProfilesView />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+
+    expect(await screen.findByText('Next page unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Bioreactor export' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: 'Old HPLC' })).toBeInTheDocument();
+    expect(sourceProfilesAPI.list).toHaveBeenLastCalledWith(
+      { limit: 25, cursor: 'next' },
+      expect.anything()
+    );
+  });
+
   it('says when the workspace has no profile', async () => {
     vi.mocked(sourceProfilesAPI.list).mockResolvedValue({
       schema_version: 1,
@@ -153,6 +196,18 @@ describe('source profile detail', () => {
       'href',
       `/data-library/source-profiles/${PROFILE_ID}/batch?revision=${REVISION_ID}`
     );
+  });
+
+  it('shows why the profile failed to load and loads it again on retry', async () => {
+    vi.mocked(sourceProfilesAPI.get)
+      .mockRejectedValueOnce(new Error('Profile unavailable'))
+      .mockResolvedValue(withRevisions());
+
+    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+
+    expect(await screen.findByText('Profile unavailable')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Bioreactor export' })).toBeInTheDocument();
   });
 
   it('retires the profile after confirmation with an idempotency key', async () => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -44,13 +45,7 @@ export function ArtifactJobs({
 
   if (query.isPending) return <Skeleton className="h-32 w-full" />;
   if (query.error) {
-    return (
-      <Alert variant="error">
-        <AlertDescription>
-          Background jobs could not be loaded. Any running job continues.
-        </AlertDescription>
-      </Alert>
-    );
+    return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
   }
   const requests = query.data?.items ?? [];
   if (requests.length === 0) {

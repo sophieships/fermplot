@@ -225,7 +225,8 @@ describe('Response binding discovery', () => {
     );
     view.rerender(<ResponseBindingsEditor {...props} />);
     await act(async () => settle(acquisitionPage()));
-    await screen.findByRole('button', { name: 'Retry runs' });
+    await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByText('API Error: 404 Not Found')).toBeVisible();
     expect(screen.queryByRole('option', { name: /Probe/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bind run to acquisition' })).toBeDisabled();
   });

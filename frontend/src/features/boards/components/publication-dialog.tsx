@@ -3,6 +3,7 @@
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { LoadError } from '@/components/load-error';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -57,10 +58,6 @@ const BLOCKED: StatusMeta = {
   border: 'solid',
 };
 
-function loadFailure(error: unknown): string {
-  return isValidationError(error) ? error.message : 'The board could not be loaded.';
-}
-
 function statusOf(problems: readonly PublicationProblem[]): StatusMeta {
   if (problems.some((problem) => problem.blocks)) return BLOCKED;
   return problems.length ? CHECK : READY;
@@ -69,9 +66,11 @@ function statusOf(problems: readonly PublicationProblem[]): StatusMeta {
 function ReviewItems({
   review,
   problemsByItem,
+  onReload,
 }: {
   review: PublicationReviewData;
   problemsByItem: readonly PublicationProblem[][];
+  onReload: () => void;
 }) {
   return (
     <ol className="space-y-4">
@@ -122,7 +121,12 @@ function ReviewItems({
               <summary className="cursor-pointer text-sm font-medium">Preview</summary>
               <div className="mt-2">
                 <BoardItemEvidence
-                  result={{ data: materialization, isPending: false, error: null }}
+                  result={{
+                    data: materialization,
+                    isPending: false,
+                    error: null,
+                    refetch: onReload,
+                  }}
                   title={item.title}
                   render={PUBLICATION_RENDER_OPTIONS}
                 />
@@ -219,11 +223,10 @@ function PublicationReview({
         : review.data.items.length === 0
           ? 'This board has no items to publish.'
           : sizeProblem(review.materials);
-  const failure = query.error ? loadFailure(query.error) : null;
-  const reason = loading
-    ? null
-    : failure
-      ? failure
+  const failure = query.error;
+  const reason =
+    loading || failure
+      ? null
       : !allowed
         ? 'You do not have permission to publish in this workspace.'
         : boardProblem
@@ -235,7 +238,7 @@ function PublicationReview({
             : needsReload
               ? 'The board changed. Reload it to continue.'
               : null;
-  const ready = !!review && !loading && !reason;
+  const ready = !!review && !loading && !failure && !reason;
 
   return (
     <>
@@ -243,16 +246,18 @@ function PublicationReview({
         {loading ? (
           <Skeleton className="h-40 w-full" />
         ) : failure ? (
-          <div role="alert" className="space-y-3">
-            <p>{failure}</p>
-            <Button variant="outline" onClick={() => reload()}>
-              Retry
-            </Button>
-          </div>
+          <LoadError
+            error={isValidationError(failure) ? failure.message : failure}
+            onRetry={() => reload()}
+          />
         ) : review ? (
           <>
             {boardProblem ? <p role="alert">{boardProblem}</p> : null}
-            <ReviewItems review={review} problemsByItem={problemsByItem} />
+            <ReviewItems
+              review={review}
+              problemsByItem={problemsByItem}
+              onReload={() => reload()}
+            />
           </>
         ) : null}
       </div>

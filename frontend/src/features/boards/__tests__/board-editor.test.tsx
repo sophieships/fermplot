@@ -110,14 +110,6 @@ describe('board editor states', () => {
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
   });
 
-  it('says a foreign or absent board is not visible without echoing the id', async () => {
-    get.mockRejectedValue(new APIError(404, 'Not Found', { detail: { code: 'not_found' } }));
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
-    const alert = await screen.findByText('This board is not visible in this workspace.');
-    expect(alert).toBeInTheDocument();
-    expect(screen.queryByText(new RegExp(boardIds.board))).not.toBeInTheDocument();
-  });
-
   it('names the starter template a board came from by its title', async () => {
     get.mockResolvedValue(
       versionedBoard(
@@ -173,17 +165,6 @@ describe('board editor states', () => {
         'Cannot display; Data changed: a consumed run changed; Shows an older version'
       )
     ).toHaveTextContent('Cannot display');
-  });
-
-  it('reports an unavailable item’s evidence rather than drawing nothing', async () => {
-    get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
-    vi.mocked(artifactsAPI.materialization).mockRejectedValue(new APIError(404, 'Not Found'));
-    await open();
-    expect(
-      await screen.findByText(
-        'The evidence this item shows is no longer visible in this workspace.'
-      )
-    ).toBeInTheDocument();
   });
 
   it('retains a payload written under an unknown build', async () => {

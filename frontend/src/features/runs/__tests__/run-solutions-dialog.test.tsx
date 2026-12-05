@@ -67,6 +67,19 @@ describe('RunSolutionsDialog', () => {
     expect(screen.getByText('The stock unit could not be resolved.')).toBeVisible();
   });
 
+  it('reports a failed solutions read and reads again on retry', async () => {
+    vi.mocked(runSolutionsAPI.list).mockRejectedValueOnce(
+      new APIError(500, 'Server Error', { detail: 'Solutions are offline.' })
+    );
+    await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Solutions are offline.');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('heading', { name: 'Stock A' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('names the solutions that prevent removing a stock', async () => {
     vi.mocked(runSolutionsAPI.remove).mockRejectedValue(
       new APIError(409, 'Conflict', {

@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -26,11 +26,7 @@ export function ArtifactHistory({
   const query = useArtifactVersions(artifactId, active);
   if (query.isPending) return <Skeleton className="h-40 w-full" />;
   if (query.error) {
-    return (
-      <Alert variant="error">
-        <AlertDescription>This artifact’s history could not be loaded.</AlertDescription>
-      </Alert>
-    );
+    return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
   }
   const versions = query.data?.items ?? [];
   if (versions.length === 0) {

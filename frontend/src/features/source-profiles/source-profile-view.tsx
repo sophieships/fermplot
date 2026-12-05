@@ -2,6 +2,7 @@
 
 import { Link } from '@tanstack/react-router';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -30,7 +31,6 @@ import {
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -101,15 +101,10 @@ export default function SourceProfileView({ profileId }: { profileId: string }) 
   usePublishBreadcrumbTitle(query.data?.name);
 
   if (query.isPending) return <Skeleton className="m-6 h-40" />;
-  if (query.isError) {
-    return (
-      <PageContainer>
-        <Alert variant="error">
-          <AlertDescription>{getApiErrorMessage(query.error)}</AlertDescription>
-        </Alert>
-      </PageContainer>
-    );
-  }
+  const loadError = query.isError && (
+    <LoadError error={query.error} onRetry={() => void query.refetch()} />
+  );
+  if (!query.data) return <PageContainer>{loadError}</PageContainer>;
   const profile = query.data;
   const canWrite =
     profile.retired_at === null &&
@@ -122,6 +117,7 @@ export default function SourceProfileView({ profileId }: { profileId: string }) 
           titleAside={profile.retired_at && <Badge variant="outline">Retired</Badge>}
           actions={canWrite && <Retire profile={profile} />}
         />
+        {loadError}
         <Table>
           <TableHeader>
             <TableRow>

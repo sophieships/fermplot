@@ -4,8 +4,10 @@ import { IconUpload } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { StatusUnavailable } from '@/components/status-unavailable';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -20,7 +22,6 @@ import { UuidSchema } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { JobOutput } from './components/job-output';
 import { OpenUploads } from './components/open-uploads';
-import { StatusUnavailable } from './components/status-unavailable';
 import type { DestinationSelection } from './components/upload-destination-picker';
 import { useIngestionJobs } from './hooks/use-ingestion-jobs';
 
@@ -62,7 +63,8 @@ function RecentUploads({
       <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
     ) : null;
   if (isPending) return <Skeleton className="h-24 w-full" />;
-  if (!data && isError) return <>{warning}</>;
+  if (!data && isError)
+    return suppressUnavailable ? <></> : <LoadError error={error} onRetry={retry} />;
 
   const jobs = data?.jobs ?? [];
   if (jobs.length === 0) {

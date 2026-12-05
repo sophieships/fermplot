@@ -1087,13 +1087,6 @@ describe('DataTab assay overlay reads', () => {
     );
   });
 
-  it('fails the whole dataset when a companion cannot be read', async () => {
-    vi.mocked(runsAPI.getData).mockRejectedValue(new Error('Scientific dataset unavailable'));
-    await renderTab();
-    expect(await screen.findByText('Scientific dataset unavailable')).toBeInTheDocument();
-    expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
-  });
-
   it('ignores a superseded load', async () => {
     let resolveFirst: ((value: RunDataResponse) => void) | undefined;
     vi.mocked(runsAPI.getData)

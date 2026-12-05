@@ -2,6 +2,7 @@
 
 import { IconSearch } from '@tabler/icons-react';
 import { useMemo, useRef, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -244,12 +245,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
           )}
 
           {library.error ? (
-            <div className="flex flex-col items-center gap-2 py-6 text-center">
-              <p className="text-sm text-destructive">{library.error}</p>
-              <Button variant="outline" size="sm" onClick={library.reload}>
-                Retry
-              </Button>
-            </div>
+            <LoadError error={library.error} onRetry={library.reload} />
           ) : library.loading ? (
             <ResultsSkeleton />
           ) : library.runs.length === 0 ? (

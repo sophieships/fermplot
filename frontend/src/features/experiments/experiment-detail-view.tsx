@@ -14,7 +14,6 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { pluralize } from '@/lib/count-label';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
@@ -79,9 +78,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
     return <ExperimentNotFound />;
   }
   if (query.error) {
-    return (
-      <LoadError message={getApiErrorMessage(query.error)} onRetry={() => void query.refetch()} />
-    );
+    return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
   }
   if (!experiment) return <ExperimentDetailSkeleton />;
 

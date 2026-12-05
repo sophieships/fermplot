@@ -59,6 +59,7 @@ export function useCurationJob(
       (job === undefined || OPEN_JOB_STATUSES.has(job.status)) &&
       refusal === null,
     unreadable: jobId !== null && query.isError && refusal === null,
+    error: query.error,
     rechecking: query.isFetching,
     recheck: () => void query.refetch(),
   };

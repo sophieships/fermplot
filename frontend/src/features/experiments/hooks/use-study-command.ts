@@ -277,6 +277,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     } catch (failure) {
       if (!mounted.current || request.signal.aborted) return;
       if (isAccessRefusal(failure)) deny();
+      // eslint-disable-next-line no-restricted-syntax -- a conflict reload inside a command; the message says the draft is kept.
       else setError(`Could not load the latest ${subject}. Your draft is preserved.`);
     } finally {
       if (controller.current === request) {

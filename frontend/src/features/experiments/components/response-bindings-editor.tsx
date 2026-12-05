@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { SourceKind } from '@/lib/validation/experiment-responses.schema';
@@ -293,14 +294,7 @@ function BindingChooser({
               ))}
             </select>
           </label>
-          {Boolean(runs.error) && (
-            <p role="alert" className="text-sm">
-              Could not load runs.{' '}
-              <Button type="button" size="sm" variant="outline" onClick={refresh}>
-                Retry runs
-              </Button>
-            </p>
-          )}
+          {Boolean(runs.error) && <LoadError error={runs.error} onRetry={refresh} />}
           <InputPages
             label="runs"
             offset={offset}
@@ -340,7 +334,7 @@ function BindingChooser({
                   : !canLoadChoices
                     ? 'Choices unavailable for this run'
                     : choices.error
-                      ? `Could not load ${kind}s`
+                      ? 'Choices unavailable'
                       : !current
                         ? 'Loading current choices…'
                         : current.choices.length
@@ -355,20 +349,13 @@ function BindingChooser({
             </select>
           </label>
           {Boolean(choices.error) && run && (
-            <p role="alert" className="text-sm">
-              Could not load {kind}s.{' '}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setInstanceId('');
-                  void choices.refetch();
-                }}
-              >
-                Retry {kind}s
-              </Button>
-            </p>
+            <LoadError
+              error={choices.error}
+              onRetry={() => {
+                setInstanceId('');
+                void choices.refetch();
+              }}
+            />
           )}
           {run && choices.data && !choices.error && !choices.isFetching && !current && (
             <p role="status" className="text-sm">

@@ -1,20 +1,18 @@
 'use client';
 
-import { IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
-import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useSlotColor } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { AddRunsSheet } from './components/add-runs-sheet';
@@ -247,6 +245,11 @@ export default function CompareView() {
     />
   );
 
+  const retryFailed = () => {
+    if (error) reload();
+    if (metricsError) reloadMetrics();
+  };
+
   if (selectedRunIds.length === 0) {
     return (
       <div className="px-4 py-5 lg:px-6 2xl:px-8">
@@ -269,243 +272,210 @@ export default function CompareView() {
   }
 
   return (
-    <FeatureErrorBoundary featureName="Compare">
-      <div className="min-w-0 px-4 py-5 lg:px-6 2xl:px-8">
-        {header}
+    <div className="min-w-0 px-4 py-5 lg:px-6 2xl:px-8">
+      {header}
 
-        <div className="max-sm:hidden">
-          <CohortStrip
-            runs={cohort}
-            cap={MAX_COMPARISON_RUNS}
-            slotColor={slotColor}
-            highlightRunId={highlight.runId}
-            pinnedRunId={highlight.pinnedRunId}
-            onHover={highlight.hover}
-            onFocus={highlight.focus}
-            onTogglePin={highlight.togglePin}
-            onRemove={params.removeRun}
-            onAddRuns={() => setAddRunsOpen(true)}
-          />
-        </div>
-        <div className="sm:hidden">
-          <CohortMobileSheet
-            runs={cohort}
-            cap={MAX_COMPARISON_RUNS}
-            slotColor={slotColor}
-            open={cohortSheetOpen}
-            onOpenChange={setCohortSheetOpen}
-            pinnedRunId={highlight.pinnedRunId}
-            onTogglePin={highlight.togglePin}
-            onRemove={params.removeRun}
-            onAddRuns={() => {
-              setCohortSheetOpen(false);
-              setAddRunsOpen(true);
-            }}
-          />
-        </div>
-
-        {failedRunIds.size > 0 && (
-          <FailedRunBanner
-            failed={[...failedRunIds].map((runId) => runNames.get(runId) ?? runId)}
-            plotted={selectedRunIds.length - failedRunIds.size}
-            total={selectedRunIds.length}
-            onRetry={reload}
-          />
-        )}
-
-        {fallbackNotice && (
-          <Alert
-            variant="info"
-            size="compact"
-            className="mt-3"
-            data-testid="alignment-fallback-notice"
-          >
-            <AlertDescription className="block">{fallbackNotice}</AlertDescription>
-          </Alert>
-        )}
-
-        <div className="mt-3">
-          <MetricChipBar
-            metrics={metrics}
-            selected={plottedMetrics}
-            onChange={params.setMetrics}
-            pickerLabel={`Search ${metrics.length} metrics in this cohort`}
-          />
-        </div>
-
-        <div className="mt-3">
-          <CompareControls
-            showInvalidated={showInvalidated}
-            onShowInvalidatedChange={setShowInvalidated}
-            preset={presetForSelection(plottedCodes, availableCodes)}
-            onPresetChange={params.setPreset}
-            alignment={alignment}
-            onAlignmentChange={params.setAlignment}
-            units={units}
-            onUnitsChange={params.setUnits}
-            viewMode={viewMode}
-            onViewModeChange={params.setViewMode}
-          />
-        </div>
-
-        {shareError && (
-          <output className="mt-2 block text-sm text-destructive">{shareError}</output>
-        )}
-        {exportError && (
-          <output className="mt-2 block text-sm text-destructive">{exportError}</output>
-        )}
-
-        <div className="mt-4">
-          {comparison && (error || metricsError) && (
-            <Alert
-              variant="error"
-              layout="row"
-              size="compact"
-              className="mb-3 justify-between"
-              data-testid="comparison-refresh-error"
-            >
-              <AlertDescription className="block">
-                {error
-                  ? withRunNames(error, runNames)
-                  : `Could not load metrics: ${getApiErrorMessage(metricsError)}`}
-              </AlertDescription>
-              <Button variant="outline" size="sm" onClick={error ? reload : reloadMetrics}>
-                <IconRefresh aria-hidden="true" />
-                Retry
-              </Button>
-            </Alert>
-          )}
-          {metricsError && !comparison ? (
-            <Alert variant="error" layout="row">
-              <AlertDescription className="flex-1">
-                {`Could not load metrics: ${getApiErrorMessage(metricsError)}`}
-              </AlertDescription>
-              <Button variant="outline" size="sm" onClick={reloadMetrics}>
-                Retry
-              </Button>
-            </Alert>
-          ) : error && !comparison ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed py-16 text-center">
-              <p className="text-sm text-destructive">{withRunNames(error, runNames)}</p>
-              <Button variant="outline" size="sm" onClick={reload}>
-                <IconRefresh aria-hidden="true" />
-                Retry
-              </Button>
-            </div>
-          ) : (loading || metricsLoading) && !comparison ? (
-            <CompareSkeleton
-              panelCount={plottedCodes.length > 0 ? plottedCodes.length : undefined}
-            />
-          ) : panels.length === 0 || !xDomain ? (
-            <div className="rounded-lg border border-dashed">
-              {availableCodes.length === 0 ? (
-                <p className="py-16 text-center text-sm text-muted-foreground">
-                  These runs hold no curated measurements, so there is nothing to compare.
-                </p>
-              ) : plottedCodes.length === 0 ? (
-                <p className="py-16 text-center text-sm text-muted-foreground">
-                  No metrics selected.
-                </p>
-              ) : emptyResult ? (
-                <ComparisonEmptyResult
-                  state={emptyResult}
-                  onUseElapsed={() => params.setAlignment('elapsed')}
-                />
-              ) : (
-                <p className="py-16 text-center text-sm text-muted-foreground">
-                  These runs hold no plottable measurements for the selected metrics.
-                </p>
-              )}
-            </div>
-          ) : viewMode === 'overlay' ? (
-            <CompareOverlay
-              panels={panels}
-              cohortRunCount={selectedRunIds.length}
-              xDomain={xDomain}
-              xMode={axisMode}
-              clockOriginMs={axisMode === 'clock' ? 0 : null}
-              eventBands={eventBands}
-              slotColor={slotColor}
-              highlightRunId={highlight.runId}
-            />
-          ) : (
-            <CohortPanelGrid
-              panels={panels}
-              cohortRunCount={selectedRunIds.length}
-              groupId="compare-cohort"
-              xDomain={xDomain}
-              xMode={axisMode}
-              clockOriginMs={axisMode === 'clock' ? 0 : null}
-              eventBands={eventBands}
-              units={units}
-              slotColor={slotColor}
-              highlightRunId={highlight.runId}
-              onExportPanel={exportPanel}
-              onExportCsv={exportCsv}
-              onViewAsTable={setTableCode}
-            />
-          )}
-        </div>
-
-        {showInvalidated && (
-          <p role="status" className="my-2 text-xs text-warning">
-            Diagnostic mode includes invalidated data. Bad points are marked and included in
-            exports.
-          </p>
-        )}
-        {comparison && (
-          <div className="space-y-2">
-            <EligibilityExclusionNotice
-              exclusions={comparison.eligibility_exclusions}
-              runNames={runNames}
-            />
-            <QualityExclusionNotice
-              exclusions={comparison.quality_exclusions}
-              runNames={runNames}
-            />
-          </div>
-        )}
-
-        {xDomain && panels.length > 0 && (
-          <CompareAxisNote
-            exclusions={exclusions}
-            eventAnchor={eventAnchor ?? null}
-            runNames={runNames}
-            diagnostics={diagnostics}
-            cappedOut={cappedOut}
-          />
-        )}
-
-        {panels.length > 0 && (
-          <div className="mt-4">
-            <CohortSummaryTable
-              cohort={cohort}
-              runsById={runsById}
-              panels={panels}
-              metricOptions={metrics}
-              columns={summaryColumns}
-              onColumnsChange={params.setColumns}
-              slotColor={slotColor}
-              failedRunIds={failedRunIds}
-              seriesCounts={comparison ? comparisonSeriesCounts(comparison) : new Map()}
-            />
-          </div>
-        )}
-
-        <AddRunsSheet
-          open={addRunsOpen}
-          onOpenChange={setAddRunsOpen}
-          cohort={cohort}
+      <div className="max-sm:hidden">
+        <CohortStrip
+          runs={cohort}
           cap={MAX_COMPARISON_RUNS}
-          onApply={params.setRuns}
-        />
-        <CohortTableSheet
-          panel={tableCode === null ? null : (panels.find((p) => p.code === tableCode) ?? null)}
-          xMode={axisMode}
-          clockOriginMs={axisMode === 'clock' ? 0 : null}
-          onOpenChange={(open) => !open && setTableCode(null)}
+          slotColor={slotColor}
+          highlightRunId={highlight.runId}
+          pinnedRunId={highlight.pinnedRunId}
+          onHover={highlight.hover}
+          onFocus={highlight.focus}
+          onTogglePin={highlight.togglePin}
+          onRemove={params.removeRun}
+          onAddRuns={() => setAddRunsOpen(true)}
         />
       </div>
-    </FeatureErrorBoundary>
+      <div className="sm:hidden">
+        <CohortMobileSheet
+          runs={cohort}
+          cap={MAX_COMPARISON_RUNS}
+          slotColor={slotColor}
+          open={cohortSheetOpen}
+          onOpenChange={setCohortSheetOpen}
+          pinnedRunId={highlight.pinnedRunId}
+          onTogglePin={highlight.togglePin}
+          onRemove={params.removeRun}
+          onAddRuns={() => {
+            setCohortSheetOpen(false);
+            setAddRunsOpen(true);
+          }}
+        />
+      </div>
+
+      {failedRunIds.size > 0 && (
+        <FailedRunBanner
+          failed={[...failedRunIds].map((runId) => runNames.get(runId) ?? runId)}
+          plotted={selectedRunIds.length - failedRunIds.size}
+          total={selectedRunIds.length}
+          onRetry={reload}
+        />
+      )}
+
+      {fallbackNotice && (
+        <Alert
+          variant="info"
+          size="compact"
+          className="mt-3"
+          data-testid="alignment-fallback-notice"
+        >
+          <AlertDescription className="block">{fallbackNotice}</AlertDescription>
+        </Alert>
+      )}
+
+      <div className="mt-3">
+        <MetricChipBar
+          metrics={metrics}
+          selected={plottedMetrics}
+          onChange={params.setMetrics}
+          pickerLabel={`Search ${metrics.length} metrics in this cohort`}
+        />
+      </div>
+
+      <div className="mt-3">
+        <CompareControls
+          showInvalidated={showInvalidated}
+          onShowInvalidatedChange={setShowInvalidated}
+          preset={presetForSelection(plottedCodes, availableCodes)}
+          onPresetChange={params.setPreset}
+          alignment={alignment}
+          onAlignmentChange={params.setAlignment}
+          units={units}
+          onUnitsChange={params.setUnits}
+          viewMode={viewMode}
+          onViewModeChange={params.setViewMode}
+        />
+      </div>
+
+      {shareError && <output className="mt-2 block text-sm text-destructive">{shareError}</output>}
+      {exportError && (
+        <output className="mt-2 block text-sm text-destructive">{exportError}</output>
+      )}
+
+      <div className="mt-4">
+        {comparison && (error || metricsError) && (
+          <div className="mb-3" data-testid="comparison-refresh-error">
+            <LoadError
+              error={error ? withRunNames(error, runNames) : metricsError}
+              onRetry={retryFailed}
+            />
+          </div>
+        )}
+        {(metricsError || error) && !comparison ? (
+          <LoadError
+            error={metricsError ?? (error ? withRunNames(error, runNames) : null)}
+            onRetry={retryFailed}
+          />
+        ) : (loading || metricsLoading) && !comparison ? (
+          <CompareSkeleton panelCount={plottedCodes.length > 0 ? plottedCodes.length : undefined} />
+        ) : panels.length === 0 || !xDomain ? (
+          <div className="rounded-lg border border-dashed">
+            {availableCodes.length === 0 ? (
+              <p className="py-16 text-center text-sm text-muted-foreground">
+                These runs hold no curated measurements, so there is nothing to compare.
+              </p>
+            ) : plottedCodes.length === 0 ? (
+              <p className="py-16 text-center text-sm text-muted-foreground">
+                No metrics selected.
+              </p>
+            ) : emptyResult ? (
+              <ComparisonEmptyResult
+                state={emptyResult}
+                onUseElapsed={() => params.setAlignment('elapsed')}
+              />
+            ) : (
+              <p className="py-16 text-center text-sm text-muted-foreground">
+                These runs hold no plottable measurements for the selected metrics.
+              </p>
+            )}
+          </div>
+        ) : viewMode === 'overlay' ? (
+          <CompareOverlay
+            panels={panels}
+            cohortRunCount={selectedRunIds.length}
+            xDomain={xDomain}
+            xMode={axisMode}
+            clockOriginMs={axisMode === 'clock' ? 0 : null}
+            eventBands={eventBands}
+            slotColor={slotColor}
+            highlightRunId={highlight.runId}
+          />
+        ) : (
+          <CohortPanelGrid
+            panels={panels}
+            cohortRunCount={selectedRunIds.length}
+            groupId="compare-cohort"
+            xDomain={xDomain}
+            xMode={axisMode}
+            clockOriginMs={axisMode === 'clock' ? 0 : null}
+            eventBands={eventBands}
+            units={units}
+            slotColor={slotColor}
+            highlightRunId={highlight.runId}
+            onExportPanel={exportPanel}
+            onExportCsv={exportCsv}
+            onViewAsTable={setTableCode}
+          />
+        )}
+      </div>
+
+      {showInvalidated && (
+        <p role="status" className="my-2 text-xs text-warning">
+          Diagnostic mode includes invalidated data. Bad points are marked and included in exports.
+        </p>
+      )}
+      {comparison && (
+        <div className="space-y-2">
+          <EligibilityExclusionNotice
+            exclusions={comparison.eligibility_exclusions}
+            runNames={runNames}
+          />
+          <QualityExclusionNotice exclusions={comparison.quality_exclusions} runNames={runNames} />
+        </div>
+      )}
+
+      {xDomain && panels.length > 0 && (
+        <CompareAxisNote
+          exclusions={exclusions}
+          eventAnchor={eventAnchor ?? null}
+          runNames={runNames}
+          diagnostics={diagnostics}
+          cappedOut={cappedOut}
+        />
+      )}
+
+      {panels.length > 0 && (
+        <div className="mt-4">
+          <CohortSummaryTable
+            cohort={cohort}
+            runsById={runsById}
+            panels={panels}
+            metricOptions={metrics}
+            columns={summaryColumns}
+            onColumnsChange={params.setColumns}
+            slotColor={slotColor}
+            failedRunIds={failedRunIds}
+            seriesCounts={comparison ? comparisonSeriesCounts(comparison) : new Map()}
+          />
+        </div>
+      )}
+
+      <AddRunsSheet
+        open={addRunsOpen}
+        onOpenChange={setAddRunsOpen}
+        cohort={cohort}
+        cap={MAX_COMPARISON_RUNS}
+        onApply={params.setRuns}
+      />
+      <CohortTableSheet
+        panel={tableCode === null ? null : (panels.find((p) => p.code === tableCode) ?? null)}
+        xMode={axisMode}
+        clockOriginMs={axisMode === 'clock' ? 0 : null}
+        onOpenChange={(open) => !open && setTableCode(null)}
+      />
+    </div>
   );
 }

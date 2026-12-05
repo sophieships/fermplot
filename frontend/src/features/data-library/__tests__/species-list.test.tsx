@@ -154,6 +154,17 @@ describe('species list', () => {
     );
   });
 
+  it('shows why the catalogue failed to load and loads it again on retry', async () => {
+    mocks.listSpecies
+      .mockRejectedValueOnce(new Error('Species service unavailable'))
+      .mockResolvedValue(page([GLUCOSE]));
+    await openSpeciesTab();
+
+    expect(await screen.findByText('Species service unavailable')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('glucose')).toBeInTheDocument();
+  });
+
   it('says when a search matches no species', async () => {
     mocks.listSpecies.mockResolvedValueOnce(page([GLUCOSE])).mockResolvedValue(page([]));
     await openSpeciesTab();

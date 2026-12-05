@@ -570,6 +570,19 @@ describe('RunsView filter chips and the URL', () => {
     );
   });
 
+  it('reports a failed experiment list in the builder and reads it again on retry', async () => {
+    vi.mocked(experimentsAPI.list).mockRejectedValueOnce(new Error('Experiments are offline.'));
+    await renderRuns();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Experiments are offline.');
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('option', { name: /Glucose feed screen/ })).toBeInTheDocument();
+  });
+
   it('still finds an experiment by a pasted id', async () => {
     await renderRuns();
 

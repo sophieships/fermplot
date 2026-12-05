@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { LoadError } from '@/components/load-error';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useDesignUnits } from '../hooks/use-design-pages';
@@ -35,12 +35,7 @@ export function StudyUnitSelection({
         {selectedIds.length} selected across pages · maximum {limit}
       </p>
       {query.error ? (
-        <div role="alert" className="text-sm">
-          Could not load units.{' '}
-          <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>
-            Retry unit choices
-          </Button>
-        </div>
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
       ) : !query.data ? (
         <p role="status" className="text-sm">
           Loading planned units…

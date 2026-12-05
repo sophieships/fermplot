@@ -3,6 +3,7 @@
 import { IconArrowsLeftRight } from '@tabler/icons-react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
@@ -10,7 +11,6 @@ import type { Experiment } from '@/lib/api/endpoints/experiments';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -199,17 +199,7 @@ function RunsSection({
           onUnassigned={() => setUnassigned(true)}
         />
       )}
-      {query.error ? (
-        <Alert variant="error" layout="row">
-          <AlertDescription className="flex-1">
-            {response ? 'Could not refresh runs: ' : 'Could not load runs: '}
-            {getApiErrorMessage(query.error)}
-          </AlertDescription>
-          <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </Alert>
-      ) : null}
+      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : null}
       {!query.error || response ? (
         <ExperimentRunsTable
           runs={runs}

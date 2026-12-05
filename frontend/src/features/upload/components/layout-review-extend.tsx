@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import type { ChannelCandidates } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/api/endpoints/upload';
@@ -71,7 +72,11 @@ export function LayoutReviewExtend({
           shows={(series) => rules.choices.has(series.channel)}
         />
       )}
-      {bound && <LayoutRefusalAlert title="Too large to preview" refusal={bound} />}
+      {bound ? (
+        <LayoutRefusalAlert title="Too large to preview" refusal={bound} />
+      ) : preview.isError ? (
+        <LoadError error={preview.error} onRetry={() => void preview.refetch()} />
+      ) : null}
       <ReasonedButton
         label={working ? 'Approving…' : 'Approve'}
         busy={working}

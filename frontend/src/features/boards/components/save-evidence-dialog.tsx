@@ -2,6 +2,7 @@
 
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -26,7 +27,7 @@ function preparationLine(
   requests: ReturnType<typeof useArtifactRequests>
 ): string {
   if (saved.requestId === null) return 'Saved and prepared.';
-  if (requests.isError) return 'Saved. The preparation could not be checked.';
+  if (requests.isError) return 'Saved.';
   const request = requests.data?.items.find((item) => item.id === saved.requestId);
   if (!request || isOpenRequest(request)) {
     return 'Saved. Preparation is still running.';
@@ -48,6 +49,9 @@ function SavedNotice({ saved }: { saved: SavedArtifact }) {
           Open artifact
         </Link>
       </p>
+      {requests.isError ? (
+        <LoadError error={requests.error} onRetry={() => void requests.refetch()} />
+      ) : null}
       <AddToBoard artifactId={saved.artifactId} />
     </div>
   );

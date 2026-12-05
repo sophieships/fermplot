@@ -2,6 +2,7 @@
 
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { OptionSelect } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -28,7 +29,6 @@ import {
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { BoardRead, BoardState } from '@/lib/api/endpoints/boards';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import type { BoardMode } from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
@@ -180,14 +180,7 @@ export default function BoardsView() {
         />
 
         {query.error ? (
-          <Alert variant="error" layout="row" className="shrink-0">
-            <AlertDescription className="flex-1">
-              Could not load boards: {getApiErrorMessage(query.error)}
-            </AlertDescription>
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-              Retry
-            </Button>
-          </Alert>
+          <LoadError error={query.error} onRetry={() => void query.refetch()} />
         ) : null}
 
         <label className="w-40 text-sm">

@@ -194,6 +194,16 @@ describe('Response job control', () => {
     expect(detail).toHaveTextContent(ids.analysisResult);
   });
 
+  it('shows a failed job read and refetches it on Retry', async () => {
+    vi.mocked(experimentResponsesAPI.job).mockRejectedValue(new Error('connection reset'));
+    const user = await openJobs();
+    await user.click(screen.getByRole('button', { name: 'Inspect job for Run A' }));
+    expect(await screen.findByText('connection reset')).toBeVisible();
+    vi.mocked(experimentResponsesAPI.job).mockResolvedValue(job());
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Job detail')).toBeVisible();
+  });
+
   it('explains a storage refusal in plain words in the list and the detail', async () => {
     const refused = job({
       state: 'failed',

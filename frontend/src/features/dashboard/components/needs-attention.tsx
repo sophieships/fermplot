@@ -2,11 +2,10 @@
 
 import { IconAlertTriangle, IconFileAlert } from '@tabler/icons-react';
 import { Link, type LinkOptions } from '@tanstack/react-router';
-import { Button } from '@/components/ui/button';
+import { LoadError } from '@/components/load-error';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useNeedsAttention } from '@/features/dashboard/hooks/use-dashboard-data';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 
 interface AttentionRow {
@@ -89,15 +88,7 @@ export function NeedsAttention(): React.ReactElement {
 
   let body: React.ReactNode;
   if (isError) {
-    body = (
-      <div className="space-y-3">
-        <p className="text-sm font-medium">Runs needing attention could not load.</p>
-        <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
-        <Button variant="outline" size="sm" onClick={refetch}>
-          Try again
-        </Button>
-      </div>
-    );
+    body = <LoadError error={error} onRetry={refetch} />;
   } else if (isLoading) {
     body = (
       <div className="space-y-2">

@@ -1,12 +1,12 @@
 'use client';
 
 import { Fact } from '@/components/fact';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { plannedUnitLabel } from '@/features/experiments/lib/design-utils';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import { isExperimentEditable, isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 import { type UploadDestinationContext, unitEligibility } from '../lib/upload-destination';
@@ -37,18 +37,7 @@ export function UploadDestinationReview({
   fetching: boolean;
   onRefresh: () => void;
 }) {
-  if (error && !context) {
-    return (
-      <Alert variant="error" layout="row" className="flex-wrap">
-        <AlertDescription className="flex-1">
-          Could not load the destination: {getApiErrorMessage(error)}
-        </AlertDescription>
-        <Button type="button" variant="outline" size="sm" onClick={onRefresh} disabled={fetching}>
-          Retry
-        </Button>
-      </Alert>
-    );
-  }
+  if (error && !context) return <LoadError error={error} onRetry={onRefresh} />;
   if (loading || !context) {
     return (
       <p role="status" className="text-muted-foreground text-sm">
@@ -63,6 +52,7 @@ export function UploadDestinationReview({
       className="bg-background space-y-3 rounded-md border p-3"
       data-testid="upload-destination-review"
     >
+      {error ? <LoadError error={error} onRetry={onRefresh} /> : null}
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h4 id="upload-destination-review-heading" className="text-sm font-medium">
           Destination context

@@ -45,7 +45,7 @@ export interface UseRunDataResult {
   overlay: RunOverlayState;
   loading: boolean;
   refreshing: boolean;
-  error: string | null;
+  error: Error | null;
   reload: () => void;
 }
 
@@ -160,12 +160,7 @@ export function useRunData(
     overlay,
     loading: dataset === undefined && error === null,
     refreshing: (query.isFetching || manifest.isFetching) && dataset !== undefined,
-    error:
-      error instanceof Error
-        ? error.message
-        : query.isError || manifest.isError
-          ? 'Failed to load run data'
-          : null,
+    error,
     reload: () => {
       void query.refetch();
       void manifest.refetch();

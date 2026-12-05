@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
@@ -97,5 +98,17 @@ describe('ExperimentsOverview', () => {
       'href',
       '/experiments'
     );
+  });
+
+  it('offers a retry when the experiments fail to load', async () => {
+    mocks.experiments.isError = true;
+    mocks.experiments.error = new Error('Experiments unreachable');
+    await renderAt('/', <ExperimentsOverview />);
+
+    expect(screen.getByText('Experiments unreachable')).toBeInTheDocument();
+    expect(screen.queryByText('No experiments yet')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(mocks.experiments.refetch).toHaveBeenCalledTimes(1);
   });
 });

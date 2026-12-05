@@ -8,7 +8,7 @@ import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalo
 import type { DeclaredCalibration } from '@/lib/api/endpoints/run-calibrations';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { RunCalibrationsDialog } from '../components/run-calibrations-dialog';
-import { renderWithProviders as render } from './test-utils';
+import { failFirstRead, renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
@@ -98,6 +98,32 @@ async function openForm(experimentId: string | null = null) {
 
 describe('Calibrations on the run page', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('reports a failed calibrations read and reads again on retry', async () => {
+    const { requests } = serve([calibration]);
+    failFirstRead(requests, '/api/runs/run-1/calibrations', 'Calibrations are offline.');
+    await render(<RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Calibrations are offline.');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('Lab curve')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('reports a failed metric catalogue in the form and reads it again on retry', async () => {
+    const { requests } = serve();
+    failFirstRead(requests, '/api/metrics', 'Metrics are offline.');
+    const user = userEvent.setup();
+    await render(<RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Declare calibration' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(screen.getByLabelText(/^Metric/)).toBeEnabled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 
   it('offers optical density metrics and excludes dry weight', async () => {
     serve();
