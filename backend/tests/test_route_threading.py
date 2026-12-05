@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
 from app.api.endpoints import runs
@@ -22,7 +22,11 @@ _TIMEOUT_SECONDS = 30
 
 
 def test_no_route_is_a_coroutine_without_an_await():
-    routes = [route for route in app.routes if isinstance(route, APIRoute)]
+    routes = [
+        route
+        for route in iter_route_contexts(app.routes)
+        if isinstance(route.original_route, APIRoute)
+    ]
     violators = []
     dependencies = {}
 

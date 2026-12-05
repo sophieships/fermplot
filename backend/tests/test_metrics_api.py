@@ -5,15 +5,31 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import ValidationError
+from starlette.routing import Match
 
 from app.kernel.refusals import Refusal
+from app.main import app
 from app.models.domain import MeasurementType
 from app.schemas.metrics import MetricCreate, MetricUpdate, QualityRuleConfigList
 from tests.db_doubles import FakeQuery
 from tests.identity_doubles import matches_criterion
 
 BOUNDED = {"display_name": "Bounded metric"}
+
+
+def test_discovery_selected_metric_namespace_preserves_the_selected_metric_code():
+    def route_for(path):
+        scope = {"type": "http", "path": path, "method": "GET", "root_path": ""}
+        return next(
+            route
+            for route in iter_route_contexts(app.routes)
+            if isinstance(route.original_route, APIRoute) and route.matches(scope)[0] == Match.FULL
+        )
+
+    assert route_for("/api/metric-types/selected").operation_id == "get_selected_metric_types"
+    assert route_for("/api/metrics/selected").path == "/api/metrics/{code}"
 
 
 @pytest.mark.parametrize("method,path", [("POST", "/api/metrics"), ("PUT", "/api/metrics/glucose")])

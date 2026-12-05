@@ -1,6 +1,8 @@
 """Run list and facet filters refuse invalid combinations with a coded 422 that says why."""
 
+from time import monotonic
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 
@@ -38,4 +40,19 @@ def test_run_discovery_refuses_invalid_filters(path, query, detail, api_client, 
         422,
         {"detail": {"code": "invalid_run_filter", "message": detail}},
     )
+    db.query.assert_not_called()
+
+
+def test_list_runs_validates_repeated_ids_within_one_second(api_client, principal_factory):
+    db = MagicMock()
+    client = api_client(authorization=principal_factory("viewer"), db=db)
+    ids = [str(uuid4()) for _ in range(199)] + ["invalid"]
+
+    started = monotonic()
+    response = client.get("/api/runs", params={"ids": ids})
+    elapsed = monotonic() - started
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "ids", 199]
+    assert elapsed < 1
     db.query.assert_not_called()

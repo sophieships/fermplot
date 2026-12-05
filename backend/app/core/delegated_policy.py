@@ -6,6 +6,7 @@ import logging
 from collections.abc import Iterator, Mapping
 
 from fastapi import Request
+from fastapi.routing import iter_route_contexts
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.routing import Match
@@ -64,11 +65,15 @@ def presented_delegated_secret(headers: Mapping[str, str]) -> str:
 
 
 def matched_operation(scope: Scope) -> str | None:
-    """Return the ``METHOD path`` the router will resolve, or ``None`` when it will not."""
-    for route in scope["app"].routes:
+    """Return the first full match's operation, checking the selected route if available."""
+    selected = scope.get("route")
+    for route in iter_route_contexts(scope["app"].routes):
         match, _ = route.matches(scope)
         if match is Match.FULL:
-            return f"{scope['method']} {getattr(route, 'path_format', route.path)}"
+            if selected is not None and selected is not route.original_route:
+                return None
+            path = route.path_format or route.path
+            return f"{scope['method']} {path}" if path is not None else None
     return None
 
 
@@ -105,13 +110,13 @@ def _assert_live_workspace(
         raise Refusal(RefusalKind.NOT_FOUND, "workspace_not_found", headers=NO_STORE)
 
 
-def _authorize(operation: str, grant: DelegatedGrant) -> None:
+def _authorize(operation: str | None, grant: DelegatedGrant) -> None:
     """Refuse the request unless this operation is explicitly open to this credential.
 
     Raises:
         Refusal: 403 naming which of the three ceilings closed the operation.
     """
-    allowance = allowance_for(operation)
+    allowance = allowance_for(operation) if operation is not None else None
     if allowance is None:
         raise Refusal(RefusalKind.FORBIDDEN, "delegated_route_denied", headers=NO_STORE)
     if not allowance.scopes <= grant.scopes:
@@ -206,7 +211,7 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
     principal = getattr(request.state, "delegated_principal", None)
     if principal is None:
         raise invalid_token_error()
-    route = request.scope["route"]
-    _authorize(f"{request.method} {route.path_format}", principal.delegated)
+    operation = matched_operation(request.scope) if "route" in request.scope else None
+    _authorize(operation, principal.delegated)
     yield
     assert_credential_undisturbed(principal.delegated.credential_id)

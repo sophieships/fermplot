@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 from fastapi.testclient import TestClient
 
 from app.core.auth import require_auth
@@ -79,7 +79,7 @@ def _principal(
     )
 
 
-def _dependency_calls(route: APIRoute) -> set[object]:
+def _dependency_calls(route: RouteContext) -> set[object]:
     calls: set[object] = set()
 
     def visit(dependant) -> None:
@@ -154,8 +154,8 @@ def test_every_route_is_wired_to_its_contract_permission():
     contract = json.loads(CONTRACT_PATH.read_text())
     routes = {
         f"{method} {route.path_format}": route
-        for route in app.routes
-        if isinstance(route, APIRoute)
+        for route in iter_route_contexts(app.routes)
+        if isinstance(route.original_route, APIRoute) and route.methods
         for method in route.methods & {"GET", "POST", "PUT", "PATCH", "DELETE"}
     }
 
@@ -173,6 +173,42 @@ def test_every_route_is_wired_to_its_contract_permission():
             assert permission == "public"
             assert require_auth not in calls, operation
             assert attached_permissions == set(), operation
+
+
+@pytest.mark.parametrize(
+    ("method", "denied_role", "allowed_role"),
+    [
+        ("PATCH", "viewer", "scientist"),
+        ("PATCH", "technician", "scientist"),
+        ("DELETE", "scientist", "admin"),
+    ],
+)
+def test_run_mutations_enforce_their_permission_gate(method, denied_role, allowed_role):
+    route = next(
+        route
+        for route in iter_route_contexts(app.routes)
+        if isinstance(route.original_route, APIRoute)
+        and route.path_format == "/api/runs/{run_id}"
+        and route.methods
+        and method in route.methods
+    )
+    gates = {
+        dependency.call
+        for dependency in route.dependant.dependencies
+        if getattr(dependency.call, "__name__", "").startswith("require_workspace_")
+    }
+    assert len(gates) == 1, gates
+    (dependency,) = gates
+    assert dependency is ROLE_DEPENDENCIES[allowed_role]
+
+    with pytest.raises(HTTPException) as exc_info:
+        dependency(principal=_principal(denied_role))
+
+    assert exc_info.value.status_code == 403
+    assert exc_info.value.detail == {"code": "workspace_permission_denied"}
+
+    allowed = _principal(allowed_role)
+    assert dependency(principal=allowed) is allowed
 
 
 @pytest.mark.acceptance

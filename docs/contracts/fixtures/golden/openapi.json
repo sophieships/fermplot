@@ -4524,6 +4524,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -4538,6 +4539,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -14365,7 +14367,7 @@
         "additionalProperties": false,
         "properties": {
           "detail": {
-            "pattern": "^(There\\ was\\ an\\ error\\ parsing\\ the\\ body|Missing boundary in multipart\\.|The Content-Disposition header field \"name\" must be provided\\.|Too many (fields|files)\\. Maximum number of (fields|files) is \\d+\\.|(Part|Field) exceeded maximum size of \\d+KB\\.)$",
+            "pattern": "^(There\\ was\\ an\\ error\\ parsing\\ the\\ body|Invalid multipart data\\.|Missing boundary in multipart\\.|The Content-Disposition header field \"name\" must be provided\\.|Too many (fields|files)\\. Maximum number of (fields|files) is \\d+\\.|(Part|Field) exceeded maximum size of \\d+KB\\.)$",
             "type": "string"
           }
         },

@@ -612,24 +612,6 @@ def test_discovery_models_preserve_recorded_absence_without_eligibility_inferenc
         ResponsePhase(**{**phase.model_dump(), "start_time_hours": float("inf")})
 
 
-def test_discovery_selected_metric_namespace_preserves_the_selected_metric_code():
-    from fastapi.routing import APIRoute
-    from starlette.routing import Match
-
-    from app.main import app
-
-    def route_for(path):
-        scope = {"type": "http", "path": path, "method": "GET", "root_path": ""}
-        return next(
-            route
-            for route in app.routes
-            if isinstance(route, APIRoute) and route.matches(scope)[0] == Match.FULL
-        )
-
-    assert route_for("/api/metric-types/selected").operation_id == "get_selected_metric_types"
-    assert route_for("/api/metrics/selected").path == "/api/metrics/{code}"
-
-
 def _summary_fixture():
     from app.schemas.prepared_study import (
         PreparedRun,

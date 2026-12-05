@@ -11,11 +11,10 @@ from uuid import UUID
 from fastapi import HTTPException, Request, Response
 from fastapi.dependencies.models import Dependant
 from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, RouteContext
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
-from starlette.routing import BaseRoute
 
 from app.api.admission import PreparationSlot
 from app.api.refusals import (
@@ -395,7 +394,7 @@ def _takes(dependant: Dependant, dependency: Callable[..., object]) -> bool:
     )
 
 
-def declare_idempotency_keys(routes: Iterable[BaseRoute], document: dict[str, Any]) -> None:
+def declare_idempotency_keys(routes: Iterable[RouteContext], document: dict[str, Any]) -> None:
     """Declare the key header on each operation as the route's key dependency reads it.
 
     The header is required where the route takes ``require_idempotency_key``, and the 422
@@ -407,11 +406,12 @@ def declare_idempotency_keys(routes: Iterable[BaseRoute], document: dict[str, An
     invalid = {"$ref": "#/components/schemas/IdempotencyKeyInvalid"}
     missing = {"$ref": "#/components/schemas/IdempotencyKeyRequired"}
     for route in routes:
-        if not isinstance(route, APIRoute) or not route.include_in_schema:
+        if not isinstance(route.original_route, APIRoute) or not route.include_in_schema:
             continue
         required = _takes(route.dependant, require_idempotency_key)
         if not required and not _takes(route.dependant, optional_idempotency_key):
             continue
+        assert route.methods is not None
         for method in route.methods:
             operation = document["paths"][route.path_format][method.lower()]
             for parameter in operation["parameters"]:
@@ -486,7 +486,7 @@ _SHARED_REFUSALS: tuple[tuple[Callable[..., object], int, str], ...] = (
 )
 
 
-def declare_shared_refusals(routes: Iterable[BaseRoute], document: dict[str, Any]) -> None:
+def declare_shared_refusals(routes: Iterable[RouteContext], document: dict[str, Any]) -> None:
     """Declare the 403, 404 and 409 that each route's authorization dependency or command answers.
 
     Each is the coded ``Refused`` body beside the details the route names itself. A route
@@ -498,7 +498,7 @@ def declare_shared_refusals(routes: Iterable[BaseRoute], document: dict[str, Any
     schemas["CommandBusy"] = refusal_body(coded_refusal("command_busy"))
     busy = {"command_busy": {"$ref": "#/components/schemas/CommandBusy"}}
     for route in routes:
-        if not isinstance(route, APIRoute) or not route.include_in_schema:
+        if not isinstance(route.original_route, APIRoute) or not route.include_in_schema:
             continue
         declared: dict[int, str] = {}
         for dependency, status_code, description in _SHARED_REFUSALS:
@@ -507,6 +507,7 @@ def declare_shared_refusals(routes: Iterable[BaseRoute], document: dict[str, Any
         command = _runs_command(route.dependant, set())
         if command:
             declared[409] = f"{declared.get(409, _CONFLICT)}, or was busy"
+        assert route.methods is not None
         for method in route.methods:
             operation = document["paths"][route.path_format][method.lower()]
             for status_code, description in declared.items():
