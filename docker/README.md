@@ -6,7 +6,7 @@ repeated here.
 
 ## Compose Modes
 
-- **Base + Dev**: hot reload, source bind mounts, ports published for development.
+- **Base + Dev**: hot reload, source bind mounts, ports published on loopback.
 - **Base + Prod**: the runner images, no bind mounts, nginx in front. The deploy host
   runs this overlay; running it locally checks the same configuration, it is not a
   deployment.

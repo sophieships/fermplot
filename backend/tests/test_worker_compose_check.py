@@ -133,6 +133,19 @@ def test_development_does_not_require_a_worker_memory_bound(rendered):
     assert "Development" in check_worker_compose.verify(rendered, production=False)
 
 
+@pytest.mark.parametrize("binding", [{}, {"host_ip": "::"}, {"host_ip": "192.0.2.1"}])
+def test_development_rejects_non_loopback_ports(rendered, binding):
+    rendered["services"]["frontend"]["ports"] = [{"published": "3100", **binding}]
+    with pytest.raises(AssertionError, match="frontend publishes port 3100 outside loopback"):
+        check_worker_compose.verify(rendered, production=False)
+
+
+def test_development_rejects_an_ephemeral_wildcard_port(rendered):
+    rendered["services"]["frontend"]["ports"] = [{"target": 3000}]
+    with pytest.raises(AssertionError, match="frontend publishes port 3000 outside loopback"):
+        check_worker_compose.verify(rendered, production=False)
+
+
 def test_a_production_service_without_a_restart_policy_is_refused(rendered):
     del rendered["services"]["frontend"]["restart"]
     with pytest.raises(AssertionError, match="frontend would stay down after a host reboot"):

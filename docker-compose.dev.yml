@@ -23,7 +23,7 @@ services:
       target: development
     entrypoint: ["/app/docker-entrypoint.sh"]
     ports:
-      - "8100:8000"
+      - "127.0.0.1:8100:8000"
     volumes:
       - ./backend:/app
       - ./docs/ops:/opt/fermplot-ops:ro
@@ -71,7 +71,7 @@ services:
     build:
       target: development
     ports:
-      - "3100:3000"
+      - "127.0.0.1:3100:3000"
     # memswap_limit equal to mem_limit: Docker otherwise allows 2x in swap, which turns the
     # bound into thrashing. Raise both with max-old-space-size (#439) rather than dropping the bound.
     mem_limit: 2g
