@@ -46,7 +46,17 @@ heartbeat.
 
 ## Registry access
 
-Once `ghcr.io/sophieships/fermplot/backend` and `ghcr.io/sophieships/fermplot/frontend`
-are public, the deploy account pulls both images anonymously. The build cache stays in
-the private `fermplot-backend` and `fermplot-frontend` packages. Keep the publishing
-credential on the build workstation.
+`ghcr.io/sophieships/fermplot/backend` and `ghcr.io/sophieships/fermplot/frontend` are
+public, and the deploy account pulls both images anonymously. It holds no registry login.
+The build cache stays in the private `fermplot-backend` and `fermplot-frontend` packages,
+and the publishing credential stays on the build workstation.
+
+To check that a package is public, request an anonymous token and fetch a manifest with it.
+`docker` on a workstation can send a stored credential even with an empty `DOCKER_CONFIG`:
+
+```bash
+token="$(curl -s 'https://ghcr.io/token?scope=repository:sophieships/fermplot/backend:pull' | jq -r .token)"
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $token" \
+  -H 'Accept: application/vnd.oci.image.index.v1+json' \
+  https://ghcr.io/v2/sophieships/fermplot/backend/manifests/<tag>   # 200 public, 401 private
+```
