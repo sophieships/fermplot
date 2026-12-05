@@ -658,8 +658,10 @@ The Data tab of a run groups series by coordinate view in both Panels and Overla
 ## Analysis runs
 
 `GET /api/analysis-runs` and `GET /api/analysis-runs/{id}` return a stored analysis run
-with every result that it stored, whatever its method version or result types. Each
-analysis run returns the quality selection that it used in `quality_filter`.
+with every result that it stored, whatever its method version or result types. The API
+returns the stored `quality_filter`, which is `null` if the record has no quality
+selection. Current retained response executions store their effective quality selection
+in this field.
 
 ## Growth rate window
 
