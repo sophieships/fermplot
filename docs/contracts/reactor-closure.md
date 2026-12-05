@@ -155,9 +155,10 @@ left by a way no term counts, such as evaporated water. A negative amount came f
 source no term counts. Net oxygen uptake and net carbon dioxide release are the signed
 cumulative series of `reactor_gas.py` and enter as they are, never clipped.
 
-Mass closure is not (end + out) / (start + in). When a stream is left out, the two move
-in opposite directions: with 20 g of evaporation left out of a run whose calculated end
-mass is 1,403.2 g, mass closure reads 1.014253 and the other ratio 0.987013.
+In this example, the measured end mass is 1,403.2 g. With 20 g of evaporation omitted,
+the calculated end mass is 1,423.2 g. Mass closure is `1,423.2 / 1,403.2 = 1.014253`,
+with `+20 g` unaccounted. The same inputs give `1,520 / 1,540 = 0.987013` for
+`(end + out) / (start + in)`.
 
 **Inputs.**
 `mass_closure(record, start, end, *, delivered_g, gas_exchange_g, absent, removed_g, density, max_bracket_gap_hours)`
