@@ -6,4 +6,4 @@ Before applying, use an MFA-backed operator session and run `aws sts get-caller-
 
 After an approved apply, verify `IsLogging` with `aws cloudtrail get-trail-status --name fermplot-account-audit --region <home-region>`. Confirm recent management log and digest delivery in the bucket, then use [CloudTrail log validation](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-cli.html) to validate a delivered interval.
 
-Budget for S3 log retention and use a separate read-only role for regular log review. The trail covers management events by default. Choose any S3 data-event selectors separately, with an explicit bucket and cost review.
+Budget for S3 log retention and use a separate read-only role for regular log review. The trail records all management events and one set of S3 data events: writes under `alpha/` in the backup bucket, so that each nightly upload's TLS details can be checked (#286). That is one upload a night, plus the parts of a multipart upload. Add any other data-event selector with an explicit bucket and a cost review.

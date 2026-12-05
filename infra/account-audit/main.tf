@@ -25,7 +25,9 @@ locals {
   account_id = data.aws_caller_identity.current.account_id
   bucket     = "fermplot-account-audit-${local.account_id}"
   trail_name = "fermplot-account-audit"
-  trail_arn  = "arn:${data.aws_partition.current.partition}:cloudtrail:${var.region}:${local.account_id}:trail/${local.trail_name}"
+  # Named by infra/alpha, which owns the bucket; this root only records writes to it.
+  backup_bucket = "fermplot-backups-${local.account_id}"
+  trail_arn     = "arn:${data.aws_partition.current.partition}:cloudtrail:${var.region}:${local.account_id}:trail/${local.trail_name}"
 }
 
 resource "aws_s3_bucket" "audit" {
@@ -110,6 +112,39 @@ resource "aws_cloudtrail" "audit" {
   include_global_service_events = true
   enable_log_file_validation    = true
   enable_logging                = true
+
+  advanced_event_selector {
+    name = "Management events"
+
+    field_selector {
+      field  = "eventCategory"
+      equals = ["Management"]
+    }
+  }
+
+  advanced_event_selector {
+    name = "Alpha backup uploads"
+
+    field_selector {
+      field  = "eventCategory"
+      equals = ["Data"]
+    }
+
+    field_selector {
+      field  = "resources.type"
+      equals = ["AWS::S3::Object"]
+    }
+
+    field_selector {
+      field  = "readOnly"
+      equals = ["false"]
+    }
+
+    field_selector {
+      field       = "resources.ARN"
+      starts_with = ["arn:${data.aws_partition.current.partition}:s3:::${local.backup_bucket}/alpha/"]
+    }
+  }
 
   lifecycle {
     prevent_destroy = true
