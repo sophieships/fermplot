@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { flaggedSeriesFixture } from '@/__tests__/artifact-fixtures';
@@ -17,6 +18,7 @@ import {
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
+import { KpiPayloadSchema } from '@/lib/validation/artifacts.schema';
 import BoardEditorView from '../board-editor-view';
 
 vi.mock(
@@ -123,7 +125,8 @@ describe('board editor layout', () => {
     expect(table.closest('.overflow-x-auto')).not.toBeNull();
   });
 
-  it('names KPI contributors by run label and keeps each full value first in a 4-column cell', async () => {
+  it('shows the run and retained value and reveals copyable provenance for one row at a time', async () => {
+    const user = userEvent.setup();
     vi.mocked(boardsAPI.get).mockResolvedValue(
       versionedBoard(boardDetail([kpiItem()], { mode: 'grid' }))
     );
@@ -140,19 +143,54 @@ describe('board editor layout', () => {
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((header) => header.textContent);
-    expect(headers.slice(0, 2)).toEqual(['Run', 'Retained scalar(g/L-artifact)']);
-    const rows = within(table)
-      .getAllByRole('row')
-      .slice(1)
-      .map((row) => within(row).getAllByRole('cell'));
-    expect(rows.map((cells) => within(cells[0]).getByText(/^KOM510/).textContent)).toEqual([
-      'KOM510-OPT03-U01',
-      'KOM510-OPT03-U02',
-    ]);
-    expect(rows.map((cells) => cells[1].textContent)).toEqual(['12.34', '567.8']);
-    expect(within(table).getByText('Control - Week 1')).toBeInTheDocument();
-    expect(within(table).getByText('Treatment - Week 2')).toBeInTheDocument();
+    expect(headers).toEqual(['Run', 'Retained scalar(g/L-artifact)']);
+    const first = within(within(table).getByRole('row', { name: /KOM510-OPT03-U01/ }));
+    const second = within(within(table).getByRole('row', { name: /KOM510-OPT03-U02/ }));
+    expect(first.getByText('KOM510-OPT03-U01')).toBeVisible();
+    expect(second.getByText('KOM510-OPT03-U02')).toBeVisible();
+    expect(first.getByRole('cell', { name: '12.34' })).toBeVisible();
+    expect(second.getByRole('cell', { name: '567.8' })).toBeVisible();
+    expect(first.getByText('Control - Week 1')).toBeVisible();
+    expect(second.getByText('Treatment - Week 2')).toBeVisible();
     expect(within(table).queryByText('64810e7e-e135-4bac-88bb-76d9e68a1663')).toBeNull();
+
+    const pins = [
+      ['Execution', '4bcec351-40ef-4434-82a9-956ea2fdc9fa'],
+      ['Result', 'ad8c2049-cac2-4c72-9093-2dee4e5762b9'],
+      ['Input manifest', '85c808a0-ec2a-4f30-bb71-acf782c3e761'],
+    ] as const;
+    for (const [, id] of pins) expect(first.queryByText(id)).not.toBeInTheDocument();
+    await user.click(first.getByRole('button', { name: 'Provenance for KOM510-OPT03-U01' }));
+    for (const [label, id] of pins) {
+      expect(first.getByText(id)).toBeVisible();
+      await user.click(first.getByRole('button', { name: `Copy ${label} ID` }));
+      expect(await navigator.clipboard.readText()).toBe(id);
+    }
+    expect(second.queryByRole('button', { name: 'Copy Execution ID' })).not.toBeInTheDocument();
+  });
+
+  it('shows the maximum with its contributing run in the card headline', async () => {
+    vi.mocked(boardsAPI.get).mockResolvedValue(
+      versionedBoard(boardDetail([kpiItem()], { mode: 'grid' }))
+    );
+    const materialization = kpiMaterialization([
+      { run_label: 'KOM510-OPT03-U01', value: 1.234, block_label: 'Week 1' },
+      { run_label: 'KOM510-OPT03-U03', value: 2.859, block_label: 'Week 2' },
+    ]);
+    vi.mocked(artifactsAPI.materialization).mockResolvedValue({
+      ...materialization,
+      payload: {
+        ...KpiPayloadSchema.parse(materialization.payload),
+        statistic: 'maximum',
+        value: 2.859,
+        unit_symbol: 'g/L',
+      },
+    });
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+
+    const statistic = await screen.findByRole('region', { name: 'Reported statistic' });
+    expect(statistic).toHaveTextContent('2.859 g/L · KOM510-OPT03-U03');
+    expect(statistic).toHaveTextContent('Maximum — Mean - all blocks - all roles');
   });
 });
 

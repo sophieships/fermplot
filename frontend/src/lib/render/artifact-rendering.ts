@@ -57,6 +57,7 @@ export interface RenderCell {
   value: number | null;
   detail: string | null;
   status: RenderStatus | null;
+  provenance?: RenderFact[];
 }
 
 interface RenderRow {
@@ -112,6 +113,7 @@ export interface RenderChart {
 export interface RenderKpi {
   value: number | null;
   text: string;
+  runLabels: string[];
   unitSymbol: string | null;
   statistic: string;
   scope: string;

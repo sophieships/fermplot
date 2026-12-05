@@ -2,10 +2,12 @@
 
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -18,11 +20,13 @@ import {
 } from '@/components/ui/table';
 import { useChartTheme } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
+import { logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import type {
   ArtifactRendering,
   EvidenceRenderOptions,
   RenderChart,
+  RenderFact,
   RenderNotice,
   RenderStatus,
   RenderTable,
@@ -60,6 +64,49 @@ export function EvidenceNotices({ notices }: { notices: readonly RenderNotice[] 
 
 const TABLE_PAGE = 50;
 
+function RowProvenance({ run, facts }: { run: string; facts: readonly RenderFact[] }) {
+  async function copyId({ label, value }: RenderFact) {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${label} ID copied`);
+    } catch (error) {
+      logError(error);
+      toast.error('Could not copy the ID. Select it and copy it manually.');
+    }
+  }
+
+  return (
+    <Collapsible className="mt-1">
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="outline" size="xs" aria-label={`Provenance for ${run}`}>
+          Provenance
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <dl className="mt-2 space-y-2 text-xs">
+          {facts.map((fact) => (
+            <div key={fact.label}>
+              <dt className="text-muted-foreground">{fact.label}</dt>
+              <dd className="flex flex-wrap items-center gap-x-1">
+                <code className="wrap-anywhere">{fact.value}</code>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  aria-label={`Copy ${fact.label} ID`}
+                  onClick={() => void copyId(fact)}
+                >
+                  Copy
+                </Button>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 export function EvidenceTable({ table, locale }: { table: RenderTable; locale: string }) {
   const [shown, setShown] = useState(TABLE_PAGE);
   const rows = table.rows.slice(0, shown);
@@ -92,7 +139,11 @@ export function EvidenceTable({ table, locale }: { table: RenderTable; locale: s
                   return (
                     <TableCell
                       key={table.columns[index].key}
-                      className={cn('align-top tabular-nums', numeric && 'text-right font-mono')}
+                      className={cn(
+                        'align-top tabular-nums',
+                        numeric && 'text-right font-mono',
+                        cell.provenance && 'wrap-anywhere whitespace-normal'
+                      )}
                     >
                       <span
                         className={cn(
@@ -107,6 +158,9 @@ export function EvidenceTable({ table, locale }: { table: RenderTable; locale: s
                         <span className="text-muted-foreground mt-1 block text-xs">
                           {cell.detail}
                         </span>
+                      ) : null}
+                      {cell.provenance ? (
+                        <RowProvenance run={cell.text} facts={cell.provenance} />
                       ) : null}
                     </TableCell>
                   );
@@ -306,7 +360,15 @@ export function ArtifactEvidence({
 
       {rendering.kpi ? (
         <section aria-label="Reported statistic" className="space-y-1">
-          <p className="text-3xl font-medium tabular-nums">{rendering.kpi.text}</p>
+          <p className="wrap-anywhere text-3xl font-medium tabular-nums">
+            {rendering.kpi.text}
+            {rendering.kpi.runLabels.length > 0 && (
+              <span className="text-sm font-normal">
+                {' · '}
+                {rendering.kpi.runLabels.join(', ')}
+              </span>
+            )}
+          </p>
           <p className="text-muted-foreground text-sm">
             {rendering.kpi.statistic} — {rendering.kpi.scope}
           </p>
