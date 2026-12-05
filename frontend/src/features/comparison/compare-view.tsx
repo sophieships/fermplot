@@ -279,6 +279,7 @@ export default function CompareView() {
         <CohortStrip
           runs={cohort}
           cap={MAX_COMPARISON_RUNS}
+          viewMode={viewMode}
           slotColor={slotColor}
           highlightRunId={highlight.runId}
           pinnedRunId={highlight.pinnedRunId}

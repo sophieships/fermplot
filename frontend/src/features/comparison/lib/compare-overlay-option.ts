@@ -17,7 +17,6 @@ import {
   panelSlotColor,
   panelXAxisLabel,
   panelXAxisName,
-  SERIES_LINE_WIDTH_PX,
 } from '@/components/charts/metric-panel-option';
 import { runEventMarkLine } from '@/components/charts/run-event-markers';
 import {
@@ -39,6 +38,7 @@ import {
 import { formatUnitSymbol } from '@/lib/units';
 import { type CohortPanel, cohortPanelXAxisName, cohortXDomain } from './compare-cohort';
 import { bandsNarrowerThanHalf } from './compare-events';
+import { overlayRunLineWidth } from './run-color-slots';
 
 export type CompareOverlayOption = ComposeOption<
   | DataZoomComponentOption
@@ -94,14 +94,6 @@ export interface CompareOverlayInput {
 /** The dash pattern of a plotted metric: the first is solid, the second dashed. */
 export function overlayMetricDash(metricIndex: number): [number, number] | null {
   return metricIndex > 0 ? SECOND_METRIC_DASH : null;
-}
-
-/**
- * In Overlay a dash marks the metric, so runs that share a color step up in width instead of
- * taking the dash they draw with in Grid.
- */
-function overlayRunLineWidth(dash: number): number {
-  return SERIES_LINE_WIDTH_PX + dash;
 }
 
 /**
