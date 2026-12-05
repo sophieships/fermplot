@@ -1,6 +1,7 @@
 'use client';
 
 import { IconPlus, IconX } from '@tabler/icons-react';
+import { useId } from 'react';
 import { LineSample } from '@/components/charts/line-sample';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { Button } from '@/components/ui/button';
@@ -38,6 +39,7 @@ export function CohortMobileSheet({
   onRemove,
   onAddRuns,
 }: CohortMobileSheetProps) {
+  const anchorDescriptionPrefix = useId();
   return (
     <div className="flex items-center gap-2">
       <Sheet open={open} onOpenChange={onOpenChange}>
@@ -89,6 +91,9 @@ export function CohortMobileSheet({
                     type="button"
                     aria-pressed={pinnedRunId === run.id}
                     aria-label={`Highlight ${run.name} in every chart`}
+                    aria-describedby={
+                      run.noAnchor ? `${anchorDescriptionPrefix}-${run.id}` : undefined
+                    }
                     onClick={() => onTogglePin(run.id)}
                     className={`flex min-h-[38px] min-w-0 flex-1 items-center gap-2.5 rounded-sm px-1 text-left text-sm font-medium focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${
                       pinnedRunId === run.id ? 'bg-accent' : ''
@@ -96,6 +101,14 @@ export function CohortMobileSheet({
                   >
                     <LineSample color={slotColor(run.slot)} dash={run.dash} />
                     <span className="truncate">{run.name}</span>
+                    {run.noAnchor && (
+                      <span
+                        id={`${anchorDescriptionPrefix}-${run.id}`}
+                        className="shrink-0 text-xs text-muted-foreground"
+                      >
+                        No anchor
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"

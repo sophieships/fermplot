@@ -1,30 +1,17 @@
 """Helpers for deterministic run event anchor resolution."""
 
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Literal, Sequence
+from typing import Sequence
+from uuid import UUID
 
 from sqlalchemy import SQLColumnExpression, func
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.domain import RunEvent
-
-EventAnchorStatus = Literal["found", "missing", "missing_timestamp"]
+from app.schemas.series import EventAnchorResolution
 
 # PostgreSQL `trim` strips spaces only; both sides strip this set so SQL and Python agree.
 _EVENT_TYPE_WHITESPACE = " \t\n\r\f\v"
-
-
-@dataclass(frozen=True)
-class EventAnchorAlignmentInput:
-    """Resolved event anchor data for one run."""
-
-    run_id: str
-    event_type: str
-    status: EventAnchorStatus
-    event_id: str | None = None
-    event_ts_utc: datetime | None = None
 
 
 def event_type_matches(column: SQLColumnExpression[str], event_type: str) -> ColumnElement[bool]:
@@ -41,7 +28,7 @@ def resolve_event_anchor_alignment_inputs(
     db: Session,
     run_ids: Sequence[str],
     event_type: str,
-) -> list[EventAnchorAlignmentInput]:
+) -> list[EventAnchorResolution]:
     """Resolve the earliest matching event per run, in input order, with explicit misses."""
     normalized_run_ids = list(dict.fromkeys(str(run_id) for run_id in run_ids))
     normalized_event_type = _normalize_event_type(event_type)
@@ -58,6 +45,7 @@ def resolve_event_anchor_alignment_inputs(
             RunEvent.run_id,
             RunEvent.event_ts_utc.asc().nullslast(),
             RunEvent.created_at.asc(),
+            RunEvent.id.asc(),
         )
         .all()
     )
@@ -70,32 +58,18 @@ def resolve_event_anchor_alignment_inputs(
     resolved = []
     for run_id in normalized_run_ids:
         event = first_event_by_run.get(run_id)
-        if event is None:
-            resolved.append(
-                EventAnchorAlignmentInput(
-                    run_id=run_id,
-                    event_type=normalized_event_type,
-                    status="missing",
-                )
-            )
-            continue
-        if event.event_ts_utc is None:
-            resolved.append(
-                EventAnchorAlignmentInput(
-                    run_id=run_id,
-                    event_type=normalized_event_type,
-                    status="missing_timestamp",
-                    event_id=str(event.id),
-                )
-            )
-            continue
+        event_ts = event.event_ts_utc if event is not None else None
         resolved.append(
-            EventAnchorAlignmentInput(
-                run_id=run_id,
+            EventAnchorResolution(
+                run_id=UUID(run_id),
                 event_type=normalized_event_type,
-                status="found",
-                event_id=str(event.id),
-                event_ts_utc=event.event_ts_utc,
+                status="missing"
+                if event is None
+                else "missing_timestamp"
+                if event_ts is None
+                else "found",
+                event_id=event.id if event is not None else None,
+                event_ts_utc=event_ts,
             )
         )
     return resolved

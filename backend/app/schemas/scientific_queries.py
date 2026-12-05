@@ -26,6 +26,7 @@ from app.schemas.runs import (
     RunEventSummary,
 )
 from app.schemas.series import (
+    EventAlignment,
     ObservationOrigin,
     SeriesDescriptor,
     SeriesFrame,
@@ -279,6 +280,14 @@ class QueryRevision(Closed):
 
     run_id: UUID
     data_revision: str
+
+
+class CompareCapture(Closed):
+    """The scientific inputs and applied event alignment displayed when Compare was saved."""
+
+    input_revisions: list[QueryRevision] = Field(min_length=1, max_length=SERIES_RUN_LIMIT)
+    catalog_fingerprint: Digest
+    event_alignment: EventAlignment
 
 
 class QueryRunContext(Closed):

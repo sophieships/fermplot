@@ -6,6 +6,11 @@ import { type CompareAlignment, compareAlignmentOption } from './compare-alignme
 import type { CohortPanel, CohortRunSeries, CohortSample } from './compare-cohort';
 
 const MS_PER_HOUR = 3_600_000;
+const OBSERVATION_TIME_HEADERS = ['observation_timestamp_utc', 'source_time_hours'];
+
+function observationTimeCells(sample: CohortSample | undefined): string[] {
+  return [sample?.timestampUtc ?? '', String(sample?.sourceTimeHours ?? '')];
+}
 
 interface CsvTimeColumn {
   header: string;
@@ -61,23 +66,23 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
         0
       );
       for (let occurrence = 0; occurrence < count; occurrence += 1) {
+        const observations = columns.map((column, index) =>
+          column.coordinateKey === coordinate ? cells[index].get(hour)?.[occurrence] : undefined
+        );
         rows.push([
           coordinate,
           time.format(hour),
           String(occurrence + 1),
-          ...columns.flatMap((column, index) => {
-            const sample =
-              column.coordinateKey === coordinate
-                ? cells[index].get(hour)?.[occurrence]
-                : undefined;
-            return sample
+          ...observations.flatMap((sample) =>
+            sample
               ? [
                   sample.value === null ? '' : String(sample.value),
                   sample.quality,
                   JSON.stringify(sample.observationOrigin),
                 ]
-              : ['', '', ''];
-          }),
+              : ['', '', '']
+          ),
+          ...observations.flatMap(observationTimeCells),
         ]);
       }
     }
@@ -96,6 +101,9 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
       column.qualityHeader,
       `${column.series.seriesId} — observation origin`,
     ]),
+    ...columns.flatMap((column) =>
+      OBSERVATION_TIME_HEADERS.map((header) => `${column.series.seriesId} — ${header}`)
+    ),
   ];
   return `# fermplot_series,${sanitizeCsvCell(JSON.stringify(descriptors))}\n${[header, ...rows].map((row) => row.map(sanitizeCsvCell).join(',')).join('\n')}`;
 }
@@ -152,6 +160,7 @@ export function cohortBundleLongCsv(
     'metric',
     'unit',
     time.header,
+    ...OBSERVATION_TIME_HEADERS,
     'value',
     'quality',
     'gap_after',
@@ -172,6 +181,7 @@ export function cohortBundleLongCsv(
         panel.name,
         series.unit ?? '',
         time.format(sample.hours),
+        ...observationTimeCells(sample),
         sample.value === null ? '' : String(sample.value),
         sample.quality,
         String(sample.gapAfter),

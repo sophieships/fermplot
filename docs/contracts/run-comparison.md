@@ -39,8 +39,9 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
   comparison compatibility warnings would otherwise be emitted; `warnings` lists them.
 - Returned `series` entries are sparse per run and metric. Each series carries its
   points as equal-length columns named as on `RunDataVariable`: `observation_origins`,
-  `times`, `values`, `qualities` and `gap_after`, plus `timestamps`, the persisted
-  `ts_utc` of each point or null. Index `i` of every column is the same point.
+  `times`, `values`, `qualities` and `gap_after`. It also carries `timestamps`, the
+  persisted `ts_utc` of each point or null, and `source_time_hours`, its original
+  elapsed coordinate before alignment. Index `i` of every column is the same point.
 - Each series names the one coordinate frame all of its points are in: `frame` is
   `anchor_relative`, `run_relative`, or `absolute`, and `anchor_event_type` names the
   event `times` is measured from whenever an anchor was applied.
@@ -335,7 +336,24 @@ whitespace (spaces, tabs, line breaks, form feeds) and lower-cased, equals the r
 anchor trimmed and lower-cased: the rule a `unique_event_type:v1` spec event window uses
 (`docs/contracts/scientific-specifications.md`, amendment of 2026-10-22). A run whose
 anchor-type event was stored as `" Inoculation "` was previously `missing_anchor` and is
-now anchored at that event. The earliest timed match per run remains the anchor.
+now anchored at that event. The earliest timed match per run is the anchor.
+Equal event times are ordered by creation time, then by ascending event ID.
+
+An event-relative response includes `event_alignment` with the `earliest_timed_event`
+rule and one resolution per run in request order, even for runs without a returned
+series. A timed match records its event ID and UTC timestamp. An untimed match
+records the event ID and a null timestamp. A missing event records null for both.
+
+Compare offers the recorded event types in the cohort's event map and counts each
+run once per type. The picker shows the timed count when some records lack a
+timestamp. Runs without a timed match show “No anchor” and contribute neither
+series nor event overlays to that aligned view. Elapsed time and clock time are
+also available.
+
+Compare CSVs include the observation timestamp and source elapsed hours beside
+the aligned coordinate. Wide CSVs have a timestamp and source elapsed column for
+each series since a shared aligned hour can represent a different instant in
+each run. Long CSVs include the two columns on each observation row.
 
 ## Amendment — 2026-11-08: the cohort summary's "at t" column
 

@@ -361,6 +361,10 @@ upload requests an anchor, so both read `frame: run_relative` with no
 `anchor_event_type`; every observed value, count, unit and flag the oracle pinned
 before is unchanged.
 
+The same comparison block records `source_time_hours` for every retained
+observation. In these unanchored fixtures it equals the stored `times` column.
+Their comparison-level `event_alignment` is null.
+
 ## Channel units
 
 [Unit resolution](metric-identity.md#unit-resolution) defines how ingestion resolves

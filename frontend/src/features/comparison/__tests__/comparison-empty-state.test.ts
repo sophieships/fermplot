@@ -62,6 +62,7 @@ describe('comparisonEmptyState', () => {
           unit: null,
           observation_origins: [fixtureOrigin()],
           times: [0],
+          source_time_hours: [0],
           timestamps: [null],
           values: [1],
           qualities: ['good'],

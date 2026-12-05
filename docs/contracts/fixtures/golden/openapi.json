@@ -5562,6 +5562,66 @@
         "title": "CommandResultRead",
         "type": "object"
       },
+      "CompareCapture-Input": {
+        "additionalProperties": false,
+        "description": "The scientific inputs and applied event alignment displayed when Compare was saved.",
+        "properties": {
+          "catalog_fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Catalog Fingerprint",
+            "type": "string"
+          },
+          "event_alignment": {
+            "$ref": "#/components/schemas/EventAlignment"
+          },
+          "input_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/QueryRevision"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Input Revisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "input_revisions",
+          "catalog_fingerprint",
+          "event_alignment"
+        ],
+        "title": "CompareCapture",
+        "type": "object"
+      },
+      "CompareCapture-Output": {
+        "additionalProperties": false,
+        "description": "The scientific inputs and applied event alignment displayed when Compare was saved.",
+        "properties": {
+          "catalog_fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Catalog Fingerprint",
+            "type": "string"
+          },
+          "event_alignment": {
+            "$ref": "#/components/schemas/EventAlignment"
+          },
+          "input_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/QueryRevision"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Input Revisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "input_revisions",
+          "catalog_fingerprint",
+          "event_alignment"
+        ],
+        "title": "CompareCapture",
+        "type": "object"
+      },
       "CompleteExperiment": {
         "additionalProperties": false,
         "description": "Record a conclusion, acknowledging any incomplete prepared response evidence.",
@@ -8383,6 +8443,87 @@
         "description": "The parameter set of a method that takes none.",
         "properties": {},
         "title": "EmptyParameters",
+        "type": "object"
+      },
+      "EventAlignment": {
+        "additionalProperties": false,
+        "description": "The event selection rule and its outcome for each run, in cohort order.",
+        "properties": {
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/EventAnchorResolution"
+            },
+            "title": "Anchors",
+            "type": "array"
+          },
+          "rule": {
+            "const": "earliest_timed_event",
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "anchors"
+        ],
+        "title": "EventAlignment",
+        "type": "object"
+      },
+      "EventAnchorResolution": {
+        "additionalProperties": false,
+        "description": "The result of resolving one event anchor for one compared run.",
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "event_ts_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Ts Utc"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "found",
+              "missing",
+              "missing_timestamp"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "event_type",
+          "status",
+          "event_id",
+          "event_ts_utc"
+        ],
+        "title": "EventAnchorResolution",
         "type": "object"
       },
       "EventValueCalculation": {
@@ -23417,6 +23558,16 @@
             "title": "Eligibility Exclusions",
             "type": "array"
           },
+          "event_alignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventAlignment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "events": {
             "additionalProperties": {
               "items": {
@@ -23508,6 +23659,7 @@
           "catalog_fingerprint",
           "input_revisions",
           "events",
+          "event_alignment",
           "alignment",
           "runs",
           "metrics",
@@ -23628,6 +23780,13 @@
             "title": "Series Id",
             "type": "string"
           },
+          "source_time_hours": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Source Time Hours",
+            "type": "array"
+          },
           "times": {
             "items": {
               "type": "number"
@@ -23685,6 +23844,7 @@
           "unit",
           "observation_origins",
           "times",
+          "source_time_hours",
           "timestamps",
           "values",
           "qualities",
@@ -34192,6 +34352,16 @@
         "additionalProperties": false,
         "description": "A saved bounded series selection and the presentation it is captured under.",
         "properties": {
+          "compare_capture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompareCapture-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "const": "timeseries:v1",
             "title": "Kind",
@@ -34225,6 +34395,16 @@
         "additionalProperties": false,
         "description": "A saved bounded series selection and the presentation it is captured under.",
         "properties": {
+          "compare_capture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompareCapture-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "const": "timeseries:v1",
             "title": "Kind",

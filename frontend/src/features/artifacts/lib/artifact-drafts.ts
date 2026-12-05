@@ -3,6 +3,7 @@ import {
   type ArtifactKindName,
   type ArtifactSpec,
   ArtifactSpecSchema,
+  type CompareCapture,
   type KpiStatistic,
   type NarrativeBlock,
   type NarrativeInline,
@@ -44,6 +45,7 @@ export interface TimeseriesDraft {
   pointBudget: string;
   includeEvents: boolean;
   includePhases: boolean;
+  compareCapture?: CompareCapture;
 }
 
 export interface TableDraftFields {
@@ -507,6 +509,7 @@ export function draftBody(draft: ArtifactDraft): unknown {
     return {
       kind: draft.kind,
       title: draft.title.trim(),
+      ...(draft.compareCapture && { compare_capture: draft.compareCapture }),
       query: {
         kind: 'series',
         series_representation: SERIES_REPRESENTATION,
@@ -612,6 +615,7 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
       pointBudget: String(query.point_budget),
       includeEvents: query.include_events,
       includePhases: query.include_phases,
+      ...(spec.compare_capture && { compareCapture: spec.compare_capture }),
     };
   }
   if (spec.kind === 'response_table:v1') {

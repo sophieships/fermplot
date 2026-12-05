@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import { metricNameWithoutUnit } from '@/lib/units';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -14,6 +14,7 @@ const CATALOG_POINTS_PER_SERIES = 10;
 export interface CohortMetrics {
   metrics: PlottableMetric[];
   offlineCodes: ReadonlySet<string>;
+  events: RunComparisonResponse['events'];
   loading: boolean;
   error: Error | null;
   reload: () => void;
@@ -29,18 +30,21 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
         { signal }
       ),
     enabled: runIds.length > 0,
-    select: (response) =>
-      response.metrics.map((metric) => ({
+    select: (response) => ({
+      events: response.events,
+      metrics: response.metrics.map((metric) => ({
         code: metric.variable_name,
         name: metricNameWithoutUnit(metric.variable_display_name, metric.units[0] ?? null),
         unit: metric.units[0] ?? null,
         category: metric.measurement_category ?? null,
       })),
+    }),
   });
-  const metrics = query.data ?? [];
+  const metrics = query.data?.metrics ?? [];
 
   return {
     metrics,
+    events: query.data?.events ?? {},
     offlineCodes: new Set(
       metrics.filter((metric) => metric.category === 'offline_assay').map((metric) => metric.code)
     ),

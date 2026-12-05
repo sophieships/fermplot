@@ -74,6 +74,7 @@ const comparisonResponse: RunComparisonResponse = {
   },
   quality_filter: ['good', 'suspect'],
   events: {},
+  event_alignment: null,
   fingerprint: 'b'.repeat(64),
   catalog_fingerprint: 'a'.repeat(64),
   input_revisions: [
@@ -118,6 +119,7 @@ const comparisonResponse: RunComparisonResponse = {
       unit: 'AU',
       observation_origins: [fixtureOrigin()],
       times: [0],
+      source_time_hours: [0],
       timestamps: [null],
       values: [0.5],
       qualities: ['good'],
