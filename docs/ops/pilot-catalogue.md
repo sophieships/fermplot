@@ -51,12 +51,13 @@ make pilot-catalogue CATALOGUE_ARGS='--plan /absolute/path/plan.json --activate 
 ```
 
 Registration validates the plan again inside one bounded transaction, fences the shared
-catalogue epoch last and writes an immutable `pilot_catalogue_registrations` row with a
-strict global audit entry naming the operator. `--activate` also points the singleton
-`active_pilot_catalogue_plan` row at the registration and advances its control revision.
-An identical plan reuses its registration. There is no HTTP route for this and no seeded
-plan; the command exits nonzero and writes nothing when validation finds issues. Any
-catalogue change stales every registration; review, register and activate again.
+catalogue epoch last and stores one immutable `pilot_catalogue_registrations` row per
+plan digest and epoch. Each new row has a strict global audit entry naming the operator.
+`--activate` points the singleton `active_pilot_catalogue_plan` row at the registration
+and advances its control revision when the active registration changes. There is no HTTP
+route for this and no seeded plan. The command exits nonzero and writes nothing when
+validation finds issues. To recover a stale plan, see "Pilot plan and rate results" in the
+[bootstrap guide](empty-database-bootstrap.md#5-settings).
 
 ## Absent units
 

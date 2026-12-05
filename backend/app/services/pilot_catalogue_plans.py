@@ -32,6 +32,8 @@ from app.services.catalogue_readiness import (
     load_bounded_catalogue,
     validate_pilot_catalogue,
 )
+from app.services.command_receipts import advisory_lock_key
+from app.services.platform_commands import lock_catalog
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_rate_units import load_rate_units
 
@@ -90,10 +92,14 @@ def register_pilot_plan(
     if not report["ready"]:
         raise PlanRegistrationError(report)
     payload, digest = canonical_plan(plan)
+    lock_catalog(db, advisory_lock_key("pilot-catalogue-registration", digest, epoch))
     fence_catalog_epoch(db, epoch)
     ctx = AuditContext(actor_name=operator, source="system")
     registration = db.execute(
-        select(PilotCatalogueRegistration).where(PilotCatalogueRegistration.plan_digest == digest)
+        select(PilotCatalogueRegistration).where(
+            PilotCatalogueRegistration.plan_digest == digest,
+            PilotCatalogueRegistration.catalogue_epoch == epoch,
+        )
     ).scalar_one_or_none()
     if registration is None:
         registration_id = uuid4()

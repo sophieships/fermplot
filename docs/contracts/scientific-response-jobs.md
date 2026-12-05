@@ -19,12 +19,12 @@ calculations. fermPlot calculates a response only under an active plan that appr
 An operator registers a plan with
 `make pilot-catalogue CATALOGUE_ARGS='--plan p.json --register --actor NAME'`. The
 command validates the reviewed `PilotCataloguePlan` against one bounded catalog snapshot.
-It stages a strict global audit entry and stores an immutable registration. The
-registration holds the plan digest, the inspected catalog digest and the epoch. An
-identical plan reuses its registration. `--activate` also points the single control row
-at the registration. If the active registration changes, the audit shows the control revision
-advance by one. The reviewer field records what the operator asserts. No HTTP route accepts a plan,
-and no seed installs one.
+It stages a strict global audit entry and stores an immutable registration for each
+plan digest and catalog epoch. The registration also holds the inspected catalog digest.
+An identical plan reuses its registration in the same epoch. `--activate` points the
+single control row at the registration. If the active registration changes, the audit
+shows the control revision advance by one. The reviewer field records what the operator
+asserts. No HTTP route accepts a plan, and no seed installs one.
 
 `PilotCataloguePlan` has schema version 2. Each approval names the metric's
 `canonical_unit_id` and an `absent_unit` rule, `withhold` or `adopt_canonical`, and its
@@ -63,8 +63,8 @@ A rate approval must match the fit, input basis and output unit. See the
 Admission refuses a missing rate approval with `rate_not_approved`
 and an incompatible rate unit with `rate_unit_incompatible`.
 Each job pins the registration id and the plan digest. A job refuses
-to publish under a different active registration. A catalog change makes every
-registration stale until an operator registers and activates a new review.
+to publish under a different active registration. A catalog epoch change makes earlier
+registrations stale. An operator registers and activates a plan at the current epoch.
 
 `GET /api/catalogue-status` reports the active plan as `pilot_plan`. It is `none` when
 no registration is active. It is `stale` when the active registration's epoch is not the
