@@ -197,7 +197,7 @@ function PublicationReview({
             <p>The report link is unavailable.</p>
           )}
         </div>
-        <DialogFooter className="shrink-0 border-t px-6 py-4">
+        <DialogFooter variant="bordered" className="shrink-0">
           <DialogClose asChild>
             <Button variant="outline">Close</Button>
           </DialogClose>
@@ -261,7 +261,7 @@ function PublicationReview({
           </>
         ) : null}
       </div>
-      <DialogFooter className="shrink-0 flex-col gap-3 border-t px-6 py-4 sm:flex-col">
+      <DialogFooter variant="bordered" className="shrink-0 flex-col sm:flex-col">
         {command.error ? (
           <p role="alert" className="text-error text-sm">
             {command.error}
@@ -346,9 +346,12 @@ export function PublicationDialog({
           Publish
         </Button>
       </DialogTrigger>
-      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <DialogHeader className="shrink-0 border-b px-6 py-5 pr-12">
-          <DialogTitle className="leading-snug">Publish {title}</DialogTitle>
+      <DialogContent
+        variant="flush"
+        className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-3xl"
+      >
+        <DialogHeader variant="bordered" className="shrink-0">
+          <DialogTitle>Publish {title}</DialogTitle>
           <DialogDescription>
             Publishing saves a fixed copy to Reports. The copy cannot be edited; this board stays
             editable.

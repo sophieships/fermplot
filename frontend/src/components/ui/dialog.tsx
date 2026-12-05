@@ -79,15 +79,20 @@ function DialogContent({
 
 function DialogHeader({
   className,
+  variant,
   reserveCloseSpace,
   ...props
-}: React.ComponentProps<'div'> & { reserveCloseSpace?: boolean }) {
+}: React.ComponentProps<'div'> & {
+  variant?: 'bordered';
+  reserveCloseSpace?: boolean;
+}) {
   return (
     <div
       data-slot="dialog-header"
       className={cn(
         'flex flex-col gap-2 text-center sm:text-left',
         reserveCloseSpace && 'px-6 sm:pl-0',
+        variant === 'bordered' && 'border-b px-6 py-5 pr-12',
         className
       )}
       {...props}
@@ -95,11 +100,19 @@ function DialogHeader({
   );
 }
 
-function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
+function DialogFooter({
+  className,
+  variant,
+  ...props
+}: React.ComponentProps<'div'> & { variant?: 'bordered' }) {
   return (
     <div
       data-slot="dialog-footer"
-      className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)}
+      className={cn(
+        'flex flex-col-reverse gap-2 sm:flex-row sm:justify-end',
+        variant === 'bordered' && 'border-t px-6 py-4',
+        className
+      )}
       {...props}
     />
   );
