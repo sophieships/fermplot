@@ -59,6 +59,7 @@
     "median": 0.05,
     "p95": 0.12
   },
+  "mass_closure": {"median": 0.002, "p95": 0.005},
   "carbon_closure": {
     "median": 0.05,
     "p95": 0.18,

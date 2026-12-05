@@ -19,9 +19,9 @@ from uuid import UUID
 from app.schemas.balance_specs import (
     OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
+    BalanceMethod,
     BalanceMethodName,
     BalanceRole,
-    ClosureMethodName,
     ScientificSpecV2,
     entry_key,
     optical_density_keys,
@@ -44,6 +44,7 @@ from app.services.reactor_inputs import (
     classify_balance_observations,
     optical_density_stand_downs,
 )
+from app.services.reactor_mass import MassClosure
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
@@ -90,6 +91,7 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.OUT_OF_RANGE: Outcome.INCOMPATIBLE,
     RefusalReason.NON_POSITIVE_OUTLET_INERT: Outcome.INCOMPATIBLE,
     RefusalReason.NON_POSITIVE_INPUT: Outcome.INCOMPATIBLE,
+    RefusalReason.END_MASS_NOT_INDEPENDENT: Outcome.INCOMPATIBLE,
     RefusalReason.REPEATED_TIME: Outcome.AMBIGUOUS,
 }
 
@@ -106,13 +108,13 @@ class BalanceResult:
     value spans. A growth rate's ``fit`` has the slope's standard error, whose interval
     covers only the scatter of the corrected log amounts about the fit, not volume or assay
     error (``interval_covers``); net formation, yield and closure have no interval and say
-    why in ``interval_withheld``. A closure's ``closure`` holds every term it counted, and
+    why in ``interval_withheld``. ``closure`` and ``mass_closure`` hold the counted terms, and
     a partial one is ``partial_coverage`` with no value; ``gas`` holds the totals its gas
     form gave. ``calibrations`` holds each calibration used, by optical density input key.
     """
 
     run_id: UUID
-    method: BalanceMethodName | ClosureMethodName
+    method: BalanceMethod
     outcome: Outcome
     accounting: Mapping[str, ObservationAccounting]
     value: float | None = None
@@ -125,6 +127,7 @@ class BalanceResult:
     actual_end_hours: float | None = None
     fit: RateFitEvidence | None = None
     closure: ElementClosure | None = None
+    mass_closure: MassClosure | None = None
     gas: GasTotals | None = None
     interval_covers: IntervalCovers | None = None
     interval_withheld: IntervalWithheld | None = None
@@ -418,17 +421,20 @@ def evaluate_balance(
     observations land in the evaluator's buckets in their order; an online reading outside
     the readings that bracket the window is ``outside_window``. A balance refusal is a
     no-result reason of the same name, with the role and the time or segment that decided it.
-    A closure is ``scientific_closure.evaluate_closure``'s.
+    An element closure is ``scientific_closure.evaluate_closure``'s and a mass closure
+    ``scientific_mass.evaluate_mass_closure``'s.
 
     Raises:
-        ValueError: the spec is a closure, or the inputs contradict the spec or each other:
-            roles other than the spec's, inputs of different runs or phase instances,
-            dimensionless values, an observation from another acquisition, or a reason in
-            the wrong slot.
+        ValueError: the spec is a closure or a mass closure, or the inputs contradict the
+            spec or each other: roles other than the spec's, inputs of different runs or
+            phase instances, dimensionless values, an observation from another
+            acquisition, or a reason in the wrong slot.
     """
     method = spec.calculation.method
     if method == "closure:v1":
         raise ValueError("a closure is evaluated by evaluate_closure")
+    if method == "mass_closure:v1":
+        raise ValueError("a mass closure is evaluated by evaluate_mass_closure")
     definition = BALANCE_METHODS[method]
     keyed: dict[str, RunEvaluationInput] = {role: given for role, given in inputs.items()}
     empty = BalanceResult(

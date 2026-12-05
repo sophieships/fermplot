@@ -40,34 +40,40 @@ def _service(command: list[str]) -> dict[str, Any]:
 @pytest.fixture
 def rendered() -> dict[str, Any]:
     worker = _service(WORKER_COMMAND)
-    worker["environment"] |= {"POOL_SIZE": "2", "POOL_MAX_OVERFLOW": "1"}
+    worker["environment"] |= {"POOL_SIZE": "2", "POOL_MAX_OVERFLOW": "1", "IMAGE_TAG": "pinned"}
     worker |= {
         "stop_grace_period": "1m15s",
         "mem_limit": "2147483648",
         "memswap_limit": "2147483648",
     }
-    config = {
-        "services": {
-            "backend": _service(["python", "-m", "uvicorn", "app.main:app"])
-            | {"entrypoint": ["/app/docker-entrypoint.sh"]},
-            "worker": worker,
-            "frontend": {
-                "image": "ghcr.io/example/fermplot-frontend:pinned",
-                "restart": "unless-stopped",
-                "networks": {"frontend_network": None},
-            },
+    backend = _service(["python", "-m", "uvicorn", "app.main:app"])
+    backend["entrypoint"] = ["/app/docker-entrypoint.sh"]
+    backend["environment"]["JWT_SECRET"] = "fixture-session-key"
+    services: dict[str, dict[str, Any]] = {
+        "backend": backend,
+        "worker": worker,
+        "db": {
+            "environment": {"POSTGRES_PASSWORD": "fixture-owner-password"},
+            "restart": "unless-stopped",
         },
+        "frontend": {
+            "image": "ghcr.io/example/fermplot-frontend:pinned",
+            "restart": "unless-stopped",
+            "networks": {"frontend_network": None},
+        },
+    }
+    for service in services.values():
+        service["logging"] = {
+            "driver": "json-file",
+            "options": {"max-size": "10m", "max-file": "3"},
+        }
+    return {
+        "services": services,
         "networks": {
             "fermplot_network": {"name": "fermplot_fermplot_network"},
             "frontend_network": {"name": "fermplot_frontend_network", "internal": True},
         },
     }
-    for service in config["services"].values():
-        service["logging"] = {
-            "driver": "json-file",
-            "options": {"max-size": "10m", "max-file": "3"},
-        }
-    return config
 
 
 def test_a_shared_storage_parent_passes_and_is_reported(rendered: dict[str, Any]):
@@ -115,6 +121,25 @@ def test_the_connection_budget_is_enforced(rendered: dict[str, Any]):
         check_worker_compose.verify(rendered)
 
 
+@pytest.mark.parametrize("service, name", [("worker", "worker"), ("db", "database")])
+def test_services_that_receive_the_api_signing_key_are_refused(rendered, service, name):
+    rendered["services"][service]["environment"]["JWT_SECRET"] = "fixture-session-key"
+    with pytest.raises(AssertionError, match=rf"the {name} received"):
+        check_worker_compose.verify(rendered)
+
+
+def test_a_worker_without_the_release_tag_is_refused(rendered: dict[str, Any]):
+    del rendered["services"]["worker"]["environment"]["IMAGE_TAG"]
+    with pytest.raises(AssertionError, match="records IMAGE_TAG"):
+        check_worker_compose.verify(rendered)
+
+
+def test_a_database_whose_pgdata_renders_unset_is_refused(rendered: dict[str, Any]):
+    rendered["services"]["db"]["environment"]["PGDATA"] = None
+    with pytest.raises(AssertionError, match="postgres image's data directory"):
+        check_worker_compose.verify(rendered)
+
+
 def test_a_worker_without_a_stop_grace_period_is_refused(rendered: dict[str, Any]):
     del rendered["services"]["worker"]["stop_grace_period"]
     with pytest.raises(AssertionError, match="before it can requeue"):
@@ -131,6 +156,19 @@ def test_a_production_worker_without_a_memory_bound_is_refused(rendered, bound):
 def test_development_does_not_require_a_worker_memory_bound(rendered):
     del rendered["services"]["worker"]["mem_limit"]
     assert "Development" in check_worker_compose.verify(rendered, production=False)
+
+
+@pytest.mark.parametrize("binding", [{}, {"host_ip": "::"}, {"host_ip": "192.0.2.1"}])
+def test_development_rejects_non_loopback_ports(rendered, binding):
+    rendered["services"]["frontend"]["ports"] = [{"published": "3100", **binding}]
+    with pytest.raises(AssertionError, match="frontend publishes port 3100 outside loopback"):
+        check_worker_compose.verify(rendered, production=False)
+
+
+def test_development_rejects_an_ephemeral_wildcard_port(rendered):
+    rendered["services"]["frontend"]["ports"] = [{"target": 3000}]
+    with pytest.raises(AssertionError, match="frontend publishes port 3000 outside loopback"):
+        check_worker_compose.verify(rendered, production=False)
 
 
 def test_a_production_service_without_a_restart_policy_is_refused(rendered):

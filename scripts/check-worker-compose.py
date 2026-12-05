@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import tempfile
+from ipaddress import ip_address
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,40 +28,22 @@ def _render_compose(
     *,
     environment: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    # Compose 2.38 validates service env_file paths even when values are not resolved.
-    override = """services:
-  backend:
-    env_file: !reset []
-  worker:
-    env_file: !reset []
-  db:
-    env_file: !reset []
-"""
-    with tempfile.TemporaryDirectory() as temporary_directory:
-        override_path = Path(temporary_directory) / "compose-structural-check.yml"
-        override_path.write_text(override, encoding="utf-8")
-        command = [*compose_command]
-        if env_file is not None:
-            command += ["--env-file", env_file]
-        command += ["-f", "docker-compose.base.yml"]
-        for overlay in overlays:
-            command += ["-f", overlay]
-        command += [
-            "-f",
-            str(override_path),
-            "config",
-            "--no-env-resolution",
-            "--format",
-            "json",
-        ]
-        completed = subprocess.run(
-            command,
-            cwd=ROOT,
-            env=os.environ | {"COMPOSE_PROFILES": ""} | (environment or {}),
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+    command = [*compose_command]
+    env = os.environ | (environment or {}) | {"COMPOSE_PROFILES": ""}
+    if env_file is not None:
+        command += ["--env-file", env_file]
+        env["FERMPLOT_ENV_FILE"] = env_file
+    command += ["-f", "docker-compose.base.yml"]
+    for overlay in overlays:
+        command += ["-f", overlay]
+    completed = subprocess.run(
+        [*command, "config", "--format", "json"],
+        cwd=ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
     return json.loads(completed.stdout)
 
 
@@ -145,6 +127,12 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
 
     shared = verify_shared_storage(config)
     if not production:
+        for name, service in config["services"].items():
+            for port in service.get("ports", []):
+                assert ip_address(port.get("host_ip", "0.0.0.0")).is_loopback, (
+                    f"{name} publishes port {port.get('published') or port.get('target')} "
+                    "outside loopback"
+                )
         return f"Development compose workers verified: storage parent={shared}."
     unrestarted = sorted(
         name
@@ -170,6 +158,20 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     )
     api_env = _environment(backend)
     worker_env = _environment(worker)
+    db_env = _environment(config["services"]["db"])
+    assert "JWT_SECRET" in api_env, "the API needs the production session signing key"
+    worker_credentials = {"JWT_SECRET", "API_KEY_HASH", "MIGRATION_DATABASE_URL", "POSTGRES_PASSWORD"}
+    assert worker_credentials.isdisjoint(worker_env), (
+        "the worker received API or database owner credentials"
+    )
+    assert "IMAGE_TAG" in worker_env, "the worker records IMAGE_TAG as job provenance"
+    db_credentials = {"JWT_SECRET", "API_KEY_HASH", "DATABASE_URL", "MIGRATION_DATABASE_URL"}
+    assert db_credentials.isdisjoint(db_env), (
+        "the database received API or application connection credentials"
+    )
+    assert config["services"]["db"]["environment"].get("PGDATA", "") is not None, (
+        "an unset bare PGDATA removes the postgres image's data directory"
+    )
     api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])
     worker_ceiling = int(worker_env["POOL_SIZE"]) + int(
         worker_env["POOL_MAX_OVERFLOW"]

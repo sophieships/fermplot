@@ -10,13 +10,14 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
-from app.schemas.balance_specs import MetricIdentity
+from app.schemas.balance_roles import MetricIdentity
 from app.schemas.gas_specs import (
     CompositionGas,
     GasConstant,
     RatesGas,
     RateSpec,
     TotalsGas,
+    gas_inputs,
 )
 from app.schemas.scientific_specs import SpecInput
 from app.services.reactor_balance import Refusal
@@ -126,6 +127,15 @@ def gas_totals(
         ControllerTotal(series["gas.oxygen_uptake.total"], Sign(uptake.sign)),
         ControllerTotal(series["gas.carbon_dioxide_release.total"], Sign(release.sign)),
     )
+
+
+def fraction_inputs(gas: CompositionGas | RatesGas | TotalsGas) -> set[str]:
+    """Return the gas inputs that hold mole fractions, whose values may be dimensionless."""
+    return {
+        key
+        for key, given in gas_inputs(gas).items()
+        if {"inlet_gas_fraction", "outlet_gas_fraction"}.intersection(given.kinds)
+    }
 
 
 def unused_gas_inputs(gas: CompositionGas) -> set[str]:

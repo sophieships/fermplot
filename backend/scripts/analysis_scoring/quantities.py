@@ -37,6 +37,7 @@ from app.schemas.scientific_specs import (
 )
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
 from app.services.scientific_balance import BalanceResult, evaluate_balance
+from app.services.scientific_mass import evaluate_mass_closure
 from app.services.scientific_methods import Outcome, RunEvaluationInput, ScalarResult, evaluate
 from scripts.analysis_scoring.closures import (
     ETHANOL_FORMULA,
@@ -45,16 +46,22 @@ from scripts.analysis_scoring.closures import (
     Element,
 )
 from scripts.analysis_scoring.columns import (
+    BASE_DELIVERED,
     BIOMASS_COLUMNS,
+    CER,
     DRY_CELL_WEIGHT,
     ETHANOL,
+    FEED_DELIVERED,
     GLUCOSE,
     GLUCOSE_DELIVERED,
     GRAMS_PER_KG,
     MAX_BRACKET_GAP_HOURS,
+    OUR,
     SAMPLED_VOLUME,
     SERIES,
+    VESSEL_WEIGHT,
     VOLUME,
+    ScoringMetrics,
     run_input,
 )
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
@@ -365,6 +372,65 @@ def electron_closure(run: CorpusRun) -> RunScore:
     return _closure(run, "electrons")
 
 
+def broth_mass_closure(run: CorpusRun) -> RunScore:
+    """Score mass closure on the scale and process readings against the generator's ledger."""
+    truth = run.truth.get("balance", {}).get("mass_closure")
+    if truth is None:
+        return None
+    scale = run.channels.get(VESSEL_WEIGHT)
+    if scale is None or len(scale.times_hours) < 2:
+        return Refused("insufficient_observations")
+    start, end = scale.times_hours[0], scale.times_hours[-1]
+    volume = run.channels.get(VOLUME)
+    metrics = ScoringMetrics()
+    spec = ScientificSpecV2.model_validate(
+        {
+            "schema_version": 2,
+            "inputs": {
+                "vessel_mass": metrics.add("vessel_mass", None, scale, GRAMS_PER_KG),
+                "sampled_volume": metrics.add(
+                    "cumulative_volume_withdrawn", None, run.channels.get(SAMPLED_VOLUME)
+                ),
+                "mass_removed": metrics.add(
+                    "cumulative_amount_removed",
+                    None,
+                    Readings((start, end), (0.0, truth["removed_g"])),
+                ),
+            },
+            "solutions": {
+                name: metrics.add(
+                    "cumulative_mass_delivered", None, run.channels.get(column), GRAMS_PER_KG
+                )
+                for name, column in (("feed", FEED_DELIVERED), ("base", BASE_DELIVERED))
+            },
+            "gas": None
+            if OUR not in run.channels or CER not in run.channels
+            else {
+                "form": "rates",
+                "oxygen_uptake": metrics.rate(
+                    "volumetric_consumption_rate", "oxygen", run.channels[OUR], volume
+                ),
+                "carbon_dioxide_release": metrics.rate(
+                    "volumetric_evolution_rate", "carbon_dioxide", run.channels[CER], volume
+                ),
+            },
+            "calculation": {
+                "method": "mass_closure:v1",
+                "parameters": {
+                    "max_bracket_gap_hours": MAX_BRACKET_GAP_HOURS,
+                    "volume_source": "weight_over_density",
+                    "tare_g": 0,
+                    "density": {"constant": truth["density_g_per_l"], "source": "generator"},
+                },
+            },
+        }
+    )
+    result = evaluate_mass_closure(spec, metrics.inputs(spec), metrics.identities)
+    if result.value is None:
+        return Refused(str(result.reason))
+    return Measured(result.value, truth["ratio"])
+
+
 QUANTITIES: tuple[Quantity, ...] = (
     Quantity("growth_rate_chosen_window", growth_chosen_window),
     Quantity("growth_rate_truth_window", growth_truth_window),
@@ -384,4 +450,5 @@ QUANTITIES: tuple[Quantity, ...] = (
         ethanol_yield_ceiling,
         ceiling=yield_ceiling_on_glucose(ETHANOL_FORMULA),
     ),
+    Quantity("mass_closure", broth_mass_closure),
 )

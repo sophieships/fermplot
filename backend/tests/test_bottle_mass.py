@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import Measurement, MeasurementType
-from app.schemas.balance_specs import MetricIdentity, ScientificSpecV2, balance_role_problems
+from app.schemas.balance_roles import MetricIdentity, balance_role_problems
+from app.schemas.balance_specs import ScientificSpecV2
 from app.services.reactor_balance import Refusal, species_balance
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from tests.unit_resolution_support import (
