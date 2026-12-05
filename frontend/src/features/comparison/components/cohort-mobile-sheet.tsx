@@ -13,7 +13,8 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import { type CohortRun, cohortConditionGroups } from './cohort-strip';
+import { cohortConditionGroups } from '@/lib/run-styles';
+import type { CohortRun } from './cohort-strip';
 
 interface CohortMobileSheetProps {
   runs: readonly CohortRun[];

@@ -10,6 +10,7 @@ import {
 } from '@/features/runs/lib/metric-presets';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
+import { assignRunStyles } from '@/lib/run-styles';
 import { seriesClockOriginMs } from '@/lib/series-identity';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
@@ -22,7 +23,6 @@ import {
 } from '../lib/comparison-exclusions';
 import type { ComparisonSnapshot } from '../lib/comparison-provenance';
 import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
-import { assignRunStyles } from '../lib/run-color-slots';
 import { useCohortMetrics } from './use-cohort-metrics';
 import { useComparisonData } from './use-comparison-data';
 import type { UnitReconciliation } from './use-comparison-params';

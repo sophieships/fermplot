@@ -221,6 +221,13 @@ const SeriesEvidenceSchema = z
     run_id: UuidSchema,
     /** The run's name as it stood at capture; renaming the run never relabels this chart. */
     run_label: z.string().min(1),
+    run_condition: z
+      .strictObject({
+        key: z.string().min(1),
+        label: z.string().min(1),
+        order: z.array(z.union([z.number().finite(), z.string()])).min(1),
+      })
+      .nullish(),
     variable_name: z.string().min(1),
     variable_display_name: z.string().min(1),
     unit: z.string().nullable(),

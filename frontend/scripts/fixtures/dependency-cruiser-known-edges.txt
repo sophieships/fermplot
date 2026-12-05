@@ -71,7 +71,6 @@ src/features/comparison/lib/compare-cohort.ts -> src/features/runs/components/me
 src/features/comparison/lib/compare-evidence.ts -> src/features/artifacts/lib/artifact-drafts.ts
 src/features/comparison/lib/compare-evidence.ts -> src/features/artifacts/lib/save-evidence.ts
 src/features/comparison/lib/compare-export.ts -> src/features/runs/lib/export.ts
-src/features/comparison/lib/run-color-slots.ts -> src/features/experiments/lib/summary-plot-option.ts
 src/features/comparison/lib/run-conditions.ts -> src/features/experiments/lib/factor-unit-label.ts
 src/features/comparison/lib/run-conditions.ts -> src/features/experiments/lib/summary-plot-option.ts
 src/features/dashboard/components/experiments-overview.tsx -> src/features/experiments/components/experiment-status-badge.tsx

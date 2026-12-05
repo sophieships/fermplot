@@ -205,6 +205,14 @@ ArtifactSpec = Annotated[
 ]
 
 
+class RunConditionEvidence(Closed):
+    """A run's frozen condition identity, display label and per-factor level order."""
+
+    key: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+    order: list[FiniteFloat | str] = Field(min_length=1)
+
+
 class SeriesEvidence(Closed):
     """One frozen sparse series with equal-length coordinates and its own counts.
 
@@ -218,6 +226,7 @@ class SeriesEvidence(Closed):
     descriptor: SeriesDescriptor
     run_id: UUID
     run_label: str
+    run_condition: RunConditionEvidence | None = None
     variable_name: str
     variable_display_name: str
     unit: str | None
@@ -239,6 +248,14 @@ class SeriesEvidence(Closed):
         """Refuse a saved series whose coordinates, order or counts disagree."""
         validate_series_coordinates(self)
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_uncaptured(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        """Preserve the stored digest of a series without a captured condition field."""
+        data: dict[str, object] = handler(self)
+        if "run_condition" not in self.model_fields_set:
+            del data["run_condition"]
+        return data
 
 
 class SourceEvidence(Closed):

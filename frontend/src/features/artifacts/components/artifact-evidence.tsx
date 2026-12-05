@@ -2,8 +2,8 @@
 
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { LineSample } from '@/components/charts/line-sample';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
-import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,6 +27,7 @@ import type {
   RenderStatus,
   RenderTable,
 } from '@/lib/render/artifact-rendering';
+import { cohortConditionGroups } from '@/lib/run-styles';
 import { cn } from '@/lib/utils';
 import type { NarrativeBlock, NarrativeInline } from '@/lib/validation/artifacts.schema';
 
@@ -145,25 +146,37 @@ function ChartLegend({
   const theme = useChartTheme();
   return (
     <ul aria-label="Runs on this chart" className="flex flex-wrap gap-x-4 gap-y-1">
-      {chart.series.map((series) => {
-        const off = hidden.has(series.seriesId);
-        return (
-          <li key={series.seriesId}>
-            <button
-              type="button"
-              aria-pressed={!off}
-              onClick={() => onToggle(series.seriesId)}
-              className={cn(
-                'flex items-center gap-1.5 text-xs',
-                off && 'text-muted-foreground line-through'
-              )}
-            >
-              <SeriesSwatch
-                shape="bar"
-                color={off ? theme.mutedForeground : panelSlotColor(series.slot, theme)}
-              />
-              {series.name}
-            </button>
+      {cohortConditionGroups(chart.series).map(({ key, condition, runs }) => {
+        const entries = runs.map((series) => {
+          const off = hidden.has(series.seriesId);
+          return (
+            <li key={series.seriesId}>
+              <button
+                type="button"
+                aria-pressed={!off}
+                onClick={() => onToggle(series.seriesId)}
+                className={cn(
+                  'flex items-center gap-1.5 text-xs',
+                  off && 'text-muted-foreground line-through'
+                )}
+              >
+                <LineSample
+                  color={off ? theme.mutedForeground : panelSlotColor(series.slot, theme)}
+                  dash={series.dash}
+                />
+                {series.name}
+              </button>
+            </li>
+          );
+        });
+        return condition === null ? (
+          entries
+        ) : (
+          <li key={key} className="min-w-0">
+            <div role="group" aria-label={condition} className="space-y-1">
+              <h4 className="text-xs font-medium text-muted-foreground">{condition}</h4>
+              <ul className="flex flex-wrap gap-x-4 gap-y-1">{entries}</ul>
+            </div>
           </li>
         );
       })}

@@ -19,6 +19,7 @@ PAYLOADS = TypeAdapter(ArtifactPayload)
 # explicit edit of this table, not a silently regenerated file.
 SUPPORTED = {
     "timeseries-v1": "0f97fe8ccbb36cf2113eed48475684d6c6ad341ded0e365b905f708f39b1e459",
+    "timeseries-v1-conditions": "ca3b71790f189e6bf2991b9490d6b25d71f45c39a5143c534af407986f74b3cd",
     "timeseries-missing-series": (
         "b244bf9e06197c32c1b6df0d253b48ad47b0e9b53a005460a0a38c3b40e018eb"
     ),
