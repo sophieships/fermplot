@@ -23,6 +23,7 @@ const badgeVariants = cva(
       },
       tone: {
         neutral: 'text-status-neutral bg-status-neutral-bg border-current/25',
+        success: 'text-success bg-success-bg border-current/25',
         caution: 'text-warning bg-warning-bg border-current/25',
         blocked: 'text-error bg-error-bg border-current/25',
       },

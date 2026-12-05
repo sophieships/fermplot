@@ -105,13 +105,13 @@ export function MetricDetailPanel({
             </Badge>
           )}
           {!metric.is_reviewed && (
-            <Badge variant="outline" className="border-warning/30 bg-warning-bg text-warning">
+            <Badge variant="outline" tone="caution">
               <IconAlertCircle className="h-3 w-3 mr-1" />
               Needs review
             </Badge>
           )}
           {metric.is_reviewed && (
-            <Badge variant="outline" className="border-success/30 bg-success-bg text-success">
+            <Badge variant="outline" tone="success">
               <IconCheck className="h-3 w-3 mr-1" />
               Reviewed
             </Badge>

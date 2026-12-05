@@ -211,7 +211,7 @@ function MetricFormFields({
           value={displayName}
           onChange={(e) => change('displayName', e.target.value)}
           placeholder="e.g., Glucose concentration"
-          className={errors.displayName ? 'border-destructive' : ''}
+          aria-invalid={Boolean(errors.displayName) || undefined}
         />
         {errors.displayName && <p className="text-sm text-destructive">{errors.displayName}</p>}
       </div>
@@ -289,7 +289,7 @@ function MetricFormFields({
             onChange={(e) => change('species', e.target.value)}
             disabled={!takesSpecies(quantityKind)}
             placeholder="e.g., glucose"
-            className={errors.species ? 'border-destructive' : ''}
+            aria-invalid={Boolean(errors.species) || undefined}
           />
           {errors.species && <p className="text-sm text-destructive">{errors.species}</p>}
         </div>
@@ -330,7 +330,7 @@ function MetricFormFields({
             value={validationMin}
             onChange={(e) => change('validationMin', e.target.value)}
             placeholder="Minimum value"
-            className={errors.validationMin ? 'border-destructive' : ''}
+            aria-invalid={Boolean(errors.validationMin) || undefined}
           />
           {errors.validationMin && (
             <p className="text-sm text-destructive">{errors.validationMin}</p>
@@ -346,7 +346,7 @@ function MetricFormFields({
             value={validationMax}
             onChange={(e) => change('validationMax', e.target.value)}
             placeholder="Maximum value"
-            className={errors.validationMax ? 'border-destructive' : ''}
+            aria-invalid={Boolean(errors.validationMax) || undefined}
           />
           {errors.validationMax && (
             <p className="text-sm text-destructive">{errors.validationMax}</p>
