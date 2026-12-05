@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { StatusUnavailable } from '@/components/status-unavailable';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -21,7 +22,6 @@ import {
 } from '@/components/ui/table';
 import { IngestionStatus } from '@/features/upload/components/ingestion-status';
 import { JobOutput } from '@/features/upload/components/job-output';
-import { StatusUnavailable } from '@/features/upload/components/status-unavailable';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from '@/features/upload/hooks/use-ingestion-jobs';
 import { useQueryWriter } from '@/hooks/use-query-writer';
 import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';

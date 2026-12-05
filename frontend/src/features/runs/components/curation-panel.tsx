@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
+import { StatusUnavailable } from '@/components/status-unavailable';
 import { TablePagination } from '@/components/table-pagination';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -585,17 +586,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
             </p>
           )}
           {reverseJob.unreadable && (
-            <div role="alert" className="space-y-2 text-sm">
-              <p>Reversal status could not be read.</p>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={reverseJob.rechecking}
-                onClick={reverseJob.recheck}
-              >
-                {reverseJob.rechecking ? 'Checking status…' : 'Retry status'}
-              </Button>
-            </div>
+            <StatusUnavailable
+              error={reverseJob.error}
+              retry={reverseJob.recheck}
+              fetching={reverseJob.rechecking}
+            />
           )}
         </CardContent>
       </Card>

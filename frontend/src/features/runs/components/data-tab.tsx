@@ -9,6 +9,7 @@ import { runEventMarkers } from '@/components/charts/run-event-markers';
 import { EmptyState } from '@/components/empty-state';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { LoadError } from '@/components/load-error';
+import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -306,7 +307,8 @@ export function DataTab({
         // The chunk URL is hashed and a deploy has replaced it, so "try again" cannot work.
         setExportError(
           isChunkLoadError(err)
-            ? 'The export tools could not be loaded. Reload the page and try again.'
+            ? // eslint-disable-next-line no-restricted-syntax -- a stale code chunk, not a query; Retry cannot fix it.
+              'The export tools could not be loaded. Reload the page and try again.'
             : 'The panel could not be exported. Try again; if it keeps failing, reload the page.'
         );
       }
@@ -470,16 +472,12 @@ export function DataTab({
           >
             <StatusMetaBadge meta={processStatusMeta(ingestion.job.status)} />
             {ingestion.unreadable && (
-              <div role="alert" className="mt-3 space-y-2 text-sm">
-                <p>Upload status could not be read.</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={ingestion.rechecking}
-                  onClick={ingestion.recheck}
-                >
-                  {ingestion.rechecking ? 'Checking status…' : 'Retry status'}
-                </Button>
+              <div className="mt-3">
+                <StatusUnavailable
+                  error={ingestion.error}
+                  retry={ingestion.recheck}
+                  fetching={ingestion.rechecking}
+                />
               </div>
             )}
           </EmptyState>

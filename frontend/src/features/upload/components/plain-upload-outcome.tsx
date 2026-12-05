@@ -2,6 +2,7 @@
 
 import { Link } from '@tanstack/react-router';
 import type React from 'react';
+import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
 import type { FileUploadResponse } from '@/lib/api/endpoints/upload';
@@ -10,7 +11,6 @@ import {
   type UploadCompletion,
   useUploadIngestion,
 } from '../hooks/use-upload-ingestion';
-import { StatusUnavailable } from './status-unavailable';
 import {
   SourceProfileLine,
   UploadIngestionFailureAlert,

@@ -2,6 +2,7 @@
 
 import { Link } from '@tanstack/react-router';
 import { LoadError } from '@/components/load-error';
+import { StatusUnavailable } from '@/components/status-unavailable';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -14,7 +15,6 @@ import {
 import { humanizeCode } from '@/lib/status';
 import type { LayoutSplit } from '../hooks/use-layout-split';
 import { IngestionStatus } from './ingestion-status';
-import { StatusUnavailable } from './status-unavailable';
 
 /** Each series' run and outcome, and the failures grouped by reason, as the split's jobs end. */
 export function SplitOutcome({ outcome }: { outcome: LayoutSplit['outcome'] }) {

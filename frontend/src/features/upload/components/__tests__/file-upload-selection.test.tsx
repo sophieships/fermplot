@@ -46,9 +46,6 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
 }));
 
-const MISSING_DEFAULT_TIMEZONE =
-  'The workspace default timezone could not be loaded. Choose a timezone before uploading; UTC will only be used if you select it.';
-
 function csv(name: string): File {
   return new File(['a,b\n1,2'], name, { type: 'text/csv' });
 }
@@ -100,7 +97,7 @@ describe('FileUpload default timezone', () => {
     choose('data.csv');
     await settle();
 
-    expect(screen.getByText(MISSING_DEFAULT_TIMEZONE)).toBeInTheDocument();
+    expect(screen.getByText('Default timezone response was empty')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
   });
 
@@ -111,9 +108,41 @@ describe('FileUpload default timezone', () => {
     choose('data.csv');
     await settle();
 
-    expect(screen.getByText(MISSING_DEFAULT_TIMEZONE)).toBeInTheDocument();
+    expect(screen.getByText('settings unavailable')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Data timezone' })).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+  });
+
+  it('reads the default timezone again on Retry', async () => {
+    getTimezone.mockRejectedValueOnce(new Error('settings unavailable'));
+    getTimezone.mockResolvedValueOnce({ timezone: 'Europe/Berlin' });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
+    choose('data.csv');
+    await settle();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await settle();
+
+    expect(screen.queryByText('settings unavailable')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Data timezone' })).toHaveValue('Europe/Berlin');
+  });
+
+  it('keeps a timezone chosen while the default was unavailable when Retry succeeds', async () => {
+    getTimezone.mockRejectedValueOnce(new Error('settings unavailable'));
+    getTimezone.mockResolvedValueOnce({ timezone: 'Europe/Berlin' });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await renderUpload(<FileUpload scopeKey="user:workspace" />);
+    choose('data.csv');
+    await settle();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Data timezone' }), {
+      target: { value: 'Asia/Tokyo' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await settle();
+
+    expect(screen.getByRole('combobox', { name: 'Data timezone' })).toHaveValue('Asia/Tokyo');
   });
 
   it('keeps the upload disabled while the default timezone loads', async () => {

@@ -39,6 +39,7 @@ export function useActiveRunIngestion(runId: string, onSettled: () => void) {
   return {
     job: active,
     unreadable: active !== null && query.isError,
+    error: query.error,
     rechecking: query.isFetching,
     recheck: () => void query.refetch(),
   };

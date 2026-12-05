@@ -222,7 +222,8 @@ it('stops reading reversal status after ten failed reads, keeps reversing locked
   });
 
   expect(ingestionsAPI.get).toHaveBeenCalledTimes(10);
-  expect(screen.getByRole('alert')).toHaveTextContent('Reversal status could not be read.');
+  expect(screen.getByText('Status unavailable')).toBeInTheDocument();
+  expect(screen.getByText(/Status checks are unavailable\./)).toBeInTheDocument();
   expect(reverse).toBeDisabled();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(600_000);
@@ -240,7 +241,7 @@ it('stops reading reversal status after ten failed reads, keeps reversing locked
     .setup({ advanceTimers: vi.advanceTimersByTime })
     .click(screen.getByRole('button', { name: 'Retry status' }));
   expect(await screen.findByText('Curation action reversed.')).toBeInTheDocument();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
   expect(reverse).toBeEnabled();
 });
 
