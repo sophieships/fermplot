@@ -18,6 +18,11 @@ export const LoginSearchSchema = z.object({ next: SearchValueSchema });
 
 export const PageSearchSchema = z.object({ page: SearchValueSchema });
 
+export const MetricLibrarySearchSchema = z.object({
+  metric: SearchValueSchema,
+  tab: SearchValueSchema,
+});
+
 const MetricSearchSchema = z.object({
   preset: SearchValueSchema,
   metrics: SearchValueSchema,

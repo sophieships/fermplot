@@ -19,7 +19,12 @@ export type ReportPublicationDetail = Schemas['ReportPublicationDetail'];
 
 const ReportManifestChecks = z.looseObject({ manifest: PublicationManifestSchema });
 
-type PublicationListParams = { limit?: number; cursor?: string; board_id?: string };
+type PublicationListParams = {
+  limit?: number;
+  cursor?: string;
+  board_id?: string;
+  search?: string;
+};
 
 export const reportsAPI = {
   list: (params: PublicationListParams = {}, config: RequestConfig = {}) =>

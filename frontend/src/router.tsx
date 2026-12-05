@@ -29,6 +29,7 @@ import {
   ExperimentSearchSchema,
   ExperimentsSearchSchema,
   LoginSearchSchema,
+  MetricLibrarySearchSchema,
   PageSearchSchema,
   RunSearchSchema,
   RunsSearchSchema,
@@ -327,7 +328,10 @@ const dashboardPages = [
     ...page(dashboard, '/data-library', DataLibraryView),
     validateSearch: PageSearchSchema,
   }),
-  createRoute(page(dashboard, '/data-library/metrics', MetricsPage)),
+  createRoute({
+    ...page(dashboard, '/data-library/metrics', MetricsPage),
+    validateSearch: MetricLibrarySearchSchema,
+  }),
   createRoute(page(dashboard, '/data-library/source-profiles', SourceProfilesView)),
   createRoute(page(dashboard, '/data-library/source-profiles/$id', SourceProfileRoute)),
   createRoute({
