@@ -33,10 +33,12 @@ from app.services.audit_context import AuditContext
 from app.services.gas_flow_check import canonical_unit_problem
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
 from app.services.run_data_revisions import bump_run_data_revisions
-from app.services.unit_conversion import units_share_dimension
+from app.services.scientific_catalog import metric_species_formulas, unit_evidence_fingerprints
+from app.services.scientific_eligibility import EVIDENCE_KEY, assay_unit_evidence
 from app.services.unit_resolution import (
     AssayUnitIncompatibleError,
     assay_canonical_value,
+    assay_species_basis,
     load_unit_resolver,
 )
 
@@ -104,8 +106,10 @@ def adopt_canonical_units(
 
     The caller commits on success. Reported values, sample and source identities, and
     time-series measurements are never rewritten. Every changed run receives one
-    revision and one audit record with canonical before/after digests. Fill mode
-    validates and narrows the plan against the current catalog.
+    revision and one audit record with canonical before/after digests. A result reported
+    in the root paired with its target unit converts through the metric's species, as
+    ingestion does, and its unit evidence is written again. Fill mode validates and
+    narrows the plan against the current catalog.
     """
     if not actor.strip():
         raise ValueError("An operator actor is required")
@@ -141,6 +145,7 @@ def adopt_canonical_units(
         raise ValueError(f"Unknown metric codes: {', '.join(sorted(missing))}")
     targets = {}
     changes = []
+    changed: list[tuple[MeasurementType, Unit]] = []
     for code, symbol in sorted(plan.units.items()):
         metric = metrics[code]
         target = resolver.resolve(symbol).unit if symbol is not None else None
@@ -159,9 +164,29 @@ def adopt_canonical_units(
             change["replaced"] = current.symbol
         targets[metric.id] = (metric, target)
         if metric.default_unit_id != target_id:
+            assert target is not None, "a plan only changes a metric to a unit it names"
             changes.append(change)
+            changed.append((metric, target))
     digest = sha256_hex(plan.model_dump_json().encode())
     ctx = AuditContext(actor_name=actor, source="system", request_id=digest[:32])
+    formulas = metric_species_formulas(db, metrics.values())
+    fingerprints = None
+    if apply:
+        for metric, target in changed:
+            before = metric_snapshot(db, metric)
+            stage_metric_revision(db, metric, actor, before, change_note=f"Canonical plan {digest}")
+            metric.default_unit_id = target.id
+            stage_required_audit(
+                db,
+                ctx=ctx,
+                action=AuditAction.UPDATE,
+                target_type=TargetType.METRIC,
+                target_id=str(metric.id),
+                before=before,
+                after={**metric_snapshot(db, metric), "plan_sha256": digest},
+            )
+        db.flush()
+        fingerprints = unit_evidence_fingerprints(db)
     counts: Counter = Counter()
     changed_runs = 0
     query = (
@@ -224,17 +249,14 @@ def adopt_canonical_units(
                 if recovered:
                     recovered_units[unit.symbol] += 1
                     counts["reported_units_recovered"] += 1
-            if (
-                target is not None
-                and numeric
-                and (unit is None or not units_share_dimension(unit, target))
-            ):
+            if numeric and unit is None:
                 raise ValueError(
                     f"{metric.code} has a numeric historical assay without a convertible reported "
                     "unit; supply its provenance or retain no canonical unit"
                 )
+            basis = assay_species_basis(metric, target, unit, formulas) if numeric else None
             value = (
-                assay_canonical_value(metric, target, unit, result.value_numeric)
+                assay_canonical_value(metric, target, unit, result.value_numeric, basis)
                 if numeric
                 else None
             )
@@ -257,14 +279,25 @@ def adopt_canonical_units(
                 canonical_id,
                 value,
             ):
-                updates.append(
-                    {
-                        "id": result.id,
-                        "canonical_unit_id": canonical_id,
-                        "canonical_value_numeric": value,
-                        "unit_id": unit.id if recovered else result.unit_id,
+                update = {
+                    "id": result.id,
+                    "canonical_unit_id": canonical_id,
+                    "canonical_value_numeric": value,
+                    "unit_id": unit.id if recovered else result.unit_id,
+                }
+                if basis is not None and fingerprints is not None:
+                    update["result_metadata"] = {
+                        **metadata,
+                        EVIDENCE_KEY: assay_unit_evidence(
+                            result,
+                            metric,
+                            unit,
+                            target,
+                            catalogue_fingerprint=fingerprints.through_species[str(metric.id)],
+                            basis=basis,
+                        ),
                     }
-                )
+                updates.append(update)
         if not updates:
             continue
         counts["assays_changed"] += len(updates)
@@ -291,22 +324,6 @@ def adopt_canonical_units(
                 },
             )
     if apply:
-        for change in changes:
-            metric = metrics[change["code"]]
-            target = targets[metric.id][1]
-            assert target is not None, "a plan only changes a metric to a unit it names"
-            before = metric_snapshot(db, metric)
-            stage_metric_revision(db, metric, actor, before, change_note=f"Canonical plan {digest}")
-            metric.default_unit_id = target.id
-            stage_required_audit(
-                db,
-                ctx=ctx,
-                action=AuditAction.UPDATE,
-                target_type=TargetType.METRIC,
-                target_id=str(metric.id),
-                before=before,
-                after={**metric_snapshot(db, metric), "plan_sha256": digest},
-            )
         db.flush()
     return {
         "apply": apply,

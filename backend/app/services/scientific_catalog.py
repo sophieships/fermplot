@@ -1,6 +1,7 @@
 """Stable identity for mutable catalog inputs to scientific representations."""
 
 from collections import defaultdict
+from collections.abc import Iterable
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, RowMapping, func, select
@@ -209,6 +210,20 @@ def _through_species(
     )
 
 
+def _species_formulas(
+    db: Session, metric_species: Iterable[tuple[str | None, str | None]]
+) -> tuple[dict[str, Species], Formulas]:
+    rows = load_species_rows(
+        db, {code for pair in metric_species for code in pair if code is not None}
+    )
+    return rows, {code: composition(row) for code, row in rows.items()}
+
+
+def metric_species_formulas(db: Session, metrics: Iterable[MeasurementType]) -> Formulas:
+    """Read the formulas of the species and reported-as species the metrics name."""
+    return _species_formulas(db, [(metric.species, metric.reported_as) for metric in metrics])[1]
+
+
 def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     """Hash value and unit semantics for each metric and its default conversion tree.
 
@@ -242,16 +257,9 @@ def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
         paired = None if unit_id is None else by_root.get(paired_root(_root_symbol(units)))
         if paired is not None:
             pairing[str(metric["id"])] = (metric, row, units, paired)
-    species_rows = load_species_rows(
-        db,
-        {
-            code
-            for _, row, _, _ in pairing.values()
-            for code in (row["species"], row["reported_as"])
-            if code is not None
-        },
+    species_rows, formulas = _species_formulas(
+        db, [(row["species"], row["reported_as"]) for _, row, _, _ in pairing.values()]
     )
-    formulas = {code: composition(row) for code, row in species_rows.items()}
     through_species = {}
     for metric_id, (metric, row, units, paired) in pairing.items():
         digest = _through_species(metric, row, units, paired, formulas, species_rows)

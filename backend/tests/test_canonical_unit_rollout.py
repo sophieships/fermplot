@@ -28,6 +28,8 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.audit import stage_required_audit
+from app.services.scientific_catalog import unit_evidence_fingerprints
+from app.services.scientific_eligibility import assay_ineligibility_reason
 
 
 @pytest.mark.parametrize(
@@ -306,6 +308,84 @@ def test_adoption_whose_audit_fails_exits_non_zero_and_commits_nothing(
         assert all(committed.get(Run, row[0]).data_revision == 0 for row in ids)
         assert committed.scalar(select(func.count()).select_from(MetricRevision)) == 0
         assert committed.scalar(select(func.count()).select_from(AuditLog)) == 0
+
+
+def _millimolar_assay(db, ids, metric_code):
+    units = {unit.symbol: unit for unit in db.scalars(select(Unit))}
+    metric = db.scalars(select(MeasurementType).filter_by(code=metric_code)).one()
+    metric.default_unit_id = units["g/L"].id
+    run_id, _result_id, sample_id, _workspace_id = ids[0]
+    result = AssayResult(
+        id=uuid4(),
+        run_id=run_id,
+        sample_id=sample_id,
+        measurement_type_id=metric.id,
+        measurement_type_version=metric.current_version,
+        unit_id=units["mM"].id,
+        value_numeric=10,
+        quality="good",
+    )
+    db.add(result)
+    db.commit()
+    plan = CanonicalUnitPlan(
+        workspace_scope="all", units={metric_code: "mg/L"}, replaces={metric_code: "g/L"}
+    )
+    return plan, metric, result, units
+
+
+@pytest.mark.integration
+def test_an_assay_held_through_its_species_converts_to_the_new_canonical_unit(rollout_database):
+    db, _plan, _metric_id, _reported, _canonical, ids = rollout_database
+    plan, _metric, result, units = _millimolar_assay(db, ids, "acetate_conc")
+
+    report = adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.commit()
+
+    assert report["catalog_changes"] == [
+        {"code": "acetate_conc", "unit": "mg/L", "replaced": "g/L"}
+    ]
+    db.refresh(result)
+    assert (result.value_numeric, result.unit_id, result.canonical_unit_id) == (
+        10,
+        units["mM"].id,
+        units["mg/L"].id,
+    )
+    assert result.canonical_value_numeric == pytest.approx(590.44, rel=1e-12)
+    evidence = result.result_metadata["scientific_unit_evidence"]
+    assert (evidence["species"], evidence["unit_resolution"]) == ("acetate", "resolved")
+    assert evidence["molar_mass"] == pytest.approx(59.044, rel=1e-12)
+    reason = assay_ineligibility_reason(
+        AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
+    )
+    assert db.scalar(select(reason).where(AssayResult.id == result.id)) is None
+
+    audits = db.scalar(select(func.count()).select_from(AuditLog))
+    replay = adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.commit()
+    assert (replay["changed_runs"], replay["catalog_changes"]) == (0, [])
+    assert db.scalar(select(func.count()).select_from(AuditLog)) == audits
+    db.refresh(result)
+    assert result.result_metadata["scientific_unit_evidence"] == evidence
+    assert result.canonical_value_numeric == pytest.approx(590.44, rel=1e-12)
+
+
+@pytest.mark.integration
+def test_an_assay_whose_metric_has_no_species_refuses_the_plan(rollout_database):
+    db, _plan, _metric_id, _reported, _canonical, ids = rollout_database
+    db.add(MeasurementType(id=uuid4(), code="rollout_solute", name="Solute", current_version=1))
+    db.flush()
+    plan, metric, result, units = _millimolar_assay(db, ids, "rollout_solute")
+
+    with pytest.raises(ValueError, match="metric_species_missing"):
+        adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.rollback()
+
+    assert db.get(MeasurementType, metric.id).default_unit_id == units["g/L"].id
+    stored = db.get(AssayResult, result.id)
+    assert (stored.canonical_unit_id, stored.result_metadata) == (None, None)
+    assert all(db.get(Run, row[0]).data_revision == 0 for row in ids)
+    assert db.scalar(select(func.count()).select_from(MetricRevision)) == 0
+    assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
 
 
 @pytest.mark.integration
