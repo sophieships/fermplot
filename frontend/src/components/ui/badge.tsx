@@ -21,6 +21,11 @@ const badgeVariants = cva(
         status: 'gap-1.5',
         quality: 'gap-1.5',
       },
+      tone: {
+        neutral: 'text-status-neutral bg-status-neutral-bg border-current/25',
+        caution: 'text-warning bg-warning-bg border-current/25',
+        blocked: 'text-error bg-error-bg border-current/25',
+      },
     },
     defaultVariants: {
       variant: 'default',
@@ -31,13 +36,18 @@ const badgeVariants = cva(
 function Badge({
   className,
   variant,
+  tone,
   asChild = false,
   ...props
 }: React.ComponentProps<'span'> & VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
   const Comp = asChild ? Slot : 'span';
 
   return (
-    <Comp data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />
+    <Comp
+      data-slot="badge"
+      className={cn(badgeVariants({ variant, tone }), className)}
+      {...props}
+    />
   );
 }
 

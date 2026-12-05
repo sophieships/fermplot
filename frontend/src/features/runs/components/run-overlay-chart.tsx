@@ -29,7 +29,13 @@ import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 const RunTimeSeriesChart = dynamic(
   () =>
     import('@/components/charts/run-time-series-chart').then((module) => module.RunTimeSeriesChart),
-  { loading: () => <Skeleton className={`${RUN_CHART_HEIGHT_CLASS} w-full`} /> }
+  {
+    loading: () => (
+      <div className={RUN_CHART_HEIGHT_CLASS}>
+        <Skeleton className="size-full" />
+      </div>
+    ),
+  }
 );
 
 interface RunOverlayChartProps {

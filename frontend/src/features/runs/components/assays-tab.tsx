@@ -241,13 +241,13 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const firstDisplayedResult = (tablePage - 1) * TABLE_PAGE_SIZE + 1;
   const lastDisplayedResult = Math.min(tablePage * TABLE_PAGE_SIZE, rows.length);
 
-  function sortableHeader(key: SortKey, className?: string) {
+  function sortableHeader(key: SortKey, secondary = false) {
     const active = key === sortKey;
     const label = SORT_LABELS[key];
     const SortIcon = !active ? IconArrowsSort : sortDir === 'asc' ? IconArrowUp : IconArrowDown;
     return (
       <TableHead
-        className={className}
+        className={secondary ? SECONDARY_COLUMN : undefined}
         aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
       >
         <button
@@ -379,7 +379,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                       <TableHead className={SECONDARY_COLUMN}>Method</TableHead>
                       <TableHead className={SECONDARY_COLUMN}>Dilution</TableHead>
                       {sortableHeader('quality')}
-                      {sortableHeader('created', SECONDARY_COLUMN)}
+                      {sortableHeader('created', true)}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
