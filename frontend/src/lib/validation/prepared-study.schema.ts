@@ -315,6 +315,7 @@ const PreparedConditionSchema = z.object({
   id: UuidSchema,
   factor_id: UuidSchema,
   factor_version_id: UuidSchema,
+  binding_id: UuidSchema.nullable().optional(),
   factor_name: z.string(),
   kind: ConditionKindSchema,
   value_numeric: ConditionDecimalSchema.nullable(),

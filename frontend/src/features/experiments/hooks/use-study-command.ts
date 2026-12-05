@@ -49,6 +49,7 @@ const diagnosticMessages: Record<string, string> = {
   numeric_value_required: 'Enter a numeric value.',
   undeclared_level: 'Choose a level from the current factor definition.',
   correction_reason_required: 'Explain this correction to the recorded value.',
+  recorded_condition_requires_binding: 'Assign a run to this unit before editing recorded values.',
   response_retired: 'This response has been retired. Load the current responses.',
   duplicate_label: 'Response labels must be unique.',
   primary_response_required: 'Choose one primary response.',
@@ -185,6 +186,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         queryKey: ['experiment', scopeKey, experimentId, 'responses'],
       });
       await client.invalidateQueries({ queryKey: ['binding-runs', scopeKey] });
+      await client.invalidateQueries({ queryKey: ['run-conditions', scopeKey] });
       await client.invalidateQueries({
         queryKey: ['experiment', scopeKey, experimentId, 'response-input-runs'],
       });

@@ -8,7 +8,14 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.models.domain import Experiment, ExperimentDesignUnit, Run, Unit
+from app.models.domain import (
+    ConditionAssignment,
+    Experiment,
+    ExperimentDesignUnit,
+    ExperimentUnitBinding,
+    Run,
+    Unit,
+)
 from app.services import experiment_context, experiment_export
 from tests.planning_fixtures import (
     _binding_command,
@@ -17,6 +24,7 @@ from tests.planning_fixtures import (
     _design_seed,
     _execution_rows,
     _transition,
+    _unassign_command,
 )
 from tests.planning_fixtures import (
     planning as planning,
@@ -25,10 +33,130 @@ from tests.planning_fixtures import (
 pytestmark = pytest.mark.integration
 
 
+def test_replacement_execution_has_only_its_recorded_conditions_in_reads_and_exports(
+    planning, monkeypatch
+):
+    client, engine, _ = planning
+    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
+    source, factors, units = _design_seed(client)
+    path = f"/api/experiments/{source}"
+    unit = units[0]["id"]
+    first, replacement = _execution_rows(engine, statuses=("completed", "completed"))
+    cell = {"unit_id": unit, "factor_id": factors[0]["id"], "kind": "recorded"}
+
+    bound = _binding_command(client, source, {"bindings": [{"run_id": first, "unit_id": unit}]})
+    assert bound.status_code == 200, bound.text
+    entered = _design_edit(
+        client,
+        source,
+        "conditions",
+        {"assignments": [{**cell, "value_numeric": "7.1", "provenance": "First run log"}]},
+    )
+    assert entered.status_code == 200, entered.text
+    (original,) = client.get(path + "/conditions").json()["assignments"]
+    unassigned = _unassign_command(client, source, first)
+    assert unassigned.status_code == 200, unassigned.text
+    assert client.get(path + "/conditions").json()["assignments"] == []
+    for value in (
+        {"value_numeric": "7.4", "provenance": "Second run log"},
+        {"clear": True, "reason": "Wrong reading"},
+    ):
+        rejected = _design_edit(client, source, "conditions", {"assignments": [{**cell, **value}]})
+        assert rejected.status_code == 409, rejected.text
+        assert rejected.json() == {
+            "detail": {
+                "code": "design_validation_failed",
+                "errors": [
+                    {
+                        "pointer": "/assignments/0/unit_id",
+                        "code": "recorded_condition_requires_binding",
+                    }
+                ],
+                "error_total": 1,
+            }
+        }
+    bound = _binding_command(
+        client, source, {"bindings": [{"run_id": replacement, "unit_id": unit}]}
+    )
+    assert bound.status_code == 200, bound.text
+
+    assert client.get(path + "/conditions").json()["assignments"] == []
+    current = client.get(path + "/matrix", params={"condition_kind": "recorded"}).json()
+    assert [(row["id"], row["unit"]["conditions"]) for row in current["rows"]] == [
+        (replacement, [])
+    ]
+    assert client.get(path + "/export").json()["context"]["conditions"] == []
+    cleared = _design_edit(
+        client,
+        source,
+        "conditions",
+        {"assignments": [{**cell, "clear": True, "reason": "Wrong reading"}]},
+    )
+    assert cleared.status_code == 200, cleared.text
+
+    entered = _design_edit(
+        client,
+        source,
+        "conditions",
+        {"assignments": [{**cell, "value_numeric": "7.4", "provenance": "Second run log"}]},
+    )
+    assert entered.status_code == 200, entered.text
+    (assignment,) = client.get(path + "/conditions").json()["assignments"]
+    assert assignment["binding_id"] != original["binding_id"]
+    with Session(engine) as db:
+        retained = db.get_one(ConditionAssignment, original["id"])
+        interval = db.get_one(ExperimentUnitBinding, retained.binding_id)
+        assert str(retained.value_numeric) == "7.1" and retained.superseded_at is None
+        assert str(interval.run_id) == first and interval.unbound_at is not None
+    exported = client.get(path + "/export", params={"format": "csv"})
+    (recorded,) = [
+        row for row in csv.DictReader(io.StringIO(exported.text)) if row["condition_kind"]
+    ]
+    assert (recorded["run_id"], recorded["binding_id"], recorded["value_numeric"]) == (
+        replacement,
+        assignment["binding_id"],
+        "7.4",
+    )
+    completed = _transition(
+        client,
+        source,
+        {
+            "action": "complete",
+            "conclusion": "Replacement finished",
+            "acknowledge_incomplete": True,
+            "reason": "Responses unavailable",
+        },
+    )
+    assert completed.status_code == 200, completed.text
+    snapshot = client.get(path + "/completion-snapshots").json()["snapshots"][0]["id"]
+    frozen = client.get(path + "/export", params={"completion_snapshot_id": snapshot})
+    (condition,) = frozen.json()["context"]["conditions"]
+    assert (condition["binding_id"], condition["value_numeric"]) == (
+        assignment["binding_id"],
+        "7.4",
+    )
+    frozen_matrix = client.get(
+        path + "/export", params={"completion_snapshot_id": snapshot, "representation": "matrix"}
+    )
+    assert frozen_matrix.status_code == 200, frozen_matrix.text
+    (run,) = frozen_matrix.json()["matrix"]["rows"]
+    (recorded,) = run["unit"]["conditions"]
+    assert (run["id"], recorded["binding_id"], recorded["value_numeric"]) == (
+        replacement,
+        assignment["binding_id"],
+        "7.4",
+    )
+
+
 def test_export_selection_paging_and_typed_formula_safe_csv(planning):
 
     client, engine, _ = planning
     source, factors, units = _design_seed(client)
+    (run_id,) = _execution_rows(engine)
+    bound = _binding_command(
+        client, source, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]}
+    )
+    assert bound.status_code == 200, bound.text
     assert (
         _design_edit(
             client,

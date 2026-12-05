@@ -2,7 +2,6 @@
 
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -10,6 +9,7 @@ from app.core.authorization import workspace_not_found
 from app.core.clock import database_now
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.core.study_limits import PLANNING_LIMITS
+from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind
 from app.models.domain import (
     ExperimentDesignUnit,
     ExperimentReferenceRun,
@@ -17,6 +17,7 @@ from app.models.domain import (
     Run,
 )
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.experiment_conditions import carry_recorded_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _capacity, _json_value
 from app.services.experiment_lifecycle import apply_transition, transition_allowed
 from app.services.experiments import (
@@ -59,8 +60,8 @@ def check_binding_visibility(
 
 
 def _binding_conflict(pointer: str, code: str) -> None:
-    raise HTTPException(
-        409, detail={"code": code, "errors": [{"pointer": pointer, "code": code}], "error_total": 1}
+    raise BatchRefusal(
+        code, [{"pointer": pointer, "code": code}], error_total=1, kind=RefusalKind.CONFLICT
     )
 
 
@@ -90,7 +91,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         .first()
         is not None
     ):
-        raise HTTPException(409, detail={"code": "reference_home_overlap"})
+        raise Refusal(RefusalKind.CONFLICT, "reference_home_overlap")
     units = (
         db.query(ExperimentDesignUnit)
         .filter(
@@ -169,7 +170,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
     )
     limit = PLANNING_LIMITS["home_runs"]
     if new_homes and current_home_count + new_homes > limit:
-        raise HTTPException(409, detail={"code": "experiment_capacity_exceeded", "limit": limit})
+        raise Refusal(RefusalKind.CONFLICT, "experiment_capacity_exceeded", limit=limit)
     placements = [row.placement for row in new_units if row.placement is not None]
     if len(placements) != len(set(placements)):
         _batch_error("/bindings", "duplicate_placement")
@@ -197,6 +198,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         }
         run.experiment_id = experiment_id
     db.flush()
+    new_bindings = []
     for run, unit in changes:
         interval = ExperimentUnitBinding(
             id=uuid4(),
@@ -214,6 +216,11 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         }
         unit.current_run_id = run.id
         db.add_all([unit, interval])
+        new_bindings.append(interval)
+    for (_, run_id), carried in carry_recorded_conditions(
+        db, context.workspace_id, new_bindings
+    ).items():
+        after[str(run_id)]["carried_assignments"] = carried
     before_snapshot = {"bindings": before}
     after_snapshot = {"bindings": after} if after else {}
     if new_units:
@@ -242,12 +249,12 @@ def unassign_execution(
     assert_experiment_editable(experiment, context.request.precondition)
     run = _visible_runs(db, context.workspace_id, {str(run_id)}, lock=True)[str(run_id)]
     if run.experiment_id not in {None, experiment_id}:
-        raise HTTPException(409, detail={"code": "run_home_conflict"})
+        raise Refusal(RefusalKind.CONFLICT, "run_home_conflict")
     change_id = uuid4()
     if run.experiment_id is None:
         return publish_experiment_change(db, context, experiment, {}, {}, change_id=change_id)
     if run.status in {RunStatus.RUNNING, ARCHIVED_RUN_STATUS}:
-        raise HTTPException(409, detail={"code": "run_not_assignable"})
+        raise Refusal(RefusalKind.CONFLICT, "run_not_assignable")
     unit = (
         db.query(ExperimentDesignUnit)
         .filter(

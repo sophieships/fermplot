@@ -4,7 +4,6 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
 from sqlalchemy import func, or_, tuple_
 from sqlalchemy.orm import Session
 
@@ -12,6 +11,7 @@ from app.core.authorization import workspace_not_found
 from app.core.clock import database_now
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.core.study_limits import PLANNING_LIMITS
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import versioned_etag
 from app.models.domain import (
     Experiment,
@@ -26,6 +26,7 @@ from app.services.command_receipts import (
     ExperimentResultReference,
     PreconditionRequiredError,
 )
+from app.services.experiment_conditions import carry_recorded_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _json_value
 from app.services.experiment_lifecycle import apply_transition, transition_allowed
 from app.services.experiment_membership import _binding_conflict, _visible_runs
@@ -97,13 +98,11 @@ def _lock_parents(db: Session, context: CommandContext) -> dict[str, Experiment]
         if expected[str(row.id)] != str(row.record_revision)
     ]
     if stale:
-        raise HTTPException(
-            412,
-            detail={
-                "code": "precondition_failed",
-                "conflicts": stale[:100],
-                "conflict_total": len(stale),
-            },
+        raise Refusal(
+            RefusalKind.PRECONDITION_FAILED,
+            "precondition_failed",
+            conflicts=stale[:100],
+            conflict_total=len(stale),
         )
     for row in parents:
         assert_experiment_state_editable(row)
@@ -259,6 +258,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     for run, _, destination, _ in changes:
         run.experiment_id = destination.experiment_id
     db.flush()
+    new_bindings = []
     for run, previous, destination, _ in changes:
         destination_id = str(destination.experiment_id)
         source_id = (
@@ -281,6 +281,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
         )
         destination.current_run_id = run.id
         db.add_all([destination, interval])
+        new_bindings.append(interval)
         value = {
             "experiment_id": destination_id,
             "unit_id": str(destination.id),
@@ -293,6 +294,14 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
             started_before, started_after = apply_transition(db, parent, {"action": "start"})
             before[destination_id].update(started_before)
             after[destination_id].update(started_after)
+    for (experiment_id, run_id), carried in carry_recorded_conditions(
+        db, context.workspace_id, new_bindings
+    ).items():
+        destination_bindings = after[str(experiment_id)]["bindings"]
+        destination_bindings[str(run_id)] = {
+            **destination_bindings[str(run_id)],
+            "carried_assignments": carried,
+        }
     for unit in new_units:
         parent_id = str(unit.experiment_id)
         before[parent_id].setdefault("units", {})[str(unit.id)] = None
@@ -371,9 +380,7 @@ def _check_capacity(
             (net > 0 and home_counts.get(parent.id, 0) + net > homes, homes),
         ):
             if over:
-                raise HTTPException(
-                    409, detail={"code": "experiment_capacity_exceeded", "limit": limit}
-                )
+                raise Refusal(RefusalKind.CONFLICT, "experiment_capacity_exceeded", limit=limit)
     placements = [
         (unit.experiment_id, unit.placement) for unit in new_units if unit.placement is not None
     ]

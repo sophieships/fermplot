@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.study_limits import RESPONSE_DEFINITIONS
+from app.kernel.refusals import RefusalKind
 from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
@@ -156,7 +157,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             )
             previous, old = None, dict(_NEW_DEFAULTS)
         elif row.retired_at is not None:
-            _batch_error(f"/responses/{index}/id", "response_retired", status=409)
+            _batch_error(f"/responses/{index}/id", "response_retired", kind=RefusalKind.CONFLICT)
         else:
             previous, old = latest_spec_version(db, row.id), _definition_content(row)
         content = {**old, **{field: item[field] for field in DEFINITION_FIELDS if field in item}}

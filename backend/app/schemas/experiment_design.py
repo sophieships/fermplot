@@ -261,6 +261,7 @@ class ConditionRead(BaseModel):
 
     id: UUID
     unit_id: UUID
+    binding_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     factor_id: UUID
     kind: ConditionKindInput
     value_numeric: str | None
