@@ -109,7 +109,7 @@ class CohortSummary(ClosedStrict):
 
 
 class BlockSummary(CohortSummary):
-    """The cohort for a declared block or for runs without a block."""
+    """A declared block or the separate unblocked cohort, without normalization."""
 
     block_label: str | None
 
@@ -187,7 +187,7 @@ class ResponseSummary(ClosedStrict):
     candidate_count: int = Field(ge=0)
     eligible_count: int = Field(ge=0)
     exclusions: dict[ExclusionReason, Annotated[int, Field(ge=0)]]
-    overall: CohortSummary | None = Field(default=None, exclude_if=lambda value: value is None)
+    overall: CohortSummary
     blocks: list[BlockSummary]
     factor: FactorSummary | None
     members: list[SummaryMember]

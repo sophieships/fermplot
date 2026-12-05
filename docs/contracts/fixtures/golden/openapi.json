@@ -3741,7 +3741,7 @@
       },
       "BlockSummary": {
         "additionalProperties": false,
-        "description": "The cohort for a declared block or for runs without a block.",
+        "description": "A declared block or the separate unblocked cohort, without normalization.",
         "properties": {
           "block_label": {
             "anyOf": [
@@ -21249,14 +21249,7 @@
             ]
           },
           "overall": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CohortSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/CohortSummary"
           },
           "plot": {
             "anyOf": [
@@ -21278,6 +21271,7 @@
           "candidate_count",
           "eligible_count",
           "exclusions",
+          "overall",
           "blocks",
           "factor",
           "members"

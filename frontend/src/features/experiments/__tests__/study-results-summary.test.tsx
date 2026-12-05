@@ -135,7 +135,7 @@ describe('Descriptive study summary', () => {
         {
           ...entry,
           overall: {
-            ...entry.blocks[0],
+            ...entry.overall,
             statistics: { run_count: 3, minimum: 11, median: 13.5, maximum: 20, mean: 14.83 },
           },
         },

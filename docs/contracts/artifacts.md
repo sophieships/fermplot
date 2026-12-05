@@ -162,11 +162,12 @@ An unset `block_label` with no `all_blocks` field identifies a KPI captured over
 unblocked runs. It keeps its original value, denominators, exclusions and contributors.
 Refreshing that definition captures the whole selected cohort and records `all_blocks: true`.
 
-Shared fixtures live in `docs/contracts/fixtures/artifact-payloads/`, with a supported
-example per kind, a supported series carrying every reason a discovered series can be
-missing, a supported KPI of that earlier contributor shape, and refused examples for
-unequal sparse lengths, unordered times, miscounted points, an unsupported schema
-version, raw HTML, a remote asset and a callback attribute.
+Shared fixtures live in `docs/contracts/fixtures/artifact-payloads/`. They include a
+current supported example per kind and a series carrying every reason a discovered series
+can be missing. The current KPI example covers all blocks. Two historical KPI fixtures
+cover unblocked runs, one with contributor labels and one without. Refused examples cover
+unequal sparse lengths, unordered times, miscounted points, an unsupported schema version,
+raw HTML, a remote asset and a callback attribute.
 
 ## Freshness is three independent axes (2026-09-06)
 

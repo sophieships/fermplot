@@ -23,7 +23,10 @@ SUPPORTED = {
         "b244bf9e06197c32c1b6df0d253b48ad47b0e9b53a005460a0a38c3b40e018eb"
     ),
     "response-table-v1": "9cfffdd52bbacd26dad75539458fff94f3b051197346e29686133dae10d013d1",
-    "kpi-v1": "c8c07be5b08e4dbb833bf5d6028df98e2eb010ea73218eb211e06e82211243c3",
+    "kpi-v1": "e1d5811894c617a25c2e23a8c430ba2fafa61c63f599179fcc88444e0afb656f",
+    "kpi-v1-before-all-blocks": (
+        "c8c07be5b08e4dbb833bf5d6028df98e2eb010ea73218eb211e06e82211243c3"
+    ),
     "kpi-v1-before-run-labels": (
         "0dac4f6a6101e242fa39ce64e57f63aa340c2a1c624648bb572c7e525839c371"
     ),

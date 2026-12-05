@@ -188,7 +188,6 @@ export function kpiMaterialization(
     artifact_id: boardIds.kpiArtifact,
     payload: {
       ...payload,
-      all_blocks: true,
       value: contributors.reduce((sum, item) => sum + item.value, 0) / contributors.length,
       contributors: payload.contributors.map((contributor, index) => ({
         ...contributor,

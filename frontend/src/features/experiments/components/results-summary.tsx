@@ -286,11 +286,7 @@ function ResponsePanel({
           {response.candidate_count} candidates
         </p>
       </header>
-      {response.overall ? (
-        <CohortPanel cohort={response.overall} label="All blocks" unit={unit} />
-      ) : (
-        <Exclusions exclusions={response.exclusions} candidateCount={response.candidate_count} />
-      )}
+      <CohortPanel cohort={response.overall} label="All blocks" unit={unit} />
       {response.plot ? (
         <ResultsSummaryPlot
           response={response}

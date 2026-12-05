@@ -518,16 +518,18 @@ eligible block stays visible. Planned units without a run stay a separate count.
 eligible run is a current value for a treatment or control run of the home experiment.
 Replicate declarations show without a claim of independence.
 
-The `overall` entry reports the run count, minimum, median, maximum and arithmetic mean
-over the eligible runs across all blocks, including unblocked runs. Each declared block
-and the unblocked cohort also report these statistics separately. Every entry reports
+Each response's `overall` entry reports the run count, minimum, median, maximum and
+arithmetic mean over eligible runs across all blocks, including unblocked runs. Each
+declared block and the unblocked cohort report these statistics separately. Every entry reports
 the same statistics for its treatment and control runs and, for a within-range objective,
-inclusive range counts. The overall mean gives each eligible run equal weight. Maximize and
-minimize rank current values. Target ranks the exact absolute distance from the decimal target.
-Equal scores share a dense rank; UUID orders ties for display only. The ranking spans the
-whole eligible cohort and keeps each run's block. Within-range and descriptive objectives
-have no rank. The summary describes recorded runs. It claims
-no causal effect and no statistical significance.
+inclusive range counts. The overall mean gives each eligible run equal weight.
+fermPlot does not adjust values by the controls of another block.
+
+Maximize and minimize rank current values. Target ranks the exact absolute distance from
+the decimal target. Equal scores share a dense rank; UUID orders ties for display only.
+The ranking spans the whole eligible cohort and keeps each run's block. Within-range and
+descriptive objectives have no rank. The summary describes recorded runs. It claims no
+causal effect and no statistical significance.
 
 Each member carries `tied`. It is true when another eligible member of the ranked cohort
 has the same dense rank, and false for an objective without rank. fermPlot computes it

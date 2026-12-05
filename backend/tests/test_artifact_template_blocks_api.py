@@ -104,9 +104,10 @@ def test_an_unset_kpi_captures_the_whole_cohort(series_study, tmp_path, labels):
     assert [block["statistics"]["mean"] for block in response["blocks"]] == [3.0, 6.0]
 
 
-def test_whole_study_range_counts_include_only_eligible_values(series_study, tmp_path):
+@pytest.mark.parametrize("labels", [("1", "2"), ("1", None)], ids=["fully-blocked", "mixed"])
+def test_whole_study_range_counts_include_only_eligible_values(series_study, tmp_path, labels):
     study = series_study
-    _label_blocks(study, ("1", "2"))
+    _label_blocks(study, labels)
     author_response(study, tmp_path, objective="within_range", range_low="3", range_high="5")
     compute_responses(study, tmp_path, study.run_ids[:1])
 
