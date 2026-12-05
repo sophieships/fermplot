@@ -72,7 +72,9 @@ COPY alembic.ini docker-entrypoint.sh drop-owner-credentials.sh ./
 
 RUN chmod +x docker-entrypoint.sh drop-owner-credentials.sh \
   && mkdir -p /app/uploads \
-  && chown -R appuser:appgroup /app/uploads
+  && chown -R appuser:appgroup /app/uploads \
+  && chmod 0644 /app/.venv/.lock \
+  && find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 
 EXPOSE 8000
 

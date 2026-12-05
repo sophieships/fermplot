@@ -37,12 +37,20 @@ RUN bun run build
 # The manifest is for the bundle budget; nginx would serve it from dist.
 RUN rm -r dist/.vite
 
-# Pinned by digest (nginx 1.30.6, the stable line): a floating tag adopts releases silently.
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS runner
+FROM nginx/nginx-unprivileged:1.30.8-alpine@sha256:00dd7b9d89a7683b2681184cbaa9535aa98d93d3a138ddd9ad323a16f000e35c AS runner
+
+USER root
 
 # The named context `nginx-config` is docker/frontend.
 COPY --from=nginx-config nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=nginx-config security-headers.conf /etc/nginx/fermplot/security-headers.conf
 COPY --from=builder /app/dist /usr/share/nginx/fermplot
 
+RUN chown -R root:root /etc/nginx && chmod -R go-w /etc/nginx
+USER 101
+
 EXPOSE 3000
+
+# The base entrypoint's hooks can rewrite the baked-in config.
+ENTRYPOINT []
+CMD ["nginx", "-g", "daemon off;"]
