@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 # Pushes the backend and frontend images of one release tag; `make publish-images` runs it
 # after its checks (docs/ops/deploy-production.md (c)):
-#   PUBLISH_TAG=<tag> PUBLISH_REVISION=<commit> PUBLISH_DIRTY=[dirty|unknown] \
+#   PUBLISH_TAG=<tag> PUBLISH_REVISION=<commit> \
 #   PUBLISH_BUILDER=<buildx builder> PUBLISH_SOURCE=<repository URL> \
 #   publish-images.sh <backend image> <frontend image>
-# A published tag never moves: an image whose tag the registry has is kept, a missing one
-# is built and pushed, and each prints its digest. It refuses when the registry gives any
-# other answer, and when the tag of a tree that is not clean already exists.
-# Add a --build-arg here for every new ARG in docker/{backend,frontend}/Dockerfile.
+# All build contexts and Dockerfiles come from the commit export. A published tag never
+# moves: the registry must confirm a tag is missing before the script builds its image.
 # A registry cache export failure is only a buildx WARNING: a twenty-minute publish means
 # write access to :buildcache is gone.
 
 set -euo pipefail
 
-: "${PUBLISH_TAG:?}" "${PUBLISH_REVISION:?}" "${PUBLISH_DIRTY?}" "${PUBLISH_BUILDER:?}"
+: "${PUBLISH_TAG:?}" "${PUBLISH_REVISION:?}" "${PUBLISH_BUILDER:?}"
 : "${PUBLISH_SOURCE:?}"
 
 die() {
@@ -46,9 +44,6 @@ publish() {
     local image="$1" digest
     shift
     digest="$(published "$image")"
-    if [ -n "$digest" ] && [ -n "$PUBLISH_DIRTY" ]; then
-        die "$image:$PUBLISH_TAG is already published, and a tree that is not clean may build something else under that tag. Commit, then publish the commit."
-    fi
     if [ -n "$digest" ]; then
         echo "publish-images: $image:$PUBLISH_TAG is already published as $image@$digest; kept, not rebuilt."
         return
@@ -65,7 +60,11 @@ publish() {
     echo "publish-images: pushed $image:$PUBLISH_TAG as $image@$digest."
 }
 
-publish "$backend" --file docker/backend/Dockerfile ./backend
-publish "$frontend" --file docker/frontend/Dockerfile \
-    --build-context golden=docs/contracts/fixtures/golden \
-    --build-context nginx-config=docker/frontend ./frontend
+export_dir="$(mktemp -d)"
+trap 'rm -rf -- "${export_dir:?}"' EXIT
+git archive --format=tar "$PUBLISH_REVISION" | tar -x -C "$export_dir"
+
+publish "$backend" --file "$export_dir/docker/backend/Dockerfile" "$export_dir/backend"
+publish "$frontend" --file "$export_dir/docker/frontend/Dockerfile" \
+    --build-context "golden=$export_dir/docs/contracts/fixtures/golden" \
+    --build-context "nginx-config=$export_dir/docker/frontend" "$export_dir/frontend"

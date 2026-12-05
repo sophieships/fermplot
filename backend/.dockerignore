@@ -1,37 +1,37 @@
 # Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-venv/
-env/
-.venv/
-.env/
+**/__pycache__/
+**/*.py[cod]
+**/*$py.class
+**/*.so
+**/.Python
+**/venv/
+**/env/
+**/.venv/
+**/.env
 
 # IDE
-.vscode/
-.idea/
-*.swp
-*.swo
+**/.vscode/
+**/.idea/
+**/*.swp
+**/*.swo
 
 # OS
-.DS_Store
-Thumbs.db
+**/.DS_Store
+**/Thumbs.db
 
 # Data (will be mounted as volume)
 data/
 uploads/
 
 # Git
-.git/
-.gitignore
+**/.git/
+**/.gitignore
 
 # Tests
 tests/
-.pytest_cache/
-.coverage
-htmlcov/
+**/.pytest_cache/
+**/.coverage
+**/htmlcov/
 
 # Documentation and sample data (exclude from production builds)
 docs/
