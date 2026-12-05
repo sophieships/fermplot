@@ -160,8 +160,10 @@ A reprocess replaces the canonical generation of a source in that transaction:
 
 - It deletes the raw, normalized, curated and channel rows of every other generation of
   the source (`_replace_canonical_generation`).
-- For an assay source it also deletes the assay results and sample imports of the other
-  generations. That includes the assay results of the source that carry no job ID.
+- For an assay source it also deletes the uncorrected assay results and sample imports of
+  the other generations. That includes uncorrected results of the source that carry no job ID.
+  [Sample and assay correction replay](measurement-rw.md#samples-and-assay-results) governs
+  corrected results.
 - It never deletes a sample. It keeps each assay result that a person entered by hand.
 - A time-series replacement keeps any legacy assay results and samples that came
   from that source.

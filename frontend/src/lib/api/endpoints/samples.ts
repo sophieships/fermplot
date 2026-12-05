@@ -21,6 +21,9 @@ type Schemas = components['schemas'];
 export type SampleRead = Schemas['SampleRead'];
 export type SampleReceipt = Schemas['RunCommandReceiptRead'];
 export type AssayResultRead = Schemas['AssayResultRead'];
+export type SampleCorrectRequest = Schemas['SampleCorrectRequest'];
+export type AssayResultCorrectRequest = Schemas['AssayResultCorrectRequest'];
+export type CorrectionRead = Schemas['CorrectionRead'];
 export type Censoring = NonNullable<AssayResultRead['censoring']>;
 
 const timestampFields = { created_at: DatetimeSchema, updated_at: DatetimeSchema };
@@ -116,6 +119,22 @@ async function listAllPages<T extends { id: string }>(
 }
 
 export const samplesAPI = {
+  corrections: (sampleId: string) =>
+    openapiRequest('get', '/api/samples/{sample_id}/corrections', {
+      params: { path: { sample_id: sampleId } },
+    }),
+
+  correct: (sampleId: string, body: SampleCorrectRequest, key: string) =>
+    openapiRequest(
+      'post',
+      '/api/samples/{sample_id}/corrections',
+      {
+        body,
+        params: { path: { sample_id: sampleId }, header: { 'Idempotency-Key': key } },
+      },
+      { schema: SampleCompletionSchema }
+    ),
+
   listRun: (runId: string, params?: SamplesListParams) =>
     openapiRequest(
       'get',
@@ -163,6 +182,22 @@ export const samplesAPI = {
 };
 
 export const assayResultsAPI = {
+  corrections: (resultId: string) =>
+    openapiRequest('get', '/api/assay-results/{result_id}/corrections', {
+      params: { path: { result_id: resultId } },
+    }),
+
+  correct: (resultId: string, body: AssayResultCorrectRequest, key: string) =>
+    openapiRequest(
+      'post',
+      '/api/assay-results/{result_id}/corrections',
+      {
+        body,
+        params: { path: { result_id: resultId }, header: { 'Idempotency-Key': key } },
+      },
+      { schema: AssayCompletionSchema }
+    ),
+
   listRun: (runId: string, params?: AssayResultsListParams) =>
     openapiRequest(
       'get',

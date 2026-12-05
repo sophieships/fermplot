@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -178,6 +178,17 @@ def sha256_hex(data: bytes) -> str:
 def short_fingerprint(data: bytes) -> str:
     """Return the first 16 hex characters of the SHA-256 of ``data``."""
     return sha256_hex(data)[:16]
+
+
+def canonical_request_hash(
+    *,
+    path: Mapping[str, Any],
+    body: Mapping[str, Any],
+    precondition: str | None,
+) -> str:
+    """Return the SHA-256 of the canonical JSON form of a command's request."""
+    request = {"path": dict(path), "body": dict(body), "precondition": precondition}
+    return canonical_digest(request, ASCII_COMPACT_STR)
 
 
 def signed_lock_key(data: bytes) -> int:

@@ -1,13 +1,13 @@
 """Schemas for sample and offline assay read/write APIs."""
 
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.quality import MeasurementQuality
-from app.schemas.common import FiniteNumber, ResponseModel, TimestampText
+from app.schemas.common import FiniteNumber, ResponseModel, Revision, TimestampText
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 
@@ -132,15 +132,32 @@ class AssayResultRead(ResponseModel):
         return self
 
 
-class AssayResultCreateRequest(BaseModel):
+class AssayValue(BaseModel):
+    """Exactly one reported assay value."""
+
+    value_numeric: Optional[FiniteNumber] = None
+    value_text: Optional[str] = None
+    value_json: Optional[dict[str, Any] | list[Any]] = None
+
+    @model_validator(mode="after")
+    def _require_single_value(self) -> "AssayValue":
+        if (
+            sum(
+                value is not None
+                for value in (self.value_numeric, self.value_text, self.value_json)
+            )
+            != 1
+        ):
+            raise ValueError("Exactly one value field must be provided")
+        return self
+
+
+class AssayResultCreateRequest(AssayValue):
     """Request body for one offline assay result; exactly one value field and one unit selector."""
 
     measurement_type_code: str = Field(..., min_length=1)
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(default=None, min_length=1)
-    value_numeric: Optional[FiniteNumber] = None
-    value_text: Optional[str] = None
-    value_json: Optional[dict[str, Any] | list[Any]] = None
     method: Optional[str] = None
     preparation: Optional[str] = None
     dilution_factor: Optional[FiniteNumber] = Field(None, gt=0)
@@ -149,20 +166,50 @@ class AssayResultCreateRequest(BaseModel):
     metadata: Optional[dict[str, Any]] = None
 
     @model_validator(mode="after")
-    def _require_single_value_and_unit(self) -> "AssayResultCreateRequest":
-        populated = [
-            value
-            for value in (self.value_numeric, self.value_text, self.value_json)
-            if value is not None
-        ]
-        if len(populated) != 1:
-            raise ValueError("Exactly one value field must be provided")
+    def _require_single_unit(self) -> "AssayResultCreateRequest":
         if (self.unit_id is None) == (self.unit_symbol is None):
             raise ValueError("Provide exactly one of unit_id or unit_symbol")
         reserved = {"scientific_unit_evidence", "scientific_unit_review"}
         if self.metadata and reserved & self.metadata.keys():
             raise ValueError("Scientific unit evidence is server-owned")
         return self
+
+
+class CorrectionRequest(BaseModel):
+    """A scientist's reason for correcting a recorded observation."""
+
+    model_config = ConfigDict(extra="forbid")
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class SampleCorrectRequest(CorrectionRequest):
+    """Replace the time anchor, the withdrawal volume, or both."""
+
+    sample_time_hours: FiniteNumber | None = None
+    sample_ts_utc: TimestampText | None = None
+    volume_ml: FiniteNumber | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _require_correction(self) -> "SampleCorrectRequest":
+        if self.sample_time_hours is None and self.sample_ts_utc is None and self.volume_ml is None:
+            raise ValueError("Provide a corrected time or withdrawal volume")
+        return self
+
+
+class AssayResultCorrectRequest(AssayValue, CorrectionRequest):
+    """Replace the reported value in the assay's recorded unit."""
+
+
+class CorrectionRead(ResponseModel):
+    """Evidence of one correction, in the order it was applied to the observation."""
+
+    actor: str
+    actor_principal_id: UUID
+    reason: str
+    corrected_at: datetime
+    data_revision: Revision
+    before: dict[str, Any]
+    after: dict[str, Any]
 
 
 class AssayResultListResponse(ResponseModel):

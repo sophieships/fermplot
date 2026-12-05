@@ -7,8 +7,8 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.core.commands import require_idempotency_key
+from app.core.digests import canonical_request_hash
 from app.schemas.experiments import ExperimentCreate, ExperimentPatch
-from app.services.command_receipts import canonical_request_hash
 
 
 @pytest.mark.parametrize(

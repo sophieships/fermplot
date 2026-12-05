@@ -120,7 +120,7 @@ describe('AssayEntryForm samples', () => {
 
     expect(
       await screen.findByText(
-        'This sample already exists; its volume is recorded only when it is created.'
+        "Use Correct sample to change an existing sample's withdrawal volume."
       )
     ).toBeInTheDocument();
     expect(assayResultsAPI.create).not.toHaveBeenCalled();

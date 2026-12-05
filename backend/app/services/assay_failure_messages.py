@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from app.services.assay_samples import CORRECTABLE_SAMPLE_FIELDS
+
 _NO_SPECIES = {
     "metric_species_missing": "{analyte} names no species",
     "species_formula_missing": "species {species} has none",
@@ -60,10 +62,16 @@ def assay_message(code: str | None, detail: Mapping[str, object]) -> str | None:
     if code == "assay_sample_metadata_conflict" and detail.get("row") is not None:
         existing = detail.get("existing_source_ids")
         sources = existing if isinstance(existing, list) and existing else ["manual metadata"]
+        field = str(detail.get("field"))
+        resolution = (
+            "If the stored value is wrong, use Correct sample in the run's Assays tab."
+            if field in CORRECTABLE_SAMPLE_FIELDS
+            else "Reconcile the sample metadata before retrying."
+        )
         return (
             f"Row {detail.get('row')}: sample {detail.get('sample_code')} conflicts on "
-            f"{detail.get('field')} between source {detail.get('data_source_id')} "
+            f"{field} between source {detail.get('data_source_id')} "
             f"and {', '.join(str(source) for source in sources)}. "
-            "Reconcile the sample metadata before retrying."
+            f"{resolution}"
         )
     return None
