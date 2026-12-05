@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import math
@@ -197,6 +198,27 @@ def test_company_history_organism_models_write_plausible_artifacts(
     assert truth["phases"]
     assert truth["events"]
     assert truth["series_groups"]
+    with artifact.csv_path.open() as handle:
+        columns = next(csv.reader(handle))
+    assert "Productivity (g/L/h)" not in columns
+    assert "Yield (%)" not in columns
+
+
+def test_fp510_history_reference_exports_the_reported_productivity(tmp_path):
+    campaign = build_campaign("alpha_studies")
+    reference = next(run for run in campaign.runs if run.corpus_run_key == "history:KOM510-0003")
+    campaign = campaign.model_copy(update={"runs": [reference]})
+
+    [artifact] = simulate_campaign(campaign, RunRecipe(), tmp_path)
+
+    with artifact.csv_path.open() as handle:
+        reported = [
+            (float(row["Time (h).2"]), float(row["Productivity (g/L/h)"]))
+            for row in csv.DictReader(handle)
+            if row["Productivity (g/L/h)"]
+        ]
+    assert reported == [(120.0, 0.025)]
+    assert "Productivity (g/L/h)" in assay_metrics(artifact.truth)
 
 
 def test_ecoli_recombinant_emits_three_phase_layout():
@@ -362,11 +384,11 @@ def test_company_history_preview_manifest_covers_all_model_keys(preview_campaign
             row["generator_revision"],
         )
         for row in manifest_rows
-    } == {(2, "company_history_preview", "v4-mechanistic-8")}
+    } == {(2, "company_history_preview", "v4-mechanistic-9")}
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
     assert all(row["expected_measurement_count"] > 0 for row in manifest_rows)
-    assert sum(row["expected_measurement_count"] for row in manifest_rows) == 94899
+    assert sum(row["expected_measurement_count"] for row in manifest_rows) == 94497
 
 
 def _verified_preview_manifest(directory):
@@ -700,7 +722,12 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
                 .all()
             )
         }
-        assert {"dry_cell_weight", "productivity", "yield"} <= resolved_codes
+        assert resolved_codes == {
+            "acetate_conc",
+            "dry_cell_weight",
+            "glucose",
+            "product_concentration",
+        }
 
         second_load = load_corpus(
             db,

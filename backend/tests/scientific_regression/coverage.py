@@ -53,10 +53,9 @@ def check_case(case, actual):
             == "0x1.828f5c28f5c29p-2"
         )
         assert responses["product-interval-mean"]["result"]["accounting"]["included"] == 2
-        assert (
-            responses["product-event-nearest"]["result"]["reason"]
-            == "native_time_frame_incompatible"
-        )
+        event = responses["product-event-nearest"]["result"]
+        assert event["value"]["hexadecimal"] == "0x1.be76c8b439581p-3"
+        assert event["accounting"]["included"] == 1
         assert (
             responses["product-phase-mean"]["result"]["reason"] == "native_time_frame_incompatible"
         )

@@ -69,8 +69,6 @@ ASSAY_METRICS = [
     "Glycerol (g/L)",
     "Methanol (g/L)",
     "Foam Proxy",
-    "Productivity (g/L/h)",
-    "Yield (%)",
 ]
 
 DEFAULTS: dict[str, Any] = {
@@ -199,8 +197,6 @@ class PichiaFamily:
     next_control_h: float = -1.0
     antifoam_last_h: float = -99.0
     antifoam_shots: int = 0
-    initial_glycerol_g: float = 0.0
-    initial_biomass_g: float = 0.0
     product_compound: str = "protein"
     biomass_g_per_unit: float = 1.0
     biomass_amount_unit: str = "g"
@@ -415,15 +411,6 @@ class PichiaFamily:
 
     def columns(self, state: State, rates: Rates, ctx: Context) -> dict[str, float]:
         """Return the Pichia specific columns."""
-        time_h = state.time_h
-        delivered_g = (
-            state.delivered_kg.get("glycerol", 0.0) + state.delivered_kg.get("methanol", 0.0)
-        ) * 1000.0
-        residual_g = (
-            state.species.get("glycerol", 0.0) + state.species.get("methanol", 0.0)
-        ) * state.v
-        consumed_g = self.initial_glycerol_g + delivered_g - residual_g
-        biomass_gain_g = state.x * state.v - self.initial_biomass_g
         return {
             "OD 600": state.x * OD_PER_G_DCW,
             "Dry Cell Weight (g/L)": state.x,
@@ -433,8 +420,6 @@ class PichiaFamily:
             "Glycerol Delivered (kg)": state.delivered_kg.get("glycerol", 0.0),
             "Methanol Delivered (kg)": state.delivered_kg.get("methanol", 0.0),
             "Foam Proxy": max(state.custom.get("foam", 0.0), 0.0),
-            "Productivity (g/L/h)": state.p / time_h if time_h > 0 else 0.0,
-            "Yield (%)": 100.0 * max(biomass_gain_g, 0.0) / consumed_g if consumed_g > 1.0 else 0.0,
             "AOX1 Induction": state.custom.get("aox", 0.0),
         }
 
@@ -508,8 +493,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         do_output_rate_per_h=0.3,
         do_output_down_rate_per_h=0.005,
     )
-    family.initial_glycerol_g = glycerol_charge * config.initial_volume_l
-    family.initial_biomass_g = planned["inoculum_density"] * config.initial_volume_l
     control_times = []
     control_h = methanol_start + METHANOL_HOLD_H
     while control_h < recipe.duration_h:
@@ -644,7 +627,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "max_methanol_g_per_L": round(max(methanol_values), 3),
         "max_foam_proxy": round(max(r["Foam Proxy"] for r in rows), 3),
         "mean_methanol_g_per_L": round(float(np.mean(controlled_methanol)), 3),
-        "productivity_g_per_L_per_h": round(final["Productivity (g/L/h)"], 4),
+        "productivity_g_per_L_per_h": round(
+            final["Product Concentration (g/L)"] / final["Time (h)"], 4
+        ),
         "degraded_product_g_per_L": round(result.state.species.get("peptides", 0.0), 3),
         "total_methanol_delivered_kg": round(final["Methanol Delivered (kg)"], 4),
         **biomass_yields(result.balance["species_ledger"], ("glycerol", "methanol")),
@@ -704,7 +689,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         signatures=signatures,
         assay_plan={
             "Product Concentration (g/L)": {"from_h": recipe.induction_h},
-            "Productivity (g/L/h)": {"from_h": recipe.induction_h},
             "Methanol (g/L)": {"from_h": recipe.induction_h},
         },
     )

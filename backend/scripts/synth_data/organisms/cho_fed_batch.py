@@ -349,12 +349,6 @@ class ChoFamily:
         ivcd = state.custom.get("ivcd", 0.0)
         qp = state.p * 1000.0 / ivcd if ivcd > 0.05 else 0.0
         nh4 = state.custom.get("ammonia_mm", 0.0)
-        consumed_g = (
-            self.initial_carbon_g
-            + state.delivered_kg.get("glucose", 0.0) * 1000.0
-            + state.delivered_kg.get("amino_acids", 0.0) * 1000.0
-            - (state.species.get("glucose", 0.0) + state.species.get("amino_acids", 0.0)) * state.v
-        )
         return {
             "Viable Cell Density (10^6 cells/mL)": state.x,
             "Viability (%)": viability,
@@ -372,15 +366,12 @@ class ChoFamily:
             "Cell Diameter (um)": 14.2
             + 2.2 * (1.0 - viability / 100.0) * 4.0
             + 1.6 * (1.0 - rates.mu / max(self.mu_max_ref, 1e-9)),
-            "Yield (%)": 100.0 * state.p * state.v / max(consumed_g, 1e-9),
             "Glutamine (g/L)": state.species.get("glutamine", 0.0),
             "Dead Cells (g/L)": state.species.get("dead_cells", 0.0),
             "Amino Acids Delivered (kg)": state.delivered_kg.get("amino_acids", 0.0),
             "Glutamine Delivered (kg)": state.delivered_kg.get("glutamine", 0.0),
             "Bolus Percent Total": state.custom.get("bolus_percent_total", 0.0),
         }
-
-    initial_carbon_g: float = 0.0
 
 
 def _rq_mean(
@@ -462,7 +453,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         do_floor_percent=1.0,
     )
     gln0 = gln0_mm * GLUTAMINE_G_PER_MMOL
-    family.initial_carbon_g = (glc0 + aa0) * config.initial_volume_l
     last_bolus_h = _last_bolus_h(recipe.duration_h, family.bolus_interval_h)
     nutrient_times = []
     nutrient_h = feed_start
@@ -621,7 +611,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "IVCD (10^6 cell day/mL)",
         "Cell Specific Productivity (pg/cell/day)",
         "Cell Diameter (um)",
-        "Yield (%)",
     ]
     return CleanSimulation(
         rows=round_rows(rows),
@@ -665,6 +654,5 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         assay_plan={
             "Product Concentration (g/L)": {"from_h": 48.0},
             "Cell Specific Productivity (pg/cell/day)": {"from_h": 48.0},
-            "Yield (%)": {"from_h": 48.0},
         },
     )

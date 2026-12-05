@@ -63,8 +63,6 @@ ASSAY_METRICS = [
     "Glucose (g/L)",
     "Dry Cell Weight (g/L)",
     "Product Concentration (g/L)",
-    "Productivity (g/L/h)",
-    "Yield (%)",
 ]
 
 DEFAULTS: dict[str, Any] = {
@@ -456,13 +454,6 @@ class EcoliFamily:
 
     def columns(self, state: State, rates: Rates, ctx: Context) -> dict[str, float]:
         """Return the E. coli specific columns."""
-        t = state.time_h
-        glucose_consumed_g = (
-            self.initial_glucose_g
-            + state.delivered_kg.get("glucose", 0.0) * 1000.0
-            - state.species.get("glucose", 0.0) * state.v
-        )
-        biomass_gain_g = state.x * state.v - self.initial_biomass_g
         return {
             "OD 600": state.x * OD_PER_G_DCW,
             "Product (kg)": state.p * state.v / 1000.0,
@@ -471,13 +462,8 @@ class EcoliFamily:
             "Dry Cell Weight (g/L)": state.x,
             "Product Concentration (g/L)": state.p,
             "Acetate (g/L)": state.species.get("acetate", 0.0),
-            "Productivity (g/L/h)": state.p / t if t > 0 else 0.0,
-            "Yield (%)": 100.0 * max(biomass_gain_g, 0.0) / max(glucose_consumed_g, 1e-9),
             "Inclusion Bodies (g/L)": state.species.get("inclusion_bodies", 0.0),
         }
-
-    initial_glucose_g: float = 0.0
-    initial_biomass_g: float = 0.0
 
 
 def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimulation:
@@ -572,8 +558,6 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         do_output_rate_per_h=0.6,
         do_output_down_rate_per_h=0.2,
     )
-    family.initial_glucose_g = medium_glucose * config.initial_volume_l
-    family.initial_biomass_g = planned["inoculum_density"] * config.initial_volume_l
     result = run_reactor(
         recipe,
         family,
@@ -589,7 +573,6 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         batch_end_h=feed_start,
         event_times_h=(feed_start, induction, planned["temperature_shift_h"]),
     )
-    family.initial_biomass_g = result.rows[0]["Dry Cell Weight (g/L)"] * config.initial_volume_l
     rows = result.rows
     final = rows[-1]
     audit = clean_trajectory_carbon_audit(
@@ -672,7 +655,9 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         "peak_OUR_mmol_per_L_per_h": round(max(r["OUR (mmol/L*hr)"] for r in rows), 3),
         "final_product_g_per_L": round(final["Product Concentration (g/L)"], 3),
         "Yxs_observed_g_per_g": round(_observed_yield(rows), 4),
-        "productivity_g_per_L_per_h": round(final["Productivity (g/L/h)"], 4),
+        "productivity_g_per_L_per_h": round(
+            final["Product Concentration (g/L)"] / final["Time (h)"], 4
+        ),
         "max_dcw_g_per_L": round(max(r["Dry Cell Weight (g/L)"] for r in rows), 3),
         "max_acetate_g_per_L": round(max(r["Acetate (g/L)"] for r in rows), 3),
         "total_product_g_per_L": round(total_product, 3),
@@ -723,7 +708,6 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         assay_plan={
             "Product Concentration (g/L)": {"from_h": recipe.induction_h},
             "Product (kg)": {"from_h": recipe.induction_h},
-            "Productivity (g/L/h)": {"from_h": recipe.induction_h},
         },
     )
 

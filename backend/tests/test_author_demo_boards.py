@@ -13,8 +13,10 @@ SETPOINT = demo_study(
     "FP-510 methanol setpoint optimization",
     12,
     levels=4,
+    assay_codes=("methanol_conc",),
     responses=(
         ("Product at harvest", "product_concentration"),
+        ("Max methanol", "methanol_conc"),
         ("Max DCW", "dry_cell_weight"),
         ("Last glucose", "glucose"),
         ("Max acetate", "acetate_conc"),

@@ -26,7 +26,7 @@ from scripts.synth_data.models import (
     SeriesGroup,
     SyntheticRunManifest,
 )
-from scripts.synth_data.observations import DERIVED, derive_observations, observation_contract
+from scripts.synth_data.observations import DERIVED, derive_observations, observation_aliases
 from scripts.synth_data.organisms.balance import expected_closure
 from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.registry import get_simulator
@@ -48,7 +48,7 @@ def simulate_recipe(
     groups = _series_groups(clean)
     series = _sample_series(clean, recipe, groups)
     expected_flags = apply_pathologies(series, recipe.pathologies)
-    derive_observations(series, observation_contract(recipe.model_key))
+    derive_observations(series, observation_aliases(recipe.model_key))
     slug = _safe_slug(recipe.name)
     prefix = f"run_{recipe.seed}_"
     stem = slug if slug.startswith(prefix) else prefix + slug
@@ -140,7 +140,7 @@ def _sample_series(
     if not rows:
         raise ValueError("simulator produced no rows to sample")
     series: dict[str, list[SamplePoint]] = {}
-    aliases = observation_contract(recipe.model_key)["aliases"]
+    aliases = observation_aliases(recipe.model_key)
     for group in groups:
         for metric in group.metrics:
             if metric not in rows[0]:
@@ -178,6 +178,12 @@ def _sample_series(
     # A pathology targeting either name must change the same sampled assay.
     for alias, measured in aliases.items():
         series[alias] = series[measured]
+    if recipe.reported_productivity_g_l_h is not None:
+        assay = next(group for group in groups if group.name == "assay")
+        column = "Productivity (g/L/h)"
+        assay.metrics.append(column)
+        series[column] = [SamplePoint(time_h=t, value=None) for t in clean.sample_times_h]
+        series[column][-1].value = recipe.reported_productivity_g_l_h
     return series
 
 

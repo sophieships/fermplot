@@ -25,20 +25,20 @@ def _session():
 
 
 def _layers(db, source_id, run_id) -> dict[str, list[tuple]]:
-    """Every layer's (elapsed hours, absolute instant) pairs, ordered for comparison."""
+    """Every layer's records with their time coordinates, ordered for comparison."""
     return {
         "raw": sorted(
-            (row.time_hours, row.ts_utc)
+            (row.time_hours, row.ts_utc, row.column_name)
             for row in db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id)
         ),
         "normalized": sorted(
-            (row.time_hours, row.ts_utc)
+            (row.time_hours, row.ts_utc, row.measurement_type_id)
             for row in db.query(MeasurementNormalized).filter(
                 MeasurementNormalized.data_source_id == source_id
             )
         ),
         "curated": sorted(
-            (row.time_hours, row.ts_utc)
+            (row.time_hours, row.ts_utc, row.measurement_type_id)
             for row in db.query(Measurement).filter(Measurement.run_id == run_id)
         ),
     }
@@ -68,7 +68,7 @@ def test_reprocess_reproduces_a_corpus_run_time_frame(requires_postgres, tmp_pat
         assert all(
             time_hours is not None and ts_utc is not None
             for rows in before.values()
-            for time_hours, ts_utc in rows
+            for time_hours, ts_utc, _ in rows
         )
 
         IngestionPipeline(db).reprocess(

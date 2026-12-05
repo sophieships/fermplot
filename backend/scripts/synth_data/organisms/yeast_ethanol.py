@@ -74,8 +74,6 @@ ASSAY_METRICS = [
     "Ethanol (g/L)",
     "Glycerol (g/L)",
     "Total Nitrogen (g/L)",
-    "Productivity (g/L/h)",
-    "Yield (%)",
 ]
 
 DEFAULTS: dict[str, Any] = {
@@ -418,17 +416,6 @@ class YeastFamily:
         """Return the yeast specific columns."""
         ethanol = state.species.get("ethanol", 0.0)
         dead = state.species.get("dead_cells", 0.0)
-        glucose_consumed_g = (
-            self.initial_glucose_g
-            + state.delivered_kg.get("glucose", 0.0) * 1000.0
-            - state.species.get("glucose", 0.0) * state.v
-        )
-        ethanol_g = ethanol * state.v
-        yield_percent = 0.0
-        if glucose_consumed_g > 1e-6:
-            yield_percent = (
-                100.0 * ethanol_g / glucose_consumed_g / ETHANOL_THEORETICAL_YIELD_G_PER_G
-            )
         return {
             "OD 600": state.x * OD_PER_G_DCW,
             "Dry Cell Weight (g/L)": state.x,
@@ -439,8 +426,6 @@ class YeastFamily:
             "Total Nitrogen (g/L)": self.nitrogen_g_per_l(state),
             "Viability (%)": 100.0 * state.x / max(state.x + dead, 1e-9),
             "Glucose Delivered (kg)": state.delivered_kg.get("glucose", 0.0),
-            "Productivity (g/L/h)": ethanol / state.time_h if state.time_h > 0 else 0.0,
-            "Yield (%)": min(yield_percent, 100.0),
         }
 
 
@@ -589,7 +574,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "ethanol_yield_g_per_g": signatures["ethanol_yield_g_per_g"],
         "final_viability_percent": signatures["final_viability_percent"],
         "peak_OUR_mmol_per_L_per_h": signatures["peak_our_mmol_per_l_h"],
-        "productivity_g_per_L_per_h": round(final["Productivity (g/L/h)"], 4),
+        "productivity_g_per_L_per_h": round(
+            final["Product Concentration (g/L)"] / final["Time (h)"], 4
+        ),
         **biomass_yields(result.balance["species_ledger"], ("glucose",)),
     }
     return CleanSimulation(
@@ -644,10 +631,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             "production_start_h": round(feed_start, 3),
         },
         signatures=signatures,
-        assay_plan={
-            "Productivity (g/L/h)": {"from_h": 2.0},
-            "Yield (%)": {"from_h": 2.0},
-        },
     )
 
 

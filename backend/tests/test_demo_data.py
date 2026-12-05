@@ -217,12 +217,15 @@ def _mini_sandbox_manifest(tmp_path):
     return manifest_path
 
 
-def _expected_reset_counts(manifest_path):
+def _expected_reset_counts(manifest_path, *, assay_uploads, samples, assay_results):
     entries = read_manifest(manifest_path)
-    measurements = sum(entry["expected_measurement_count"] for entry in entries)
+    csv_readings = sum(entry["expected_measurement_count"] for entry in entries)
+    measurements = csv_readings - assay_results
     return {
         "runs": len(entries),
-        "ingestion_jobs": len(entries),
+        "ingestion_jobs": len(entries) + assay_uploads,
+        "samples": samples,
+        "assay_results": assay_results,
         "run_events": sum(len(entry["events"]) for entry in entries),
         "process_phases": sum(len(entry["phases"]) for entry in entries),
         "measurements_raw": measurements,
@@ -335,7 +338,9 @@ def test_sandbox_reset_bootstrap_cycle_preserves_identity_and_audit(
     tmp_path,
 ):
     manifest_path = _mini_sandbox_manifest(tmp_path)
-    expected_counts = _expected_reset_counts(manifest_path)
+    expected_counts = _expected_reset_counts(
+        manifest_path, assay_uploads=2, samples=46, assay_results=117
+    )
     assert expected_counts["runs"] == 2
     assert {fixture.anomaly_profile for fixture in MINI_SANDBOX_FIXTURES} == {
         "normal",
@@ -372,10 +377,11 @@ def test_sandbox_scale_reset_bootstrap_cycle_preserves_identity_and_audit(
     requires_postgres,
     tmp_path,
 ):
-    """Volume, not semantics: the only case that loads the 52,667-measurement profile (ci-scale)."""
-    expected_counts = _expected_reset_counts(SANDBOX_MANIFEST)
+    expected_counts = _expected_reset_counts(
+        SANDBOX_MANIFEST, assay_uploads=7, samples=161, assay_results=410
+    )
     assert expected_counts["runs"] == 8
-    assert expected_counts["measurements"] == 52667
+    assert expected_counts["measurements"] == 53630
     engine = create_engine(os.environ["DATABASE_URL"])
     db = sessionmaker(bind=engine)()
     try:

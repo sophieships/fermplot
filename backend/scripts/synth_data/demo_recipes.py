@@ -15,7 +15,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 SAMPLE_DATA_DIR = BACKEND_DIR / "sample-data"
 SANDBOX_MANIFEST = SAMPLE_DATA_DIR / "sandbox_manifest.jsonl"
 SANDBOX_CORPUS_NAME = "development_sandbox"
-SANDBOX_GENERATOR_REVISION = "sandbox-adapter-v1"
+SANDBOX_GENERATOR_REVISION = "sandbox-adapter-v2"
 
 
 @dataclass(frozen=True)
