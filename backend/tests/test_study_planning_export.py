@@ -63,9 +63,18 @@ def test_replacement_execution_has_only_its_recorded_conditions_in_reads_and_exp
     ):
         rejected = _design_edit(client, source, "conditions", {"assignments": [{**cell, **value}]})
         assert rejected.status_code == 409, rejected.text
-        assert (
-            rejected.json()["detail"]["errors"][0]["code"] == "recorded_condition_requires_binding"
-        )
+        assert rejected.json() == {
+            "detail": {
+                "code": "design_validation_failed",
+                "errors": [
+                    {
+                        "pointer": "/assignments/0/unit_id",
+                        "code": "recorded_condition_requires_binding",
+                    }
+                ],
+                "error_total": 1,
+            }
+        }
     bound = _binding_command(
         client, source, {"bindings": [{"run_id": replacement, "unit_id": unit}]}
     )

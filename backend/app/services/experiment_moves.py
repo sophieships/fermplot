@@ -4,7 +4,6 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
 from sqlalchemy import func, or_, tuple_
 from sqlalchemy.orm import Session
 
@@ -12,6 +11,7 @@ from app.core.authorization import workspace_not_found
 from app.core.clock import database_now
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.core.study_limits import PLANNING_LIMITS
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import versioned_etag
 from app.models.domain import (
     Experiment,
@@ -97,13 +97,11 @@ def _lock_parents(db: Session, context: CommandContext) -> dict[str, Experiment]
         if expected[str(row.id)] != str(row.record_revision)
     ]
     if stale:
-        raise HTTPException(
-            412,
-            detail={
-                "code": "precondition_failed",
-                "conflicts": stale[:100],
-                "conflict_total": len(stale),
-            },
+        raise Refusal(
+            RefusalKind.PRECONDITION_FAILED,
+            "precondition_failed",
+            conflicts=stale[:100],
+            conflict_total=len(stale),
         )
     for row in parents:
         assert_experiment_state_editable(row)
@@ -371,9 +369,7 @@ def _check_capacity(
             (net > 0 and home_counts.get(parent.id, 0) + net > homes, homes),
         ):
             if over:
-                raise HTTPException(
-                    409, detail={"code": "experiment_capacity_exceeded", "limit": limit}
-                )
+                raise Refusal(RefusalKind.CONFLICT, "experiment_capacity_exceeded", limit=limit)
     placements = [
         (unit.experiment_id, unit.placement) for unit in new_units if unit.placement is not None
     ]
