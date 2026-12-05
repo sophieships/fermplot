@@ -20,9 +20,24 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.test_sample_commands import _sample
+from tests.unit_resolution_support import keyed
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="samples") + operations(tag="analysis")
+ASSAY_BODY = {
+    "measurement_type_code": "synthetic_artifact_titer",
+    "unit_symbol": "g/L-report",
+    "value_numeric": 1,
+}
+MISSING_BODIES = {
+    "POST /api/runs/{run_id}/samples": {"sample_code": "missing-parent", "sample_time_hours": 1},
+    "POST /api/samples/{sample_id}/assay-results": ASSAY_BODY,
+    "POST /api/samples/{sample_id}/corrections": {"volume_ml": 10, "reason": "Checked log"},
+    "POST /api/assay-results/{result_id}/corrections": {
+        "value_numeric": 2,
+        "reason": "Checked log",
+    },
+}
 
 
 @pytest.fixture
@@ -47,6 +62,16 @@ def lane_world(series_study, authed_client, ids, request):
             headers = authorized_headers(series_study.actor)
             sample_id = _sample(client, headers, str(series_study.run_ids[0]))
             identifiers = ids(series_study, sample_id=sample_id)
+            if any(parameter.name == "result_id" for parameter in operation.path_parameters):
+                assay = client.post(
+                    f"/api/samples/{sample_id}/assay-results",
+                    headers=keyed(headers),
+                    json=ASSAY_BODY,
+                )
+                assert assay.status_code == 201, assay.text
+                identifiers = ids(
+                    series_study, sample_id=sample_id, result_id=assay.json()["result"]["id"]
+                )
         return client, headers, identifiers
 
     return build
@@ -97,6 +122,9 @@ def test_samples_analysis(operation, lane_world):
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
+        if body := MISSING_BODIES.get(operation_key(operation)):
+            case.body = body
+            case.media_type = "application/json"
         check_case(case, client, known=KNOWN, not_found=not_found, prepare=prepare)
 
     @settings
@@ -198,13 +226,7 @@ PIN_CASES += [
         "missing-" + op.definition.raw["operationId"],
         operation_key(op),
         {},
-        {"sample_code": "missing-parent", "sample_time_hours": 1}
-        if operation_key(op) == "POST /api/runs/{run_id}/samples"
-        else {"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 1}
-        if operation_key(op) == "POST /api/samples/{sample_id}/assay-results"
-        else {}
-        if op.method.upper() == "POST"
-        else None,
+        MISSING_BODIES.get(operation_key(op)),
     )
     for op in OPERATIONS
     if op.path_parameters
