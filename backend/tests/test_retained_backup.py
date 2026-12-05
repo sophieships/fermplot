@@ -311,7 +311,7 @@ def test_bundle_completes_atomically_after_every_directory_is_durable(tmp_path, 
 
 @pytest.mark.parametrize(
     "digest",
-    [f"ghcr.io/sophieships/fermplot-backend@sha256:{'b' * 64}", None],
+    [f"ghcr.io/sophieships/fermplot/backend@sha256:{'b' * 64}", None],
     ids=["registry-image", "local-build"],
 )
 def test_the_bundle_records_the_registry_digest_of_the_image_that_wrote_it(

@@ -132,7 +132,7 @@ make retained-linux RETAINED_LINUX_ARGS='backup --app-image BACKEND_IMAGE --pg-i
 ```
 
 Pass the backend image of the running release as `--app-image`
-(`ghcr.io/sophieships/fermplot-backend:sha-<short>` from `.env.prod`). The launcher gives
+(`ghcr.io/sophieships/fermplot/backend:sha-<short>` from `.env.prod`). The launcher gives
 the backup its registry digest, and the bundle records it as `build.image_digest` in
 `backup.json`. An image that was not pulled from a registry, or that has digests in more
 than one registry, gives `null`.

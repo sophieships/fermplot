@@ -43,8 +43,8 @@ and [rebuilding alpha in a slot](empty-database-bootstrap.md) have their own fil
         |   fermplot-nginx   (nginx:alpine)  :80 in-network      |
         |        |  /  -> frontend:3000                          |
         |        |  /api/ -> backend:8000                        |
-        |   fermplot-frontend (ghcr.io/sophieships/...-frontend)  |
-        |   fermplot-backend  (ghcr.io/sophieships/...-backend)   |
+        |   fermplot-frontend (ghcr.io/.../fermplot/frontend)     |
+        |   fermplot-backend  (ghcr.io/.../fermplot/backend)      |
         |   fermplot-worker   (same backend image)               |
         |   fermplot-db       (postgres:16-alpine)               |
         +---------------------------|----------------------------+
@@ -139,7 +139,7 @@ ssh fermplot-alpha 'sudo mkdir -p /srv/fermplot/{pgdata,storage/uploads,backend-
 
 - `999:999` is `appuser:appgroup` in the backend image (`docker/backend/Dockerfile`
   creates them with `--system`). Confirm for a given image with
-  `docker run --rm --entrypoint id ghcr.io/sophieships/fermplot-backend:latest`.
+  `docker run --rm --entrypoint id ghcr.io/sophieships/fermplot/backend:latest`.
   Wrong ownership on `storage`, `storage/uploads` or `backend-data` makes the first
   upload fail with `EACCES`. `storage` is the mount, not `storage/uploads`: the
   retained-file exclusion locks are created beside `uploads`
@@ -180,12 +180,16 @@ By default, the checkout must be clean and on `main` at `origin/main`. `FORCE=1`
 skips those checkout checks. The buildx builder `fermplot-multiarch` builds
 `linux/arm64,linux/amd64` for the backend and frontend under `sha-<short>`.
 Only a clean, unforced publish moves `:latest`, after both release tags are available.
+The release packages are `ghcr.io/sophieships/fermplot/backend` and
+`ghcr.io/sophieships/fermplot/frontend`. Builds read and write the registry cache at
+`ghcr.io/sophieships/fermplot-backend:buildcache` and
+`ghcr.io/sophieships/fermplot-frontend:buildcache` in the private packages.
 
 **A published `sha-<short>` tag never moves.** Before it builds an image,
 `make publish-images` asks the registry for that image's `sha-<short>` tag:
 
 - The registry has the tag: the image is not built and not pushed. The recipe prints its
-  digest (`ghcr.io/sophieships/fermplot-<image>@sha256:...`).
+  digest (`ghcr.io/sophieships/fermplot/<image>@sha256:...`).
 - The registry answers that the tag is not found: the recipe builds and pushes the image
   and prints the new digest.
 - Any other answer (no network, no login, a registry error): the recipe stops before it
@@ -208,8 +212,8 @@ gh auth token | docker login ghcr.io -u sophieships --password-stdin
 Verify a publish is multi-arch:
 
 ```bash
-docker manifest inspect ghcr.io/sophieships/fermplot-backend:latest | grep architecture
-docker manifest inspect ghcr.io/sophieships/fermplot-frontend:latest | grep architecture
+docker manifest inspect ghcr.io/sophieships/fermplot/backend:latest | grep architecture
+docker manifest inspect ghcr.io/sophieships/fermplot/frontend:latest | grep architecture
 ```
 
 ### Two-node builder: amd64 on the build host
@@ -260,9 +264,10 @@ Docker Desktop gives the Mac node as many CPUs as its VM has (Settings > Resourc
 
 ## (d) First deploy
 
-### 1. GHCR login on the box
+### 1. Registry access
 
-[Configure read-only registry access](host-maintenance.md#registry-access) for the deploy account.
+Once both release packages are public, the deploy host pulls the images anonymously.
+See [registry access](host-maintenance.md#registry-access).
 
 ### 2. Sync the deploy directory
 
@@ -744,10 +749,11 @@ scripts/ops/alpha-deploy.sh sha-<short>
 ```
 
 `sha-<short>` identifies the commit the images were built from.
-`docker buildx imagetools inspect ghcr.io/sophieships/fermplot-backend:sha-<short>`
-confirms a tag exists before you pin it. A tag never moves (c), so its digest is the
-`from_images=` of the log line. The way back of `alpha-deploy.sh` and
-`alpha-slot.sh rollback` start the recorded digests and pull nothing.
+`docker buildx imagetools inspect ghcr.io/sophieships/fermplot/backend:sha-<short>`
+confirms a tag exists in the public backend package. A tag never moves (c), so its
+digest is the `from_images=` of the log line. An automatic rollback by `alpha-deploy.sh`
+and a slot rollback start the recorded digests without pulling. See
+[releases on alpha](alpha-release.md#after-a-failure) for rollbacks to private images.
 
 **Rolling code back does not roll the schema back.** The baseline refuses downgrades.
 An image from before a migration does not know the revision the database is at.
@@ -901,9 +907,9 @@ ssh fermplot-alpha 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}
 
 | Container | Image |
 | --- | --- |
-| `fermplot-backend` | `ghcr.io/sophieships/fermplot-backend` |
-| `fermplot-worker` | `ghcr.io/sophieships/fermplot-backend` |
-| `fermplot-frontend` | `ghcr.io/sophieships/fermplot-frontend` |
+| `fermplot-backend` | `ghcr.io/sophieships/fermplot/backend` |
+| `fermplot-worker` | `ghcr.io/sophieships/fermplot/backend` |
+| `fermplot-frontend` | `ghcr.io/sophieships/fermplot/frontend` |
 | `fermplot-nginx` | `nginx:alpine` |
 | `fermplot-db` | `postgres:16-alpine` |
 

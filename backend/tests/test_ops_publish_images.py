@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-BACKEND = "ghcr.io/sophieships/fermplot-backend"
-FRONTEND = "ghcr.io/sophieships/fermplot-frontend"
+BACKEND = "ghcr.io/sophieships/fermplot/backend"
+FRONTEND = "ghcr.io/sophieships/fermplot/frontend"
 STUBS = {
     "gh": """if [ -f "$STUB_STATE/ci-red" ]; then echo 0; else echo 1; fi
 """,
@@ -40,10 +40,11 @@ case "$1" in
         fi
         cat "$registry/$(key "$reference")" ;;
     build)
+        count=$(($(cat "$STUB_STATE/builds") + 1))
+        printf '%s\n' "$@" > "$STUB_STATE/build-$count"
         while [ "$1" != --tag ]; do shift; done
         reference="$2"
         echo "build $reference" >> "$STUB_STATE/calls"
-        count=$(($(cat "$STUB_STATE/builds") + 1))
         echo "$count" > "$STUB_STATE/builds"
         shift 2
         while [ "$#" -gt 1 ]; do
@@ -183,6 +184,20 @@ def test_a_second_publish_of_the_same_commit_keeps_the_published_images(box: Pat
     assert _registry(box, f"{FRONTEND}:{tag}") == _digest(2)
     assert f"{BACKEND}@{_digest(1)}" in completed.stdout
     assert f"{FRONTEND}@{_digest(2)}" in completed.stdout
+
+
+def test_buildx_pushes_release_tags_and_exports_cache_to_separate_packages(box: Path, tag: str):
+    completed = _publish(box)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    for number, image, cache in (
+        (1, BACKEND, "ghcr.io/sophieships/fermplot-backend:buildcache"),
+        (2, FRONTEND, "ghcr.io/sophieships/fermplot-frontend:buildcache"),
+    ):
+        args = (box / "state" / f"build-{number}").read_text().splitlines()
+        assert args[args.index("--tag") + 1] == f"{image}:{tag}"
+        assert args[args.index("--cache-from") + 1] == f"type=registry,ref={cache}"
+        assert args[args.index("--cache-to") + 1] == f"type=registry,ref={cache},mode=max"
 
 
 def test_a_rerun_after_a_stalled_publish_builds_only_the_missing_image(box: Path, tag: str):

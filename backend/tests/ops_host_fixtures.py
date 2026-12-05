@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
+
+import pytest
 
 OPS = Path(__file__).resolve().parents[2] / "scripts" / "ops"
 DEPLOY_SCRIPT = OPS / "deploy.sh"
@@ -49,12 +53,19 @@ if [ "$1" = image ]; then
     if [ "${3:-}" = --format ]; then echo "${image%:*}@$(digest_of "${image##*:}")"; fi
     exit 0
 fi
+if [ "$1" = pull ]; then
+    echo "pull $2" >> "$state/calls"
+    echo "denied: authentication required" >&2
+    exit 1
+fi
 shift
 env_file=""
+prod_file=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --env-file) env_file="$2"; shift 2 ;;
-        -f) shift 2 ;;
+        --project-directory) shift 2 ;;
+        -f) prod_file="$2"; shift 2 ;;
         *) break ;;
     esac
 done
@@ -63,11 +74,19 @@ head="$state/head"
 if [ -e "$state/head-$tag" ]; then head="$state/head-$tag"; fi
 command="$1"
 shift
+repo=ghcr.io/sophieships/fermplot/backend
+if [ -f "$prod_file" ]; then
+    repo="$(sed -n 's/^ *image: \([^:]*\):.*/\1/p' "$prod_file")"
+fi
 case "$command" in
     pull)
-        echo "pull${1:+ $1}" >> "$state/calls" ;;
+        echo "pull${1:+ $1}" >> "$state/calls"
+        if [ -e "$state/unpublished" ] && grep -qxF "$repo:$tag" "$state/unpublished"; then
+            echo "manifest unknown: $repo:$tag" >&2
+            exit 1
+        fi ;;
     config)
-        echo "ghcr.io/sophieships/fermplot-backend:$tag" ;;
+        echo "$repo:$tag" ;;
     restart)
         echo "restart $*" >> "$state/calls" ;;
     run)
@@ -189,7 +208,7 @@ def stub_host(tmp_path: Path) -> Path:
     state = tmp_path / "state"
     state.mkdir()
     (state / "running").write_text("\n".join(STACK) + "\n")
-    (state / "running-image").write_text("ghcr.io/sophieships/fermplot-backend:sha-old\n")
+    (state / "running-image").write_text("ghcr.io/sophieships/fermplot/backend:sha-old\n")
     (state / "calls").write_text("")
     (state / "databases").write_text("fermplot\n")
     (state / "database-size").write_text(f"{1024 * 1024}\n")
@@ -286,7 +305,7 @@ def image_tag(host: Path) -> str:
 
 def registry_digest(tag: str) -> str:
     """The digest the stub box reports for the backend image of ``tag`` unless a test moves it."""
-    return f"ghcr.io/sophieships/fermplot-backend@sha256:{tag.encode().hex().ljust(64, '0')}"
+    return f"ghcr.io/sophieships/fermplot/backend@sha256:{tag.encode().hex().ljust(64, '0')}"
 
 
 def stub_slot(host: Path) -> Path:
@@ -309,3 +328,110 @@ def stub_slot(host: Path) -> Path:
 
 def slot(host: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return run_script(host, SLOT_SCRIPT, *args, FERMPLOT_SUDO="", ALPHA_SLOT_DETACHED="1")
+
+
+@dataclass(frozen=True)
+class Releases:
+    """A checkout on the Mac with two published commits, and the box they deploy to."""
+
+    host: Path
+    repo: Path
+    live: str
+    new: str
+
+    def deploy(self, *args: str, **environment: str) -> subprocess.CompletedProcess[str]:
+        """Run alpha-deploy.sh from the checkout against the stub box."""
+        return run_script(
+            self.host,
+            self.repo / "scripts" / "ops" / "alpha-deploy.sh",
+            *args,
+            FERMPLOT_ALPHA_DEPLOY_DIR=str(self.host / "deploy"),
+            FERMPLOT_ALPHA_DEPLOY_LOG=str(self.host / "log" / "alpha-deploys.log"),
+            FERMPLOT_ALPHA_URL="http://alpha.test",
+            **environment,
+        )
+
+    def log(self) -> list[str]:
+        """Return the deploy log's lines without their timestamps."""
+        log = self.host / "log" / "alpha-deploys.log"
+        if not log.exists():
+            return []
+        return [line.split(" ", 1)[1] for line in log.read_text().splitlines()]
+
+    def entry(
+        self, kind: str, smoke: str, rolled_back: str, *, to: str = "", to_images: str = ""
+    ) -> str:
+        """The log line of a deploy from the live tag to ``to``, the new tag by default."""
+        to = to or self.new
+        return (
+            f"from={self.live} from_images={registry_digest(self.live)} "
+            f"to={to} to_images={to_images or registry_digest(to)} "
+            f"kind={kind} smoke={smoke} rolled_back={rolled_back}"
+        )
+
+    def box_compose(self) -> str:
+        """Return the release named by the compose file on the box."""
+        compose = (self.host / "deploy" / "docker-compose.prod.yml").read_text()
+        return compose.splitlines()[0].removeprefix("name: ")
+
+
+def _git(repo: Path, *args: str) -> str:
+    completed = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.com",
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return completed.stdout.strip()
+
+
+def commit_release(
+    repo: Path, release: str, image: str = "ghcr.io/sophieships/fermplot/backend"
+) -> str:
+    (repo / "docker-compose.prod.yml").write_text(
+        f"name: {release}\nservices:\n  backend:\n    image: {image}:${{IMAGE_TAG:-latest}}\n"
+    )
+    (repo / "docker" / "nginx" / "nginx.conf.template").write_text(f"{release}\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", release)
+    return "sha-" + _git(repo, "rev-parse", "--short=9", "HEAD")
+
+
+@pytest.fixture
+def releases(tmp_path: Path) -> Releases:
+    """Two commits of the deploy files, the first one live on the box."""
+    host = stub_host(tmp_path)
+    repo = host / "mac"
+    (repo / "scripts" / "ops").mkdir(parents=True)
+    (repo / "docker" / "nginx").mkdir(parents=True)
+    (repo / "backend").mkdir()
+    (repo / "backend" / "pyproject.toml").write_text("")
+    (repo / "docker-compose.base.yml").write_text("")
+    for name in (
+        "alpha-deploy.sh",
+        "deploy.sh",
+        "deploy-lock.sh",
+        "detached.sh",
+        "undo-migration.sh",
+    ):
+        shutil.copy(OPS / name, repo / "scripts" / "ops" / name)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    live = commit_release(repo, "live")
+    shutil.copytree(repo / "scripts", host / "deploy" / "scripts")
+    shutil.copytree(repo / "docker", host / "deploy" / "docker")
+    shutil.copy(repo / "docker-compose.prod.yml", host / "deploy")
+    new = commit_release(repo, "new")
+    set_revisions(host, head="rev_01", current="rev_01")
+    (host / "state" / "running-image").write_text(f"ghcr.io/sophieships/fermplot/backend:{live}\n")
+    with (host / "deploy" / ".env.prod").open("a") as env_file:
+        env_file.write(f"IMAGE_TAG={live}\n")
+    return Releases(host=host, repo=repo, live=live, new=new)

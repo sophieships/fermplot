@@ -23,6 +23,7 @@ set -euo pipefail
 unset COMPOSE_PROJECT_NAME FERMPLOT_DATA_ROOT IMAGE_TAG NGINX_HOST_PORT CONTAINER_PREFIX
 
 DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
+COMPOSE_DIR="${FERMPLOT_COMPOSE_DIR:-.}"
 export FERMPLOT_ENV_FILE="${FERMPLOT_ENV_FILE:-.env.prod}"
 WRITERS=(backend worker)
 
@@ -49,7 +50,8 @@ esac
 cd "$DEPLOY_DIR"
 
 compose() {
-    docker compose --env-file "$FERMPLOT_ENV_FILE" -f docker-compose.base.yml -f docker-compose.prod.yml "$@"
+    docker compose --project-directory "$PWD" --env-file "$FERMPLOT_ENV_FILE" \
+        -f "$COMPOSE_DIR/docker-compose.base.yml" -f "$COMPOSE_DIR/docker-compose.prod.yml" "$@"
 }
 
 env_value() {
@@ -180,8 +182,11 @@ pin_images() {
             exit 1
         fi
         if ! docker image inspect "$ref" > /dev/null 2>&1; then
-            echo "Refusing to deploy: $ref is not on the box; nothing was stopped." >&2
-            exit 1
+            if [ "$mode" != --classify ] || [ "${FERMPLOT_SKIP_PULL:-}" = 1 ]; then
+                echo "Refusing to deploy: $ref is not on the box; nothing was stopped." >&2
+                exit 1
+            fi
+            docker pull "$ref"
         fi
         pins+="$ref $image"$'\n'
     done
@@ -270,7 +275,7 @@ if [ -z "$mode" ]; then
     trap release_deploy_lock EXIT
 fi
 
-if [ -z "$mode" ] && [ -n "${FERMPLOT_IMAGE_DIGESTS:-}" ]; then
+if { [ -z "$mode" ] || [ "$mode" = --classify ]; } && [ -n "${FERMPLOT_IMAGE_DIGESTS:-}" ]; then
     pin_images
 elif [ "${FERMPLOT_SKIP_PULL:-}" = 1 ]; then
     :

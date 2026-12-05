@@ -94,7 +94,7 @@ def test_a_rollback_points_the_tag_back_at_the_recorded_digest_before_it_starts(
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert image_tag(slot_host) == "sha-live"
     recorded = registry_digest("sha-live")
-    pin = f"tag {recorded} ghcr.io/sophieships/fermplot-backend:sha-live"
+    pin = f"tag {recorded} ghcr.io/sophieships/fermplot/backend:sha-live"
     assert calls(slot_host).index(pin) < calls(slot_host).index("up -d --remove-orphans")
     assert not any(call.startswith("pull") for call in calls(slot_host))
     assert not any((slot_host / "data" / "prev").iterdir())

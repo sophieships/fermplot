@@ -46,29 +46,7 @@ heartbeat.
 
 ## Registry access
 
-For private images, use an expiring GitHub classic PAT with `read:packages` and
-package access limited to the images the host pulls. Use a pull identity with no
-publish access. Keep the publishing credential on the build workstation.
-
-Configure a [Docker credential helper](https://docs.docker.com/reference/cli/docker/login/#credential-stores)
-for `ghcr.io` under the host account that runs deployments. On a headless host,
-install `pass` and `docker-credential-pass`, then initialize `pass` with the deploy
-account's GPG key. If the account previously stored an inline token, run
-`docker logout ghcr.io` before enabling the helper. Merge
-`{"credHelpers":{"ghcr.io":"pass"}}` into that account's `~/.docker/config.json`.
-Confirm the deploy account can unlock the store through SSH.
-
-Send the token on standard input from the workstation:
-
-```bash
-ssh "$DEPLOY_HOST" "docker login ghcr.io -u '$REGISTRY_USER' --password-stdin" < "$TOKEN_FILE"
-```
-
-Set `DEPLOY_HOST`, `REGISTRY_USER`, and `TOKEN_FILE` on the workstation before
-running the command.
-
-`--password-stdin` keeps the token out of the command arguments. Docker saves it
-in the configured helper. Without a helper, Docker can save it in
-`~/.docker/config.json`. Verify both image pulls through the same SSH path used
-for deploys before revoking the superseded token. Track the expiration and
-rotate before the next deploy that needs a pull.
+Once `ghcr.io/sophieships/fermplot/backend` and `ghcr.io/sophieships/fermplot/frontend`
+are public, the deploy account pulls both images anonymously. The build cache stays in
+the private `fermplot-backend` and `fermplot-frontend` packages. Keep the publishing
+credential on the build workstation.

@@ -24,7 +24,7 @@ WORKER_COMMAND = ["/app/drop-owner-credentials.sh", "python", "-m", "app.workers
 
 def _service(command: list[str]) -> dict[str, Any]:
     return {
-        "image": "ghcr.io/example/fermplot-backend:pinned",
+        "image": "ghcr.io/example/fermplot/backend:pinned",
         "command": command,
         "restart": "unless-stopped",
         "depends_on": {"backend": {"condition": "service_healthy"}},
@@ -57,7 +57,7 @@ def rendered() -> dict[str, Any]:
             "restart": "unless-stopped",
         },
         "frontend": {
-            "image": "ghcr.io/example/fermplot-frontend:pinned",
+            "image": "ghcr.io/example/fermplot/frontend:pinned",
             "restart": "unless-stopped",
             "networks": {"frontend_network": None},
         },
