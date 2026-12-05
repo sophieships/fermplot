@@ -49,6 +49,7 @@ function species(code: string, overrides: Partial<Species> = {}): Species {
     inchikey: null,
     pubchem_cid: null,
     used_by_cells: 'not_known',
+    citation: null,
     gives: [],
     molar_mass: null,
     degree_of_reduction: null,
@@ -129,6 +130,45 @@ describe('species list', () => {
       { search: undefined, limit: 50, offset: 0 },
       expect.anything()
     );
+  });
+
+  it.each([
+    ['10.1000/biomass', 'https://doi.org/10.1000/biomass'],
+    [null, 'https://example.com/biomass'],
+  ] as const)('links the published composition with DOI %s', async (doi, href) => {
+    mocks.listSpecies.mockResolvedValue(
+      page([
+        species('reference_biomass', {
+          citation: {
+            organism_code: 'escherichia_coli',
+            strain: 'K-12 MG1655',
+            conditions: 'aerobic glucose-limited chemostat',
+            elements_supported: ['carbon', 'nitrogen', 'electrons'],
+            oxygen_basis: 'measured',
+            ash_basis: 'residual',
+            basis_note: null,
+            authors: 'Researcher A',
+            year: '2015',
+            title: 'Published biomass composition',
+            journal: null,
+            doi,
+            url: 'https://example.com/biomass',
+            locator: 'Table 2',
+          },
+        }),
+        BIOMASS,
+      ])
+    );
+
+    await openSpeciesTab();
+
+    const reference = within(await screen.findByRole('row', { name: /reference_biomass/ }));
+    expect(reference.getByRole('link', { name: 'Published biomass composition' })).toHaveAttribute(
+      'href',
+      href
+    );
+    expect(reference.getByText('K-12 MG1655 · aerobic glucose-limited chemostat')).toBeVisible();
+    expect(within(screen.getByText('biomass').closest('tr')!).queryByRole('link')).toBeNull();
   });
 
   it('pages through the catalogue and searches it from the first page', async () => {

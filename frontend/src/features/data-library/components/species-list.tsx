@@ -46,10 +46,30 @@ function SpeciesTable({ rows }: { rows: Species[] }): React.ReactElement {
       <TableBody>
         {rows.map((row) => {
           const formulaLabel = formulaKindLabel(row.formula_kind);
+          const citation = row.citation;
           return (
             <TableRow key={row.code}>
               <TableCell className="font-mono">{row.code}</TableCell>
-              <TableCell>{row.name}</TableCell>
+              <TableCell className={citation ? 'min-w-56 whitespace-normal' : undefined}>
+                {row.name}
+                {citation && (
+                  <div className="mt-1 max-w-md space-y-1 text-xs text-muted-foreground">
+                    <a
+                      className="text-foreground underline underline-offset-2"
+                      href={
+                        citation.doi
+                          ? `https://doi.org/${citation.doi}`
+                          : (citation.url ?? undefined)
+                      }
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {citation.title}
+                    </a>
+                    <div>{[citation.strain, citation.conditions].filter(Boolean).join(' · ')}</div>
+                  </div>
+                )}
+              </TableCell>
               <TableCell className="font-mono">
                 {row.formula ?? '—'}
                 {formulaLabel && (

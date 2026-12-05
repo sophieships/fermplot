@@ -30614,6 +30614,138 @@
         "title": "SpecVersionRead",
         "type": "object"
       },
+      "SpeciesCitationRead": {
+        "description": "The source and experimental basis of a published biomass composition.",
+        "properties": {
+          "ash_basis": {
+            "enum": [
+              "measured",
+              "residual",
+              "not given"
+            ],
+            "title": "Ash Basis",
+            "type": "string"
+          },
+          "authors": {
+            "title": "Authors",
+            "type": "string"
+          },
+          "basis_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis Note"
+          },
+          "conditions": {
+            "title": "Conditions",
+            "type": "string"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "elements_supported": {
+            "items": {
+              "enum": [
+                "carbon",
+                "nitrogen",
+                "electrons"
+              ],
+              "type": "string"
+            },
+            "title": "Elements Supported",
+            "type": "array"
+          },
+          "journal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal"
+          },
+          "locator": {
+            "title": "Locator",
+            "type": "string"
+          },
+          "organism_code": {
+            "title": "Organism Code",
+            "type": "string"
+          },
+          "oxygen_basis": {
+            "enum": [
+              "measured",
+              "reconciled",
+              "not assayed"
+            ],
+            "title": "Oxygen Basis",
+            "type": "string"
+          },
+          "strain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strain"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "year": {
+            "title": "Year",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organism_code",
+          "strain",
+          "conditions",
+          "elements_supported",
+          "oxygen_basis",
+          "ash_basis",
+          "basis_note",
+          "authors",
+          "year",
+          "title",
+          "journal",
+          "doi",
+          "url",
+          "locator"
+        ],
+        "title": "SpeciesCitationRead",
+        "type": "object"
+      },
       "SpeciesCreate": {
         "additionalProperties": false,
         "description": "A new catalogue row; its code never changes afterwards.",
@@ -30953,6 +31085,16 @@
             "title": "Charge",
             "type": "integer"
           },
+          "citation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpeciesCitationRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "title": "Code",
             "type": "string"
@@ -31099,6 +31241,7 @@
           "inchikey",
           "pubchem_cid",
           "used_by_cells",
+          "citation",
           "gives",
           "molar_mass",
           "degree_of_reduction",
