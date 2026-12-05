@@ -77,7 +77,7 @@ def test_the_author_publishes_rendered_artifacts_and_boards_once(
     overlay = client.get(f"/api/artifacts/{created['artifacts']['lead-overlay']}").json()
     assert len(overlay["head_materialization"]["payload"]["series"]) == 2
     review = client.get(f"/api/boards/{created['boards']['study-review']}").json()
-    assert review["board"]["template"]["key"] == "study-response-review:v2"
+    assert review["board"]["template"]["key"] == "study-response-review:v3"
 
 
 def test_a_designed_study_gets_a_grouped_table_and_an_anchored_overlay(

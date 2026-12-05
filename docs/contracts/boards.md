@@ -116,27 +116,14 @@ Nothing on a board read touches an observation table.
 ## Code-owned starter templates (2026-09-06)
 
 Three templates ship in code and nowhere else: `run-comparison:v1` (a chart plus a
-narrative), `study-response-review:v2` (the prepared response table, one approved summary
-statistic per block and a narrative) and `study-review-document:v1` (a chart, the response
+narrative), `study-response-review:v3` (the prepared response table, one KPI for the
+whole selected cohort and a narrative) and `study-review-document:v1` (a chart, the response
 table and a narrative). Each has a version and a hash over its own canonical declarative
 definition: its typed slots and one spec per generated item, carrying slot placeholders.
 **A template contains no concrete run, acquisition, metric, experiment or response identity.**
 A version never changes: a changed definition ships under the next version's key and the
 earlier version leaves the catalogue. A board keeps the key, version and hash it was made
 from.
-
-A KPI item may be declared `per_block`, as the `indicator` of `study-response-review:v2`
-is. When the prepared summary of its selection reports a declared block, the item becomes
-one `kpi:v1` per block that summary reports, the unblocked cohort included, each naming
-its block. They take the item's place in the summary's block order, keyed `indicator-1`,
-`indicator-2` and so on, each with `column_span` 12 divided by their count, at least 3,
-which a grid-mode board shows side by side, and the narrative cites each of them. A selection with no declared block gets the one
-declared KPI under the item's own key, full width. Learning the blocks reads the summary
-once more, under the same snapshot and deadline, after every series projection and before
-any item is prepared. The definition carries `per_block` only on an item that sets it, so
-the field leaves the hash of every other template unchanged. A template whose blocks would
-place more items than a board holds is refused with `422 template_item_limit_exceeded`,
-naming the requested count and the allowance, before any item is prepared.
 
 Slots are typed and closed: `run_ids`, `acquisition_ids`, `metric_id`, `experiment_id`,
 `response_id`, a bounded `title` and bounded narrative `text`. A binding supplies exactly

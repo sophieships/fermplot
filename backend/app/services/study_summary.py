@@ -27,6 +27,7 @@ from app.schemas.retained_inputs import RetainedScalarResult, RetainedUnit
 from app.schemas.study_summary import (
     BlockSummary,
     CohortExclusion,
+    CohortSummary,
     ExclusionReason,
     FactorSummary,
     FactorValueSummary,
@@ -305,6 +306,13 @@ def _response_summary(
         candidate_count=len(study.rows),
         eligible_count=len(entries),
         exclusions=dict(excluded),
+        overall=CohortSummary(
+            candidate_count=len(study.rows),
+            exclusions=dict(excluded),
+            statistics=_statistics([value for _, _, value in entries]),
+            roles=_roles(entries),
+            range_counts=_range_counts(response, entries),
+        ),
         blocks=[
             BlockSummary(
                 block_label=label,

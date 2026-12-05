@@ -31,9 +31,10 @@ const COUNTING_STATISTICS: readonly KpiStatistic[] = [
 ];
 
 function kpiScope(payload: KpiPayload): string {
+  const block = payload.all_blocks ? 'all blocks' : 'unblocked runs';
   return [
     payload.response_label,
-    payload.block_label === null ? 'all blocks' : `block ${payload.block_label}`,
+    payload.block_label === null ? block : `block ${payload.block_label}`,
     payload.sample_role === null ? 'all roles' : SAMPLE_ROLE_LABELS[payload.sample_role],
   ].join(' - ');
 }

@@ -299,10 +299,12 @@ def test_pin_create_missing_table_experiment(artifact_study, authed_client):
     assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
-def test_pin_kpi_range_without_block(artifact_study, authed_client):
-    """A schema-valid range KPI lacking its required block returns object error detail."""
-    case = validation_case(artifact_study, "preview-kpi-range-without-block")
-    check_case(case, authed_client(artifact_study))
+def test_pin_kpi_range_without_range_objective(artifact_study, authed_client):
+    """A range KPI for a response without range accounting returns object error detail."""
+    case = validation_case(artifact_study, "preview-kpi-range-without-range-objective")
+    response = check_case(case, authed_client(artifact_study))
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "artifact_kpi_range_unavailable"
 
 
 def test_pin_version_missing_citation(artifact_study, authed_client):

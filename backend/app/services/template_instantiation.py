@@ -18,7 +18,6 @@ from app.schemas.artifacts import PAYLOAD_SCHEMA_BUILD, RENDERER_PROFILE
 from app.schemas.boards import (
     BoardCitationWrite,
     BoardCreate,
-    BoardItemLayout,
     BoardItemWrite,
 )
 from app.services import artifacts as artifact_service
@@ -33,13 +32,13 @@ def preview_template(prepared: PreparedTemplate) -> TemplatePreviewRead:
     """Report the whole prepared template; no artifact, board or domain row exists."""
     template = prepared.template
     items = []
-    for item in prepared.items:
+    for item in template.items:
         if item.kind == NARRATIVE_KIND:
             items.append(
                 TemplatePreviewItem(
                     item_key=item.item_key,
                     kind=item.kind,
-                    title=f"{prepared.values['title']}: {item.caption}",
+                    title=f"{prepared.values['title']}: {item.title}",
                     payload=None,
                     payload_bytes=prepared.narrative_bytes,
                     warnings=[],
@@ -95,7 +94,7 @@ def instantiate_template(
         for item_key in prepared.evidence_keys
     }
     db.flush()
-    for item in prepared.items:
+    for item in template.items:
         if item.kind != NARRATIVE_KIND:
             continue
         spec = narrative_spec(item, prepared.values, {key: published[key][1] for key in item.cites})
@@ -110,8 +109,7 @@ def instantiate_template(
             BoardItemWrite(
                 item_key=item.item_key,
                 artifact_id=published[item.item_key][0].id,
-                caption=item.caption,
-                layout=BoardItemLayout(column_span=item.column_span),
+                caption=item.title,
                 citations=[
                     BoardCitationWrite(
                         evidence_item_key=key,
@@ -120,7 +118,7 @@ def instantiate_template(
                     for key in item.cites
                 ],
             )
-            for item in prepared.items
+            for item in template.items
         ],
     )
     board = board_service.create_board(
@@ -131,7 +129,7 @@ def instantiate_template(
             db,
             context.workspace_id,
             document,
-            slots={item.item_key: item.source.item_key for item in prepared.items},
+            slots={item.item_key: item.item_key for item in template.items},
         ),
         template=board_service.TemplateOrigin(
             key=template.key,

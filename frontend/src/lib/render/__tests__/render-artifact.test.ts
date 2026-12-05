@@ -371,6 +371,7 @@ describe('kpi rendering', () => {
     expect(rendering.kpi?.value).toBe(4.5);
     expect(rendering.kpi?.text).toBe('4.5 g/L-artifact');
     expect(rendering.kpi?.statistic).toBe('Mean');
+    expect(rendering.kpi?.scope).toBe('Mean - all blocks - all roles');
     expect(rendering.tables[0].rows.map((row) => row.cells[0].text)).toEqual([
       'Artifact run 0',
       'Artifact run 1',
@@ -384,6 +385,23 @@ describe('kpi rendering', () => {
     expect(facts.Denominators).toBe('2 eligible of 2 candidates');
   });
 
+  it('renders a historical KPI with named runs in the unblocked scope', () => {
+    const result = renderStoredPayload(
+      artifactFixture('kpi-v1-before-all-blocks'),
+      'Mean titer',
+      options,
+      PAYLOAD_SCHEMA_BUILD
+    );
+    expect(result.supported).toBe(true);
+    if (!result.supported) throw new Error('unreachable');
+    expect(result.rendering.kpi?.text).toBe('4.5 g/L-artifact');
+    expect(result.rendering.kpi?.scope).toBe('Mean - unblocked runs - all roles');
+    expect(result.rendering.tables[0].rows.map((row) => row.cells[0].text)).toEqual([
+      'Artifact run 0',
+      'Artifact run 1',
+    ]);
+  });
+
   it('renders a KPI frozen before contributors carried their label, role and block', () => {
     const result = renderStoredPayload(
       artifactFixture('kpi-v1-before-run-labels'),
@@ -394,6 +412,7 @@ describe('kpi rendering', () => {
     expect(result.supported).toBe(true);
     if (!result.supported) throw new Error('unreachable');
     expect(result.rendering.kpi?.text).toBe('4.5 g/L-artifact');
+    expect(result.rendering.kpi?.scope).toContain(' - unblocked runs - ');
     expect(result.rendering.tables[0].rows.map((row) => row.cells[0].text)).toEqual([
       '64810e7e-e135-4bac-88bb-76d9e68a1663',
       '3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77',

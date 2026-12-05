@@ -200,7 +200,7 @@ def validation_case(study, example):
                 "If-Match": study.etag(artifact_id),
             },
         )
-    if example == "preview-kpi-range-without-block":
+    if example == "preview-kpi-range-without-range-objective":
         return build(
             "/api/artifacts/preview",
             {"spec": _kpi_spec(study, statistic="above_range_count")},

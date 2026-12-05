@@ -126,6 +126,30 @@ async function openSummary() {
 }
 
 describe('Descriptive study summary', () => {
+  it('shows all-block statistics alongside the block breakdown', async () => {
+    const result = summary();
+    const [entry] = result.responses;
+    summaryRead.mockResolvedValue({
+      ...result,
+      responses: [
+        {
+          ...entry,
+          overall: {
+            ...entry.overall,
+            statistics: { run_count: 3, minimum: 11, median: 13.5, maximum: 20, mean: 14.83 },
+          },
+        },
+      ],
+    });
+
+    await openSummary();
+
+    expect(
+      within(screen.getByRole('region', { name: 'All blocks' })).getByText('14.83 frozen g/L')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Block Block A' })).toBeInTheDocument();
+  });
+
   it('shows an unfamiliar objective and roles without assigning them known labels', async () => {
     const result = summary();
     const [entry] = result.responses;
