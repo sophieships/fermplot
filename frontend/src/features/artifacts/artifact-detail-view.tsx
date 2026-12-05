@@ -226,7 +226,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
 
         {revision.diverged ? (
           <Alert variant="warning">
-            <AlertDescription className="flex flex-wrap items-center gap-3">
+            <AlertDescription layout="row">
               <span className="flex-1">
                 This artifact changed while it was open: revision {artifact.record_revision} is now
                 on screen, and no command will be sent against the revision you read. Review what is
@@ -241,7 +241,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
 
         {command.error ? (
           <Alert variant="error">
-            <AlertDescription className="flex flex-wrap items-center gap-3">
+            <AlertDescription layout="row">
               <span className="flex-1">{command.error}</span>
               <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
                 Reload

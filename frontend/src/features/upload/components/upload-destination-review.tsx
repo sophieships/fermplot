@@ -76,7 +76,7 @@ export function UploadDestinationReview({
         <Fact label="Experiment">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium">{experimentDisplayName(context.experiment)}</span>
-            <ExperimentStatusBadge status={context.experiment.status} className="h-5 px-2 py-0" />
+            <ExperimentStatusBadge status={context.experiment.status} size="sm" />
           </span>
         </Fact>
         <Fact label="Planned unit">

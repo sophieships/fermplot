@@ -96,7 +96,7 @@ export function AssayReaderMap({
                           })
                         }
                       />
-                      <Label className="shrink-0 font-normal">
+                      <Label variant="option" className="shrink-0">
                         <Checkbox
                           aria-label={`${key} not read`}
                           checked={choice === null}

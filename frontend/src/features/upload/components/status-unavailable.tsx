@@ -14,7 +14,7 @@ export function StatusUnavailable({
   return (
     <Alert variant="warning" role="status">
       <AlertTitle>Status unavailable</AlertTitle>
-      <AlertDescription className="block space-y-2">
+      <AlertDescription layout="stack">
         <p>{pollingFailureMessage(error)} Any displayed progress is the last known status.</p>
         <Button variant="outline" size="sm" onClick={retry} disabled={fetching}>
           {fetching ? 'Checking status…' : 'Retry status'}

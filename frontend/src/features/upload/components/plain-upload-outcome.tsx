@@ -88,7 +88,7 @@ export function UploadCompleteAlert({
       <AlertTitle className="mb-2">
         {response.is_duplicate ? 'Duplicate upload recognized' : 'Ingestion complete'}
       </AlertTitle>
-      <AlertDescription className="block text-xs">
+      <AlertDescription size="sm" className="block">
         {response.is_duplicate ? (
           <p>
             This file already exists in run <span className="font-mono">{response.run_id}</span>. No

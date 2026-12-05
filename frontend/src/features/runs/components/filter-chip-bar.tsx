@@ -301,7 +301,7 @@ function FreeTextStep({
         if (trimmed) onSubmit(trimmed);
       }}
     >
-      <Label htmlFor={fieldId} className="text-xs">
+      <Label htmlFor={fieldId} size="sm">
         {label}
       </Label>
       <Input

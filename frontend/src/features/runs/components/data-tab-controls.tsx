@@ -67,7 +67,7 @@ export function DataTabControls({
           checked={showAll}
           onCheckedChange={(checked) => onShowAllChange(checked === true)}
         />
-        <Label htmlFor="show-all-metrics" className="text-xs font-normal">
+        <Label htmlFor="show-all-metrics" variant="option" size="sm">
           {metricCount > MAX_PLOTTED_METRICS ? (
             <>
               Show first <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> of{' '}
@@ -89,7 +89,8 @@ export function DataTabControls({
         />
         <Label
           htmlFor="show-invalidated-points"
-          className="text-xs font-normal"
+          variant="option"
+          size="sm"
           title="Curation marked these points invalid. They are excluded from the plot, the table and every calculation unless this is on."
         >
           Show invalidated points

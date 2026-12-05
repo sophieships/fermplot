@@ -146,7 +146,7 @@ export function BoardAddItem({
 
         {loaded.length > 0 ? (
           <div className="space-y-1">
-            <Label htmlFor="board-artifact-search" className="text-xs">
+            <Label htmlFor="board-artifact-search" size="sm">
               Search
             </Label>
             <Input

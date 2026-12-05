@@ -25,7 +25,7 @@ export function DestinationUploadFailureAlert({
     return (
       <Alert variant="warning" data-testid="destination-precondition">
         <AlertTitle>The experiment changed before this upload was queued</AlertTitle>
-        <AlertDescription className="block space-y-2">
+        <AlertDescription layout="stack">
           <p>
             Nothing was uploaded and the planned unit is unchanged. Load the latest context, review
             it, then upload again. Your file and choices are kept.
@@ -51,7 +51,7 @@ export function DestinationUploadFailureAlert({
             ? 'The experiment is busy'
             : 'It is not known whether this file was accepted'}
         </AlertTitle>
-        <AlertDescription className="block space-y-2">
+        <AlertDescription layout="stack">
           <p>
             {failure.kind === 'busy'
               ? SHARED_REFUSALS.command_busy
@@ -81,7 +81,7 @@ export function DestinationUploadFailureAlert({
   return (
     <Alert variant="error" data-testid="destination-rejected">
       <AlertTitle>The upload was not queued</AlertTitle>
-      <AlertDescription className="block space-y-2">
+      <AlertDescription layout="stack">
         <p>{failure.message} The planned unit is unchanged.</p>
         <Button type="button" variant="outline" size="sm" onClick={onReviewLatest} disabled={busy}>
           Refresh context
@@ -107,7 +107,7 @@ export function DestinationBoundAlert({
   return (
     <Alert variant="success" size="lg" className="mt-4" data-testid="destination-bound">
       <AlertTitle className="mb-2">File ingested into its planned unit</AlertTitle>
-      <AlertDescription className="block text-xs">
+      <AlertDescription size="sm" className="block">
         <p>
           {job.result?.filename ?? job.filename} is now a run in {unitLabel} of {studyName}.
         </p>

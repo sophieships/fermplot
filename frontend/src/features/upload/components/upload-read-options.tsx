@@ -126,7 +126,7 @@ export function UploadReadOptions({
             size="compact"
             className="mt-2"
           >
-            <AlertDescription className="block text-xs">
+            <AlertDescription size="sm" className="block">
               {timezone
                 ? `The workspace default could not be loaded. Using your explicit selection: ${timezone}.`
                 : 'The workspace default timezone could not be loaded. Choose a timezone before uploading; UTC will only be used if you select it.'}

@@ -231,19 +231,19 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               // Not hung off the disabled item: a disabled menu item takes no pointer events, so a
               // tooltip or `title` on it never appears.
               <>
-                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                <DropdownMenuLabel variant="muted" className="max-w-64">
                   {RENAME_DENIED}
                 </DropdownMenuLabel>
-                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                <DropdownMenuLabel variant="muted" className="max-w-64">
                   {ORGANISM_DENIED}
                 </DropdownMenuLabel>
-                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                <DropdownMenuLabel variant="muted" className="max-w-64">
                   {VOLUME_DENIED}
                 </DropdownMenuLabel>
-                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                <DropdownMenuLabel variant="muted" className="max-w-64">
                   {SOLUTIONS_DENIED}
                 </DropdownMenuLabel>
-                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                <DropdownMenuLabel variant="muted" className="max-w-64">
                   {CALIBRATIONS_DENIED}
                 </DropdownMenuLabel>
               </>
