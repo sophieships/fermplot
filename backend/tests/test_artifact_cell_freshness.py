@@ -158,7 +158,20 @@ def test_a_first_result_that_passes_the_filter_makes_the_filtered_table_stale(
     below, empty = study.run_ids
     compute_responses(study, tmp_path, [below])
     table_id = _created_artifact(study, _filtered_table(study, **_at_least(study, "5")))
-    assert _shown_runs(study, table_id) == []
+    matrix = _detail(study, table_id)["head_materialization"]["payload"]["matrix"]
+    assert matrix["rows"] == []
+    coverage = matrix["filter_coverage"]
+    assert (
+        matrix["filtered_runs"],
+        coverage["evaluated_runs"],
+        coverage["not_evaluable_runs"],
+    ) == (
+        0,
+        1,
+        1,
+    )
+    assert [entry["run_id"] for entry in coverage["exclusions"]] == [str(empty)]
+    assert coverage["exclusions"][0]["reason"]["freshness"] == "uncomputed"
     assert _freshness(study, table_id)["data_state"] == "fresh"
 
     compute_responses(study, tmp_path, [empty])

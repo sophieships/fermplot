@@ -404,7 +404,8 @@ def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, 
 
     from app.core.response_job_status import ResponseFailureCode
     from app.schemas.prepared_study import PreparedJob
-    from app.services.prepared_study import current_value, prepared_cell
+    from app.services.prepared_matrix_values import current_value
+    from app.services.prepared_study import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     stored = replace(
@@ -495,7 +496,8 @@ def test_prepared_current_value_order_nulls_last_uuid_ties_and_explicit_selectio
     from uuid import UUID
 
     from app.schemas.prepared_study import PreparedRun, PreparedSelection
-    from app.services.prepared_study import order_runs, prepared_cell
+    from app.services.prepared_matrix_values import order_runs
+    from app.services.prepared_study import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     current = prepared_cell(
@@ -1664,7 +1666,7 @@ def test_table_typed_sort_exact_values_nulls_and_uuid_ties(kind):
     from uuid import UUID
 
     from app.schemas.prepared_study import PreparedSelection
-    from app.services.prepared_study import order_runs
+    from app.services.prepared_matrix_values import order_runs
 
     study = _table_study(4)
     values = ["100000000000000000000000000001", "2", "2", None]

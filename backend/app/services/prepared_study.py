@@ -1,7 +1,6 @@
 """Read bounded detached study responses without evaluating or replaying observations."""
 
 import json
-import operator
 from collections.abc import Sequence, Set
 from dataclasses import dataclass
 from decimal import Decimal
@@ -36,9 +35,6 @@ from app.models.domain import (
 from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.prepared_study import (
     MATRIX_CONTROL_FIELDS,
-    MatrixResponseSort,
-    MatrixSort,
-    MatrixValueFilter,
     PreparedCell,
     PreparedCondition,
     PreparedEvidence,
@@ -62,6 +58,7 @@ from app.services.cohort import resolve_cohort
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
+from app.services.prepared_matrix_values import filter_rows, order_runs
 from app.services.response_dependencies import (
     CurrentCellInputs,
     consumed_dependencies,
@@ -545,78 +542,6 @@ def prepared_cell(
     )
 
 
-def current_value(cell: PreparedCell) -> float | None:
-    """Return only a current finite scalar for presentation ordering or eligibility."""
-    if (
-        cell.freshness == "current"
-        and cell.scalar is not None
-        and cell.scalar.outcome == Outcome.VALUE
-    ):
-        return cell.scalar.value
-    return None
-
-
-def _condition(
-    row: PreparedRun,
-    version_id: UUID,
-    kind: ConditionKindInput | None,
-) -> PreparedCondition | None:
-    if row.unit is not None:
-        return next(
-            (
-                item
-                for item in row.unit.conditions
-                if item.factor_version_id == version_id and item.kind == kind
-            ),
-            None,
-        )
-    return None
-
-
-def _column_value(
-    row: PreparedRun,
-    selector: MatrixSort | MatrixValueFilter,
-    selection: PreparedSelection,
-) -> Decimal | str | None:
-    if selector.kind == "factor":
-        condition = _condition(row, selector.factor_version_id, selection.condition_kind)
-        if condition is None:
-            return None
-        return (
-            Decimal(condition.value_numeric)
-            if condition.value_numeric is not None
-            else condition.value_categorical
-        )
-    if selector.kind == "response":
-        cell = next(item for item in row.cells if item.response_id == selector.response_id)
-        value = current_value(cell)
-        return Decimal(str(value)) if value is not None else None
-    if selector.kind == "run_name":
-        return row.name
-    if row.unit is None:
-        return None
-    return row.unit.sample_role if selector.kind == "sample_role" else row.unit.block_label
-
-
-def order_runs(rows: list[PreparedRun], selection: PreparedSelection) -> list[PreparedRun]:
-    """Order one typed column with nulls last and ascending UUID ties in either direction."""
-    selector = selection.sort
-    if selector is None and selection.sort_response_id is not None:
-        selector = MatrixResponseSort(
-            kind="response", response_id=selection.sort_response_id, direction=selection.direction
-        )
-    if selector is not None:
-        ordered = sorted(rows, key=lambda row: row.id)
-        valued = [(row, _column_value(row, selector, selection)) for row in ordered]
-        present = [(row, value) for row, value in valued if value is not None]
-        present.sort(key=lambda item: item[1], reverse=selector.direction == "desc")
-        return [row for row, _ in present] + [row for row, value in valued if value is None]
-    if selection.run_ids is not None and selection.group_by is None:
-        positions = {identity: index for index, identity in enumerate(selection.run_ids)}
-        return sorted(rows, key=lambda row: positions[row.id])
-    return sorted(rows, key=lambda row: row.id)
-
-
 def _factor_columns(
     rows: Sequence[PreparedRun],
     selection: PreparedSelection,
@@ -748,22 +673,9 @@ def project_matrix(study: PreparedStudy) -> PreparedStudy:
             }
         )
     )
-    predicate = selection.value_filter
-    if predicate is not None:
-        compare = {
-            "lt": operator.lt,
-            "lte": operator.le,
-            "eq": operator.eq,
-            "gte": operator.ge,
-            "gt": operator.gt,
-        }[predicate.operator]
-        threshold = Decimal(predicate.value)
-        rows = [
-            row
-            for row in rows
-            if (value := _column_value(row, predicate, selection)) is not None
-            and compare(value, threshold)
-        ]
+    filter_coverage = None
+    if selection.value_filter is not None:
+        rows, filter_coverage = filter_rows(rows, selection.value_filter, selection)
     rows = order_runs(rows, selection)
     groups = []
     if selection.group_by is not None:
@@ -799,6 +711,7 @@ def project_matrix(study: PreparedStudy) -> PreparedStudy:
             "factor_columns": columns,
             "filtered_runs": len(rows) if study.cohort_complete else None,
             "treatment_groups": groups,
+            **({"filter_coverage": filter_coverage} if filter_coverage is not None else {}),
         }
     )
     _budget(result)

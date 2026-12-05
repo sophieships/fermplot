@@ -397,11 +397,10 @@ The value filter names a displayed numeric factor-version column or a selected r
 an operator (`lt`, `lte`, `eq`, `gte` or `gt`) and a finite decimal threshold. It uses the
 selected factor source and the factor version's unit, or the response's output unit. It
 converts no unit. A factor compares as an exact decimal. A response compares by the exact
-decimal spelling of its serialized value. A row without the factor does not match, nor
-does a reference run without factor values. A cell that is stale, unavailable, without a
-result or not a value does not match either. A reference run with a current numeric
-value can match; the summary's exclusion of reference runs does not apply to the table.
-The screen labels the filter "Table only".
+decimal spelling of its serialized value. Every candidate is classified as matched,
+evaluated without a match, or not evaluable. A missing factor version
+or a stale, unavailable, uncomputed, or nonnumeric response is not evaluable. A reference
+run with a current numeric response can match. The screen labels the filter "Table only".
 
 A treatment is a set of rows that share membership, sample role, design role and block
 label. They also share the replicate group label, or its absence, and every factor value
@@ -434,19 +433,28 @@ header. Paging counts runs, never headers, and never repeats a run to fill a pag
 The 500-run, 12-reference and 5 MiB limits apply to the selected cohort before any
 filter, sort, grouping or paging. A narrow filter cannot admit a cohort above the limits.
 `totals` and `unexecuted_units` ignore the filter. `filtered_runs` reports the matching
-count, zero included. On a complete cohort `resolved_run_ids` holds the whole matching
-order before paging. On an incomplete page it names that page only, and `filtered_runs`
-is null. A change of selection resets the offset to zero.
+count, zero included. With a value filter, `filter_coverage` also counts all evaluated
+runs, including comparisons that failed the condition, and all not-evaluable runs
+before paging. Each exclusion names the run and gives the missing factor version or
+the available response evidence, including freshness causes and retained outcome
+reasons. The Results view links to the excluded runs and opens response history for
+response filter exclusions. It distinguishes an empty scope, a scope with no evaluable
+runs, and an evaluated scope with zero matches.
+`resolved_run_ids` holds the whole matching order on a complete cohort. On an
+incomplete page it names that page only, and `filtered_runs` is null. A change of
+selection resets the offset to zero.
 
 Without `factor_version_ids` the table uses the default columns, and `[]` hides factor
 columns. The GET routes take a JSON UUID array in `factor_version_ids`, up to 65,536
 characters. They take JSON objects in `sort` and `value_filter`, up to 512 characters
 each. Native scientific queries take the arrays and objects directly.
 
-These all keep the same controls, resolved identities, counts and grouping: route
-validation, frontend validation, the request state, `TableQuery` and both matrix exports.
-An export describes its selected page, never every matching row. Summary requests omit
-the table's factor columns, factor source, filter, grouping and sort. The summary keeps its own factor selection and eligibility.
+The Results view, `TableQuery`, saved response tables and matrix exports use the same
+projection. Saved tables and matrix exports include the selected page of matches and
+the full filter coverage. Matrix CSV puts the counts on the selection row and emits
+one `filter_exclusion` row per not-evaluable run. Summary requests omit the table's
+factor columns, factor source, filter, grouping and sort. The summary keeps its own
+factor selection and eligibility.
 
 Frozen completion and artifact payloads stay immutable. Parsing and serializing an older
 retained object keeps the newer fields absent, including in embedded selection and query

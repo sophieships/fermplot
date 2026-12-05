@@ -468,6 +468,28 @@ const PreparedTreatmentGroupSchema = z.object({
   continued_after: z.boolean(),
 });
 
+const FilterCoverageSchema = z.object({
+  evaluated_runs: CountSchema,
+  not_evaluable_runs: CountSchema,
+  exclusions: z.array(
+    z.object({
+      run_id: UuidSchema,
+      run_name: z.string(),
+      reason: z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('factor'), factor_version_id: UuidSchema }),
+        z.object({
+          kind: z.literal('response'),
+          freshness: FreshnessSchema,
+          freshness_reasons: z.array(FreshnessReasonSchema),
+          unavailable_reason: PreparedCellSchema.shape.unavailable_reason,
+          outcome_reason: ReasonCodeSchema.nullable(),
+          failure_code: ResponseFailureCodeSchema.nullable(),
+        }),
+      ]),
+    })
+  ),
+});
+
 export const PreparedStudySchema = z.object({
   schema_version: z.literal(1),
   experiment_id: UuidSchema,
@@ -485,6 +507,7 @@ export const PreparedStudySchema = z.object({
   factor_columns: z.array(PreparedFactorColumnSchema).optional(),
   filtered_runs: CountSchema.nullable().optional(),
   treatment_groups: z.array(PreparedTreatmentGroupSchema).optional(),
+  filter_coverage: FilterCoverageSchema.nullable().optional(),
   responses: z.array(PreparedResponseSchema),
   specs: z.array(PreparedSpecSchema),
   rows: z.array(PreparedRunSchema),

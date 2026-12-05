@@ -10640,6 +10640,176 @@
         "title": "FileUploadResponse",
         "type": "object"
       },
+      "FilterCoverage": {
+        "additionalProperties": false,
+        "description": "Count comparisons and retain all exclusions from the original cohort.",
+        "properties": {
+          "evaluated_runs": {
+            "minimum": 0.0,
+            "title": "Evaluated Runs",
+            "type": "integer"
+          },
+          "exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/FilterExclusion"
+            },
+            "title": "Exclusions",
+            "type": "array"
+          },
+          "not_evaluable_runs": {
+            "minimum": 0.0,
+            "title": "Not Evaluable Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "evaluated_runs",
+          "not_evaluable_runs",
+          "exclusions"
+        ],
+        "title": "FilterCoverage",
+        "type": "object"
+      },
+      "FilterExclusion": {
+        "additionalProperties": false,
+        "description": "Identify a candidate run and explain why the filter could not assess it.",
+        "properties": {
+          "reason": {
+            "discriminator": {
+              "mapping": {
+                "factor": "#/components/schemas/FilterFactorReason",
+                "response": "#/components/schemas/FilterResponseReason"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FilterFactorReason"
+              },
+              {
+                "$ref": "#/components/schemas/FilterResponseReason"
+              }
+            ],
+            "title": "Reason"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_name": {
+            "title": "Run Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_name",
+          "reason"
+        ],
+        "title": "FilterExclusion",
+        "type": "object"
+      },
+      "FilterFactorReason": {
+        "additionalProperties": false,
+        "description": "Identify the selected factor version missing from a candidate run.",
+        "properties": {
+          "factor_version_id": {
+            "format": "uuid",
+            "title": "Factor Version Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "factor",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "factor_version_id"
+        ],
+        "title": "FilterFactorReason",
+        "type": "object"
+      },
+      "FilterResponseReason": {
+        "additionalProperties": false,
+        "description": "Carry the prepared response evidence that prevented a numeric comparison.",
+        "properties": {
+          "failure_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseFailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "freshness": {
+            "enum": [
+              "current",
+              "stale",
+              "uncomputed",
+              "unavailable"
+            ],
+            "title": "Freshness",
+            "type": "string"
+          },
+          "freshness_reasons": {
+            "items": {
+              "enum": [
+                "spec_changed",
+                "method_changed",
+                "resolver_changed",
+                "run_changed",
+                "catalogue_changed",
+                "plan_changed"
+              ],
+              "type": "string"
+            },
+            "title": "Freshness Reasons",
+            "type": "array"
+          },
+          "kind": {
+            "const": "response",
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "const": "retained_payload_unavailable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "kind",
+          "freshness",
+          "freshness_reasons",
+          "unavailable_reason",
+          "outcome_reason",
+          "failure_code"
+        ],
+        "title": "FilterResponseReason",
+        "type": "object"
+      },
       "FlaggedPointCuration": {
         "description": "The applied curation that last set a reading's quality.",
         "properties": {
@@ -16832,6 +17002,16 @@
             },
             "title": "Factor Columns",
             "type": "array"
+          },
+          "filter_coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "filtered_runs": {
             "anyOf": [
