@@ -276,7 +276,7 @@ def test_event_anchor_helper_reports_missing_anchors_deterministically():
         "Induction",
     )
 
-    assert [item.run_id for item in resolved] == [run_a, run_b, run_c]
+    assert [str(item.run_id) for item in resolved] == [run_a, run_b, run_c]
     assert [item.status for item in resolved] == [
         "found",
         "missing",
