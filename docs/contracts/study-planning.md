@@ -63,7 +63,8 @@ its experiment exists. Composite foreign keys enforce same workspace and experim
 lineage; unit/run checks protect the two sides of current binding versus run home.
 Factor versions pin immutable content and must match their stable parent's kind.
 Condition NUMERIC storage has explicit finite, 38-digit/18-fractional limits, avoiding
-typemod rounding and permitting 21–38 digit integers.
+typemod rounding and permitting 21–38 digit integers. Condition reads return the stored
+numeric values as plain decimal strings.
 Existing home runs receive one unclassified unit in created-at/UUID order, including
 archived runs. Backfilled binding time and authored change are null; migration does
 not invent role, condition, replication, ownership or scientific time.

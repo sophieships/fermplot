@@ -1072,7 +1072,12 @@ def test_a_saved_chart_pins_runs_acquisitions_and_verified_sources(series_study)
     detail = _detail(series_study, artifact_id)
     payload = detail["head_materialization"]["payload"]
     edges = detail["head_materialization"]["input_manifest"]["dependencies"]
-    assert {edge["edge_kind"] for edge in edges} == {"run", "acquisition", "data_source"}
+    assert {edge["edge_kind"] for edge in edges} == {
+        "run",
+        "acquisition",
+        "data_source",
+        "experiment",
+    }
     assert {UUID(edge["run_id"]) for edge in edges if edge["edge_kind"] == "run"} == set(
         series_study.run_ids
     )

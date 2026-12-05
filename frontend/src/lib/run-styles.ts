@@ -53,7 +53,33 @@ export interface RunStyle {
   condition: string | null;
 }
 
-const NO_CONDITION_LABEL = 'No condition';
+export const NO_CONDITION_LABEL = 'No condition';
+
+export function paletteRunStyle(position: number): Pick<RunStyle, 'slot' | 'dash'> {
+  return {
+    slot: position % CHART_SLOT_COUNT,
+    dash: Math.floor(position / CHART_SLOT_COUNT) % SERIES_LINE_DASHES.length,
+  };
+}
+
+export function cohortConditionGroups<T extends RunStyle & { conditionKey?: string }>(
+  runs: readonly T[]
+): { key: string | null; condition: string | null; runs: T[] }[] {
+  const ordered = runs.some((run) => run.condition !== null)
+    ? [...runs].sort((left, right) => left.slot - right.slot || left.dash - right.dash)
+    : runs;
+  const groups = new Map<
+    string | null,
+    { key: string | null; condition: string | null; runs: T[] }
+  >();
+  for (const run of ordered) {
+    const key = run.conditionKey ?? run.condition;
+    const group = groups.get(key) ?? { key, condition: run.condition, runs: [] };
+    group.runs.push(run);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
 
 function compareOrder(left: RunCondition, right: RunCondition): number {
   for (let index = 0; index < Math.max(left.order.length, right.order.length); index += 1) {
@@ -107,10 +133,8 @@ export function assignRunStyles(
     return styles;
   }
   for (const runId of runIds) {
-    const slot = slots.get(runId) ?? 0;
     styles.set(runId, {
-      slot: slot % CHART_SLOT_COUNT,
-      dash: Math.floor(slot / CHART_SLOT_COUNT) % dashCount,
+      ...paletteRunStyle(slots.get(runId) ?? 0),
       condition: null,
     });
   }

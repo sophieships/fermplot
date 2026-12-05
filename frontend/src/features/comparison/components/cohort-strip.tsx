@@ -4,6 +4,7 @@ import { IconAlertTriangle, IconPlus, IconX } from '@tabler/icons-react';
 import { useId } from 'react';
 import { LineSample } from '@/components/charts/line-sample';
 import { pluralize } from '@/lib/count-label';
+import { cohortConditionGroups } from '@/lib/run-styles';
 
 export interface CohortRun {
   id: string;
@@ -12,18 +13,6 @@ export interface CohortRun {
   dash: number;
   condition: string | null;
   failed?: boolean;
-}
-
-/** The runs under their condition in palette order; one unnamed group when none has one. */
-export function cohortConditionGroups(
-  runs: readonly CohortRun[]
-): { condition: string | null; runs: CohortRun[] }[] {
-  const ordered = runs.some((run) => run.condition !== null)
-    ? [...runs].sort((left, right) => left.slot - right.slot || left.dash - right.dash)
-    : runs;
-  const groups = new Map<string | null, CohortRun[]>();
-  for (const run of ordered) groups.set(run.condition, [...(groups.get(run.condition) ?? []), run]);
-  return [...groups].map(([condition, members]) => ({ condition, runs: members }));
 }
 
 interface CohortStripProps {
