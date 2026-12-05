@@ -23,7 +23,7 @@ it.each([
         freshness_reasons: ['run_changed' as const],
         unavailable_reason: null,
         outcome_reason: null,
-        failure_code: null,
+        failure_code: index === 20 ? ('storage_refused' as const) : null,
       },
     }));
     const projection = study({
@@ -64,6 +64,9 @@ it.each([
       const link = within(list).getByRole('link', { name: 'B21' });
       expect(link).toHaveAttribute('href', '/runs/00000000-0000-4000-8000-000000000021');
       expect(link.closest('li')).toHaveTextContent('Stale: the run data changed');
+      expect(link.closest('li')).toHaveTextContent(
+        'Latest job failed: This workspace has no storage allowance left for results.'
+      );
       await user.click(within(list).getByRole('button', { name: 'History and changes for B21' }));
       expect(onHistory).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -72,5 +75,55 @@ it.each([
         })
       );
     }
+  }
+);
+
+it.each([
+  [false, 'Missing planned value for Dose'],
+  [true, `Missing planned value for Dose · ${ids.factorVersion}`],
+] as const)(
+  'labels a missing factor when a second version is displayed (%s)',
+  async (multiple, reason) => {
+    const column = {
+      factor_id: ids.factor,
+      factor_version_id: ids.factorVersion,
+      factor_name: 'Dose',
+      kind: 'numeric' as const,
+      unit_id: null,
+      dimensionless: true,
+    };
+    const projection = study({
+      selection: {
+        ...study().selection,
+        condition_kind: 'planned',
+        value_filter: {
+          kind: 'factor',
+          factor_version_id: ids.factorVersion,
+          operator: 'gt',
+          value: '1',
+        },
+      },
+      factor_columns: multiple
+        ? [column, { ...column, factor_version_id: ids.specVersion }]
+        : [column],
+      filtered_runs: 1,
+      filter_coverage: {
+        evaluated_runs: 2,
+        not_evaluable_runs: 1,
+        exclusions: [
+          {
+            run_id: ids.secondRun,
+            run_name: 'Missing dose',
+            reason: { kind: 'factor', factor_version_id: ids.factorVersion },
+          },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    await renderAt('/', <MatrixFilterReport study={projection} onHistory={vi.fn()} />);
+    await user.click(screen.getByText('Runs not evaluable'));
+
+    const list = screen.getByRole('list', { name: 'Runs not evaluable' });
+    expect(within(list).getByText(reason, { exact: true })).toBeInTheDocument();
   }
 );

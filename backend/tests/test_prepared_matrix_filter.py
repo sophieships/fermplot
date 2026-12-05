@@ -3,13 +3,20 @@
 import csv
 import io
 import json
+from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
+from pydantic import ValidationError
+
+from app.core.response_job_status import ResponseFailureCode
 from app.schemas.experiment_export import ExperimentExportSource, ExperimentMatrixExport
 from app.schemas.prepared_study import (
     MatrixFactorPredicate,
     MatrixResponsePredicate,
+    PreparedJob,
     PreparedSelection,
+    PreparedStudy,
 )
 from app.services.experiment_export import matrix_csv, select_frozen_matrix
 from app.services.prepared_study import page_matrix, project_matrix
@@ -152,3 +159,64 @@ def test_table_response_filter_retains_missing_input_and_unavailable_evidence(pr
     reasons = {item["run_name"]: item["reason"] for item in coverage["exclusions"]}
     assert reasons["Missing input"]["outcome_reason"] == "phase_binding_missing"
     assert reasons["Unreadable result"]["unavailable_reason"] == "retained_payload_unavailable"
+
+
+def test_table_filter_preserves_a_stale_result_and_its_failed_refresh_reason(prepared_studies):
+    response = prepared_studies.response()
+    run = prepared_studies.run({response.id: 4}, freshness="stale")
+    run.cells[0] = run.cells[0].model_copy(
+        update={
+            "freshness_reasons": ["run_changed"],
+            "latest_job": PreparedJob(
+                id=uuid4(),
+                spec_version_id=response.spec_version_id,
+                state="failed",
+                failure_code=ResponseFailureCode.STORAGE_REFUSED,
+                control_revision="2",
+                created_at=datetime(2026, 9, 5, tzinfo=UTC),
+            ),
+        }
+    )
+    selection = PreparedSelection(
+        value_filter=MatrixResponsePredicate(
+            kind="response", response_id=response.id, operator="gt", value="1"
+        )
+    )
+    study = prepared_studies.study([response], [run], selection=selection)
+    result = page_matrix(project_matrix(study))
+    reason = result.model_dump(mode="json")["filter_coverage"]["exclusions"][0]["reason"]
+    assert reason["freshness_reasons"] == ["run_changed"]
+    assert reason["failure_code"] == "storage_refused"
+
+
+def test_unfiltered_live_and_frozen_projections_clear_inherited_filter_coverage(prepared_studies):
+    response = prepared_studies.response()
+    run = prepared_studies.run({response.id: 4}, freshness="stale")
+    selection = PreparedSelection(
+        value_filter=MatrixResponsePredicate(
+            kind="response", response_id=response.id, operator="gt", value="1"
+        )
+    )
+    study = prepared_studies.study([response], [run], selection=selection)
+    coverage = project_matrix(study).filter_coverage
+    assert coverage is not None and coverage.not_evaluable_runs == 1
+
+    unfiltered = PreparedSelection()
+    inherited = study.model_copy(update={"filter_coverage": coverage})
+    live = project_matrix(inherited.model_copy(update={"selection": unfiltered}))
+    frozen = select_frozen_matrix(inherited, unfiltered)
+    for result in (live, frozen):
+        assert [row.id for row in result.rows] == [run.id]
+        assert result.model_dump(mode="json").get("filter_coverage") is None
+    assert inherited.filter_coverage == coverage
+
+
+def test_prepared_matrix_refuses_a_count_that_disagrees_with_its_exclusions(prepared_studies):
+    study = prepared_studies.study([], [])
+    old_payload = study.model_dump_json()
+    assert PreparedStudy.model_validate_json(old_payload).model_dump_json() == old_payload
+    payload = json.loads(old_payload)
+    payload["filter_coverage"] = {"evaluated_runs": 0, "not_evaluable_runs": 1, "exclusions": []}
+
+    with pytest.raises(ValidationError, match="Not-evaluable run count must match the exclusions"):
+        PreparedStudy.model_validate_json(json.dumps(payload))
