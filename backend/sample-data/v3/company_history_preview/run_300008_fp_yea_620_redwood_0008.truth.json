@@ -193,6 +193,11 @@
     "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
     "gas_closure_fraction": 0.04526,
     "initial_working_volume_l": 1.2,
+    "mass_closure": {
+      "density_g_per_l": 1020.0,
+      "ratio": 0.9625645826906483,
+      "removed_g": 7.366613204530589
+    },
     "maximum_working_volume_l": 1.3021821596178957,
     "sampled_volume_l": 0.216,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
