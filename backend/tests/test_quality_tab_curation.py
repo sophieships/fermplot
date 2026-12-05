@@ -224,6 +224,64 @@ def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_q
 
 
 @pytest.mark.integration
+def test_flagged_points_list_automatic_rules_and_the_action_that_set_quality(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Flagged points")
+    ingest(
+        client,
+        api_key,
+        "flagged-points.csv",
+        "Time (h),pH\n0,7.0\n2,15.0\n3,16.0\n",
+        run_id,
+    )
+
+    def listing(**params):
+        response = client.get(f"/api/runs/{run_id}/flagged-points", params=params, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    first = listing(limit=1)
+    assert (first["total"], first["offset"], first["limit"]) == (2, 0, 1)
+    (automatic,) = first["points"]
+    assert (
+        automatic["metric_code"],
+        automatic["time_hours"],
+        automatic["value"],
+        automatic["quality"],
+        [flag["rule"] for flag in automatic["validation_flags"]],
+        automatic["curation"],
+    ) == ("ph", 2.0, 15.0, "suspect", ["above_range"], None)
+    assert [point["time_hours"] for point in listing(limit=1, offset=1)["points"]] == [3.0]
+    selected = listing(**_point(automatic))
+    assert selected["total"] == 1
+    assert [point["time_hours"] for point in selected["points"]] == [2.0]
+
+    response = client.post(
+        "/api/curation/measurements/restore-quality",
+        json={"points": [_point(automatic)], "reason": "Verified against a second probe"},
+        headers=keyed(headers),
+    )
+    assert response.status_code == 200, response.text
+    (remaining,) = listing()["points"]
+    response = client.post(
+        "/api/curation/measurements/mark-invalid",
+        json={"points": [_point(remaining)], "reason": "Probe disconnected"},
+        headers=keyed(headers),
+    )
+    assert response.status_code == 200, response.text
+
+    (curated,) = listing()["points"]
+    assert (curated["time_hours"], curated["quality"]) == (3.0, "bad")
+    assert (curated["curation"]["action_type"], curated["curation"]["reason"]) == (
+        "mark_invalid",
+        "Probe disconnected",
+    )
+
+
+@pytest.mark.integration
 def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
     requires_postgres, client, monkeypatch, tmp_path
 ):

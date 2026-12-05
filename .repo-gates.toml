@@ -94,7 +94,6 @@ version = "acb8a0163e3dcedbe71497e406925723456eab2b"
 "backend/tests/test_workspace_invariants.py" = 47264
 "backend/tests/test_workspace_read_scoping.py" = 21391
 "backend/tests/test_workspace_write_scoping.py" = 32031
-"docs/contracts/workspace-read-scopes.json" = 29124
 "docs/ops/deploy-production.md" = 55000
 "docs/ops/scientific-data-rollout-20260905.md" = 25167
 "docs/performance/bounded-run-data.md" = 34032

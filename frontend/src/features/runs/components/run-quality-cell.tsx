@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import type { RunSummaryEntry } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { QUALITY_META } from '@/lib/status';
@@ -52,7 +53,13 @@ export function RunQualityCell({ summary, loading, running }: RunQualityCellProp
   }
 
   return (
-    <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
+    <Link
+      to="/runs/$id"
+      params={{ id: summary.run_id }}
+      search={{ tab: 'quality' }}
+      onClick={(event) => event.stopPropagation()}
+      className="text-muted-foreground inline-flex min-h-6 items-center gap-1.5 text-xs whitespace-nowrap underline underline-offset-4"
+    >
       <Glyph quality="suspect" />
       <span>
         <b className="text-foreground font-medium tabular-nums">{suspect}</b> suspect
@@ -64,7 +71,7 @@ export function RunQualityCell({ summary, loading, running }: RunQualityCellProp
       <span>
         <b className="text-foreground font-medium tabular-nums">{bad}</b> bad
       </span>
-    </span>
+    </Link>
   );
 }
 

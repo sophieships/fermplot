@@ -9,7 +9,7 @@ from app.main import app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "workspace-route-permissions.json"
-READ_SCOPE_PATH = REPO_ROOT / "docs" / "contracts" / "workspace-read-scopes.json"
+READ_SCOPE_DIR = REPO_ROOT / "docs" / "contracts" / "workspace-read-scopes"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 PERMISSIONS = {
     "public",
@@ -82,7 +82,11 @@ def test_every_openapi_operation_has_one_permission():
 
 def test_every_read_operation_has_one_scope_classification():
     permissions = json.loads(CONTRACT_PATH.read_text())
-    read_scopes = json.loads(READ_SCOPE_PATH.read_text())
+    read_scopes = {}
+    for area in sorted(READ_SCOPE_DIR.glob("*.json")):
+        entries = json.loads(area.read_text())
+        assert not read_scopes.keys() & entries.keys(), area.name
+        read_scopes |= entries
     read_operations = {
         f"{method.upper()} {path}"
         for path, path_item in app.openapi()["paths"].items()

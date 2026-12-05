@@ -12,6 +12,7 @@ import {
   SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { useQueryWriter } from '@/hooks/use-query-writer';
+import { type PointAddress, PointAddressSchema } from '@/lib/validation/curation.schema';
 
 const runRoute = getRouteApi('/_dashboard/runs/$id');
 
@@ -23,6 +24,9 @@ export interface RunPlotParams {
   xMode: RunTimeAxisMode;
   layoutMode: RunPlotLayoutMode;
   showAll: boolean;
+  pointHour: number | null;
+  pointCell: PointAddress | undefined;
+  showInvalidated: boolean;
   /** Metric codes drawn on a log10 y axis; absent from the set means linear (#803). */
   logMetrics: ReadonlySet<string>;
   setPreset: (preset: MetricPresetId) => void;
@@ -30,12 +34,15 @@ export interface RunPlotParams {
   setXMode: (mode: RunTimeAxisMode) => void;
   setLayoutMode: (mode: RunPlotLayoutMode) => void;
   setShowAll: (showAll: boolean) => void;
+  setShowInvalidated: (showInvalidated: boolean) => void;
+  clearPoint: () => void;
   setMetricScale: (codes: readonly string[], scale: YAxisScale) => void;
 }
 
 const X_PARAM = 'x';
 const LAYOUT_PARAM = 'layout';
 const LOG_PARAM = 'log';
+const CLEAR_POINT = { point: null, source: null, column: null, row: null };
 
 function parseXMode(value: string | undefined): RunTimeAxisMode {
   return value === 'clock' ? 'clock' : 'relative';
@@ -65,6 +72,12 @@ export function useRunPlotParams(): RunPlotParams {
     () => new Set(logParam === null ? [] : logParam.split(',').filter(Boolean)),
     [logParam]
   );
+  const pointHour = search.point?.trim() ? Number(search.point) : NaN;
+  const pointCell = PointAddressSchema.safeParse({
+    data_source_id: search.source,
+    column_name: search.column,
+    row_index: search.row?.trim() ? Number(search.row) : NaN,
+  }).data;
 
   return {
     preset: parseMetricPreset(search[PRESET_PARAM] ?? null),
@@ -72,17 +85,22 @@ export function useRunPlotParams(): RunPlotParams {
     xMode: parseXMode(search[X_PARAM]),
     layoutMode: parseLayoutMode(search[LAYOUT_PARAM]),
     showAll: search[SHOW_ALL_PARAM] === '1',
+    pointHour: Number.isFinite(pointHour) && metrics?.length === 1 ? pointHour : null,
+    pointCell,
+    showInvalidated: search.invalidated === '1',
     logMetrics,
     setPreset: (preset) =>
       write({
         [PRESET_PARAM]: preset === DEFAULT_METRIC_PRESET ? null : preset,
         [METRICS_PARAM]: null,
         [SHOW_ALL_PARAM]: null,
+        ...CLEAR_POINT,
       }),
     setMetrics: (codes) =>
       write({
         [METRICS_PARAM]: codes.join(','),
         [SHOW_ALL_PARAM]: null,
+        ...CLEAR_POINT,
       }),
     setXMode: (mode) => write({ [X_PARAM]: mode === 'relative' ? null : mode }),
     setLayoutMode: (mode) => write({ [LAYOUT_PARAM]: mode === 'panels' ? null : mode }),
@@ -90,7 +108,10 @@ export function useRunPlotParams(): RunPlotParams {
       write({
         [SHOW_ALL_PARAM]: showAll ? '1' : null,
         [METRICS_PARAM]: null,
+        ...CLEAR_POINT,
       }),
+    setShowInvalidated: (showInvalidated) => write({ invalidated: showInvalidated ? '1' : null }),
+    clearPoint: () => write(CLEAR_POINT),
     // Not cleared by the preset, the chips or Show all: this is a preference keyed by metric
     // code, and a metric brought back should return on the scale the reader last chose.
     setMetricScale: (codes, scale) => {
