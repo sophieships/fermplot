@@ -220,7 +220,6 @@ def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified
 
     product = client.get("/api/metrics/product").json()
     assert product["display_name"] == "Product mass in vessel"
-    assert OLD_PRODUCT_NAME in product["alternative_names"]
 
 
 SPECIES_REQUIRED = {
@@ -418,10 +417,27 @@ def _resolved_codes(client, columns: list[str]) -> dict[str, str]:
     return {column: metric["code"] for column, metric in body["resolved"].items()}
 
 
-def test_the_old_product_name_and_the_generator_header_resolve_to_product(seeded, client):
-    assert _resolved_codes(client, [OLD_PRODUCT_NAME, "Product (kg)"]) == {
-        OLD_PRODUCT_NAME: "product",
+def test_vessel_mass_headers_resolve_to_product_and_cumulative_headers_stay_unresolved(
+    seeded, client
+):
+    response = client.post(
+        "/api/metrics/resolve",
+        json={
+            "column_names": [
+                "Cumulative Product Mass (kg)",
+                "Cumulative Product [kg]",
+                "Product (kg)",
+                "Product Mass in Vessel (kg)",
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["unresolved"] == ["Cumulative Product Mass (kg)", "Cumulative Product [kg]"]
+    assert body["ambiguous"] == {}
+    assert {header: metric["code"] for header, metric in body["resolved"].items()} == {
         "Product (kg)": "product",
+        "Product Mass in Vessel (kg)": "product",
     }
 
 

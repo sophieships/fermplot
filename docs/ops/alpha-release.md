@@ -77,10 +77,10 @@ previous tag using the recorded digests and the database as it is at that moment
 With no registry login, a rollback to a private package digest from the deploy log
 requires that exact image to be on the host.
 
-A way back to the previous tag puts the previous code back, not the data. When the
-backend of the new image started, it wrote its metric catalog to the database (the
-entrypoint runs `python -m app.db.seeds.runner metrics`, an upsert). Those rows stay
-after the previous tag is live again.
+When the backend of the new image starts, the entrypoint runs
+`python -m app.db.seeds.runner metrics`. The seed inserts missing metrics and leaves
+existing rows as they are. Seeded rows persist when the previous tag goes live again.
+An edit to an existing seeded metric takes an Alembic revision.
 
 The smoke check runs once. A release that fails it one time goes back, also when a
 second run would pass.

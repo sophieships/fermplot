@@ -146,7 +146,8 @@ class TestResolveWithMockedDB:
             ("Dissolved Oxygen (%)", "do"),
             ("Glucose Concentration (g/L)", "glucose"),
             ("Viable Cell Density", "viable_cell_density"),
-            ("Cumulative Product Mass (kg)", "product"),
+            ("Product Mass in Vessel (kg)", "product"),
+            ("Product (kg)", "product"),
         ],
     )
     def test_title_case_header_resolves_to_its_sentence_case_seed_metric(
@@ -161,3 +162,12 @@ class TestResolveWithMockedDB:
         assert result.metric.code == expected_code
         assert result.confidence == 100.0
         assert len(result.candidates) == 1
+
+    @pytest.mark.parametrize("header", ["Cumulative Product Mass (kg)", "Cumulative Product [kg]"])
+    def test_the_seed_catalog_leaves_cumulative_product_headers_unresolved(self, header):
+        mock_db = MagicMock()
+        mock_db.query.return_value.filter.return_value.all.return_value = [
+            MeasurementType(is_active=True, **metric) for metric in get_metrics()
+        ]
+
+        assert MetricResolver(mock_db).resolve(header).metric is None
