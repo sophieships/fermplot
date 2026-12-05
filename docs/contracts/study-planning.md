@@ -64,6 +64,17 @@ lineage; unit/run checks protect the two sides of current binding versus run hom
 Factor versions pin immutable content and must match their stable parent's kind.
 Condition NUMERIC storage has explicit finite, 38-digit/18-fractional limits, avoiding
 typemod rounding and permitting 21–38 digit integers.
+Planned factor values belong to the unit. Recorded values belong to the unit's execution
+binding, including their correction and clear history. A recorded edit requires an open
+binding and refuses an unbound unit with `recorded_condition_requires_binding`. Live design,
+Compare, Results and exports project recorded values from the open binding. New exports and
+completion snapshots carry `binding_id` with the recorded value. Existing frozen evidence
+keeps its original payload. Legacy assignments whose authored revision falls within one
+provable binding are attached to it, including bindings that predate authored history.
+A legacy correction entered during a replacement run's binding belongs to that run and
+retains its supersession of the earlier run's row. Assignments without binding evidence
+are retained with their experiment in `condition_assignments_quarantine` and omitted from
+live reads.
 Existing home runs receive one unclassified unit in created-at/UUID order, including
 archived runs. Backfilled binding time and authored change are null; migration does
 not invent role, condition, replication, ownership or scientific time.
@@ -112,6 +123,12 @@ and a non-running, non-archived run; it closes the old interval, clears home/cur
 pointer, and retains the planned unit, roles, conditions, placement and all scientific
 execution data. Run.data_revision never changes. Rebinding creates a new interval
 without rewriting previous evidence. Existing unclassified roles are not inferred.
+
+When a run gets a new binding, the command copies its unsuperseded recorded values from
+its latest closed binding in the same experiment. The new rows keep the original author,
+provenance and factor version. The binding change links each new assignment to its source
+row. This applies to reassignments, moves and swaps. A cleared value stays missing, and
+the earlier assignments stay with their original binding.
 
 At transaction commit every current unit pointer and open binding interval must name
 the same unit/run/experiment/workspace, and the Run home must agree. Existing data is

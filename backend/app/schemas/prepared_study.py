@@ -255,6 +255,7 @@ class PreparedCondition(ClosedStrict):
     id: UUID
     factor_id: UUID
     factor_version_id: UUID
+    binding_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     factor_name: str
     kind: ConditionKindInput
     value_numeric: str | None
@@ -365,6 +366,17 @@ class PreparedCell(ClosedStrict, ResponseModel):
     rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     evidence: PreparedEvidence | None = None
     latest_job: PreparedJob | None = None
+
+    @property
+    def current_value(self) -> float | None:
+        """Return only a current finite scalar for presentation ordering or eligibility."""
+        if (
+            self.freshness == "current"
+            and self.scalar is not None
+            and self.scalar.outcome == "value"
+        ):
+            return self.scalar.value
+        return None
 
     @model_serializer(mode="wrap")
     def preserve_retained_field_presence(

@@ -319,7 +319,7 @@ Arguments:
 
 ### `edit_study_conditions`
 
-Assign or clear the planned or recorded value of each factor for each unit, all or nothing, under your draft_key. Planned studies only: once a person moves the study out of planned, every edit is refused. Repeating the same draft_key and arguments returns the same receipt; a different batch under a used key is refused. Returns the receipt, the study's new record_revision for the next edit and the human link. Read new ids back with find_study_design.
+Assign or clear the planned value of each factor for each unit, all or nothing, under your draft_key. Planned studies only: once a person moves the study out of planned, every edit is refused. Repeating the same draft_key and arguments returns the same receipt; a different batch under a used key is refused. Returns the receipt, the study's new record_revision for the next edit and the human link. Read new ids back with find_study_design.
 
 Routes: `PUT /api/experiments/{experiment_id}/conditions`.
 Read-only: false; idempotent: true.

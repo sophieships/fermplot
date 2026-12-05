@@ -253,6 +253,7 @@ def design_csv(manifest: ExperimentExportManifest) -> bytes:
         "run_id",
         "run_data_revision",
         "condition_kind",
+        "binding_id",
         "factor_id",
         "factor_version_id",
         "factor_name",
@@ -333,6 +334,7 @@ def design_csv(manifest: ExperimentExportManifest) -> bytes:
                 row.update(
                     {
                         "condition_kind": condition["kind"],
+                        "binding_id": condition.get("binding_id"),
                         "factor_name": version["name"],
                         "value_unit_id": version["unit_id"],
                         "dimensionless": version["dimensionless"],

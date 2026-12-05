@@ -328,10 +328,9 @@ run fills a planned unit at one time. Example: a design with three fermentations
 _Avoid_: design unit, experimental unit
 
 **Factor value**:
-The value of one factor for one planned unit. The planned factor value is the value that
-the design specifies. The recorded factor value is the value that a person recorded.
-Example: planned 30 °C and recorded 29.6 °C for planned unit 4. Both stay with the
-planned unit if a different run fills it.
+The planned factor value is the value the design specifies for a planned unit. A recorded
+factor value belongs to the binding of the run that produced it. If a different run fills
+the unit, it keeps the unit's planned value and has its own recorded value once entered.
 _Avoid_: condition, level, setpoint
 
 **Replicate**:

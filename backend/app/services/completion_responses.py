@@ -22,7 +22,7 @@ from app.schemas.experiment_lifecycle import (
 )
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
 from app.services.pilot_catalogue_plans import active_plan
-from app.services.prepared_study import current_value, prepare_study
+from app.services.prepared_study import prepare_study
 from app.services.scientific_catalog import CatalogueEpochChanged, fence_catalog_epoch
 
 
@@ -41,7 +41,7 @@ def completion_incomplete_reasons(matrix: PreparedStudy) -> list[CompletionIncom
                 reasons.add("unavailable_response")
             elif cell.freshness == "stale":
                 reasons.add("stale_response")
-            elif current_value(cell) is None:
+            elif cell.current_value is None:
                 reasons.add("non_value_response")
     return sorted(reasons)
 

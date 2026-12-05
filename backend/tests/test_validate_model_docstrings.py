@@ -52,6 +52,7 @@ def test_domain_aggregate_exposes_every_partition_model():
     for name in (
         "core",
         "analysis",
+        "experiment_conditions",
         "experiments",
         "runs",
         "responses",
