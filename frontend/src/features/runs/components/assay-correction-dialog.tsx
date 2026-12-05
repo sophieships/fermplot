@@ -43,6 +43,7 @@ interface Props {
   runId: string;
   target: Target;
   canCorrect: boolean;
+  triggerLabel?: string;
   onCorrected: (revision: DataRevision) => void;
 }
 
@@ -98,11 +99,19 @@ function CorrectionHistory({ edits, assay }: { edits: CorrectionRead[]; assay: b
   );
 }
 
-export function AssayCorrectionDialog({ runId, target, canCorrect, onCorrected }: Props) {
+export function AssayCorrectionDialog({
+  runId,
+  target,
+  canCorrect,
+  triggerLabel,
+  onCorrected,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [sampleId, setSampleId] = useState('');
   const { scopeKey } = useCurrentUser();
-  const command = useSampleCommand(runId, 'Only scientists and admins can correct observations.');
+  const command = useSampleCommand(runId, {
+    permissionDenied: 'Only scientists and admins can correct observations.',
+  });
   const result = 'result' in target ? target.result : undefined;
   const samples = 'samples' in target ? target.samples : [];
   const sample = samples.find((item) => item.id === sampleId);
@@ -181,7 +190,7 @@ export function AssayCorrectionDialog({ runId, target, canCorrect, onCorrected }
     >
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">
-          {action}
+          {triggerLabel ?? action}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">

@@ -26,6 +26,8 @@ export const runKeys = {
   volumeMetrics: (scopeKey: string) => ['run-volume-metrics', scopeKey] as const,
   assayResults: (scopeKey: string, runId: string) =>
     ['run-assay-results', scopeKey, runId] as const,
+  assayResult: (scopeKey: string, runId: string, resultId: string) =>
+    [...runKeys.assayResults(scopeKey, runId), resultId] as const,
   correctionHistory: (
     scopeKey: string,
     runId: string,
