@@ -1,13 +1,7 @@
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import * as echarts from 'echarts/core';
-import { SVGRenderer } from 'echarts/renderers';
 import { describe, expect, it, vi } from 'vitest';
 import { platformApi } from 'zrender/lib/core/platform.js';
-
-// Mocked: happy-dom cannot paint a canvas. The panel import is only for its echarts.use().
-vi.mock('echarts-for-react/lib/core', () => ({
-  default: () => <div data-testid="metric-panel-chart" />,
-}));
 
 import { seriesOf } from '@/__tests__/chart-series';
 import { formatElapsedHours } from '@/lib/format-measurement';
@@ -17,54 +11,23 @@ import {
   PANEL_Y_GUTTER_PX,
   placeEventLabels,
 } from '../event-label-placement';
-import '../metric-panel-chart';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
   metricPanelLogOmissions,
   nearestPlottedHours,
-  PANEL_CHART_HEIGHT_PX,
   PANEL_WIDTH,
   PANEL_X_AXIS_BAND_PX,
   panelCursorLabel,
   panelSlotColor,
-  panelXAxisLabel,
   zonedClockLabel,
 } from '../metric-panel-option';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
-
-// SVG: happy-dom cannot paint a 2d context. echarts.use() is process-wide, so these
-// assertions only hold while vitest gives this file its own module registry.
-echarts.use([SVGRenderer]);
-
-function input(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
-  return {
-    metricName: 'Acidity (pH)',
-    unit: null,
-    points: [
-      [0, 7.05],
-      [12, 6.98],
-      [24, null],
-      [36, 6.9],
-      [48, 6.88],
-    ],
-    assayPoints: [],
-    flaggedPoints: [],
-    events: [
-      { hours: 0, label: 'Inoculation' },
-      { hours: 8, label: 'Feed start' },
-    ],
-    productionBand: { from: 12, to: 48 },
-    xDomain: [0, 48],
-    plotWidthPx: PANEL_WIDTH,
-    xMode: 'relative',
-    clockOriginMs: Date.UTC(2026, 7, 17, 2, 0, 0),
-    slot: 0,
-    theme: TEST_CHART_THEME,
-    ...overrides,
-  };
-}
+import {
+  metricPanelInput as input,
+  renderMetricPanelSvg as renderSvg,
+} from './fixtures/metric-panel-svg';
 
 function lineSeries(option: ReturnType<typeof buildMetricPanelOption>): LineSeriesOption {
   const line = seriesOf(option).find((entry) => entry.id !== RUN_EVENT_SERIES_ID);
@@ -74,21 +37,6 @@ function lineSeries(option: ReturnType<typeof buildMetricPanelOption>): LineSeri
 
 function annotationSeries(option: ReturnType<typeof buildMetricPanelOption>) {
   return seriesOf(option).find((entry) => entry.id === RUN_EVENT_SERIES_ID);
-}
-
-function renderSvg(option: ReturnType<typeof buildMetricPanelOption>, width = PANEL_WIDTH): string {
-  const container = document.createElement('div');
-  const chart = echarts.init(container, undefined, {
-    renderer: 'svg',
-    width,
-    height: PANEL_CHART_HEIGHT_PX,
-  });
-  try {
-    chart.setOption(option);
-    return container.innerHTML;
-  } finally {
-    chart.dispose();
-  }
 }
 
 // A label's side of its rule is read from its anchor: `start` text runs right of the point.
@@ -662,29 +610,6 @@ describe('buildMetricPanelOption', () => {
     expectInsidePlot(geometry);
     expectNoLabelOverlap(geometry);
   });
-
-  it('does not label the domain end, and keeps the one at t = 0', () => {
-    const svg = renderSvg(buildMetricPanelOption(input({ xDomain: [0, 64] })));
-    const ticks = [...svg.matchAll(/font-family: monospace;[^>]*>([^<]+)</g)].map(
-      (match) => match[1]
-    );
-
-    expect(ticks).toContain('0');
-    expect(ticks).not.toContain('64');
-  });
-
-  it('keeps every tick inside the panel it is drawn in', () => {
-    const svg = renderSvg(buildMetricPanelOption(input({ xDomain: [0, 312] })));
-    const xs = [...svg.matchAll(/\bx="(-?[\d.]+)"(?:[^>]*transform="translate\((-?[\d.]+))?/g)].map(
-      (match) => Number(match[1]) + Number(match[2] ?? 0)
-    );
-
-    expect(xs.length).toBeGreaterThan(0);
-    for (const x of xs) {
-      expect(x).toBeGreaterThanOrEqual(0);
-      expect(x).toBeLessThanOrEqual(PANEL_WIDTH);
-    }
-  });
 });
 
 describe('placeEventLabels', () => {
@@ -770,24 +695,6 @@ describe('placeEventLabels', () => {
     ]);
     expect(placements.filter(({ slot }) => slot === null).length).toBeGreaterThan(0);
     expect(placements.filter(({ slot }) => slot !== null).length).toBeGreaterThan(0);
-  });
-});
-
-describe('panelXAxisLabel', () => {
-  it('labels elapsed hours as whole hours', () => {
-    expect(panelXAxisLabel(186.4, 'relative', Date.UTC(2026, 0, 1))).toBe('186');
-  });
-
-  it('swaps the label for wall-clock time rather than adding a second axis', () => {
-    expect(
-      panelXAxisLabel(26, 'clock', Date.UTC(2026, 0, 1, 7), {
-        timeZone: 'America/Los_Angeles',
-      })
-    ).toBe('2 Jan, 01:00');
-  });
-
-  it('falls back to hours for a run with no absolute start', () => {
-    expect(panelXAxisLabel(24, 'clock', null)).toBe('24');
   });
 });
 
