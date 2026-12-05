@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -106,6 +106,7 @@ export function DesignConditionsPanel({
   active: boolean;
   readOnlyReason: string | null;
 }) {
+  const recordedEditReasonId = useId();
   const [unitOffset, setUnitOffset] = useState(0),
     [factorOffset, setFactorOffset] = useState(0),
     [includeRetired, setIncludeRetired] = useState(false),
@@ -147,6 +148,7 @@ export function DesignConditionsPanel({
         : null);
   const coherent =
     units.data?.etag === matrix.data?.etag && factors.data?.etag === matrix.data?.etag;
+  const unitNeedsRun = unit?.current_run_id === null;
   const activeFactors = factors.data?.data.factors.filter((factor) => !factor.retired_at) ?? [];
   const editableFactors = activeFactors.filter(hasKnownFactorKind);
   const unsupportedReviewedFactor = command.latest?.data.factors.some(
@@ -296,13 +298,29 @@ export function DesignConditionsPanel({
                               variant="outline"
                               size="sm"
                               disabled={
-                                !editableFactors.length || !coherent || Boolean(matrix.error)
+                                !editableFactors.length ||
+                                !coherent ||
+                                Boolean(matrix.error) ||
+                                (value === 'recorded' && unitNeedsRun)
+                              }
+                              aria-describedby={
+                                value === 'recorded' && unitNeedsRun
+                                  ? recordedEditReasonId
+                                  : undefined
                               }
                               onClick={() => begin(value)}
                             >
                               Edit {value} conditions
                             </Button>
                           ))}
+                          {unitNeedsRun && (
+                            <p
+                              id={recordedEditReasonId}
+                              className="text-muted-foreground basis-full text-xs"
+                            >
+                              Assign a run to edit recorded conditions.
+                            </p>
+                          )}
                         </>
                       )
                     )}

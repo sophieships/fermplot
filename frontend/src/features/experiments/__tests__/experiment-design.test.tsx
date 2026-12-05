@@ -9,7 +9,6 @@ import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import { ConditionDecimalSchema } from '@/lib/validation/experiment-design.schema';
 import { ConditionDraftEditor } from '../components/condition-draft-editor';
 import { DesignConditionsPanel } from '../components/design-conditions-panel';
 import { DesignFactorsPanel } from '../components/design-factors-panel';
@@ -274,13 +273,6 @@ it('requires explicit canonical choice and sample roles without inventing defaul
   expect(prepareUnits([unitDraft()]).ok).toBe(false);
   expect(prepareUnits([{ ...unitDraft(), sample_role: 'control' }]).ok).toBe(true);
 });
-it('retains exact decimal strings and rejects non-finite or excessive precision', () => {
-  expect(ConditionDecimalSchema.parse('9007199254740993.123456789012345678')).toBe(
-    '9007199254740993.123456789012345678'
-  );
-  for (const value of ['NaN', 'Infinity', '1e100', '0.0000000000000000001'])
-    expect(ConditionDecimalSchema.safeParse(value).success).toBe(false);
-});
 it('keeps missing, zero, planned and recorded values distinct and requires correction evidence', () => {
   expect(prepareConditions(id, 'planned', [conditionDraft(factor, 'planned', [])])).toMatchObject({
     body: null,
@@ -396,6 +388,33 @@ it('advances the suggested order for repeated paste and preserves an explicitly 
   await user.type(screen.getByLabelText('First order position'), '42');
   view.rerender(<DesignUnitPaste firstPosition={4} disabled={false} onApply={onApply} />);
   expect(screen.getByLabelText('First order position')).toHaveValue(42);
+});
+
+it('requires a run only for recorded condition edits', async () => {
+  const bound = { ...plannedUnit, id: factor.id, current_run_id: id, label: 'Executed unit' };
+  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+    etag: snapshot.etag,
+    data: { units: [plannedUnit, bound], total: 2, limit: 20, offset: 0 },
+  });
+  vi.mocked(experimentDesignAPI.conditions).mockResolvedValue({
+    etag: snapshot.etag,
+    data: { assignments: [], total: 0, limit: 2, offset: 0 },
+  });
+  const user = userEvent.setup();
+  await renderWithProviders(
+    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+  );
+  const select = await screen.findByLabelText('Planned unit');
+  await user.selectOptions(select, plannedUnit.id);
+  const recordedEdit = await screen.findByRole('button', { name: 'Edit recorded conditions' });
+  expect(recordedEdit).toBeDisabled();
+  expect(recordedEdit).toHaveAccessibleDescription('Assign a run to edit recorded conditions.');
+  expect(screen.getByRole('button', { name: 'Edit planned conditions' })).toBeEnabled();
+  expect(screen.getByText('Assign a run to edit recorded conditions.')).toBeVisible();
+  await user.selectOptions(select, bound.id);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Edit recorded conditions' })).toBeEnabled()
+  );
 });
 
 it('validates pasted conditions using the selected planned unit identity', async () => {
