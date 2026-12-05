@@ -1,4 +1,5 @@
 import { act, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/api/endpoints/runs';
 import { RunStatus } from '@/lib/run-status';
@@ -119,12 +120,14 @@ describe('summary columns', () => {
   });
 
   it('shows the quality glyph and its count, never colour alone', async () => {
-    await renderTable([run(1)], [entry(1)]);
+    const { router } = await renderTable([run(1)], [entry(1)]);
 
     const cell = within(dataRows()[0]).getAllByRole('cell')[3];
     expect(cell).toHaveTextContent('2 suspect');
     expect(cell).toHaveTextContent('0 bad');
     expect(cell).toHaveTextContent('!');
+    await userEvent.click(within(cell).getByRole('link', { name: /2 suspect.*0 bad/ }));
+    expect(router.state.location.href).toBe('/runs/run-1?tab=quality');
   });
 
   it('reads Clean when a run has no suspect or bad measurements', async () => {

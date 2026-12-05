@@ -15,10 +15,10 @@ from app.core.authorization import (
 )
 from app.core.quality import quality_matches_filter, requested_quality_filter
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType, Run
 from app.schemas.auth import Principal
-from app.schemas.bioprocess import StoredPointRead, StoredPointsResponse
+from app.schemas.bioprocess import FlaggedPointsResponse, StoredPointRead, StoredPointsResponse
 from app.schemas.common import FiniteFloat
 from app.services.channel_fetch import (
     EPOCH,
@@ -27,6 +27,7 @@ from app.services.channel_fetch import (
     StoredChannel,
     fetch_stored_channels,
 )
+from app.services.flagged_channel_points import list_flagged_points
 
 router = APIRouter()
 
@@ -139,3 +140,32 @@ def get_normalized_data(
     )
     measurements = [point for *_, point in ranked]
     return StoredPointsResponse(run_id=run_id, total=len(measurements), measurements=measurements)
+
+
+@router.get(
+    "/runs/{run_id}/flagged-points",
+    response_model=FlaggedPointsResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_flagged_points(
+    request: Request,
+    run_id: str,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    data_source_id: UUID | None = Query(None),
+    column_name: str | None = Query(None, pattern=r"^[^\x00]+$"),
+    row_index: int | None = Query(None, ge=0, le=2_147_483_647),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db, scope="function"),
+) -> FlaggedPointsResponse:
+    """List a run's flagged channel readings and the rules or action behind them."""
+    return list_flagged_points(
+        db,
+        visible_run(db, actor, run_id),
+        limit=limit,
+        offset=offset,
+        data_source_id=data_source_id,
+        column_name=column_name,
+        row_index=row_index,
+    )

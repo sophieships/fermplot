@@ -51,7 +51,7 @@ import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement'
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { humanizeCode, NEUTRAL, processStatusMeta, QUALITY_META } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { PointAddress } from '@/lib/validation/curation.schema';
+import { type PointAddress, pointAddressKey } from '@/lib/validation/curation.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useCurationCommand } from '../hooks/use-curation-command';
 import { type CurationJobOutcome, useReversalJob } from '../hooks/use-curation-job';
@@ -76,10 +76,6 @@ function pointAddress(point: StoredPoint): PointAddress {
     column_name: point.column_name,
     row_index: point.row_index,
   };
-}
-
-function pointKey(point: StoredPoint): string {
-  return JSON.stringify([point.data_source_id, point.column_name, point.row_index]);
 }
 
 type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_deviation_note';
@@ -338,7 +334,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   async function submitEditValue() {
     const trimmedValue = editValue.trim();
     const numericValue = Number(trimmedValue);
-    const editPoint = selected.find((point) => pointKey(point) === editPointKey);
+    const editPoint = selected.find((point) => pointAddressKey(point) === editPointKey);
     if (!editPoint || !editReason.trim() || !trimmedValue || !Number.isFinite(numericValue)) {
       setError('Measurement, numeric value, and reason are required.');
       return;
@@ -512,7 +508,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                         </SelectTrigger>
                         <SelectContent>
                           {selected.map((point) => (
-                            <SelectItem key={pointKey(point)} value={pointKey(point)}>
+                            <SelectItem key={pointAddressKey(point)} value={pointAddressKey(point)}>
                               {pointLabel(point)}
                             </SelectItem>
                           ))}

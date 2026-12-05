@@ -310,6 +310,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "/api/samples/{sample}/assay-results": ("total", 1),
             "/api/runs/{run}/curation-actions": ("total", 1),
             "/api/runs/{run}/curation-metrics": ("metrics", 1),
+            "/api/runs/{run}/flagged-points": ("total", 0),
         }
         for label, headers in (
             ("sandbox", {}),
@@ -374,22 +375,26 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert scoped_comparison.json()["series"] == []
         assert scoped_comparison.json()["eligibility_exclusions"][0]["count"] == 1
 
+        run_subpaths = (
+            "ingestions",
+            "metric-mappings",
+            "samples",
+            "assay-results",
+            "curation-actions",
+            "curation-metrics",
+            "flagged-points",
+            "data?series_representation=acquisition-v1",
+            "events",
+            "phases",
+        )
         hidden_requests = {
+            *(f"/api/runs/{ids['company_run']}/{suffix}" for suffix in run_subpaths),
             f"/api/data/normalized?run_id={ids['company_run']}",
-            f"/api/runs/{ids['company_run']}/ingestions",
             f"/api/ingestions/{ids['company_job']}",
-            f"/api/runs/{ids['company_run']}/metric-mappings",
             f"/api/data-sources/{ids['company_source']}/metric-mappings",
-            f"/api/runs/{ids['company_run']}/samples",
             f"/api/samples/{ids['company_sample']}",
-            f"/api/runs/{ids['company_run']}/assay-results",
             f"/api/samples/{ids['company_sample']}/assay-results",
             f"/api/analysis-runs/{ids['company_analysis']}",
-            f"/api/runs/{ids['company_run']}/curation-actions",
-            f"/api/runs/{ids['company_run']}/curation-metrics",
-            f"/api/runs/{ids['company_run']}/data?series_representation=acquisition-v1",
-            f"/api/runs/{ids['company_run']}/events",
-            f"/api/runs/{ids['company_run']}/phases",
             f"/api/runs/{ids['company_run']}/export",
         }
         for path in hidden_requests:
@@ -470,21 +475,13 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert quarantine_run.status_code == 404
 
         quarantine_requests = {
+            *(f"/api/runs/{ids['quarantine_run']}/{suffix}" for suffix in run_subpaths),
             f"/api/data/normalized?run_id={ids['quarantine_run']}",
-            f"/api/runs/{ids['quarantine_run']}/ingestions",
             f"/api/ingestions/{ids['quarantine_job']}",
-            f"/api/runs/{ids['quarantine_run']}/metric-mappings",
             f"/api/data-sources/{ids['quarantine_source']}/metric-mappings",
-            f"/api/runs/{ids['quarantine_run']}/samples",
             f"/api/samples/{ids['quarantine_sample']}",
-            f"/api/runs/{ids['quarantine_run']}/assay-results",
             f"/api/samples/{ids['quarantine_sample']}/assay-results",
             f"/api/analysis-runs/{ids['quarantine_analysis']}",
-            f"/api/runs/{ids['quarantine_run']}/curation-actions",
-            f"/api/runs/{ids['quarantine_run']}/curation-metrics",
-            f"/api/runs/{ids['quarantine_run']}/data?series_representation=acquisition-v1",
-            f"/api/runs/{ids['quarantine_run']}/events",
-            f"/api/runs/{ids['quarantine_run']}/phases",
         }
         for path in quarantine_requests:
             response = client.get(path, headers=admin_headers)

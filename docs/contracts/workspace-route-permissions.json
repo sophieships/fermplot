@@ -145,6 +145,7 @@
   "GET /api/analysis-runs/{analysis_run_id}": "workspace_viewer",
   "GET /api/runs/{run_id}/curation-actions": "workspace_viewer",
   "GET /api/runs/{run_id}/curation-metrics": "workspace_viewer",
+  "GET /api/runs/{run_id}/flagged-points": "workspace_viewer",
   "POST /api/curation/measurements/mark-invalid": "workspace_scientist",
   "POST /api/curation/measurements/mark-suspect": "workspace_scientist",
   "POST /api/curation/measurements/restore-quality": "workspace_scientist",

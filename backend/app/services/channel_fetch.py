@@ -6,6 +6,7 @@ import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 from uuid import UUID
 
 import numpy as np
@@ -84,6 +85,7 @@ class StoredChannel:
         row_index: Source row of every point.
         instants: Microseconds since 2000-01-01 UTC, ``NO_INSTANT`` where there is none.
         quality: Index of every point's quality in ``CHANNEL_QUALITY_CODES``.
+        quality_action_ids: Latest applied quality action by source row, if requested.
         unavailable: Which points the source reported without a finite value.
     """
 
@@ -102,7 +104,15 @@ class StoredChannel:
     row_index: NDArray[np.int64]
     instants: NDArray[np.int64]
     quality: NDArray[np.int16]
+    quality_action_ids: dict[int, UUID]
     unavailable: NDArray[np.bool_]
+
+
+class _PointOverride(NamedTuple):
+    row_index: int
+    quality: str | None
+    value: float | None
+    action_id: UUID
 
 
 def _decoded(data: bytes, wire: np.dtype, native: type, null: float) -> NDArray:
@@ -128,17 +138,18 @@ def _decoded(data: bytes, wire: np.dtype, native: type, null: float) -> NDArray:
 
 def _overrides(
     db: Session, workspace_id: UUID, columns: set[tuple[UUID, str]]
-) -> dict[tuple[UUID, str], list[tuple[int, str | None, float | None]]]:
-    by_column: dict[tuple[UUID, str], list[tuple[int, str | None, float | None]]] = {}
+) -> dict[tuple[UUID, str], list[_PointOverride]]:
+    by_column: dict[tuple[UUID, str], list[_PointOverride]] = {}
     if not columns:
         return by_column
-    for source_id, column_name, row_index, quality, value in db.execute(
+    for source_id, column_name, row_index, quality, value, action_id in db.execute(
         select(
             MeasurementPointOverride.data_source_id,
             MeasurementPointOverride.column_name,
             MeasurementPointOverride.row_index,
             MeasurementPointOverride.quality,
             MeasurementPointOverride.value,
+            MeasurementPointOverride.curation_action_id,
         )
         .join(CurationAction, CurationAction.id == MeasurementPointOverride.curation_action_id)
         .where(
@@ -150,12 +161,14 @@ def _overrides(
         .order_by(CurationAction.created_at, CurationAction.id)
     ):
         if (source_id, column_name) in columns:
-            by_column.setdefault((source_id, column_name), []).append((row_index, quality, value))
+            by_column.setdefault((source_id, column_name), []).append(
+                _PointOverride(row_index, quality, value, action_id)
+            )
     return by_column
 
 
 def _apply_overrides(
-    overrides: list[tuple[int, str | None, float | None]],
+    overrides: list[_PointOverride],
     row_index: NDArray[np.int64],
     quality: NDArray[np.int16],
     values: NDArray[np.float64],
@@ -165,19 +178,21 @@ def _apply_overrides(
         return
     order = np.argsort(row_index, kind="stable")
     ordered_rows = row_index[order]
-    rows = np.fromiter((row for row, _, _ in overrides), dtype=np.int64, count=len(overrides))
+    rows = np.fromiter(
+        (entry.row_index for entry in overrides), dtype=np.int64, count=len(overrides)
+    )
     slots = np.minimum(np.searchsorted(ordered_rows, rows), ordered_rows.size - 1)
     held = ordered_rows[slots] == rows
-    for (_, set_quality, set_value), slot in zip(
+    for entry, slot in zip(
         (override for override, here in zip(overrides, held, strict=True) if here),
         slots[held],
         strict=True,
     ):
         position = order[slot]
-        if set_quality is not None:
-            quality[position] = CHANNEL_QUALITY_CODES.index(set_quality)
-        if set_value is not None:
-            values[position] = set_value
+        if entry.quality is not None:
+            quality[position] = CHANNEL_QUALITY_CODES.index(entry.quality)
+        if entry.value is not None:
+            values[position] = entry.value
 
 
 def _projected_instants(times: NDArray[np.float64], origin: datetime) -> NDArray[np.int64]:
@@ -277,6 +292,7 @@ def fetch_stored_channels(
     channel_ids: Sequence[UUID] | None = None,
     start_hours: float | None = None,
     end_hours: float | None = None,
+    include_quality_actions: bool = False,
 ) -> list[StoredChannel]:
     """Fetch every channel row of the runs that can hold a point of the selection.
 
@@ -297,6 +313,7 @@ def fetch_stored_channels(
         channel_ids: Channel rows to keep; None keeps every row.
         start_hours: Earliest elapsed hour the selection can hold.
         end_hours: Latest elapsed hour the selection can hold.
+        include_quality_actions: Include the latest action that set each overridden quality.
     """
     rows = db.execute(
         stored_channel_statement(
@@ -356,6 +373,13 @@ def fetch_stored_channels(
                 row_index=row_index,
                 instants=instants,
                 quality=quality,
+                quality_action_ids={
+                    entry.row_index: entry.action_id
+                    for entry in column_overrides
+                    if entry.quality is not None
+                }
+                if include_quality_actions
+                else {},
                 unavailable=unavailable,
             )
         )

@@ -2,10 +2,12 @@
 
 from datetime import datetime
 from typing import Any, Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from app.core.ingestion_status import IngestionJobStatus, UploadedFileStatus
+from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
 from app.models.domain import UnitResolutionState
 from app.schemas.common import FiniteFloat, ResponseModel
@@ -124,3 +126,33 @@ class StoredPointsResponse(BaseModel):
     run_id: str
     total: int
     measurements: list[StoredPointRead]
+
+
+class FlaggedPointCuration(BaseModel):
+    """The applied curation that last set a reading's quality."""
+
+    id: UUID
+    action_type: str
+    reason: str | None
+
+
+class FlaggedPointRead(BaseModel):
+    """A flagged channel reading at its effective quality and value."""
+
+    data_source_id: UUID
+    column_name: str
+    row_index: int
+    metric_code: str
+    metric_name: str
+    unit: str | None
+    time_hours: FiniteFloat | None
+    value: FiniteFloat | None
+    quality: MeasurementQuality
+    validation_flags: list[ValidationFlagResponse]
+    curation: FlaggedPointCuration | None
+
+
+class FlaggedPointsResponse(OffsetPage):
+    """One page of a run's suspect and bad readings."""
+
+    points: list[FlaggedPointRead]

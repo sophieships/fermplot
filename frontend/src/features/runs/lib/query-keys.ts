@@ -1,4 +1,5 @@
 import type { DataRevision } from '@/lib/validation/common.schema';
+import type { PointAddress } from '@/lib/validation/curation.schema';
 import { runDataQueryKey, runDataRunKey } from './run-data-query';
 
 /**
@@ -37,6 +38,13 @@ export const runKeys = {
     ['curation-job', scopeKey, jobId] as const,
   openReversal: (scopeKey: string, runId: string) =>
     ['curation-open-reversal', scopeKey, runId] as const,
+  flaggedPoints: (
+    scopeKey: string,
+    runId: string,
+    dataRevision: DataRevision,
+    offset: number,
+    cell: PointAddress | undefined
+  ) => ['flagged-points', scopeKey, runId, dataRevision, offset, cell] as const,
   curationActions: (scopeKey: string, runId: string, historyOffset: number) =>
     ['curation-actions', scopeKey, runId, historyOffset] as const,
   curationMetrics: (scopeKey: string, runId: string) =>

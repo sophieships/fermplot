@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CountSchema, UuidSchema } from './common.schema';
 
-const PointAddressSchema = z.object({
+export const PointAddressSchema = z.object({
   data_source_id: UuidSchema,
   column_name: z.string().min(1),
   row_index: CountSchema,
@@ -31,6 +31,11 @@ export const ReverseActionRequestSchema = z.object({
 });
 
 export type PointAddress = z.infer<typeof PointAddressSchema>;
+
+export function pointAddressKey(point: PointAddress): string {
+  return JSON.stringify([point.data_source_id, point.column_name, point.row_index]);
+}
+
 export type MeasurementSelectionRequest = z.infer<typeof MeasurementSelectionRequestSchema>;
 export type DeviationNoteRequest = z.infer<typeof DeviationNoteRequestSchema>;
 export type EditValueRequest = z.infer<typeof EditValueRequestSchema>;
