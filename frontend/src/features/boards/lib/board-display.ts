@@ -147,9 +147,6 @@ function templateMessage(detail: Refusal): string | null {
   if (detail.code === 'template_binding_invalid') {
     return `The bound values do not make a valid definition for the ${detail.item_key} item. Nothing was prepared.`;
   }
-  if (detail.code === 'template_item_limit_exceeded') {
-    return `The selected runs fall into too many blocks: this template would place ${detail.requested} items on a board that holds ${detail.allowed}. Select runs from fewer blocks. Nothing was prepared.`;
-  }
   return null;
 }
 

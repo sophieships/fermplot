@@ -186,8 +186,6 @@ class KpiSpec(Closed, ResponseModel):
         ranges = {"below_range_count", "within_range_count", "above_range_count"}
         if self.sample_role is not None and self.statistic in counts | ranges:
             raise ValueError("A role-scoped KPI names a descriptive statistic")
-        if self.statistic in ranges and self.block_label is None:
-            raise ValueError("Range counts are reported per declared block")
         return self
 
 
@@ -323,6 +321,7 @@ class KpiPayload(Closed):
     objective: str
     statistic: KpiStatistic
     block_label: str | None
+    all_blocks: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     sample_role: SampleRole | None
     value: FiniteFloat | None
     unit_symbol: str | None

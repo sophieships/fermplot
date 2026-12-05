@@ -137,8 +137,13 @@ const ResponseTableSpecSchema = z
   })
   .strict();
 
-const COUNT_STATISTICS = ['eligible_count', 'candidate_count'] as const;
-const RANGE_STATISTICS = ['below_range_count', 'within_range_count', 'above_range_count'] as const;
+const COUNT_STATISTICS: readonly KpiStatistic[] = [
+  'eligible_count',
+  'candidate_count',
+  'below_range_count',
+  'within_range_count',
+  'above_range_count',
+];
 
 const KpiSpecObjectSchema = z
   .object({
@@ -152,31 +157,6 @@ const KpiSpecObjectSchema = z
     sample_role: z.enum(['treatment', 'control']).nullable().default(null),
   })
   .strict();
-
-/** A role scopes only the descriptive five, and a range count is always per declared block. */
-function refineKpiScope(
-  spec: { statistic: KpiStatistic; block_label: string | null; sample_role: string | null },
-  ctx: z.RefinementCtx
-): void {
-  const counted: readonly string[] = [...COUNT_STATISTICS, ...RANGE_STATISTICS];
-  if (spec.sample_role !== null && counted.includes(spec.statistic)) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['sample_role'],
-      message: 'A role-scoped KPI names a descriptive statistic',
-    });
-  }
-  if (
-    (RANGE_STATISTICS as readonly string[]).includes(spec.statistic) &&
-    spec.block_label === null
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['block_label'],
-      message: 'Range counts are reported per declared block',
-    });
-  }
-}
 
 const MarkdownSpecSchema = z
   .object({
@@ -196,7 +176,13 @@ export const ArtifactSpecSchema = z
   ])
   .superRefine((spec, ctx) => {
     if (spec.kind === 'kpi:v1') {
-      refineKpiScope(spec, ctx);
+      if (spec.sample_role !== null && COUNT_STATISTICS.includes(spec.statistic)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['sample_role'],
+          message: 'A role-scoped KPI names a descriptive statistic',
+        });
+      }
       for (const field of [
         'factor_version_ids',
         'condition_kind',
@@ -380,6 +366,7 @@ export const KpiPayloadSchema = z
     objective: z.string(),
     statistic: KpiStatisticSchema,
     block_label: z.string().nullable(),
+    all_blocks: z.literal(true).optional(),
     sample_role: PreparedSampleRoleSchema.nullable(),
     value: z.number().finite().nullable(),
     unit_symbol: z.string().nullable(),

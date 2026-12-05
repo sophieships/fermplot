@@ -175,9 +175,9 @@ export function chartMaterialization(
 
 /** The shared `kpi-v1` payload with contributors named and valued like alpha's runs. */
 export function kpiMaterialization(
-  contributors: { run_label: string; value: number }[] = [
-    { run_label: 'KOM510-OPT03-U01', value: 12.34 },
-    { run_label: 'KOM510-OPT03-U02', value: 567.8 },
+  contributors: { run_label: string; value: number; block_label: string }[] = [
+    { run_label: 'KOM510-OPT03-U01', value: 12.34, block_label: 'Week 1' },
+    { run_label: 'KOM510-OPT03-U02', value: 567.8, block_label: 'Week 2' },
   ]
 ): ArtifactMaterializationRead {
   const payload = artifactFixture('kpi-v1') as Record<string, unknown> & {
@@ -188,6 +188,7 @@ export function kpiMaterialization(
     artifact_id: boardIds.kpiArtifact,
     payload: {
       ...payload,
+      all_blocks: true,
       value: contributors.reduce((sum, item) => sum + item.value, 0) / contributors.length,
       contributors: payload.contributors.map((contributor, index) => ({
         ...contributor,
@@ -266,11 +267,11 @@ export function runComparisonTemplate(overrides: Partial<TemplateRead> = {}): Te
 
 export function studyResponseTemplate(): TemplateRead {
   return {
-    key: 'study-response-review:v2',
-    version: 2,
+    key: 'study-response-review:v3',
+    version: 3,
     hash: TEMPLATE_HASH,
-    title: 'Study response table with indicators',
-    description: 'The prepared response table for the selected cohort and one indicator per block.',
+    title: 'Study response table with indicator',
+    description: 'The prepared response table and one indicator across the selected cohort.',
     mode: 'document',
     slots: [
       {

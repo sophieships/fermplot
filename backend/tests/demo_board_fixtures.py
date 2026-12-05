@@ -95,7 +95,8 @@ class FakeDemoApi(StudyApi):
         if method == "GET":
             return self._read(path.split("?")[0])
         if path.endswith("/preview"):
-            return {"items": self._template_items(path, body)}
+            TemplateRequest.model_validate(body)
+            return {"items": self._template_items(path)}
         if self.throttle:
             self.throttle -= 1
             raise RuntimeError(f"{method} {path}: HTTP 429: rate limit exceeded")
@@ -167,26 +168,16 @@ class FakeDemoApi(StudyApi):
             return self._add_board(board.title, items, board.mode)
         template = next(t for t in TEMPLATES if t.key == path.split("/")[3])
         bindings = TemplateRequest.model_validate(body).bindings
-        items = self._template_items(path, body)
+        items = self._template_items(path)
         for item in items:
             row = self.add_artifact(item["kind"], f"{bindings.title}: {item['item_key']}")
             if item["kind"] == "timeseries:v1":
                 row["scope"]["run_count"] = len(bindings.run_ids)
         return self._add_board(bindings.title, items, template.mode)
 
-    def _template_items(self, path, body):
+    def _template_items(self, path):
         template = next(t for t in TEMPLATES if t.key == path.split("/")[3])
-        bindings = TemplateRequest.model_validate(body).bindings
-        blocks = self.studies.get(str(bindings.experiment_id), {"blocks": 0})["blocks"]
-        return [
-            {"item_key": key, "kind": item.kind}
-            for item in template.items
-            for key in (
-                [f"{item.item_key}-{n}" for n in range(1, blocks + 1)]
-                if item.per_block and blocks
-                else [item.item_key]
-            )
-        ]
+        return [{"item_key": item.item_key, "kind": item.kind} for item in template.items]
 
     def _add_board(self, title, items, mode):
         board_id = demo_uuid(f"board:{len(self.boards)}")

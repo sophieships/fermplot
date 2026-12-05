@@ -38,18 +38,13 @@ class TemplateSlot:
 
 @dataclass(frozen=True)
 class TemplateItem:
-    """One artifact a template generates, as a spec carrying slot placeholders.
-
-    A ``per_block`` KPI becomes one KPI per block its prepared summary reports once that
-    summary reports a declared block, and stays the single declared KPI otherwise.
-    """
+    """One artifact a template generates, as a spec carrying slot placeholders."""
 
     item_key: str
     kind: ArtifactKindName
     title: str
     spec: dict
     cites: tuple[str, ...] = ()
-    per_block: bool = False
 
 
 @dataclass(frozen=True)
@@ -88,8 +83,6 @@ class StarterTemplate:
                     "title": item.title,
                     "spec": item.spec,
                     "cites": list(item.cites),
-                    # Absent unless set, so a template that never expands keeps its hash.
-                    **({"per_block": True} if item.per_block else {}),
                 }
                 for item in self.items
             ],
@@ -171,13 +164,12 @@ TEMPLATES: tuple[StarterTemplate, ...] = (
         ),
     ),
     StarterTemplate(
-        key="study-response-review:v2",
-        version=2,
-        title="Study response table with indicators",
+        key="study-response-review:v3",
+        version=3,
+        title="Study response table with indicator",
         description=(
-            "The prepared response table for the selected cohort, one approved summary "
-            "statistic of one response, for each block when the study has blocks, and a "
-            "narrative written against them."
+            "The prepared response table, one summary statistic across the selected cohort, "
+            "and a narrative written against them."
         ),
         mode="document",
         slots=(
@@ -208,7 +200,6 @@ TEMPLATES: tuple[StarterTemplate, ...] = (
                     "response_id": {"$slot": "response_id"},
                     "statistic": "mean",
                 },
-                per_block=True,
             ),
             TemplateItem(
                 "narrative",

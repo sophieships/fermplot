@@ -507,7 +507,7 @@ hides a saved selection, and `is_reviewed` grants no pilot-plan approval. The
 `GET /api/experiments/{experiment_id}/summary` shows, for each response, the counts,
 statistics and ranks of the runs that it can compare. It reads the same complete,
 bounded prepared snapshot as the table. It never runs a method or reads observations. It
-pages members after all exclusions, block statistics and ranks. It refuses an incomplete
+pages members after all exclusions, statistics and ranks. It refuses an incomplete
 cohort.
 
 Each selected run counts once in the candidate count of a response. The first matching
@@ -518,13 +518,15 @@ eligible block stays visible. Planned units without a run stay a separate count.
 eligible run is a current value for a treatment or control run of the home experiment.
 Replicate declarations show without a claim of independence.
 
-Each declared block, and the unblocked runs apart, reports the run count, minimum,
-median, maximum and arithmetic mean. It reports the same for its treatment and control
-runs. fermPlot does not adjust values by the controls of another block. Maximize and
+The `overall` entry reports the run count, minimum, median, maximum and arithmetic mean
+over the eligible runs across all blocks, including unblocked runs. Each declared block
+and the unblocked cohort also report these statistics separately. Every entry reports
+the same statistics for its treatment and control runs and, for a within-range objective,
+inclusive range counts. The overall mean gives each eligible run equal weight. Maximize and
 minimize rank current values. Target ranks the exact absolute distance from the decimal target.
 Equal scores share a dense rank; UUID orders ties for display only. The ranking spans the
-whole eligible cohort and keeps each run's block. Within-range reports inclusive counts
-and no rank, and descriptive has no rank. The summary describes recorded runs. It claims
+whole eligible cohort and keeps each run's block. Within-range and descriptive objectives
+have no rank. The summary describes recorded runs. It claims
 no causal effect and no statistical significance.
 
 Each member carries `tied`. It is true when another eligible member of the ranked cohort

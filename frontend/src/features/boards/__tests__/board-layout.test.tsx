@@ -133,6 +133,9 @@ describe('board editor layout', () => {
     const kpi = await screen.findByRole('article', { name: 'Board item 1: Mean titer' });
     expect(kpi).toHaveClass('lg:col-span-4');
     const table = await within(kpi).findByRole('table');
+    expect(within(kpi).getByRole('region', { name: 'Reported statistic' })).toHaveTextContent(
+      'Mean — Mean - all blocks - all roles'
+    );
     expect(table.closest('.overflow-x-auto')).not.toBeNull();
     const headers = within(table)
       .getAllByRole('columnheader')
@@ -147,6 +150,8 @@ describe('board editor layout', () => {
       'KOM510-OPT03-U02',
     ]);
     expect(rows.map((cells) => cells[1].textContent)).toEqual(['12.34', '567.8']);
+    expect(within(table).getByText('Control - Week 1')).toBeInTheDocument();
+    expect(within(table).getByText('Treatment - Week 2')).toBeInTheDocument();
     expect(within(table).queryByText('64810e7e-e135-4bac-88bb-76d9e68a1663')).toBeNull();
   });
 });

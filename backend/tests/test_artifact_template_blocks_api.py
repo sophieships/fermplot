@@ -1,16 +1,18 @@
-"""The review template's indicator: one KPI per block the summary reports, side by side."""
+"""Whole-study KPIs and their use in the response review template."""
 
 import pytest
 
-from app.services import artifact_templates as templates
 from tests.artifact_fixtures import (
     _board,
-    _counted_preparation,
-    _counts,
+    _created_artifact,
+    _detail,
     _instantiate,
+    _kpi_spec,
     _preview,
     _put,
     _review_bindings,
+    author_response,
+    compute_responses,
     prepare_artifact_study,
 )
 from tests.artifact_fixtures import (
@@ -22,7 +24,7 @@ from tests.artifact_fixtures import (
 
 pytestmark = pytest.mark.integration
 
-REVIEW = "study-response-review:v2"
+REVIEW = "study-response-review:v3"
 FULL_WIDTH = {"column_span": 12, "row_span": 1}
 
 
@@ -79,16 +81,43 @@ def test_an_unblocked_study_keeps_one_full_width_indicator(artifact_study):
     ]
 
 
-@pytest.mark.parametrize(
-    ("labels", "phrases"),
-    [
-        (("1", "2"), ("block 1", "block 2")),
-        (("1", None), ("block 1", "unblocked runs")),
-    ],
-)
-def test_a_blocked_study_gets_one_indicator_per_block_side_by_side(
-    series_study, tmp_path, labels, phrases
-):
+@pytest.mark.parametrize("labels", [("1", "2"), ("1", None)], ids=["fully-blocked", "mixed"])
+def test_an_unset_kpi_captures_the_whole_cohort(series_study, tmp_path, labels):
+    _label_blocks(series_study, labels)
+    study = prepare_artifact_study(series_study, tmp_path)
+
+    artifact_id = _created_artifact(study, _kpi_spec(study))
+    kpi = _detail(study, artifact_id)["head_materialization"]["payload"]
+    assert kpi["all_blocks"] is True
+    assert (kpi["value"], kpi["candidate_count"], kpi["eligible_count"]) == (4.5, 2, 2)
+    assert kpi["exclusions"] == {}
+    assert {item["run_id"]: item["block_label"] for item in kpi["contributors"]} == dict(
+        zip(map(str, study.run_ids), labels, strict=True)
+    )
+
+    summary = study.client.get(
+        f"/api/experiments/{study.experiment_id}/summary", params={"limit": 1}
+    )
+    assert summary.status_code == 200, summary.text
+    response = summary.json()["responses"][0]
+    assert response["overall"]["statistics"]["mean"] == 4.5
+    assert [block["statistics"]["mean"] for block in response["blocks"]] == [3.0, 6.0]
+
+
+def test_whole_study_range_counts_include_only_eligible_values(series_study, tmp_path):
+    study = series_study
+    _label_blocks(study, ("1", "2"))
+    author_response(study, tmp_path, objective="within_range", range_low="3", range_high="5")
+    compute_responses(study, tmp_path, study.run_ids[:1])
+
+    artifact_id = _created_artifact(study, _kpi_spec(study, statistic="within_range_count"))
+    payload = _detail(study, artifact_id)["head_materialization"]["payload"]
+    assert (payload["value"], payload["candidate_count"], payload["eligible_count"]) == (1, 2, 1)
+    assert payload["exclusions"] == {"uncomputed": 1}
+
+
+def test_a_blocked_study_gets_one_whole_study_indicator(series_study, tmp_path):
+    labels = ("1", "2")
     _label_blocks(series_study, labels)
     study = prepare_artifact_study(series_study, tmp_path)
     bindings = _review_bindings(study)
@@ -97,11 +126,10 @@ def test_a_blocked_study_gets_one_indicator_per_block_side_by_side(
     assert preview.status_code == 200, preview.text
     assert [(item["item_key"], item["title"]) for item in preview.json()["items"]] == [
         ("response_table", "Response review: response table"),
-        ("indicator-1", f"Response review: mean, {phrases[0]}"),
-        ("indicator-2", f"Response review: mean, {phrases[1]}"),
+        ("indicator", "Response review: mean"),
         ("narrative", "Response review: Interpretation"),
     ]
-    assert preview.json()["items"][3]["cites"] == ["response_table", "indicator-1", "indicator-2"]
+    assert preview.json()["items"][2]["cites"] == ["response_table", "indicator"]
 
     created = _instantiate(study, REVIEW, bindings)
     assert created.status_code == 201, created.text
@@ -111,39 +139,16 @@ def test_a_blocked_study_gets_one_indicator_per_block_side_by_side(
         for item in detail["items"]
     ] == [
         ("response_table", "response_table", "Response table", 12),
-        ("indicator-1", "indicator", f"Mean of the selected response, {phrases[0]}", 6),
-        ("indicator-2", "indicator", f"Mean of the selected response, {phrases[1]}", 6),
+        ("indicator", "indicator", "Mean of the selected response", 12),
         ("narrative", "narrative", "Interpretation", 12),
     ]
-    indicators = [_payload(study, item) for item in detail["items"][1:3]]
-    assert [
-        (payload["block_label"], [entry["run_id"] for entry in payload["contributors"]])
-        for payload in indicators
-    ] == [(label, [str(run_id)]) for label, run_id in zip(labels, study.run_ids, strict=True)]
-    for payload in indicators:
-        assert payload["value"] == pytest.approx(payload["contributors"][0]["value"])
-    assert [citation["evidence_item_key"] for citation in detail["items"][3]["citations"]] == [
+    indicator = _payload(study, detail["items"][1])
+    assert (indicator["value"], indicator["candidate_count"], indicator["eligible_count"]) == (
+        4.5,
+        2,
+        2,
+    )
+    assert [citation["evidence_item_key"] for citation in detail["items"][2]["citations"]] == [
         "response_table",
-        "indicator-1",
-        "indicator-2",
+        "indicator",
     ]
-
-
-def test_blocks_past_a_board_s_capacity_refuse_before_any_item_is_prepared(
-    series_study, tmp_path, monkeypatch
-):
-    _label_blocks(series_study, ("1", "2"))
-    study = prepare_artifact_study(series_study, tmp_path)
-    monkeypatch.setattr(templates, "BOARD_ITEM_LIMIT", 3)
-    prepared = _counted_preparation(monkeypatch)
-    before = _counts(study.engine)
-
-    refused = _instantiate(study, REVIEW, _review_bindings(study))
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"] == {
-        "code": "template_item_limit_exceeded",
-        "requested": 4,
-        "allowed": 3,
-    }
-    assert prepared == []
-    assert _counts(study.engine) == before

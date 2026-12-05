@@ -504,13 +504,7 @@ class _KpiScope:
 
 
 def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> _KpiScope:
-    """Return the candidates, eligible entries and exclusions the declared scope covers.
-
-    ``block_label`` names exactly one block summary, and an unset one names the unblocked
-    cohort the summary reports under a null label rather than every block. Scoping the
-    denominators here is what keeps them describing the same runs the contributors,
-    the edges and the reported statistic do.
-    """
+    """Return the KPI's candidates, eligible entries and exclusions by block and role."""
     candidates, entries, excluded = 0, [], Counter()
     for row in study.rows:
         for cell in row.cells:
@@ -518,7 +512,7 @@ def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> _KpiSc
                 continue
             block = row.unit.block_label if row.unit is not None else None
             role = row.unit.sample_role if row.unit is not None else None
-            if block != spec.block_label:
+            if spec.block_label is not None and block != spec.block_label:
                 continue
             if spec.sample_role is not None and role != spec.sample_role:
                 continue
@@ -549,16 +543,20 @@ def _kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: _KpiScope) -> flo
         return float(scope.candidate_count)
     if spec.statistic == "eligible_count":
         return float(len(scope.entries))
-    block = next((item for item in summary.blocks if item.block_label == spec.block_label), None)
-    if block is None:
+    cohort = (
+        summary.overall
+        if spec.block_label is None
+        else next((item for item in summary.blocks if item.block_label == spec.block_label), None)
+    )
+    if cohort is None:
         raise ArtifactPreparationError("artifact_kpi_block_not_present")
     if spec.statistic in _RANGE_FIELDS:
-        if block.range_counts is None:
+        if cohort.range_counts is None:
             raise ArtifactPreparationError("artifact_kpi_range_unavailable")
-        return float(getattr(block.range_counts, _RANGE_FIELDS[spec.statistic]))
-    statistics = block.statistics
+        return float(getattr(cohort.range_counts, _RANGE_FIELDS[spec.statistic]))
+    statistics = cohort.statistics
     if spec.sample_role is not None:
-        roles = [item for item in block.roles if item.sample_role == spec.sample_role]
+        roles = [item for item in cohort.roles if item.sample_role == spec.sample_role]
         statistics = roles[0].statistics if roles else None
     if statistics is None:
         return None
@@ -582,6 +580,7 @@ def _prepare_kpi(
         objective=response.objective.value,
         statistic=spec.statistic,
         block_label=spec.block_label,
+        all_blocks=True if spec.block_label is None else None,
         sample_role=spec.sample_role,
         value=value,
         unit_symbol=unit,

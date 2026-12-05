@@ -3,7 +3,7 @@
 import { Label } from '@/components/ui/label';
 import type { Factor } from '@/lib/api/endpoints/experiment-design';
 import type {
-  BlockSummary,
+  CohortSummary,
   FactorValueSummary,
   PreparedSummary,
   ResponseSummary,
@@ -89,17 +89,24 @@ function Exclusions({
   );
 }
 
-function BlockPanel({ block, unit }: { block: BlockSummary; unit: string | null }) {
+function CohortPanel({
+  cohort,
+  label,
+  regionLabel = label,
+  unit,
+}: {
+  cohort: CohortSummary;
+  label: string;
+  regionLabel?: string;
+  unit: string | null;
+}) {
   return (
-    <section
-      aria-label={`Block ${blockLabel(block.block_label)}`}
-      className="space-y-2 rounded-md border p-3"
-    >
-      <h4 className="max-w-full truncate text-sm font-medium" title={blockLabel(block.block_label)}>
-        {blockLabel(block.block_label)}
+    <section aria-label={regionLabel} className="space-y-2 rounded-md border p-3">
+      <h4 className="max-w-full truncate text-sm font-medium" title={label}>
+        {label}
       </h4>
-      <Statistics statistics={block.statistics} unit={unit} />
-      {block.roles.map((role) => (
+      <Statistics statistics={cohort.statistics} unit={unit} />
+      {cohort.roles.map((role) => (
         <div key={role.sample_role} className="border-t pt-2">
           <p className="text-xs font-medium">
             {Object.hasOwn(SAMPLE_ROLE_LABELS, role.sample_role)
@@ -109,13 +116,13 @@ function BlockPanel({ block, unit }: { block: BlockSummary; unit: string | null 
           <Statistics statistics={role.statistics} unit={unit} />
         </div>
       ))}
-      {block.range_counts && (
+      {cohort.range_counts && (
         <p className="text-muted-foreground text-xs">
-          Within range {block.range_counts.within} · below {block.range_counts.below} · above{' '}
-          {block.range_counts.above}
+          Within range {cohort.range_counts.within} · below {cohort.range_counts.below} · above{' '}
+          {cohort.range_counts.above}
         </p>
       )}
-      <Exclusions exclusions={block.exclusions} candidateCount={block.candidate_count} />
+      <Exclusions exclusions={cohort.exclusions} candidateCount={cohort.candidate_count} />
     </section>
   );
 }
@@ -279,7 +286,11 @@ function ResponsePanel({
           {response.candidate_count} candidates
         </p>
       </header>
-      <Exclusions exclusions={response.exclusions} candidateCount={response.candidate_count} />
+      {response.overall ? (
+        <CohortPanel cohort={response.overall} label="All blocks" unit={unit} />
+      ) : (
+        <Exclusions exclusions={response.exclusions} candidateCount={response.candidate_count} />
+      )}
       {response.plot ? (
         <ResultsSummaryPlot
           response={response}
@@ -295,9 +306,18 @@ function ResponsePanel({
         </p>
       )}
       <div className="grid gap-3 lg:grid-cols-2">
-        {response.blocks.map((block) => (
-          <BlockPanel key={blockLabel(block.block_label)} block={block} unit={unit} />
-        ))}
+        {response.blocks.map((block) => {
+          const label = blockLabel(block.block_label);
+          return (
+            <CohortPanel
+              key={block.block_label ?? ''}
+              label={label}
+              regionLabel={`Block ${label}`}
+              cohort={block}
+              unit={unit}
+            />
+          );
+        })}
       </div>
       {response.factor && (
         <section aria-label="Factor groups" className="space-y-2">

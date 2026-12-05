@@ -84,7 +84,7 @@ class RunStatistics(ClosedStrict):
 
 
 class RoleStatistics(ClosedStrict):
-    """Descriptive statistics for one declared role inside one block."""
+    """Descriptive statistics for one declared role in a cohort."""
 
     sample_role: Literal["treatment", "control"]
     statistics: RunStatistics
@@ -98,15 +98,20 @@ class RangeCounts(ClosedStrict):
     above: int = Field(ge=0)
 
 
-class BlockSummary(ClosedStrict):
-    """A declared block or the separate unblocked cohort, without normalization."""
+class CohortSummary(ClosedStrict):
+    """Denominators and descriptive statistics for a cohort of runs."""
 
-    block_label: str | None
     candidate_count: int = Field(ge=0)
     exclusions: dict[ExclusionReason, Annotated[int, Field(ge=0)]]
     statistics: RunStatistics
     roles: list[RoleStatistics]
     range_counts: RangeCounts | None
+
+
+class BlockSummary(CohortSummary):
+    """The cohort for a declared block or for runs without a block."""
+
+    block_label: str | None
 
 
 class FactorValueSummary(ClosedStrict):
@@ -175,13 +180,14 @@ class SummaryPlot(ClosedStrict):
 
 
 class ResponseSummary(ClosedStrict):
-    """Complete denominators and block summaries with a paged eligible run display."""
+    """Whole-cohort and block summaries with a paged eligible run display."""
 
     response: PreparedResponse
     output_unit: RetainedUnit | None
     candidate_count: int = Field(ge=0)
     eligible_count: int = Field(ge=0)
     exclusions: dict[ExclusionReason, Annotated[int, Field(ge=0)]]
+    overall: CohortSummary | None = Field(default=None, exclude_if=lambda value: value is None)
     blocks: list[BlockSummary]
     factor: FactorSummary | None
     members: list[SummaryMember]

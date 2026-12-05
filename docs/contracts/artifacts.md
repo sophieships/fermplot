@@ -92,17 +92,18 @@ downgrade removes every table, trigger and function it added.
 | --- | --- | --- |
 | `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch |
 | `response_table:v1` | A `TableQuery` over the prepared experiment matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
-| `kpi:v1` | One approved summary statistic of one response, scoped by declared block and role | The named value, its unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
+| `kpi:v1` | One approved summary statistic of one response across the selected study cohort, with optional block and role filters | The named value, its scope and unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
 
 There is no expression engine. `kpi:v1` names a statistic the prepared experiment summary
 already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
 `candidate_count`, `below_range_count`, `within_range_count`, `above_range_count`) and
 pins the scalars that produced it; it never evaluates a formula and never recomputes a
-scalar. `block_label` names exactly one block the summary reports, and leaving it unset
-names the unblocked cohort rather than every block; `candidate_count`, `eligible_count`
-and the exclusion counts describe that same declared scope, so a KPI's denominators
-always count the runs its contributors and its edges name. Table and KPI evidence is read through the prepared experiment reader only. Neither
+scalar. A named `block_label` selects one declared block. An unset `block_label` uses the
+summary's whole-cohort statistics, including unblocked runs. The same scope applies to
+the candidate count, eligible count and exclusions. A response with a within-range
+objective supports range counts at either scope. Table and KPI evidence is read through
+the prepared experiment reader only. Neither
 kind touches `measurements`, `measurements_raw`, `measurements_normalized` or
 `assay_results`, which a SQL trap with a positive control asserts.
 
@@ -157,6 +158,9 @@ build, is reported as `render_state=unsupported` and is still returned exactly a
 A `kpi:v1` payload frozen before its contributors carried a run label, sample role and
 block has none of the three. It stays supported under `artifact-payload-1`, re-serializes
 to its stored hash, and the renderer names each such contributor by its run ID.
+An unset `block_label` with no `all_blocks` field identifies a KPI captured over
+unblocked runs. It keeps its original value, denominators, exclusions and contributors.
+Refreshing that definition captures the whole selected cohort and records `all_blocks: true`.
 
 Shared fixtures live in `docs/contracts/fixtures/artifact-payloads/`, with a supported
 example per kind, a supported series carrying every reason a discovered series can be
