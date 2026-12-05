@@ -1004,34 +1004,40 @@ def test_summary_factor_source_has_no_recorded_to_planned_fallback():
 
     study, _, _, rows = _summary_fixture()
     factor, version, second = uuid4(), uuid4(), uuid4()
-    base = dict(
-        factor_id=factor,
-        factor_version_id=version,
-        factor_name="Feed",
-        unit_id=None,
-        dimensionless=True,
-        value_categorical=None,
-        reason=None,
-    )
     for index, run in enumerate(rows[:2]):
-        conditions = [
-            PreparedCondition(
-                id=uuid4(), kind="planned", value_numeric="1.00", provenance=None, **base
-            )
-        ]
-        conditions.append(
-            PreparedCondition(
-                id=uuid4(),
-                kind="planned",
-                value_numeric=None,
-                provenance=None,
-                **{**base, "factor_id": second, "factor_name": "Shift", "value_categorical": "on"},
-            )
+        feed = PreparedCondition(
+            id=uuid4(),
+            factor_id=factor,
+            factor_version_id=version,
+            factor_name="Feed",
+            kind="planned",
+            unit_id=None,
+            dimensionless=True,
+            value_numeric="1.00",
+            value_categorical=None,
+            provenance=None,
+            reason=None,
         )
+        shift = feed.model_copy(
+            update={
+                "id": uuid4(),
+                "factor_id": second,
+                "factor_name": "Shift",
+                "value_numeric": None,
+                "value_categorical": "on",
+            }
+        )
+        conditions = [feed, shift]
         if index == 0:
             conditions.append(
-                PreparedCondition(
-                    id=uuid4(), kind="recorded", value_numeric="2.00", provenance="Log", **base
+                feed.model_copy(
+                    update={
+                        "id": uuid4(),
+                        "kind": "recorded",
+                        "binding_id": uuid4(),
+                        "value_numeric": "2.00",
+                        "provenance": "Log",
+                    }
                 )
             )
         rows[index] = run.model_copy(

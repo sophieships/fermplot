@@ -4,11 +4,12 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import ConditionAssignment, FactorDefinitionVersion
-
 from tests.planning_fixtures import (
+    _binding_command,
     _counts,
     _design_edit,
     _design_seed,
+    _execution_rows,
 )
 from tests.planning_fixtures import (
     planning as planning,
@@ -48,8 +49,13 @@ def test_a_batch_naming_one_item_twice_is_refused_and_changes_nothing(
 
 
 def test_the_activity_records_each_condition_cell_before_and_after(planning):
-    client, _, _ = planning
+    client, engine, _ = planning
     experiment_id, factors, units = _design_seed(client)
+    (run_id,) = _execution_rows(engine)
+    bound = _binding_command(
+        client, experiment_id, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]}
+    )
+    assert bound.status_code == 200, bound.text
     numeric = factors[0]
     cell = {"unit_id": units[0]["id"], "factor_id": numeric["id"], "kind": "recorded"}
     key = f"{units[0]['id']}:{numeric['id']}:recorded"
@@ -83,6 +89,7 @@ def test_the_activity_records_each_condition_cell_before_and_after(planning):
     correction, recorded = (change["after"]["assignments"][key] for change in changes)
     pinned = {
         "unit_id": units[0]["id"],
+        "binding_id": stored["binding_id"],
         "factor_id": numeric["id"],
         "factor_version_id": numeric["active_version"]["id"],
         "kind": "recorded",
@@ -105,6 +112,11 @@ def test_design_versions_pin_conditions_and_keep_recorded_history(planning):
 
     client, engine, _ = planning
     experiment_id, factors, units = _design_seed(client)
+    run_id = _execution_rows(engine)[0]
+    bound = _binding_command(
+        client, experiment_id, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]}
+    )
+    assert bound.status_code == 200, bound.text
     numeric, category = factors
     cell = {"unit_id": units[0]["id"], "factor_id": numeric["id"]}
     first = _design_edit(
@@ -119,7 +131,7 @@ def test_design_versions_pin_conditions_and_keep_recorded_history(planning):
         },
     )
     assert first.status_code == 200, first.text
-    assert first.json()["result"]["context_revision"] == "4"
+    assert first.json()["result"]["context_revision"] == "5"
     edited = _design_edit(
         client,
         experiment_id,

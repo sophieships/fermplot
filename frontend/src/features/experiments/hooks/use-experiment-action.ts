@@ -171,6 +171,7 @@ export function useExperimentAction<TBody extends object>({
         ...ids.map((id) => client.invalidateQueries({ queryKey: ['experiment', scopeKey, id] })),
         client.invalidateQueries({ queryKey: ['experiments', scopeKey] }),
         client.invalidateQueries({ queryKey: ['binding-runs', scopeKey] }),
+        client.invalidateQueries({ queryKey: ['run-conditions', scopeKey] }),
         client.invalidateQueries({ queryKey: ['study-run-choices', scopeKey] }),
       ]);
       if (!active(controller)) return null;

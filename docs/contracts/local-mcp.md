@@ -196,6 +196,8 @@ all workspace mode. The API refuses an edit to an experiment that is not `planne
 `403 delegated_study_not_planned`, and keeps run assignment, transitions and response
 preview denied to every delegated credential. See
 [delegated credentials](delegated-credentials.md#experiment-drafting).
+Recorded factor edits require an open execution binding and a scientist's session on the
+active experiment. The drafting scope can author planned factor values.
 
 The artifact and board authority checks admit `credential_kind = 'delegated' AND
 principal_type = 'user' AND session_id IS NULL AND credential_expires_at IS NOT NULL

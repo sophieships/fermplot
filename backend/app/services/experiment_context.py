@@ -26,6 +26,7 @@ from app.models.domain import (
     Run,
     Unit,
 )
+from app.services.experiment_conditions import current_condition_assignment
 from app.services.scientific_catalog import read_catalog_epoch
 
 PAGE_SIZE = 200
@@ -113,7 +114,7 @@ def study_context(
     conditions = (
         select(ConditionAssignment.__table__)
         .filter_by(**scope)
-        .where(ConditionAssignment.superseded_at.is_(None))
+        .where(current_condition_assignment())
     )
     factors = select(FactorDefinition.__table__).filter_by(**scope)
     if units is None:

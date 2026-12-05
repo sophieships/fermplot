@@ -6015,6 +6015,18 @@
             ],
             "title": "Actor Principal Id"
           },
+          "binding_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding Id"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -15656,6 +15668,18 @@
         "additionalProperties": false,
         "description": "A planned or recorded assignment with its consumed immutable factor label.",
         "properties": {
+          "binding_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding Id"
+          },
           "dimensionless": {
             "title": "Dimensionless",
             "type": "boolean"

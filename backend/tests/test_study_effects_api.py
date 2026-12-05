@@ -233,6 +233,24 @@ def test_the_digest_follows_replicate_declarations_and_run_revisions_but_not_lab
     assert undeclared["inputs_digest"] != fitted["inputs_digest"]
     assert redeclared["inputs_digest"] == fitted["inputs_digest"]
 
+    factor = study.client.get(study.root + "/factors").json()["factors"][0]
+    study.write(
+        "PUT",
+        "/conditions",
+        {
+            "assignments": [
+                {
+                    "unit_id": unit_id,
+                    "factor_id": factor["id"],
+                    "kind": "recorded",
+                    "value_numeric": "9",
+                    "provenance": "Run log",
+                }
+            ]
+        },
+    )
+    assert study.effects() == fitted
+
     sampled = study.client.post(
         f"/api/runs/{study.run_ids[0]}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 8},

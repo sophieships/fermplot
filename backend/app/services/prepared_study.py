@@ -59,6 +59,7 @@ from app.schemas.rate_interval import rate_interval
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.cohort import resolve_cohort
+from app.services.experiment_conditions import current_condition_assignment
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
@@ -232,6 +233,7 @@ def _conditions(
             assignment.unit_id,
             assignment.factor_id,
             assignment.factor_version_id,
+            assignment.binding_id,
             version.name.label("factor_name"),
             assignment.kind,
             assignment.value_numeric,
@@ -246,7 +248,7 @@ def _conditions(
             assignment.workspace_id == workspace_id,
             assignment.experiment_id == experiment_id,
             assignment.unit_id.in_(unit_ids),
-            assignment.superseded_at.is_(None),
+            current_condition_assignment(),
         )
         .order_by(assignment.unit_id, assignment.factor_id, assignment.kind, assignment.id)
     )
@@ -256,6 +258,7 @@ def _conditions(
             id=row["id"],
             factor_id=row["factor_id"],
             factor_version_id=row["factor_version_id"],
+            binding_id=row["binding_id"],
             factor_name=row["factor_name"],
             kind=row["kind"],
             value_numeric=_decimal(row["value_numeric"]),
