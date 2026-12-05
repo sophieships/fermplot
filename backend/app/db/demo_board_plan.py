@@ -10,9 +10,7 @@ then the first name. Its metrics are the metrics of that study's responses, prim
 first, as many as four and as the 48-series ceiling admits. A second overlay anchors the
 same runs on an event they all record, else filters to a phase they all have. The review
 table and the review template show the study with the most bound runs; the comparison
-study is the runner-up for the lead. A blocked study never leads: a KPI reads one block,
-and the lead's KPIs name none. The review template gives a blocked study one indicator
-per block.
+study is the runner-up for the lead.
 
 The lead board is a document that opens with a finding read from the primary response of
 the lead's treatment groups, the same groups its response table shows, and it is published
@@ -28,7 +26,7 @@ LEAD_METRICS = 4
 ANCHOR_EVENTS = ("induction", "temperature_shift", "production_start", "feed_start")
 BOOKEND_EVENTS = frozenset({"inoculation", "harvest"})
 ALIGNED_PHASES = ("production", "feed")
-REVIEW_TEMPLATE = "study-response-review:v2"
+REVIEW_TEMPLATE = "study-response-review:v3"
 COMPARISON_TEMPLATE = "run-comparison:v1"
 KPI_STATISTICS = (
     ("mean", "mean across runs"),
@@ -137,7 +135,6 @@ def _read_study(api: StudyApi, row: dict) -> dict:
         "treatments": len({tuple(sorted(values, key=repr)) for values in treatments.values()}),
         "factors": [factor["name"] for factor in factors],
         "responses": responses,
-        "blocked": any(unit["block_label"] is not None for unit in units),
     }
 
 
@@ -146,11 +143,7 @@ def _most_runs(study: dict) -> tuple:
 
 
 def _lead_candidates(studies: list[dict], bounds: tuple[int, int]) -> list[dict]:
-    sized = [
-        study
-        for study in studies
-        if bounds[0] <= len(study["run_ids"]) <= bounds[1] and not study["blocked"]
-    ]
+    sized = [study for study in studies if bounds[0] <= len(study["run_ids"]) <= bounds[1]]
     varied = [study for study in sized if study["treatments"] >= 2]
     return sorted(
         varied or sized,
@@ -368,11 +361,6 @@ def _template(api: StudyApi, slug: str, key: str, bindings: dict) -> dict:
 
 def _review_template(api: StudyApi, study: dict) -> dict:
     primary = study["responses"][0]
-    indicator = (
-        "each indicator is its mean over one block's runs"
-        if study["blocked"]
-        else "the indicator is its mean over the runs"
-    )
     return _template(
         api,
         "study-review",
@@ -383,8 +371,8 @@ def _review_template(api: StudyApi, study: dict) -> dict:
             "title": f"{study['name']} review",
             "narrative": (
                 f"Retained responses for the {len(study['run_ids'])} runs of {study['name']}. "
-                f"{primary['label']} is the primary response; {indicator} with a retained "
-                "result."
+                f"{primary['label']} is the primary response. The indicator is its mean "
+                "over the runs with an eligible result."
             ),
         },
     )

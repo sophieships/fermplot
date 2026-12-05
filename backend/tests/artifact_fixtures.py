@@ -273,7 +273,7 @@ def prepare_artifact_study(series_study, tmp_path):
     return series_study
 
 
-def author_response(series_study, tmp_path):
+def author_response(series_study, tmp_path, **response_options):
     """Activate a plan and author a primary mean response, computing nothing."""
     client, engine = series_study.client, series_study.engine
     catalogue, experiment_id = series_study.catalogue, series_study.experiment_id
@@ -318,6 +318,7 @@ def author_response(series_study, tmp_path):
                     "is_primary": True,
                     "objective": "maximize",
                     "spec": _spec(catalogue, "sample_mean:v1"),
+                    **response_options,
                 }
             ]
         },

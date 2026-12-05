@@ -342,6 +342,14 @@ const statistics = {
 };
 
 export function summary(overrides: Partial<PreparedSummary> = {}): PreparedSummary {
+  const exclusions = { reference: 1, archived: 1, stale: 1 };
+  const roles = [
+    {
+      sample_role: 'treatment' as const,
+      statistics: { ...statistics, run_count: 1, median: 13.5 },
+    },
+    { sample_role: 'control' as const, statistics: { ...statistics, run_count: 1, median: 11 } },
+  ];
   return {
     schema_version: 1,
     experiment_id: ids.experiment,
@@ -412,20 +420,15 @@ export function summary(overrides: Partial<PreparedSummary> = {}): PreparedSumma
         output_unit: outputUnit,
         candidate_count: 5,
         eligible_count: 2,
-        exclusions: { reference: 1, archived: 1, stale: 1 },
+        exclusions,
+        overall: { candidate_count: 5, exclusions, statistics, roles, range_counts: null },
         blocks: [
           {
             block_label: 'Block A',
             candidate_count: 4,
             exclusions: { archived: 1, stale: 1 },
             statistics,
-            roles: [
-              {
-                sample_role: 'treatment',
-                statistics: { ...statistics, run_count: 1, median: 13.5 },
-              },
-              { sample_role: 'control', statistics: { ...statistics, run_count: 1, median: 11 } },
-            ],
+            roles: roles.map((role) => ({ ...role })),
             range_counts: null,
           },
         ],

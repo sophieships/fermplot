@@ -52,8 +52,8 @@ Each artifact `spec` names its `kind` and the query behind it:
 - `kpi:v1`: one statistic of one response. `query` is a `table` query without
   matrix controls, and `response_id` is among the responses it selects. `statistic`
   is `run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
-  `candidate_count` or a range count; a range count needs `block_label`, and a
-  `sample_role` takes only a descriptive statistic.
+  `candidate_count` or a range count. Omit `block_label` for all blocks.
+  A `sample_role` takes only a descriptive statistic.
 - `markdown:v1`: a narrative of heading, paragraph and list blocks. A `citation`
   node names a saved `materialization_id`: the `head_materialization_id` that
   `create_draft_artifact` or `find_artifacts` reports.
@@ -379,11 +379,10 @@ Every refusal is `is_error` with a JSON text body `{code, status, detail, repair
 | `template_slot_too_large` | Bind at most `allowed` values to the named slot. |
 | `template_binding_invalid` | The bound values make no valid definition for the named item: a bound identity is the wrong kind, or the title is too long once the item's own suffix is added. |
 | `template_budget_exceeded` | The whole template exceeds one interactive allowance; choose fewer runs or a narrower template. |
-| `template_item_limit_exceeded` | The selection's blocks would place `requested` items on a board that holds `allowed`; bind run_ids from fewer blocks. |
-| `invalid_artifact_request` | The spec breaks a rule checked across fields: a repeated id, start_hours after end_hours, a KPI with matrix controls, a role-scoped KPI naming a count, or a range count without block_label; fix it and preview_artifact again. |
+| `invalid_artifact_request` | The spec breaks a rule checked across fields: a repeated id, start_hours after end_hours, a KPI with matrix controls, a role-scoped KPI naming a count. Fix it and preview_artifact again. |
 | `artifact_response_not_selected` | The KPI's response_id is not among the responses its query selects; add it to query.response_ids or omit response_ids. |
-| `artifact_kpi_block_not_present` | block_label names no block the study declares; omit it for the unblocked cohort. |
-| `artifact_kpi_range_unavailable` | That block has no range accounting for this response; choose a descriptive statistic. |
+| `artifact_kpi_block_not_present` | block_label names no block the study declares; omit it for all blocks. |
+| `artifact_kpi_range_unavailable` | This response has no range accounting; choose a descriptive statistic. |
 | `artifact_source_unverified` | A selected series reads a source with no retained digest; leave that run out. |
 | `artifact_narrative_too_large` | The narrative exceeds 16 KiB; shorten it. |
 | `artifact_payload_too_large` | The evidence exceeds the payload ceiling; choose fewer runs, metrics or points. |

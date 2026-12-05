@@ -558,7 +558,7 @@ def get_experiment_summary(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ) -> PreparedSummary:
-    """Describe complete retained cohorts by block, with explicit objective and factor semantics."""
+    """Describe retained cohorts overall and by block, with objective and factor semantics."""
     response.headers.update(NO_STORE)
     try:
         selection = PreparedSelection(

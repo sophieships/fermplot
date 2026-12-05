@@ -3853,12 +3853,12 @@
           }
         },
         "required": [
-          "block_label",
           "candidate_count",
           "exclusions",
           "statistics",
           "roles",
-          "range_counts"
+          "range_counts",
+          "block_label"
         ],
         "title": "BlockSummary",
         "type": "object"
@@ -5383,6 +5383,69 @@
           "code"
         ],
         "title": "CodedRefusal",
+        "type": "object"
+      },
+      "CohortSummary": {
+        "additionalProperties": false,
+        "description": "Denominators and descriptive statistics for a cohort of runs.",
+        "properties": {
+          "candidate_count": {
+            "minimum": 0.0,
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "exclusions": {
+            "additionalProperties": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "reference",
+                "archived",
+                "unplanned",
+                "blank",
+                "unclassified",
+                "stale",
+                "uncomputed",
+                "unavailable",
+                "missing",
+                "incompatible",
+                "ambiguous"
+              ]
+            },
+            "title": "Exclusions",
+            "type": "object"
+          },
+          "range_counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RangeCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleStatistics"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/RunStatistics"
+          }
+        },
+        "required": [
+          "candidate_count",
+          "exclusions",
+          "statistics",
+          "roles",
+          "range_counts"
+        ],
+        "title": "CohortSummary",
         "type": "object"
       },
       "CollectionOrigin": {
@@ -21329,7 +21392,7 @@
       },
       "ResponseSummary": {
         "additionalProperties": false,
-        "description": "Complete denominators and block summaries with a paged eligible run display.",
+        "description": "Whole-cohort and block summaries with a paged eligible run display.",
         "properties": {
           "blocks": {
             "items": {
@@ -21398,6 +21461,9 @@
               }
             ]
           },
+          "overall": {
+            "$ref": "#/components/schemas/CohortSummary"
+          },
           "plot": {
             "anyOf": [
               {
@@ -21418,6 +21484,7 @@
           "candidate_count",
           "eligible_count",
           "exclusions",
+          "overall",
           "blocks",
           "factor",
           "members"
@@ -22655,7 +22722,7 @@
       },
       "RoleStatistics": {
         "additionalProperties": false,
-        "description": "Descriptive statistics for one declared role inside one block.",
+        "description": "Descriptive statistics for one declared role in a cohort.",
         "properties": {
           "sample_role": {
             "enum": [
@@ -51653,7 +51720,7 @@
     },
     "/api/experiments/{experiment_id}/summary": {
       "get": {
-        "description": "Describe complete retained cohorts by block, with explicit objective and factor semantics.",
+        "description": "Describe retained cohorts overall and by block, with objective and factor semantics.",
         "operationId": "get_experiment_summary",
         "parameters": [
           {

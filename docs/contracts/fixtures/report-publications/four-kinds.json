@@ -629,10 +629,11 @@
         "page_break_before": false
       },
       "definition_hash": "6cce0ef17b23415ba037fba35f5e75ab32a37e612f84f18184f3b12da00ed78f",
-      "payload_hash": "c8c07be5b08e4dbb833bf5d6028df98e2eb010ea73218eb211e06e82211243c3",
+      "payload_hash": "e1d5811894c617a25c2e23a8c430ba2fafa61c63f599179fcc88444e0afb656f",
       "presentation_hash": "38b6a0f210ac2b6e0940b041a62af8769f8e606e7afe364b1191b23d6d783f55",
       "input_vector_hash": "1801449e9cf92b29a76e9d6626de94c543b505b78d1192dca00ebb195450296f",
       "payload": {
+        "all_blocks": true,
         "block_label": null,
         "candidate_count": 2,
         "contributors": [
@@ -764,7 +765,7 @@
     "items": 4,
     "chart_panels": 1,
     "retained_points": 6,
-    "payload_bytes": 13507,
+    "payload_bytes": 13525,
     "warnings": 0
   },
   "warnings": [],

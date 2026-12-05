@@ -27,7 +27,7 @@ from tests.artifact_fixtures import (
 pytestmark = pytest.mark.integration
 
 COMPARISON = "run-comparison:v1"
-REVIEW = "study-response-review:v2"
+REVIEW = "study-response-review:v3"
 DOCUMENT = "study-review-document:v1"
 
 
@@ -176,7 +176,7 @@ def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):
     assert detail["board"]["mode"] == "document"
     assert detail["board"]["template"] == {
         "key": REVIEW,
-        "version": 2,
+        "version": 3,
         "hash": template.hash,
         "slot": None,
     }

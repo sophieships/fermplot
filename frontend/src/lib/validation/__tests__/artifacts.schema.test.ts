@@ -95,7 +95,7 @@ describe('artifact specifications', () => {
     expect(SeriesQuerySchema.safeParse(inverted).success).toBe(false);
   });
 
-  it('refuses a role-scoped count KPI and a block-less range count', () => {
+  it('allows whole-study range counts and refuses role-scoped counts', () => {
     const base = {
       kind: 'kpi:v1' as const,
       title: 'Eligible runs',
@@ -110,7 +110,7 @@ describe('artifact specifications', () => {
       }).success
     ).toBe(false);
     expect(ArtifactSpecSchema.safeParse({ ...base, statistic: 'within_range_count' }).success).toBe(
-      false
+      true
     );
     expect(
       ArtifactSpecSchema.safeParse({

@@ -16,24 +16,20 @@ from fastapi import HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
-from app.core.artifact_vocabulary import ArtifactKindName
-from app.core.board_limits import BOARD_ITEM_LIMIT
 from app.core.clock import utc_now
 from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
 from app.kernel.wire import NO_STORE
 from app.models.domain import ARTIFACT_PAYLOAD_BYTES
 from app.schemas.artifact_templates import TemplateBindings
-from app.schemas.artifacts import ArtifactSpec, KpiSpec, TimeseriesSpec
+from app.schemas.artifacts import ArtifactSpec, TimeseriesSpec
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import (
     SERIES_DISCOVERED_LIMIT,
     SERIES_RETAINED_POINT_LIMIT,
 )
-from app.schemas.study_summary import SummaryOptions
 from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
-from app.services.scientific_queries import build_prepared_study_and_cohort, estimate_series
+from app.services.scientific_queries import estimate_series
 from app.services.starter_templates import NARRATIVE_KIND, StarterTemplate, TemplateItem
-from app.services.study_summary import summarize_study
 
 _SPECS = TypeAdapter(ArtifactSpec)
 
@@ -104,55 +100,24 @@ def _substitute(node: Any, values: dict[str, Any], title: str) -> Any:
     return node
 
 
-def _block_phrase(label: str | None) -> str:
-    return "unblocked runs" if label is None else f"block {label}"
-
-
-def _item_spec(
-    item: TemplateItem,
-    values: dict[str, Any],
-    block: tuple[str, str | None] | None = None,
-) -> ArtifactSpec:
+def _item_spec(item: TemplateItem, values: dict[str, Any]) -> ArtifactSpec:
     """Bind one template item's spec, refusing a binding the kind itself will not take.
-
-    ``block`` names the generated item key and the block label of one KPI a per-block
-    item expands into.
 
     Raises:
         TemplateRefused: The bound spec is not a valid definition of that kind.
     """
     bound = _substitute(item.spec, values, values["title"])
-    item_key = item.item_key
-    if block is not None:
-        item_key, label = block
-        bound |= {"title": f"{bound['title']}, {_block_phrase(label)}", "block_label": label}
     try:
         return _SPECS.validate_python(bound)
     except ValueError as exc:
-        raise TemplateRefused("template_binding_invalid", item_key=item_key) from exc
-
-
-@dataclass(frozen=True)
-class PlacedItem:
-    """One board item a prepared template places and the template item it came from."""
-
-    item_key: str
-    source: TemplateItem
-    caption: str
-    cites: tuple[str, ...]
-    column_span: int = 12
-
-    @property
-    def kind(self) -> ArtifactKindName:
-        """Return the artifact kind of the template item this one came from."""
-        return self.source.kind
+        raise TemplateRefused("template_binding_invalid", item_key=item.item_key) from exc
 
 
 def narrative_spec(
-    item: PlacedItem, values: dict[str, Any], cited: dict[str, UUID]
+    item: TemplateItem, values: dict[str, Any], cited: dict[str, UUID]
 ) -> ArtifactSpec:
     """Bind the narrative and append one citation per sibling item it cites."""
-    bound = _substitute(item.source.spec, values, values["title"])
+    bound = _substitute(item.spec, values, values["title"])
     bound["blocks"][0]["content"].extend(
         {
             "type": "citation",
@@ -170,7 +135,6 @@ class PreparedTemplate:
 
     template: StarterTemplate
     values: dict[str, Any]
-    items: tuple[PlacedItem, ...]
     specs: dict[str, ArtifactSpec]
     prepared: dict[str, PreparedArtifact]
     narrative_bytes: int
@@ -182,7 +146,7 @@ class PreparedTemplate:
     @property
     def evidence_keys(self) -> list[str]:
         """Name the placed items that carry prepared scientific evidence."""
-        return [item.item_key for item in self.items if item.kind != NARRATIVE_KIND]
+        return list(self.prepared)
 
 
 @dataclass
@@ -269,73 +233,6 @@ def _project(
         projection.spend("retained_points", estimate.projected_retained_points, item_key=item_key)
 
 
-def _reported_blocks(snapshot: Session, actor: Principal, spec: KpiSpec) -> list[str | None]:
-    """Return every block label the KPI's study summary reports for its response.
-
-    The labels come in the summary's order, with the unblocked cohort last under a null
-    label, so each names exactly the scope a ``block_label`` would. A response the study
-    does not select reports none, and the KPI's own preparation then refuses it.
-    """
-    study, _ = build_prepared_study_and_cohort(snapshot, actor, spec.query)
-    for entry in summarize_study(study, SummaryOptions()).responses:
-        if entry.response.id == spec.response_id:
-            return [block.block_label for block in entry.blocks]
-    return []
-
-
-def _place(
-    snapshot: Session,
-    actor: Principal,
-    template: StarterTemplate,
-    values: dict[str, Any],
-    specs: dict[str, ArtifactSpec],
-    allowance: TemplateAllowance,
-) -> tuple[tuple[PlacedItem, ...], dict[str, ArtifactSpec]]:
-    """Place every item, expanding a per-block KPI into one KPI per reported block.
-
-    The expanded KPIs take the item's place in order, keyed by their position in the
-    summary's block order, sharing one grid row's width, and every item that cites the
-    declared KPI cites each of them instead.
-
-    Raises:
-        TemplateRefused: An expanded definition is invalid, or the template would place
-            more items than one board holds. Nothing has been prepared.
-        HTTPException: The study refused the selection, or the shared deadline passed.
-    """
-    blocks: dict[str, list[tuple[str, str | None]]] = {}
-    for item in template.items:
-        spec = specs.get(item.item_key)
-        if not (item.per_block and isinstance(spec, KpiSpec)):
-            continue
-        allowance.assert_time_remains()
-        labels = _reported_blocks(snapshot, actor, spec)
-        if any(label is not None for label in labels):
-            blocks[item.item_key] = [
-                (f"{item.item_key}-{position}", label)
-                for position, label in enumerate(labels, start=1)
-            ]
-    placed: list[PlacedItem] = []
-    placed_specs: dict[str, ArtifactSpec] = {}
-    for item in template.items:
-        cites = tuple(key for cited in item.cites for key, _ in blocks.get(cited, [(cited, None)]))
-        if item.item_key not in blocks:
-            placed.append(PlacedItem(item.item_key, item, item.title, cites))
-            if item.item_key in specs:
-                placed_specs[item.item_key] = specs[item.item_key]
-            continue
-        span = max(3, 12 // len(blocks[item.item_key]))
-        for key, label in blocks[item.item_key]:
-            placed_specs[key] = _item_spec(item, values, (key, label))
-            placed.append(
-                PlacedItem(key, item, f"{item.title}, {_block_phrase(label)}", cites, span)
-            )
-    if len(placed) > BOARD_ITEM_LIMIT:
-        raise TemplateRefused(
-            "template_item_limit_exceeded", requested=len(placed), allowed=BOARD_ITEM_LIMIT
-        )
-    return tuple(placed), placed_specs
-
-
 def prepare_template(
     actor: Principal, template: StarterTemplate, bindings: TemplateBindings
 ) -> PreparedTemplate:
@@ -343,14 +240,12 @@ def prepare_template(
 
     Every series item is projected against what the items before it leave before any of
     them is prepared, so a template whose projected reads are unaffordable refuses without
-    extracting a single observation for the items it could have afforded. A per-block KPI
-    reads its study's summary once more, after the projection, to learn its blocks.
+    extracting any observations.
 
     Raises:
         HTTPException: A binding names a hidden or absent object, a kind refuses the
             bound selection, the aggregate points, series or payload ceiling is exceeded,
-            the blocks would place more items than a board holds, or the shared deadline
-            passed. Nothing is prepared beyond that point.
+            or the shared deadline passed.
         ExperimentRefused: The prepared study refused a bound selection.
     """
     values = _bound_values(template, bindings)
@@ -363,7 +258,6 @@ def prepare_template(
     prepared: dict[str, PreparedArtifact] = {}
     with scientific_read_session(engine) as snapshot:
         _project(snapshot, actor, specs, allowance)
-        items, specs = _place(snapshot, actor, template, values, specs, allowance)
         for item_key, spec in specs.items():
             allowance.assert_time_remains()
             result = prepare_artifact(snapshot, actor, spec)
@@ -372,13 +266,12 @@ def prepare_template(
             allowance.spend("payload_bytes", result.payload_bytes, item_key=item_key)
             prepared[item_key] = result
     narrative_bytes = len(values["narrative"].encode())
-    for item in items:
+    for item in template.items:
         if item.kind == NARRATIVE_KIND:
             allowance.spend("payload_bytes", narrative_bytes, item_key=item.item_key)
     return PreparedTemplate(
         template=template,
         values=values,
-        items=items,
         specs=specs,
         prepared=prepared,
         narrative_bytes=narrative_bytes,
