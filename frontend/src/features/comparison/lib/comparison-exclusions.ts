@@ -1,5 +1,6 @@
 import type { RunComparisonMissingReason, RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { countLabel, pluralize } from '@/lib/count-label';
+import { humanizeCode } from '@/lib/status';
 
 export type ComparisonExclusionReason = Exclude<
   RunComparisonMissingReason,
@@ -47,8 +48,10 @@ export function exclusionSentence(
   const names = group.runIds.map((runId) => runNames.get(runId) ?? runId).join(', ');
   const one = group.runIds.length === 1;
   if (group.reason === 'missing_anchor') {
-    const anchor = eventAnchor ?? 'anchor';
-    return `${names} ${one ? 'has' : 'have'} no ${anchor} event, so ${one ? 'it is' : 'they are'} left off this axis rather than drawn from another origin.`;
+    const anchor = eventAnchor
+      ? (humanizeCode(eventAnchor) || eventAnchor).toLowerCase()
+      : 'anchor';
+    return `${names} ${one ? 'has' : 'have'} no timed ${anchor} event and ${one ? 'is' : 'are'} off this axis.`;
   }
   const series = countLabel(group.seriesCount, 'series', 'series');
   return `${names}: ${series} ${pluralize(group.seriesCount, 'has', 'have')} points with no absolute timestamp, so ${pluralize(group.seriesCount, 'it is', 'they are')} left off this axis.`;

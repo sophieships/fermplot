@@ -16,6 +16,23 @@ TerminalGapReason = Literal["source_unavailable"]
 SeriesGapReason = Literal["cadence", "source_unavailable"]
 
 
+class EventAnchorResolution(Closed):
+    """The result of resolving one event anchor for one compared run."""
+
+    run_id: UUID
+    event_type: str
+    status: Literal["found", "missing", "missing_timestamp"]
+    event_id: UUID | None
+    event_ts_utc: datetime | None
+
+
+class EventAlignment(Closed):
+    """The event selection rule and its outcome for each run, in cohort order."""
+
+    rule: Literal["earliest_timed_event"]
+    anchors: list[EventAnchorResolution]
+
+
 class AbsoluteOrigin(Closed):
     """An acquisition whose source supplied absolute instants."""
 

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { RunDataRevisionSchema } from '@/lib/validation/common.schema';
 import { SERIES_REPRESENTATION, SeriesRepresentationSchema } from '@/lib/validation/series.schema';
+import { DEFAULT_COMPARE_ALIGNMENT, eventAlignmentId, eventTypeKey } from './compare-alignment';
 
 export const ComparisonSnapshotSchema = z.object({
   series_representation: SeriesRepresentationSchema,
@@ -23,6 +24,15 @@ export function comparisonSnapshot(comparison: RunComparisonResponse): Compariso
 
 export function comparisonShareUrl(url: string, comparison: RunComparisonResponse): string {
   const target = new URL(url);
+  const anchor = comparison.request.event_anchor;
+  const alignment =
+    comparison.request.alignment === 'absolute'
+      ? 'clock'
+      : anchor
+        ? eventAlignmentId(eventTypeKey(anchor))
+        : 'elapsed';
+  if (alignment === DEFAULT_COMPARE_ALIGNMENT) target.searchParams.delete('align');
+  else target.searchParams.set('align', alignment);
   if (comparison.request.quality?.includes('bad')) target.searchParams.set('invalidated', '1');
   else target.searchParams.delete('invalidated');
   target.searchParams.set('snapshot', JSON.stringify(comparisonSnapshot(comparison)));

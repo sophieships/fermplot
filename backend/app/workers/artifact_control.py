@@ -33,7 +33,7 @@ from app.core.job_status import JobRefusal, JobState
 from app.db.database import DATABASE_URL, ScientificReadUnavailable, scientific_read_session
 from app.db.transaction_budget import transaction_budget
 from app.kernel.database_waits import is_bounded_wait_error
-from app.kernel.refusals import NotVisible
+from app.kernel.refusals import Refusal
 from app.models.domain import (
     Artifact,
     ArtifactMaterializationRequest,
@@ -283,9 +283,7 @@ def run_attempt(
         raise JobRefused("scientific_query_refused") from exc
     except ExperimentRefused as refused:
         raise JobRefused(refused.code) from refused
-    except NotVisible as exc:
-        raise JobRefused("not_found") from exc
-    except HTTPException as exc:
+    except (Refusal, HTTPException) as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {}
         raise JobRefused(str(detail.get("code", "preparation_refused"))) from exc
     except DBAPIError as exc:

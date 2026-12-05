@@ -31,6 +31,8 @@ from app.schemas.runs import (
     RunEventSummary,
 )
 from app.schemas.series import (
+    EventAlignment,
+    EventAnchorResolution,
     SeriesDescriptor,
     SeriesFrame,
     SeriesGapReason,
@@ -126,6 +128,7 @@ class PreparedSeries:
     unit: str | None
     observation_origins: tuple[dict, ...]
     times: tuple[float, ...]
+    source_time_hours: tuple[float, ...]
     timestamps: tuple[datetime | None, ...]
     values: tuple[float, ...]
     qualities: tuple[MeasurementQuality, ...]
@@ -185,6 +188,7 @@ class PreparedSeriesRead:
     catalog_fingerprint: str
     catalogue_epoch: int
     input_revisions: tuple[RunDataRevision, ...]
+    event_alignment: EventAlignment | None
     runs: tuple[PreparedRunContext, ...]
     series: tuple[PreparedSeries, ...]
     missing_series: tuple[PreparedMissingSeries, ...]
@@ -385,32 +389,26 @@ def no_curated_measurement_diagnostics(
 
 
 def _anchor_alignment(
-    db: Session,
-    selection: SeriesSelection,
+    anchors: Sequence[EventAnchorResolution],
     diagnostics: list[SeriesDiagnostic],
-) -> tuple[dict[str, datetime], dict[str, UUID]]:
-    anchor_by_run: dict[str, datetime] = {}
-    anchor_id_by_run: dict[str, UUID] = {}
-    if not selection.event_anchor:
-        return anchor_by_run, anchor_id_by_run
-    for anchor in resolve_event_anchor_alignment_inputs(
-        db, list(selection.run_ids), selection.event_anchor
-    ):
-        if anchor.status == "found" and anchor.event_ts_utc is not None:
-            anchor_by_run[anchor.run_id] = anchor.event_ts_utc
-            anchor_id_by_run[anchor.run_id] = UUID(str(anchor.event_id))
+) -> dict[str, EventAnchorResolution]:
+    by_run: dict[str, EventAnchorResolution] = {}
+    for anchor in anchors:
+        run_id = str(anchor.run_id)
+        if anchor.status == "found":
+            by_run[run_id] = anchor
             continue
         diagnostics.append(
             _diagnostic(
                 AnalysisWarningCode.MISSING_ANCHOR,
                 f"Run '{anchor.run_id}' is missing event anchor '{anchor.event_type}'.",
-                run_id=anchor.run_id,
+                run_id=run_id,
                 event_anchor=anchor.event_type,
                 status=anchor.status,
-                event_id=anchor.event_id,
+                event_id=str(anchor.event_id) if anchor.event_id is not None else None,
             )
         )
-    return anchor_by_run, anchor_id_by_run
+    return by_run
 
 
 def _phase_diagnostics(
@@ -540,7 +538,12 @@ def prepare_series(
     runs_by_id = scope.runs_by_id
     run_index = {run_id: index for index, run_id in enumerate(selection.run_ids)}
     diagnostics: list[SeriesDiagnostic] = []
-    anchor_by_run, anchor_id_by_run = _anchor_alignment(db, selection, diagnostics)
+    anchors = (
+        resolve_event_anchor_alignment_inputs(db, selection.run_ids, selection.event_anchor)
+        if selection.event_anchor
+        else []
+    )
+    timed_anchors = _anchor_alignment(anchors, diagnostics)
     _phase_diagnostics(db, selection, diagnostics)
 
     result = read_channel_series(
@@ -586,20 +589,18 @@ def prepare_series(
     )
 
     anchored = selection.event_anchor is not None and selection.alignment != "absolute"
+    if not anchored:
+        timed_anchors = {}
     views = {
         run_id: SeriesView(
             frame="absolute"
             if selection.alignment == "absolute"
-            else ("anchor_relative" if anchored and run_id in anchor_by_run else "run_relative"),
+            else ("anchor_relative" if run_id in timed_anchors else "run_relative"),
             run_origin_ts_utc=run.origin_ts_utc,
             run_origin_kind=run.origin_kind,
-            anchor_event_id=anchor_id_by_run.get(run_id)
-            if anchored and run_id in anchor_by_run
-            else None,
-            anchor_event_type=selection.event_anchor
-            if anchored and run_id in anchor_by_run
-            else None,
-            anchor_ts_utc=anchor_by_run.get(run_id) if anchored else None,
+            anchor_event_id=timed_anchors[run_id].event_id if run_id in timed_anchors else None,
+            anchor_event_type=selection.event_anchor if run_id in timed_anchors else None,
+            anchor_ts_utc=timed_anchors[run_id].event_ts_utc if run_id in timed_anchors else None,
         )
         for run_id, run in runs_by_id.items()
     }
@@ -633,7 +634,7 @@ def prepare_series(
         run_id = identity.run_id
         variable_name = identity.variable_name
         points = item.points
-        anchor_ts = anchor_by_run.get(run_id) if anchored else None
+        anchor_ts = views[run_id].anchor_ts_utc
         if anchored and anchor_ts is None:
             excluded_series[key] = "missing_anchor"
             continue
@@ -688,6 +689,7 @@ def prepare_series(
                 unit=identity.unit,
                 observation_origins=tuple(retained[at].observation_origin for at in order),
                 times=tuple(aligned[at] for at in order),
+                source_time_hours=tuple(retained[at].time_hours for at in order),
                 timestamps=tuple(retained[at].ts_utc for at in order),
                 values=tuple(retained[at].value for at in order),
                 qualities=tuple(retained[at].quality for at in order),
@@ -774,6 +776,9 @@ def prepare_series(
         catalog_fingerprint=scope.catalog_fingerprint,
         catalogue_epoch=scope.catalogue_epoch,
         input_revisions=scope.input_revisions,
+        event_alignment=EventAlignment(rule="earliest_timed_event", anchors=anchors)
+        if anchored
+        else None,
         runs=tuple(
             PreparedRunContext(
                 run_id=run_id,

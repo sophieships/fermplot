@@ -111,6 +111,7 @@ export default function CompareView() {
     panels,
     xDomain,
     eventBands,
+    events,
     exclusions,
     diagnostics,
     emptyResult,
@@ -343,6 +344,7 @@ export default function CompareView() {
           availableCodes={availableCodes}
           onPresetChange={params.setPreset}
           alignment={alignment}
+          events={events}
           onAlignmentChange={params.setAlignment}
           units={units}
           onUnitsChange={params.setUnits}

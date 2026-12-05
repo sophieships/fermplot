@@ -62,7 +62,7 @@ def test_a_committed_key_is_replayed_when_its_spec_no_longer_prepares(series_stu
     refreshed = series_study.client.post(**refresh)
     assert refreshed.status_code == 200, refreshed.text
 
-    def too_large(actor, spec):
+    def too_large(actor, spec, *, expected_capture=None):
         raise HTTPException(413, detail={"code": "artifact_payload_too_large"})
 
     monkeypatch.setattr(artifact_service, "prepare", too_large)

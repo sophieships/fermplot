@@ -119,12 +119,38 @@ const NarrativeBlockSchema = z.discriminatedUnion('type', [
 
 const TitleSchema = z.string().min(1).max(TITLE_MAX);
 
+const CompareCaptureSchema = z
+  .object({
+    input_revisions: z.array(RunDataRevisionSchema).min(1),
+    catalog_fingerprint: DigestSchema,
+    event_alignment: z
+      .object({
+        rule: z.literal('earliest_timed_event'),
+        anchors: z.array(
+          z
+            .object({
+              run_id: UuidSchema,
+              event_type: z.string(),
+              status: z.enum(['found', 'missing', 'missing_timestamp']),
+              event_id: UuidSchema.nullable(),
+              event_ts_utc: DatetimeSchema.nullable(),
+            })
+            .strict()
+        ),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type CompareCapture = z.infer<typeof CompareCaptureSchema>;
+
 const TimeseriesSpecSchema = z
   .object({
     kind: z.literal('timeseries:v1'),
     schema_version: z.literal(1).default(1),
     title: TitleSchema,
     query: SeriesQuerySchema,
+    compare_capture: CompareCaptureSchema.nullish(),
   })
   .strict();
 
@@ -347,6 +373,7 @@ export const SeriesPayloadSchema = z
     quality_filter: z.array(QualitySchema),
     events: z.record(UuidSchema, z.array(RunEventSummarySchema)).nullable().default(null),
     phases: z.record(UuidSchema, z.array(ProcessPhaseSchema)).nullable().default(null),
+    compare_capture: CompareCaptureSchema.nullish(),
   })
   .strict();
 

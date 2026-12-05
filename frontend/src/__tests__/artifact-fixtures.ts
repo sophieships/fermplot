@@ -91,6 +91,7 @@ export function comparisonFromSeriesFixture(payload: SeriesPayload): RunComparis
       unit: series.unit,
       observation_origins: [],
       times: [],
+      source_time_hours: [],
       timestamps: [],
       values: [],
       qualities: [],

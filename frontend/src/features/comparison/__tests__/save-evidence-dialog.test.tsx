@@ -85,10 +85,10 @@ function expectArtifactLink(dialog: HTMLElement) {
   );
 }
 
-function compareHandoff(alignment: CompareAlignment) {
+function compareHandoff(alignment: CompareAlignment, displayed = comparison) {
   return compareEvidenceDraft({
     runIds,
-    comparison,
+    comparison: displayed,
     alignment,
     runNames: new Map(runIds.map((runId, index) => [runId, `ECP101-U0${index + 1}`])),
     metricNames: ['Product concentration', 'Dry cell weight'],
@@ -191,6 +191,47 @@ describe('saving a Compare view as an artifact', () => {
     api.kinds.mockResolvedValue(kindsRead());
     await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled());
+  });
+
+  it('shows the stale-capture refusal when the requested background save is refused', async () => {
+    api.create.mockRejectedValueOnce(
+      new APIError(409, 'Conflict', { detail: { code: 'compare_capture_inputs_changed' } })
+    );
+    const user = userEvent.setup();
+    await renderWithProviders(
+      <SaveEvidenceDialog
+        build={() =>
+          compareHandoff('inoculation', {
+            ...comparison,
+            input_revisions: payload.input_revisions,
+            event_alignment: {
+              rule: 'earliest_timed_event',
+              anchors: runIds.map((runId) => ({
+                run_id: runId,
+                event_type: 'inoculation',
+                status: 'missing',
+                event_id: null,
+                event_ts_utc: null,
+              })),
+            },
+          })
+        }
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Save as artifact' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Save as artifact' }));
+    const save = dialog.getByRole('button', { name: 'Save' });
+    await user.click(save);
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'The comparison inputs changed. Open the current comparison to save its evidence.'
+    );
+    expect(api.create).toHaveBeenCalledWith(
+      expect.objectContaining({ compare_capture: expect.any(Object) }),
+      'async',
+      expect.any(String)
+    );
+    expect(save).toBeEnabled();
   });
 
   it.each(['__proto__', 'model:v1'])(

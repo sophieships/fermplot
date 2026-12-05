@@ -128,6 +128,7 @@ def _run_comparison_series(**fields) -> RunComparisonSeries:
             for index in range(len(times))
         ],
         times=times,
+        source_time_hours=times,
         timestamps=[None] * len(times),
         values=fields.pop("values", [0.5] * len(times)),
         qualities=["good"] * len(times),
