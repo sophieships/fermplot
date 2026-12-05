@@ -180,19 +180,24 @@ An unset `block_label` with no `all_blocks` field identifies a KPI captured over
 unblocked runs. It keeps its original value, denominators, exclusions and contributors.
 Refreshing that definition captures the whole selected cohort and records `all_blocks: true`.
 
-Time series capture the condition key, label and level order of a bound run. Compare and
-capture order factors by name in UTF-16 code unit order. Each factor uses its planned value
-when present and its recorded value otherwise. A capture pins the study context for each
-condition it includes. The board and report use Compare's condition
-colors and replicate dashes. Earlier time series keep their exact stored hash under
-`artifact-payload-1` and render with a palette slot per run and a new dash when the palette wraps.
+Time series capture each bound run's condition key, label and level order when it has
+assignments. Compare and capture order factors by name in UTF-16 code unit order. Each
+factor uses its planned value when present and its recorded value otherwise. A capture pins
+the home study context of every bound run in the selection when the study is unarchived.
+It captures conditions from archived studies without pinning those studies. Board and
+report charts use Compare's condition colors and replicate dashes,
+group their legend by condition, and give extra series of a run the next unused dash of
+its color on that chart. Conditionless time series use palette slots in captured series
+order with a new dash when the palette wraps. Earlier payloads keep their exact stored
+hash under `artifact-payload-1`.
 
 Shared fixtures live in `docs/contracts/fixtures/artifact-payloads/`. They include a
-current supported example per kind and a series carrying every reason a discovered series
-can be missing. The current KPI example covers all blocks. Two historical KPI fixtures
-cover unblocked runs, one with contributor labels and one without. Refused examples cover
-unequal sparse lengths, unordered times, miscounted points, an unsupported schema version,
-raw HTML, a remote asset and a callback attribute.
+current supported example per kind, a time series with frozen conditions, and a series
+carrying every reason a discovered series can be missing. The current KPI example
+covers all blocks. Two historical KPI fixtures cover unblocked runs, one with
+contributor labels and one without. Refused examples cover unequal sparse lengths,
+unordered times, miscounted points, an unsupported schema version, raw HTML, a remote
+asset and a callback attribute.
 
 ## Freshness is three independent axes (2026-09-06)
 

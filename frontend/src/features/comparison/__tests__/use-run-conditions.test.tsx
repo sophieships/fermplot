@@ -1,7 +1,16 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { seriesOf } from '@/__tests__/chart-series';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
+import { panelSlotColor } from '@/components/charts/metric-panel-option';
+import { UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
+import { artifactChartOption } from '@/lib/render/artifact-chart-option';
+import type { RenderOptions } from '@/lib/render/artifact-rendering';
+import { renderArtifact } from '@/lib/render/render-artifact';
+import { assignRunColorSlots, assignRunStyles } from '@/lib/run-styles';
+import { RENDERER_PROFILE, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 
 vi.mock(
   '@/lib/api/endpoints/experiment-design',
@@ -118,6 +127,58 @@ describe('useRunConditions', () => {
     expect(result.current.get('run-12')?.label).toBe('Methanol setpoint: 5 g/L');
     expect(result.current.get('run-5')?.key).toBe(result.current.get('run-1')?.key);
     expect(experimentDesignAPI.conditions).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches the captured chart colors when factor names sort differently by case', async () => {
+    study(3, () => '1');
+    const levels = [
+      [1, 'pH', '8'],
+      [1, 'Temperature', '25'],
+      [2, 'pH', '6'],
+      [2, 'Temperature', '30'],
+    ] as const;
+    const assignments = levels.map(([unit, name, value]) => {
+      const base = assignment(unit, value);
+      return {
+        ...base,
+        id: `${unit}-${name}`,
+        factor_id: name,
+        factor_version: {
+          ...base.factor_version,
+          id: name,
+          name,
+          unit_id: null,
+          dimensionless: true,
+        },
+      };
+    });
+    vi.mocked(experimentDesignAPI.conditions).mockResolvedValueOnce({
+      data: { assignments, total: 4, limit: 200, offset: 0 },
+      etag: ETAG,
+    });
+    const { result } = compared([1, 2, 3]);
+    await waitFor(() => expect(result.current.size).toBe(2));
+
+    const theme = UNSTYLED_CHART_THEME;
+    const runIds = ['run-1', 'run-2', 'run-3'];
+    const compare = assignRunStyles(runIds, assignRunColorSlots(new Map(), runIds), result.current);
+    const compareColors = runIds.map((id) => panelSlotColor(compare.get(id)!.slot, theme));
+    const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1-conditions'));
+    const render: RenderOptions = {
+      width: 1024,
+      height: 320,
+      theme,
+      locale: 'en-US',
+      timeZone: 'UTC',
+      profile: RENDERER_PROFILE,
+    };
+    const [chart] = renderArtifact(payload, 'Titer', render).charts;
+    const capturedColors = seriesOf(artifactChartOption(chart, render))
+      .filter((line) => line.type === 'line')
+      .map((line) => line.itemStyle?.color);
+
+    expect(compareColors).toEqual(['blue', 'green', 'magenta']);
+    expect(capturedColors).toEqual(['blue', 'green', 'magenta']);
   });
 
   it('uses the planned value when the first assignment has an unknown kind', async () => {
