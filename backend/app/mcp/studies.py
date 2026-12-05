@@ -159,10 +159,10 @@ def register_study_tools(server: MCPServer, drafts: Drafts) -> None:
         batch: Annotated[
             ConditionBatch,
             Field(
-                description="`assignments`: one value per unit, factor and kind, "
+                description="`assignments`: one planned value per unit and factor, "
                 "value_numeric as a decimal string for a numeric factor or value_categorical "
                 "as one of a categorical factor's levels; or "
-                "{unit_id, factor_id, kind, clear: true}."
+                "{unit_id, factor_id, kind: 'planned', clear: true}."
             ),
         ],
         draft_key: Annotated[DraftKey, Field(description=DRAFT_KEY_DESCRIPTION)],
@@ -210,7 +210,7 @@ def register_study_tools(server: MCPServer, drafts: Drafts) -> None:
         (
             edit_study_conditions,
             "Edit study conditions",
-            "Assign or clear the planned or recorded value of each factor for each unit",
+            "Assign or clear the planned value of each factor for each unit",
         ),
         (
             edit_study_responses,

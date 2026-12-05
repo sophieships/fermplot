@@ -4654,7 +4654,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Assign or clear the planned or recorded value of each factor for each unit, all or nothing, under your draft_key. Planned studies only: once a person moves the study out of planned, every edit is refused. Repeating the same draft_key and arguments returns the same receipt; a different batch under a used key is refused. Returns the receipt, the study's new record_revision for the next edit and the human link. Read new ids back with find_study_design.",
+      "description": "Assign or clear the planned value of each factor for each unit, all or nothing, under your draft_key. Planned studies only: once a person moves the study out of planned, every edit is refused. Repeating the same draft_key and arguments returns the same receipt; a different batch under a used key is refused. Returns the receipt, the study's new record_revision for the next edit and the human link. Read new ids back with find_study_design.",
       "inputSchema": {
         "$defs": {
           "ConditionBatch": {
@@ -4827,7 +4827,7 @@
         "properties": {
           "batch": {
             "$ref": "#/$defs/ConditionBatch",
-            "description": "`assignments`: one value per unit, factor and kind, value_numeric as a decimal string for a numeric factor or value_categorical as one of a categorical factor's levels; or {unit_id, factor_id, kind, clear: true}."
+            "description": "`assignments`: one planned value per unit and factor, value_numeric as a decimal string for a numeric factor or value_categorical as one of a categorical factor's levels; or {unit_id, factor_id, kind: 'planned', clear: true}."
           },
           "draft_key": {
             "description": "Idempotency key for this draft, 8-128 characters of A-Z a-z 0-9 . _ ~ : -; use a fresh UUID. Repeating it with the same arguments returns the same draft.",
