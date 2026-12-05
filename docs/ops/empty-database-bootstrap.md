@@ -156,6 +156,30 @@ evidence on stored channels, which `stale` in `/api/catalogue-status` reports. I
 catalog digest is unchanged, register and activate the same plan file. If the digest
 changed, review the new snapshot and update the plan before registering it.
 
+### Recompute and refresh the demo
+
+After a deploy that makes demo results stale, get approval for the alpha writes. Restore
+the pilot plan first if it is stale. In each affected demo experiment, select the affected
+runs and responses in Results and run **Recompute selected runs**. Reopen a completed
+experiment before recomputing it. Wait for the jobs to finish and restore its completed
+status with the reviewed conclusion before updating saved evidence.
+
+After any demo response refresh, use **Update data** on the affected demo artifacts.
+Review the lead board's finding against the new results. If cited evidence changed, save
+a new version of the narrative with the current evidence, then rebind the citations on
+the board and save it. Publish a new report edition from the refreshed lead board.
+
+Then run the read-only readiness check from the matching checkout on the Mac:
+
+```bash
+cd backend
+uv run python -m app.db.alpha_smoke --base-url https://alpha.fermplot.com --demo-readiness
+```
+
+The check names stale lead-board evidence, an out-of-date latest report edition, and
+featured responses that fall short of their intended eligible counts. Use those failures
+to finish the recompute or refresh.
+
 ## 6. Corpus
 
 Generate on the Mac from the commit of the slot's image, and copy it into the slot's
@@ -227,12 +251,13 @@ ssh fermplot-alpha "docker exec -i -e PGOPTIONS='-c default_transaction_read_onl
 Every count must be 0 except AU7, which counts gaps in the audit id sequence: a
 rolled-back insert leaves one.
 
-Then the smoke check, which signs in as the demo visitor and times the first screens:
+Then the smoke check, which signs in as the demo visitor, times the first screens and
+checks demo readiness:
 
 ```bash
 cd backend
 DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
-  uv run python -m app.db.alpha_smoke --base-url http://127.0.0.1:8081
+  uv run python -m app.db.alpha_smoke --base-url http://127.0.0.1:8081 --demo-readiness
 ```
 
 It exits 1 when a check fails or takes over 5 s (`--max-seconds`). It exits 3 when the

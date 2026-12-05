@@ -41,6 +41,9 @@ scripts/ops/alpha-deploy.sh sha-<short>
    (`to=`, `to_images=`), the kind, the smoke result and whether it went back.
    `to_images=none` means the box did not give the digests of the new tag.
 
+After a deploy that makes demo results stale, follow
+[Recompute and refresh the demo](empty-database-bootstrap.md#recompute-and-refresh-the-demo).
+
 ### Stale pilot plan
 
 The smoke check asks `/api/catalogue-status` whether the active pilot plan is current.
