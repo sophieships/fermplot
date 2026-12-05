@@ -179,6 +179,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "channel_rule_setpoint_mismatch": MALFORMED_INPUT,
         "assay_duplicate_result": MALFORMED_INPUT,
         "assay_sample_metadata_conflict": NEEDS_OPERATOR_ACTION,
+        "assay_corrected_result_conflict": NEEDS_OPERATOR_ACTION,
         "assay_csv_invalid": MALFORMED_INPUT,
         "assay_csv_encoding_invalid": MALFORMED_INPUT,
         "assay_header_duplicate": MALFORMED_INPUT,

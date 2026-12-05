@@ -1,12 +1,13 @@
 """Shared projections of stored samples and assay results into their read schemas."""
 
-from typing import cast
+from typing import Any, cast
 
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query, Session, aliased
 
 from app.models.domain import AssayResult, MeasurementType, Sample, Unit
 from app.schemas.samples import AssayResultRead, CanonicalStatus, SampleRead
+from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY
 
 
 def assay_result_query(
@@ -99,3 +100,18 @@ def assay_result_read(
         created_at=result.created_at,
         updated_at=result.updated_at,
     )
+
+
+def assay_value_snapshot(result: AssayResult) -> dict[str, Any]:
+    """Capture the reported and canonical assay value with its unit evidence."""
+    metadata = result.result_metadata or {}
+    return {
+        "value_numeric": result.value_numeric,
+        "value_text": result.value_text,
+        "value_json": result.value_json,
+        "censoring": result.censoring,
+        "unit_id": str(result.unit_id) if result.unit_id else None,
+        "canonical_value_numeric": result.canonical_value_numeric,
+        "canonical_unit_id": str(result.canonical_unit_id) if result.canonical_unit_id else None,
+        **{key: metadata[key] for key in (EVIDENCE_KEY, REVIEW_KEY) if key in metadata},
+    }

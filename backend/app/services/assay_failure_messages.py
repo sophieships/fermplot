@@ -53,6 +53,8 @@ def assay_message(code: str | None, detail: Mapping[str, object]) -> str | None:
     """Name the rows an assay refusal came from, when it recorded them."""
     if code == "assay_unit_incompatible":
         return _unit_incompatible_message(detail)
+    if code == "assay_corrected_result_conflict":
+        return corrected_assay_conflict_message(detail.get("corrected_results"))
     if code == "assay_duplicate_result" and detail.get("previous_row") is not None:
         return (
             f"Rows {detail.get('previous_row')} and {detail.get('row')} repeat "
@@ -75,3 +77,13 @@ def assay_message(code: str | None, detail: Mapping[str, object]) -> str | None:
             f"{resolution}"
         )
     return None
+
+
+def corrected_assay_conflict_message(results: object) -> str:
+    """Point a scientist to the corrections that conflict with the replacement."""
+    names = f" for {', '.join(map(str, results))}" if isinstance(results, list) and results else ""
+    return (
+        f"The replacement differs from the corrected assay results{names}. "
+        "Use Correct result in the run's Assays tab to match the file, "
+        "or keep the correction and leave the source in place."
+    )
