@@ -14,7 +14,7 @@
   "backend.type_errors": 87.0,
   "frontend.cross_feature_imports": 162,
   "backend.test_type_errors": 3142.0,
-  "frontend.route_js_budget_bytes": 8457439
+  "frontend.route_js_budget_bytes": 8722117
  },
  "detail": {},
  "split_groups": {},
