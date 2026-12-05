@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { AnalysisRunSummary } from '@/components/analysis-run-summary';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +16,6 @@ import {
   isAnalysisReadDenied,
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
-import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
 import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
@@ -49,20 +49,15 @@ function WarningDisclosure({
   );
 }
 
-interface AnalysisTabProps {
-  runId: string;
-  dataRevision: DataRevision;
-  catalogFingerprint: string;
-}
-
-export function AnalysisTab({
-  runId,
-  dataRevision,
-  catalogFingerprint,
-}: AnalysisTabProps): React.ReactElement {
+function AnalysisHistory({ runId, olderThan }: { runId: string; olderThan?: string }) {
   const [historyPage, setHistoryPage] = useState<{ runId: string; offset: number } | null>(null);
   const historyOffset = historyPage?.runId === runId ? historyPage.offset : 0;
-  const history = useRunAnalysisRuns(runId, ANALYSIS_RUN_PAGE_SIZE, historyOffset);
+  const history = useRunAnalysisRuns(
+    runId,
+    ANALYSIS_RUN_PAGE_SIZE,
+    historyOffset,
+    olderThan ? { older_than: olderThan } : { group_responses: true }
+  );
   const analysisRuns = history.data?.analysis_runs ?? [];
   const historyTotal = history.data?.total;
 
@@ -88,13 +83,14 @@ export function AnalysisTab({
     historyBody = <p className="text-sm text-muted-foreground">No analysis runs recorded yet.</p>;
   } else {
     historyBody = (
-      <ul className="divide-y" data-testid="analysis-run-history">
+      <ul className="divide-y" data-testid={olderThan ? undefined : 'analysis-run-history'}>
         {analysisRuns.map((analysisRun) => {
           const warnings = analysisRun.warnings ?? [];
+          const olderCount = analysisRun.older_execution_count;
           return (
             <li key={analysisRun.id} className="space-y-1 py-3 first:pt-0 last:pb-0">
+              <AnalysisRunSummary analysis={analysisRun} />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                <span className="font-medium">{analysisRunLabel(analysisRun)}</span>
                 <Badge variant="outline">
                   {analysisRun.status === 'completed' ? 'completed' : 'Unknown status'}
                 </Badge>
@@ -110,6 +106,16 @@ export function AnalysisTab({
               {warnings.length > 0 && (
                 <WarningDisclosure warnings={warnings} idPrefix={analysisRun.id} />
               )}
+              {!olderThan && olderCount > 0 && (
+                <Collapsible>
+                  <CollapsibleTrigger className="min-h-6 text-sm underline underline-offset-4">
+                    {countLabel(olderCount, 'older execution')}
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="mt-1 space-y-3 border-s pl-3">
+                    <AnalysisHistory runId={runId} olderThan={analysisRun.id} />
+                  </CollapsibleContent>
+                </Collapsible>
+              )}
             </li>
           );
         })}
@@ -117,6 +123,33 @@ export function AnalysisTab({
     );
   }
 
+  return (
+    <>
+      {historyBody}
+      {historyTotal !== undefined && (
+        <TablePagination
+          offset={historyOffset}
+          limit={ANALYSIS_RUN_PAGE_SIZE}
+          total={historyTotal}
+          onOffsetChange={(offset) => setHistoryPage({ runId, offset })}
+          label={olderThan ? 'Older execution pages' : 'Analysis run pages'}
+        />
+      )}
+    </>
+  );
+}
+
+interface AnalysisTabProps {
+  runId: string;
+  dataRevision: DataRevision;
+  catalogFingerprint: string;
+}
+
+export function AnalysisTab({
+  runId,
+  dataRevision,
+  catalogFingerprint,
+}: AnalysisTabProps): React.ReactElement {
   return (
     <div className="space-y-6" data-testid="run-analysis-tab">
       <GrowthSuggestionCard
@@ -130,16 +163,7 @@ export function AnalysisTab({
           <CardTitle>Analysis runs</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {historyBody}
-          {historyTotal !== undefined && (
-            <TablePagination
-              offset={historyOffset}
-              limit={ANALYSIS_RUN_PAGE_SIZE}
-              total={historyTotal}
-              onOffsetChange={(offset) => setHistoryPage({ runId, offset })}
-              label="Analysis run pages"
-            />
-          )}
+          <AnalysisHistory runId={runId} />
         </CardContent>
       </Card>
     </div>

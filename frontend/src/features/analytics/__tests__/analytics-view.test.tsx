@@ -109,6 +109,8 @@ function analysis(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunList
     quality_filter: null,
     input_query: null,
     parameters: null,
+    study_response: null,
+    older_execution_count: 0,
     results: [],
     status: 'completed',
     warnings: null,
@@ -193,15 +195,41 @@ describe('analytics summary', () => {
     expect(getFacets).toHaveBeenCalledTimes(2);
   });
 
-  it('lists each analysis run with its run link, method version and warning count', async () => {
+  it('lists analyses with their result labels, run links and warning counts', async () => {
+    const studyResponse = {
+      ...analysis({
+        analysis_type: 'scientific_scalar',
+        method_version: 'last:v1',
+        results: [
+          {
+            id: 'result-1',
+            analysis_run_id: 'analysis-1',
+            result_type: 'scientific_scalar',
+            created_at: '2026-08-10T09:00:00Z',
+            measurement_type_id: null,
+            variable_code: null,
+            variable_display_name: 'Product concentration',
+            scalar_outputs: { value: 2.86, unit: 'g/L' },
+            series_outputs: null,
+            window_outputs: null,
+            warnings: null,
+          },
+        ],
+        warnings: [
+          { code: 'unit_mismatch', message: 'Units differ.' },
+          { code: 'missing_phase', message: 'No phase context.' },
+        ],
+      }),
+      study_response: {
+        experiment_id: 'ffffffff-1111-4222-8333-444444444444',
+        experiment_name: 'FP-510 methanol setpoint optimization',
+        response_id: 'ffffffff-1111-4222-8333-444444444445',
+        response_label: 'Product at harvest',
+      },
+    };
     listAnalyses.mockResolvedValue({
       analysis_runs: [
-        analysis({
-          warnings: [
-            { code: 'unit_mismatch', message: 'Units differ.' },
-            { code: 'missing_phase', message: 'No phase context.' },
-          ],
-        }),
+        studyResponse,
         analysis({ id: 'analysis-2', run_id: 'run-unlisted', analysis_type: 'yield' }),
       ],
       total: 2,
@@ -213,9 +241,15 @@ describe('analytics summary', () => {
 
     const named = (await screen.findByText('Fermentation 12')).closest('tr');
     if (!named) throw new Error('The analysis row is not a table row');
-    expect(within(named).getByRole('link')).toHaveAttribute('href', '/runs/run-1');
-    expect(within(named).getByText('growth_rate')).toBeInTheDocument();
-    expect(within(named).getByText('growth_rate.v2')).toBeInTheDocument();
+    expect(within(named).getByRole('link', { name: 'Fermentation 12' })).toHaveAttribute(
+      'href',
+      '/runs/run-1'
+    );
+    expect(named).toHaveTextContent('Product at harvest · Last observation · 2.86 g/L');
+    expect(named).toHaveTextContent('Product concentration');
+    expect(
+      within(named).getByRole('link', { name: 'FP-510 methanol setpoint optimization' })
+    ).toHaveAttribute('href', '/experiments/ffffffff-1111-4222-8333-444444444444?tab=results');
     expect(within(named).getByText('completed')).toBeInTheDocument();
     expect(within(named).getByText('2')).toBeInTheDocument();
     // The rendered timestamp is locale- and zone-dependent; the machine-readable one is not.

@@ -43,8 +43,11 @@ export const runKeys = {
     ['curation-metrics', scopeKey, runId] as const,
   curationRows: (scopeKey: string, runId: string, rowWindow: object) =>
     ['curation-rows', scopeKey, runId, rowWindow] as const,
-  analysisRuns: (scopeKey: string, runId: string, page: { limit: number; offset: number }) =>
-    ['analysis', scopeKey, runId, 'runs', page] as const,
+  analysisRuns: <Page extends { limit: number; offset: number }>(
+    scopeKey: string,
+    runId: string,
+    page: Page
+  ) => ['analysis', scopeKey, runId, 'runs', page] as const,
   growthSuggestion: (
     scopeKey: string,
     runId: string,

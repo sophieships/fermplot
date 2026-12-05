@@ -16,8 +16,8 @@ import {
   isAnalysisReadDenied,
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
-import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
 import { CORPUS_DETAILS, corpusValue, OPTIONAL_DETAILS } from '@/features/runs/lib/run-corpus';
+import { analysisRunLabel } from '@/lib/analysis-kinds';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatFieldValue } from '@/lib/format-field';
