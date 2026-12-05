@@ -14,9 +14,10 @@ import {
   AXIS_NAME_SIZE_PX,
   assaySeries,
   dimSeries,
+  panelCursorLabel,
   panelSlotColor,
-  panelXAxisLabel,
   panelXAxisName,
+  panelXAxisTickFormatter,
 } from '@/components/charts/metric-panel-option';
 import { runEventMarkLine } from '@/components/charts/run-event-markers';
 import {
@@ -355,6 +356,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
     ? overlayEventSeries(input, xDomain, rightPx)
     : undefined;
   const yExtents = alignedAxisExtents(axes);
+  const xAxisFormatter = panelXAxisTickFormatter(input.xMode, input.clockOriginMs);
 
   return {
     animation: CHART_ANIMATION,
@@ -394,7 +396,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         ...labelStyle,
         hideOverlap: true,
         showMaxLabel: false,
-        formatter: (value: number) => panelXAxisLabel(value, input.xMode, input.clockOriginMs),
+        formatter: xAxisFormatter,
       },
       axisPointer: {
         show: true,
@@ -409,9 +411,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
           fontSize: LABEL_SIZE_PX,
           padding: [2, 4],
           formatter: ({ value }: { value: string | number | Date }) =>
-            `${panelXAxisLabel(Number(value), input.xMode, input.clockOriginMs)}${
-              input.xMode === 'relative' ? ' h' : ''
-            }`,
+            panelCursorLabel(Number(value), input.xMode, input.clockOriginMs),
         },
       },
     },

@@ -254,20 +254,18 @@ export function zonedClockLabel(hours: number, clockOriginMs: number, clock?: Cl
   });
 }
 
-export function panelXAxisLabel(
-  hours: number,
+/** ECharts formats elapsed ticks from the current scale, including after zoom. */
+export function panelXAxisTickFormatter(
   xMode: RunTimeAxisMode,
   clockOriginMs: number | null,
   clock?: ClockZone
-): string {
-  if (xMode === 'clock' && clockOriginMs !== null) return clockLabel(hours, clockOriginMs, clock);
-  return String(Math.round(hours));
+): ((hours: number) => string) | undefined {
+  return xMode === 'clock' && clockOriginMs !== null
+    ? (hours) => clockLabel(hours, clockOriginMs, clock)
+    : undefined;
 }
 
-/**
- * The crosshair badge, read off the cursor rather than the tick grid: rounding it to the
- * whole hour the ticks use put it half an hour away from the time the hover card reads.
- */
+/** The crosshair badge uses the same time precision as the hover card. */
 export function panelCursorLabel(
   hours: number,
   xMode: RunTimeAxisMode,
@@ -562,8 +560,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
         // With a hard `max` ECharts labels the domain end as well as the last round tick,
         // and at 313px they collide (`60 64`).
         showMaxLabel: false,
-        formatter: (value: number) =>
-          panelXAxisLabel(value, input.xMode, input.clockOriginMs, input.clock),
+        formatter: panelXAxisTickFormatter(input.xMode, input.clockOriginMs, input.clock),
       },
       // On the axis, not under `tooltip`: ECharts only collects a tooltip-configured
       // pointer while that tooltip shows content, and this one shows none.
