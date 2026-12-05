@@ -20,6 +20,7 @@ from uuid import UUID
 import numpy as np
 
 from app.core.digests import sha256_hex
+from app.core.elapsed import exact_time_distance
 from app.core.quality import QUALITY_VALUES, MeasurementQuality, classify_reading
 from app.schemas.scientific_specs import (
     EmptyParameters,
@@ -559,7 +560,7 @@ class _EventValue:
         self.best = _Best()
 
     def observe(self, observation: Observation, _value: float, time: float) -> None:
-        self.best.offer(abs(Fraction(time) - self.event_time), observation)
+        self.best.offer(exact_time_distance(time, self.event_time), observation)
 
     def finish(self) -> _Reduced:
         winner = self.best.winner()

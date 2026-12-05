@@ -106,6 +106,7 @@ from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
 from app.services.command_receipts import command_body
+from app.services.comparison_at_time import ComparisonAtTimes, comparison_assay_metrics
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
     visible_run,
@@ -513,12 +514,15 @@ def compare_runs(
         "representation": "scientific-dataset-v2",
         "series_representation": SERIES_REPRESENTATION,
         "request": comparison.model_dump(
-            mode="json", exclude={"expected_revisions", "expected_catalog_fingerprint"}
+            mode="json", exclude={"expected_revisions", "expected_catalog_fingerprint", "at_times"}
         ),
         "input_revisions": [item.model_dump(mode="json") for item in input_revisions],
         "catalog_fingerprint": catalog_fingerprint,
     }
     fingerprint = canonical_digest(identity, ASCII_COMPACT)
+
+    at_times = ComparisonAtTimes(comparison.at_times) if comparison.at_times else None
+    metric_codes = tuple(comparison.metrics) if comparison.metrics else None
 
     with performance_phase("db_fetch") as phase:
         prepared = prepare_series(
@@ -531,13 +535,21 @@ def compare_runs(
                     comparison.quality, default=DEFAULT_QUALITY_FILTER
                 ),
                 point_budget=comparison.max_points_per_series,
-                metric_codes=tuple(comparison.metrics) if comparison.metrics else None,
+                metric_codes=metric_codes,
                 alignment=comparison.alignment,
                 event_anchor=comparison.event_anchor,
                 phase_filter=comparison.phase_filter,
                 requested_unit=comparison.requested_unit,
             ),
+            at_times=at_times,
         )
+        assay_metrics = []
+        if metric_codes is None:
+            channel_codes = {item.variable_name for item in prepared.series}
+            channel_codes.update(
+                item.variable_name for item in prepared.missing_series if item.descriptor
+            )
+            assay_metrics = comparison_assay_metrics(db, comparison.run_ids, channel_codes)
         phase.annotate(measurement_row_count=prepared.hydrated_measurement_count)
 
     transformation = performance_phase("python_transform")
@@ -634,6 +646,8 @@ def compare_runs(
             quality_filter=list(prepared.selection.qualities),
             quality_exclusions=list(prepared.quality_exclusions),
             eligibility_exclusions=list(prepared.eligibility_exclusions),
+            at_time_results=at_times.results(comparison.run_ids) if at_times else [],
+            assay_metrics=assay_metrics,
         )
         phase.annotate(warning_count=len(response.warnings))
         return response

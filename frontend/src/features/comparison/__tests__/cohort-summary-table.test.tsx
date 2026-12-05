@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 import { CohortSummaryTable } from '../components/cohort-summary-table';
 import type { CohortPanel, CohortSample } from '../lib/compare-cohort';
@@ -27,7 +28,12 @@ function panel(samples: CohortSample[]): CohortPanel {
   return runAPanel({ code: 'titer', name: 'Titer', unit: 'g/L' }, samples, [0, 3]);
 }
 
-function summaryCell(samples: CohortSample[], column: CompareColumn, header: string): HTMLElement {
+function summaryCell(
+  samples: CohortSample[],
+  column: CompareColumn,
+  header: string,
+  atTimeResults?: RunComparisonResponse['at_time_results']
+): HTMLElement {
   const metrics = [{ code: 'titer', name: 'Titer', unit: 'g/L' }];
   render(
     <CohortSummaryTable
@@ -41,6 +47,7 @@ function summaryCell(samples: CohortSample[], column: CompareColumn, header: str
       slotColor={() => '#000'}
       failedRunIds={new Set()}
       seriesCounts={new Map([[JSON.stringify(['run-a', 'titer']), 1]])}
+      atTimeResults={atTimeResults}
     />
   );
   const headers = screen.getAllByRole('columnheader');
@@ -99,34 +106,47 @@ describe('cohort summary final value', () => {
 });
 
 const AT_5: CompareColumn = { metricCode: 'titer', aggregation: 'at_t', atHours: 5 };
-const EPOCH_HOURS = Date.parse('2026-01-01T00:00:00Z') / 3_600_000;
-
 describe('cohort summary value at t', () => {
   it.each([
-    ['inoculation', 0],
-    ['induction', -3],
-  ])('takes the reading nearest t hours after %s', (_anchor, offset) => {
-    const samples = [
-      sample(offset, 1.0, 0),
-      sample(4.5 + offset, 2.0, 1),
-      sample(5.4, 3.0, 2),
-      sample(9, 4.0, 3),
-    ];
+    {
+      value: 3,
+      observation_hours: 4.123611111,
+      distance_hours: 0.876388889,
+      tie_count: 1,
+      label: /^3(\.0+)?$/,
+      details: ['Nearest 4.12 h', 'Distance 0.88 h'],
+    },
+    {
+      value: null,
+      observation_hours: 1,
+      distance_hours: 4,
+      tie_count: 1,
+      label: 'Unavailable',
+      details: ['Nearest 1.00 h', 'Distance 4.00 h'],
+    },
+    {
+      value: null,
+      observation_hours: 2,
+      distance_hours: 3,
+      tie_count: 2,
+      label: '2 tied',
+      details: ['Distance 3.00 h'],
+    },
+  ])('shows $label with the nearest time or tie distance', ({ label, details, ...result }) => {
+    const cell = summaryCell([sample(5, 99, 0)], AT_5, 'Titer at 5 h', [
+      {
+        run_id: 'run-a',
+        metric_code: 'titer',
+        requested_hours: 5,
+        series_count: 1,
+        acquisition_id: null,
+        unit: 'g/L',
+        ...result,
+      },
+    ]);
 
-    expect(summaryCell(samples, AT_5, 'Titer at 5 h')).toHaveTextContent(/^3(\.0+)?$/);
-  });
-
-  it('measures t from the run origin under clock alignment, not from the epoch', () => {
-    const samples = [0, 5, 24].map((hours, index) =>
-      sample(hours, index + 1, index, 'good', EPOCH_HOURS + hours)
-    );
-
-    expect(summaryCell(samples, AT_5, 'Titer at 5 h')).toHaveTextContent(/^2(\.0+)?$/);
-  });
-
-  it('withholds the value when two readings are equally near t', () => {
-    const cell = summaryCell([sample(4, 10, 0), sample(6, 20, 1)], AT_5, 'Titer at 5 h');
-
-    expect(cell).toHaveTextContent(/^2 tied$/);
+    expect(within(cell).getByText(label, { exact: true })).toBeVisible();
+    for (const detail of details) expect(within(cell).getByText(detail)).toBeVisible();
+    if (result.tie_count > 1) expect(within(cell).queryByText(/Nearest/)).toBeNull();
   });
 });

@@ -261,7 +261,7 @@ describe('cohortPanels — clock-time final value', () => {
     ]);
 
     expect(columnTieCount(samples, LAST)).toBe(1);
-    expect(aggregateSamples(samples, LAST)).toBe(2);
+    expect(aggregateSamples(samples, 'last')).toBe(2);
   });
 
   it('withholds the final value when two readings share the native final time', () => {
@@ -271,7 +271,7 @@ describe('cohortPanels — clock-time final value', () => {
     ]);
 
     expect(columnTieCount(samples, LAST)).toBe(2);
-    expect(aggregateSamples(samples, LAST)).toBeNull();
+    expect(aggregateSamples(samples, 'last')).toBeNull();
   });
 });
 

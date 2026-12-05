@@ -1,15 +1,18 @@
 """Shared metric and run populations for scientific query and MCP API tests."""
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import create_engine
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
-from app.models.domain import Measurement, MeasurementType, Run, Unit
+from app.models.domain import Measurement, MeasurementType, Run, RunEvent, Unit
 from app.schemas.auth import Principal, WorkspaceAccess
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
@@ -130,3 +133,181 @@ def seeded_query_fixture(guarded_database, monkeypatch, api_client):
         yield Fixture(client, engine, run_ids, metric_ids, experiment_id)
     finally:
         engine.dispose()
+
+
+METRIC_CODE = "frame_alpha"
+ANCHOR = "inoculation"
+BASE_TS = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
+
+
+@dataclass(frozen=True)
+class ComparisonFrameCohort:
+    """Run ids of one seeded cohort, one run per alignment case."""
+
+    anchored: str
+    no_anchor: str
+    partial: str
+    declared_partial: str
+    projected: str
+
+
+def _metric_type(db: Session) -> MeasurementType:
+    existing = db.query(MeasurementType).filter(MeasurementType.code == METRIC_CODE).one_or_none()
+    if existing is not None:
+        return existing
+    metric = MeasurementType(
+        id=uuid4(),
+        code=METRIC_CODE,
+        name="Frame Alpha",
+        current_version=1,
+        measurement_category="offline_assay",
+    )
+    db.add(metric)
+    db.flush()
+    return metric
+
+
+def _run(db: Session, name: str, origin: datetime | None = None) -> Run:
+    run = Run(
+        id=uuid4(),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        name=name,
+        status="completed",
+        origin_ts_utc=origin,
+        origin_kind="declared" if origin is not None else None,
+    )
+    db.add(run)
+    db.flush()
+    return run
+
+
+def _measurement(run: Run, metric_id, time_hours: float, value: float, ts_utc: datetime | None):
+    return Measurement(
+        id=uuid4(),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        run_id=run.id,
+        measurement_type_id=metric_id,
+        measurement_type_version=1,
+        time_hours=time_hours,
+        ts_utc=ts_utc,
+        quality="good",
+        value_numeric=value,
+    )
+
+
+def seed_comparison_cohort(
+    database_url: str, shift: timedelta, file_hours_offset: float = 0.0
+) -> ComparisonFrameCohort:
+    """Seed one cohort `shift` later on the calendar, its file-relative hours rebased.
+
+    `file_hours_offset` moves only the rows a `Time (h)` source contributed, which carry
+    no instant and are in the file's own frame, not the run's calendar.
+    """
+    origin = BASE_TS + shift
+    anchor_ts = origin + timedelta(hours=1)
+    engine = create_engine(database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric_id = _metric_type(db).id
+
+            anchored = _run(db, f"Anchored {shift}")
+            no_anchor = _run(db, f"No anchor {shift}")
+            partial = _run(db, f"Partial {shift}")
+            declared_partial = _run(db, f"Declared partial {shift}", origin=origin)
+            projected = _run(db, f"Projected {shift}", origin=origin)
+
+            for run in (anchored, partial, declared_partial, projected):
+                db.add(
+                    RunEvent(
+                        id=uuid4(),
+                        run_id=run.id,
+                        event_type=ANCHOR,
+                        event_ts_utc=anchor_ts,
+                        time_source="manual",
+                    )
+                )
+
+            db.add_all(
+                [
+                    _measurement(anchored, metric_id, 1.0, 0.5, origin + timedelta(hours=1)),
+                    _measurement(anchored, metric_id, 3.0, 1.5, origin + timedelta(hours=3)),
+                    _measurement(anchored, metric_id, 8.0, 2.5, origin + timedelta(hours=8)),
+                    _measurement(no_anchor, metric_id, 2.0, 0.8, origin + timedelta(hours=2)),
+                    _measurement(partial, metric_id, 2.0, 0.9, origin + timedelta(hours=2)),
+                    _measurement(partial, metric_id, 22.0 + file_hours_offset, 1.9, None),
+                    _measurement(
+                        declared_partial, metric_id, 2.0, 0.6, origin + timedelta(hours=2)
+                    ),
+                    _measurement(declared_partial, metric_id, 22.0 + file_hours_offset, 1.6, None),
+                    _measurement(projected, metric_id, 2.0, 0.7, origin + timedelta(hours=2)),
+                    _measurement(projected, metric_id, 6.0, 1.7, origin + timedelta(hours=6)),
+                ]
+            )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
+            db.commit()
+            return ComparisonFrameCohort(
+                anchored=str(anchored.id),
+                no_anchor=str(no_anchor.id),
+                partial=str(partial.id),
+                declared_partial=str(declared_partial.id),
+                projected=str(projected.id),
+            )
+    finally:
+        engine.dispose()
+
+
+def compare_cohort(client: TestClient, run_ids: list[str], **overrides):
+    """Request a comparison with the fixture metric and anchor as defaults."""
+    body = {
+        "series_representation": "acquisition-v1",
+        "run_ids": run_ids,
+        "metrics": [METRIC_CODE],
+        "event_anchor": ANCHOR,
+        **overrides,
+    }
+    return client.post("/api/runs/compare", json=body)
+
+
+def seed_comparison_event_run(
+    database_url: str, events: list[tuple[str, float | None]], measured_hours: list[float]
+) -> tuple[str, list]:
+    """Seed one run at BASE_TS with events at hour offsets and one value per measured hour."""
+    origin = BASE_TS
+    event_ids = [uuid4() for _ in events]
+    engine = create_engine(database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric_id = _metric_type(db).id
+            run = _run(db, "Event anchored", origin=origin)
+            db.add_all(
+                [
+                    RunEvent(
+                        id=event_id,
+                        run_id=run.id,
+                        event_type=event_type,
+                        event_ts_utc=None if hours is None else origin + timedelta(hours=hours),
+                        time_source="manual",
+                    )
+                    for event_id, (event_type, hours) in zip(event_ids, events, strict=True)
+                ]
+                + [
+                    _measurement(run, metric_id, hours, 0.5, origin + timedelta(hours=hours))
+                    for hours in measured_hours
+                ]
+            )
+            establish_scientific_read_fixture(db, run_ids=[run.id])
+            db.commit()
+            return str(run.id), event_ids
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
+def compare_env(monkeypatch: pytest.MonkeyPatch):
+    """Use the seeded development workspace for comparison requests."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")

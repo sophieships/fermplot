@@ -6,6 +6,7 @@ import type { Quality } from '@/lib/validation/common.schema';
 
 export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as const;
 export type CompareAggregation = (typeof COMPARE_AGGREGATIONS)[number];
+export type ChartAggregation = Exclude<CompareAggregation, 'at_t'>;
 
 export const AGGREGATION_LABEL: Record<CompareAggregation, string> = {
   last: 'final',
@@ -23,7 +24,6 @@ export interface CompareColumn {
 
 export interface CompareSample {
   hours: number;
-  /** The reading's own `times` entry: clock-mode `hours` count from the epoch, so `last` and `at t` use this. */
   timeHours: number;
   value: number | null;
   quality: Quality;
@@ -47,37 +47,15 @@ function finalReading(samples: readonly CompareSample[]): { value: number | null
   return { value: count === 1 && final ? final.value : null, count };
 }
 
-/** The `event_value:v1` nearest reading: good or suspect readings with a value, at the least distance from `at` hours. */
-function nearestReading(
-  samples: readonly CompareSample[],
-  at: number
-): { value: number | null; count: number } {
-  let nearest: CompareSample | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  let count = 0;
-  for (const sample of samples) {
-    if (!isSummaryReading(sample)) continue;
-    const distance = Math.abs(sample.timeHours - at);
-    if (distance < bestDistance) {
-      nearest = sample;
-      bestDistance = distance;
-      count = 1;
-    } else if (distance === bestDistance) count += 1;
-  }
-  return { value: count === 1 && nearest ? nearest.value : null, count };
-}
-
 /** How many readings tie for the column's one reading; more than one means the column has no value. */
 export function columnTieCount(samples: readonly CompareSample[], column: CompareColumn): number {
   if (column.aggregation === 'last') return finalReading(samples).count;
-  if (column.aggregation === 'at_t') return nearestReading(samples, column.atHours ?? 0).count;
   return 1;
 }
 
-/** The aggregation's value, or null. Bad readings and nulls are skipped, not counted; `at t` takes the nearest sample and never interpolates. */
 export function aggregateSamples(
   samples: readonly CompareSample[],
-  column: CompareColumn
+  aggregation: ChartAggregation
 ): number | null {
   const values: number[] = [];
   for (const sample of samples) {
@@ -85,7 +63,7 @@ export function aggregateSamples(
   }
   if (values.length === 0) return null;
 
-  switch (column.aggregation) {
+  switch (aggregation) {
     case 'last':
       return finalReading(samples).value;
     case 'max':
@@ -93,12 +71,10 @@ export function aggregateSamples(
       // Not `Math.max(...values)`: a long series exceeds the engine's argument cap and throws.
       const extent = numericExtent(values);
       if (!extent) return null;
-      return column.aggregation === 'max' ? extent[1] : extent[0];
+      return aggregation === 'max' ? extent[1] : extent[0];
     }
     case 'mean':
       return values.reduce((total, value) => total + value, 0) / values.length;
-    case 'at_t':
-      return nearestReading(samples, column.atHours ?? 0).value;
   }
 }
 
@@ -110,7 +86,7 @@ export function columnHeaderText(
   const symbol = formatUnitSymbol(unit);
   const suffix = symbol ? ` (${symbol})` : '';
   if (column.aggregation === 'at_t') {
-    return `${metricName} at ${Math.round(column.atHours ?? 0)} h${suffix}`;
+    return `${metricName} at ${column.atHours ?? 0} h${suffix}`;
   }
   const label = AGGREGATION_LABEL[column.aggregation];
   return `${label[0].toUpperCase()}${label.slice(1)} ${metricName}${suffix}`;
@@ -118,7 +94,7 @@ export function columnHeaderText(
 
 export function columnKey(column: CompareColumn): string {
   return column.aggregation === 'at_t'
-    ? `${column.metricCode}:at_t:${Math.round(column.atHours ?? 0)}`
+    ? `${column.metricCode}:at_t:${column.atHours ?? 0}`
     : `${column.metricCode}:${column.aggregation}`;
 }
 

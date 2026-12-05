@@ -13,7 +13,6 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
-from app.core.elapsed import elapsed_hours
 from app.core.quality import MeasurementQuality
 from app.models.domain import (
     DataSource,
@@ -46,11 +45,11 @@ from app.services.audit_snapshots import (
 )
 from app.services.channel_decimation import decimate_series
 from app.services.channel_series import (
-    ChannelPoint,
     ChannelQualityExclusion,
     ChannelSeriesRead,
     read_channel_series,
 )
+from app.services.comparison_at_time import ComparisonAtTimes
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.scientific_catalog import (
     read_catalog_epoch,
@@ -309,15 +308,6 @@ def read_cohort_phases(db: Session, run_ids: Sequence[str]) -> dict[str, list[Pr
     return result
 
 
-def _aligned_time_hours(point: ChannelPoint, anchor_ts: datetime | None) -> float:
-    if anchor_ts is None:
-        return point.time_hours
-    if point.ts_utc is None:
-        # A fallback to run-relative hours would mix two frames in one series.
-        raise ValueError("an anchored series holds a point without a UTC instant")
-    return elapsed_hours(point.ts_utc, anchor_ts)
-
-
 def _quality_exclusion_payload(
     exclusion: ChannelQualityExclusion, catalog_fingerprint: str, view: SeriesView
 ) -> dict:
@@ -529,6 +519,8 @@ def prepare_series(
     actor: Principal,
     scope: SeriesScope,
     selection: SeriesSelection,
+    *,
+    at_times: ComparisonAtTimes | None = None,
 ) -> PreparedSeriesRead:
     """Prepare every discovered native series of one snapshot in one coordinate frame.
 
@@ -545,12 +537,16 @@ def prepare_series(
     )
     timed_anchors = _anchor_alignment(anchors, diagnostics)
     _phase_diagnostics(db, selection, diagnostics)
+    anchored = selection.event_anchor is not None and selection.alignment != "absolute"
+    metric_codes = selection.metric_codes
+    if at_times is not None and metric_codes is not None:
+        metric_codes = tuple(sorted(set(metric_codes) | at_times.metric_codes))
 
     result = read_channel_series(
         db,
         actor,
         run_ids=list(selection.run_ids),
-        metric_codes=list(selection.metric_codes) if selection.metric_codes is not None else None,
+        metric_codes=list(metric_codes) if metric_codes is not None else None,
         acquisition_ids=list(selection.acquisition_ids)
         if selection.acquisition_ids is not None
         else None,
@@ -559,6 +555,19 @@ def prepare_series(
         end_hours=selection.end_hours,
         phase_type=selection.phase_filter,
     )
+    if at_times is not None:
+        at_times.read_channels(
+            result,
+            {
+                run_id: anchor.event_ts_utc
+                for run_id, anchor in timed_anchors.items()
+                if anchor.event_ts_utc is not None
+            },
+            anchored=anchored,
+            absolute=selection.alignment == "absolute",
+        )
+        if selection.metric_codes is not None:
+            result = result.for_metrics(selection.metric_codes)
 
     metric_units: dict[str, set[str]] = {}
     metric_methods: dict[str, set[str]] = {}
@@ -588,7 +597,6 @@ def prepare_series(
         )
     )
 
-    anchored = selection.event_anchor is not None and selection.alignment != "absolute"
     if not anchored:
         timed_anchors = {}
     views = {
@@ -610,6 +618,18 @@ def prepare_series(
     for exclusion in result.quality_exclusions:
         discovered[exclusion.identity.key] = exclusion.identity
         ineligible_keys.discard(exclusion.identity.key)
+
+    if at_times is not None:
+        at_times.read_assays(
+            db,
+            {
+                run_id: view
+                for run_id, view in views.items()
+                if not anchored or view.anchor_ts_utc is not None
+            },
+            selection.qualities,
+            selection.phase_filter,
+        )
 
     series: list[PreparedSeries] = []
     excluded_series: dict[tuple, RunComparisonMissingReason] = {}
@@ -671,7 +691,7 @@ def prepare_series(
             unavailable=points.unavailable,
         )
         retained = [points.point(int(position)) for position in decimated.indices]
-        aligned = [_aligned_time_hours(point, anchor_ts) for point in retained]
+        aligned = [point.view_hours(anchor_ts) for point in retained]
         order = sorted(range(len(retained)), key=aligned.__getitem__)
         frame: SeriesFrame = (
             "absolute"

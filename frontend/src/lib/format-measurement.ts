@@ -73,8 +73,7 @@ export function formatMeasurement(
   return `${formatted} ${unit}`;
 }
 
-/** Always one decimal so `186 h` and `186.5 h` cannot appear side by side. */
-export function formatElapsedHours(hours: number | null | undefined): string {
+export function formatElapsedHours(hours: number | null | undefined, decimals = 1): string {
   if (hours == null || !Number.isFinite(hours)) return NO_VALUE;
-  return `${hours.toFixed(1)} h`;
+  return `${hours.toFixed(decimals)} h`;
 }

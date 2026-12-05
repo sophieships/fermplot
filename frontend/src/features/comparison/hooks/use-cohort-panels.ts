@@ -15,6 +15,7 @@ import { seriesClockOriginMs } from '@/lib/series-identity';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
 import { bandsInDomain, bandsNarrowerThanHalf, cohortEventBands } from '../lib/compare-events';
+import type { CompareColumn } from '../lib/compare-summary';
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
 import {
   type ComparisonExclusionGroup,
@@ -30,6 +31,7 @@ import { useRunConditions } from './use-run-conditions';
 
 export interface CohortPanelsInput {
   snapshot?: ComparisonSnapshot;
+  columns?: readonly CompareColumn[];
   runIds: readonly string[];
   selectedMetrics: readonly string[] | null;
   preset: MetricPresetId;
@@ -44,6 +46,7 @@ export interface CohortPanelsInput {
 
 export interface CohortPanelsResult {
   metrics: PlottableMetric[];
+  assayMetrics: PlottableMetric[];
   availableCodes: string[];
   plottedCodes: string[];
   plottedMetrics: PlottableMetric[];
@@ -76,6 +79,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const metricCatalog = useCohortMetrics(runIds);
 
   const metrics = metricCatalog.metrics;
+  const assayMetrics = metricCatalog.assayMetrics;
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
 
   // Precedence: an explicit list, then "show all", then the preset.
@@ -94,15 +98,26 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   );
   const cappedOut = requestedCodes.length - plottedCodes.length;
 
+  const atTimes = (input.columns ?? []).flatMap((column) =>
+    column.aggregation === 'at_t' &&
+    (plottedCodes.includes(column.metricCode) ||
+      assayMetrics.some((metric) => metric.code === column.metricCode))
+      ? [{ metric_code: column.metricCode, requested_hours: column.atHours ?? 0 }]
+      : []
+  );
+
   // Only plotted metrics are requested; an unfiltered request asks for every metric of every run.
   const { comparison, loading, error, fallbackNotice, reload } = useComparisonData(
     {
       runIds,
       metrics: plottedCodes,
+      assayMetricCodes:
+        plottedCodes.length === 0 ? assayMetrics.map((metric) => metric.code) : undefined,
+      atTimes,
       alignment,
       snapshot: input.snapshot,
       showInvalidated: input.showInvalidated,
-      enabled: plottedCodes.length > 0,
+      enabled: plottedCodes.length > 0 || atTimes.length > 0,
     },
     input.onAlignmentFallback
   );
@@ -127,11 +142,11 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   // An excluded run did load; the axis note says why it is off the axis, so the
   // "did not load" banner must not claim it failed.
   const failedRunIds = useMemo(() => {
-    if (!comparison) return new Set<string>();
+    if (!comparison || plottedCodes.length === 0) return new Set<string>();
     const withSeries = new Set(comparison.series.map((series) => series.run_id));
     const excluded = new Set(exclusions.flatMap((group) => group.runIds));
     return new Set(runIds.filter((runId) => !withSeries.has(runId) && !excluded.has(runId)));
-  }, [comparison, runIds, exclusions]);
+  }, [comparison, runIds, exclusions, plottedCodes.length]);
 
   const conditions = useRunConditions(runIds, runsById);
   const runStyles = useMemo(
@@ -237,6 +252,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   return {
     metrics,
+    assayMetrics,
     availableCodes,
     plottedCodes,
     plottedMetrics,

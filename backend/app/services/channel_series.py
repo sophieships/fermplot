@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
+from app.core.elapsed import elapsed_hours
 from app.core.quality import MeasurementQuality
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.auth import Principal
@@ -109,6 +110,14 @@ class ChannelPoint:
     def observation_origin(self) -> dict:
         """Return the source coordinates of the point, stable across generations."""
         return source_cell_origin(self.data_source_id, self.row_index, self.column_name)
+
+    def view_hours(self, anchor_ts: datetime | None) -> float:
+        """Return the point's run-relative or anchor-relative coordinate."""
+        if anchor_ts is None:
+            return self.time_hours
+        if self.ts_utc is None:
+            raise ValueError("an anchored series holds a point without a UTC instant")
+        return elapsed_hours(self.ts_utc, anchor_ts)
 
 
 @dataclass(frozen=True, eq=False)
@@ -217,6 +226,19 @@ class ChannelSeriesRead:
     series: tuple[ChannelSeries, ...]
     quality_exclusions: tuple[ChannelQualityExclusion, ...]
     eligibility_exclusions: tuple[dict, ...]
+
+    def for_metrics(self, codes: Sequence[str]) -> ChannelSeriesRead:
+        """Keep only the series and exclusions that belong to the selected metrics."""
+        selected = set(codes)
+        return ChannelSeriesRead(
+            tuple(item for item in self.series if item.identity.variable_name in selected),
+            tuple(
+                item for item in self.quality_exclusions if item.identity.variable_name in selected
+            ),
+            tuple(
+                item for item in self.eligibility_exclusions if item["variable_name"] in selected
+            ),
+        )
 
 
 @dataclass

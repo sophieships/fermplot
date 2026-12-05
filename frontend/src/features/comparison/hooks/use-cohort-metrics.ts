@@ -13,11 +13,21 @@ const CATALOG_POINTS_PER_SERIES = 10;
 
 export interface CohortMetrics {
   metrics: PlottableMetric[];
+  assayMetrics: PlottableMetric[];
   offlineCodes: ReadonlySet<string>;
   events: RunComparisonResponse['events'];
   loading: boolean;
   error: Error | null;
   reload: () => void;
+}
+
+function metricOption(metric: RunComparisonResponse['metrics'][number]): PlottableMetric {
+  return {
+    code: metric.variable_name,
+    name: metricNameWithoutUnit(metric.variable_display_name, metric.units[0] ?? null),
+    unit: metric.units[0] ?? null,
+    category: metric.measurement_category ?? null,
+  };
 }
 
 export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
@@ -32,12 +42,8 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
     enabled: runIds.length > 0,
     select: (response) => ({
       events: response.events,
-      metrics: response.metrics.map((metric) => ({
-        code: metric.variable_name,
-        name: metricNameWithoutUnit(metric.variable_display_name, metric.units[0] ?? null),
-        unit: metric.units[0] ?? null,
-        category: metric.measurement_category ?? null,
-      })),
+      metrics: response.metrics.map(metricOption),
+      assayMetrics: (response.assay_metrics ?? []).map(metricOption),
     }),
   });
   const metrics = query.data?.metrics ?? [];
@@ -45,6 +51,7 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
   return {
     metrics,
     events: query.data?.events ?? {},
+    assayMetrics: query.data?.assayMetrics ?? [],
     offlineCodes: new Set(
       metrics.filter((metric) => metric.category === 'offline_assay').map((metric) => metric.code)
     ),

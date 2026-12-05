@@ -51,6 +51,8 @@ export const MAX_SUMMARY_COLUMNS = 6;
 
 const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute']);
 const RunComparisonCompatibilityModeSchema = z.enum(['warn', 'strict']);
+export const MAX_COMPARISON_AT_TIMES = 32;
+export const COMPARISON_HOUR_LIMIT = 1_000_000;
 
 export const RunComparisonRequestSchema = z.object({
   series_representation: SeriesRepresentationSchema,
@@ -70,6 +72,19 @@ export const RunComparisonRequestSchema = z.object({
   phase_filter: z.string().trim().min(1).nullable().optional(),
   requested_unit: z.string().trim().min(1).nullable().optional(),
   compatibility_mode: RunComparisonCompatibilityModeSchema.optional().default('warn'),
+  at_times: z
+    .array(
+      z.object({
+        metric_code: z
+          .string()
+          .regex(/^\P{Cc}+$/u)
+          .trim()
+          .min(1),
+        requested_hours: z.number().min(-COMPARISON_HOUR_LIMIT).max(COMPARISON_HOUR_LIMIT),
+      })
+    )
+    .max(MAX_COMPARISON_AT_TIMES)
+    .optional(),
 });
 
 export type RunUpdate = z.input<typeof RunUpdateSchema>;

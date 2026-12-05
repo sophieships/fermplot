@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Annotated, ClassVar, TypeVar
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, ValidationError
@@ -10,25 +9,17 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, V
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.columns import METRIC_CODE_CHARS
 from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.metric_filter import validate_metric_code
 from app.core.record_producers import implements
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import SOURCE_INTERPRETATION_UNSUPPORTED
 
 MAX_ANALYTES = 1_000
 
-_METRIC_CODE = re.compile(r"[^\x00-\x1f\x7f-\x9f]+")
-
-
-def _metric_code(text: str) -> str:
-    if _METRIC_CODE.fullmatch(text) is None:
-        raise ValueError(f"metric code {text!r} holds a control character")
-    return text
-
-
 MetricCode = Annotated[
     str,
     StringConstraints(min_length=1, max_length=METRIC_CODE_CHARS),
-    AfterValidator(_metric_code),
+    AfterValidator(validate_metric_code),
 ]
 
 

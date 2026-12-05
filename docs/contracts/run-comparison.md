@@ -357,24 +357,35 @@ each run. Long CSVs include the two columns on each observation row.
 
 ## Cohort summary readings
 
-The Compare page's cohort summary table reduces each returned series in the browser.
-Every column (final, max, min, mean and "at t") uses only returned `good` and `suspect`
-readings with finite values, whatever quality filter the comparison uses. The chart
-series draw every reading the filter returns.
+Every summary column uses only `good` and `suspect` observations with finite values.
+The chart draws the readings the quality filter returns. The final column reads
+"N tied" when eligible readings share the latest time.
 
-The "at t" column finds the nearest eligible reading on the series' own `times`, without
-interpolation. These are hours from the anchor event under an event-anchored alignment,
-and hours from the persisted run origin under `alignment=absolute`.
+The "at t" column uses eligible full-resolution observations in the series' hour frame.
+Event alignment measures hours from the anchor. Clock alignment measures hours from the run origin.
+Independent assays use the sample collection time and the run-data assay eligibility rules.
+Compare retains acquisition and unit identity. A run and metric with multiple series yields no value.
+The chart's metric filter leaves the column's observations and series identities unchanged.
 
-The browser subtracts `t` from each eligible reading's time in binary64 and compares the
-absolute distances. When two or more readings share the smallest rounded distance, the
-cell reads "N tied" and shows no value. The
-[`event_value:v1` evaluator](scientific-specifications.md#methods) compares exact
-distances between the supplied binary64 times. It can select a reading where the summary
-shows a tie. The final column shows "N tied" when eligible readings share the latest time.
+Compare and [`event_value:v1`](scientific-specifications.md#methods) use the same nearest rule.
+Both compare exact distances between binary64 times and include observations exactly on the
+tolerance boundary. Compare allows up to 1 h for measurement readings and 4 h for independent
+assays.
+
+The column header and URL retain the fractional requested hour. The cell shows the nearest
+observation hour and its distance to two decimals. A unique observation beyond the limit yields
+"Unavailable" and retains both details. Equal nearest distances yield "N tied" and show the shared
+distance, including outside tolerance. Compare never interpolates.
+
+`at_times` accepts up to 32 columns with finite requested hours from −1,000,000 to 1,000,000.
+Metric codes cannot contain control characters. `at_time_results` returns one cell
+per requested hour, metric, and run. The columns share the chart's input revisions, catalog,
+and alignment. They leave the chart fingerprint unchanged. Unfiltered requests also list
+eligible timed assay metrics without a channel series identity in `assay_metrics` for the picker.
 
 ## Cohort summary metric selection
 
-Add column offers only metrics in the current plot selection. A configured column stays in
-the table when its metric leaves that selection, and its cells read "not plotted". When
-the metric is selected again, the cells use its returned plot series.
+Add column offers metrics in the current plot selection. A metric available only from
+independent assays offers the "at t" aggregation. A configured chart column stays in the
+table when its metric leaves the plot selection. Its cells read "not plotted" until the
+reader selects the metric again.

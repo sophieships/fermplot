@@ -1,8 +1,18 @@
 """The ``metrics`` selector rule shared by run data and comparison."""
 
+import re
 from collections.abc import Sequence
 
 from app.kernel.refusals import Refusal, RefusalKind
+
+_METRIC_CODE = re.compile(r"[^\x00-\x1f\x7f-\x9f]*")
+
+
+def validate_metric_code(value: object) -> object:
+    """Reject control characters before a metric code is trimmed."""
+    if isinstance(value, str) and _METRIC_CODE.fullmatch(value) is None:
+        raise ValueError(f"metric code {value!r} holds a control character")
+    return value
 
 
 def normalize_metric_filter(selectors: Sequence[str]) -> list[str]:

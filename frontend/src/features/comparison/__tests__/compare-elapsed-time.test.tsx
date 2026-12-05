@@ -175,6 +175,57 @@ describe('runs with elapsed hours only', () => {
     );
   });
 
+  it('adds an assay-only at-time column and keeps its fractional hour in the URL', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const base = comparison([], [RUN_A, RUN_B]);
+    vi.mocked(runsAPI.compare).mockImplementation(async (request) => ({
+      ...base,
+      metrics: [],
+      assay_metrics: [
+        {
+          variable_name: 'glucose',
+          variable_display_name: 'Glucose',
+          measurement_category: null,
+          units: ['g/L'],
+          run_ids: [RUN_A],
+        },
+      ],
+      at_time_results: request.at_times?.map((column) => ({
+        ...column,
+        run_id: RUN_A,
+        series_count: 1,
+        acquisition_id: '00000000-0000-0000-0000-000000000001',
+        value: 2,
+        unit: 'g/L',
+        observation_hours: 14.2,
+        distance_hours: 4,
+        tie_count: 1,
+      })),
+    }));
+    const view = await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&align=elapsed`);
+    const summary = await screen.findByRole('region', { name: 'Cohort summary' });
+    await user.click(within(summary).getByRole('button', { name: 'Add column' }));
+    const picker = within(screen.getByRole('dialog'));
+    await user.click(picker.getByRole('button', { name: /Glucose/ }));
+    expect(picker.queryByRole('button', { name: 'Final' })).toBeNull();
+    const input = picker.getByRole('spinbutton', { name: 'Elapsed hours' });
+    await user.clear(input);
+    await user.type(input, '10.2');
+    await user.click(picker.getByRole('button', { name: 'Add' }));
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
+    expect(new URLSearchParams(view.router.state.location.searchStr).get('cols')).toBe(
+      'glucose:at_t:10.2'
+    );
+    expect(screen.getByText('Nearest 14.20 h')).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: /Glucose at 10\.2 h/ })).toBeVisible();
+    expect(runsAPI.compare).toHaveBeenLastCalledWith(
+      expect.objectContaining({ at_times: [{ metric_code: 'glucose', requested_hours: 10.2 }] }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+  });
+
   it('opens elapsed time from the pre-redesign ?align=relative', async () => {
     await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&align=relative`);
 

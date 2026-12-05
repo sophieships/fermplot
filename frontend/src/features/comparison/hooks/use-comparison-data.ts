@@ -15,6 +15,7 @@ import { logError } from '@/lib/error-utils';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import { RunStatus } from '@/lib/run-status';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import type { RunComparisonRequest } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import { alignmentRequestFields } from '../lib/compare-alignment';
@@ -36,6 +37,8 @@ export const CLOCK_ALIGNMENT_FALLBACK_NOTICE =
 export interface ComparisonRequestParams {
   runIds: readonly string[];
   metrics: readonly string[];
+  assayMetricCodes?: readonly string[];
+  atTimes?: RunComparisonRequest['at_times'];
   alignment: CompareAlignment;
   showInvalidated?: boolean;
   /** False until the plotted codes are known; firing earlier sends an unfiltered request for every metric. */
@@ -71,6 +74,8 @@ export function useComparisonData(
 
   const runKey = params.runIds.join(',');
   const metricKey = params.metrics.join(',');
+  const assayMetricKey = params.assayMetricCodes?.join(',') ?? '';
+  const atTimesKey = JSON.stringify(params.atTimes ?? []);
   const { alignment, enabled = true, snapshot, showInvalidated = false } = params;
   const snapshotKey = snapshot?.fingerprint;
 
@@ -85,7 +90,9 @@ export function useComparisonData(
     const generation = ++generationRef.current;
     controllerRef.current?.abort();
     const runIds = runKey === '' ? [] : runKey.split(',');
-    const metrics = metricKey === '' ? [] : metricKey.split(',');
+    const atTimes: NonNullable<RunComparisonRequest['at_times']> = JSON.parse(atTimesKey);
+    const requestedMetrics = metricKey || assayMetricKey;
+    const metrics = requestedMetrics ? requestedMetrics.split(',') : [];
     if (runIds.length === 0 || !enabled) {
       controllerRef.current = null;
       setComparison(null);
@@ -145,6 +152,7 @@ export function useComparisonData(
             quality: [...(showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER)],
             ...identity,
             ...(metrics.length > 0 ? { metrics } : {}),
+            ...(atTimes.length > 0 ? { at_times: atTimes } : {}),
             ...alignmentRequestFields(mode),
           },
           { signal: controller.signal }
@@ -175,7 +183,7 @@ export function useComparisonData(
       }
 
       const clockNotice =
-        alignment !== 'clock'
+        alignment !== 'clock' || metricKey === ''
           ? null
           : shouldFallbackToRelativeAlignment(response)
             ? CLOCK_ALIGNMENT_FALLBACK_NOTICE
@@ -210,7 +218,17 @@ export function useComparisonData(
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [runKey, metricKey, alignment, enabled, scopeKey, snapshotKey, showInvalidated]);
+  }, [
+    runKey,
+    metricKey,
+    assayMetricKey,
+    alignment,
+    enabled,
+    scopeKey,
+    snapshotKey,
+    showInvalidated,
+    atTimesKey,
+  ]);
 
   // A layout effect of this hook runs after the charts' own layout-phase updates below it, so
   // the time it records is the end of the draw, not the start.
