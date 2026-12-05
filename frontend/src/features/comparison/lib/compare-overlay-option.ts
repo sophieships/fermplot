@@ -14,6 +14,7 @@ import {
   AXIS_NAME_SIZE_PX,
   assaySeries,
   dimSeries,
+  panelCursorLabel,
   panelSlotColor,
   panelXAxisName,
   panelXAxisTickFormatter,
@@ -410,9 +411,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
           fontSize: LABEL_SIZE_PX,
           padding: [2, 4],
           formatter: ({ value }: { value: string | number | Date }) =>
-            `${xAxisFormatter?.(Number(value)) ?? Math.round(Number(value))}${
-              input.xMode === 'relative' ? ' h' : ''
-            }`,
+            panelCursorLabel(Number(value), input.xMode, input.clockOriginMs),
         },
       },
     },
