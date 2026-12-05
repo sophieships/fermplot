@@ -173,8 +173,10 @@ formula used for conversion. The scientific catalog fingerprint includes species
 and the pilot plan's catalog digest also includes species parts.
 
 `product` is the product mass in the vessel, concentration times volume. It falls when a
-person samples broth. "Cumulative product mass" is one of its alternative names, so a
-header with that name resolves to `product`.
+person samples broth. "Product (kg)" and "Product mass in vessel" resolve to `product`.
+"Cumulative Product" and "Cumulative Product Mass" do not automatically bind to
+`product`, including when the header supplies a unit. Review the retained source
+before assigning a metric to a cumulative header.
 
 ## Species catalog
 
