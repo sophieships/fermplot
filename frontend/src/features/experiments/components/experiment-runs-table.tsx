@@ -107,7 +107,7 @@ export function ExperimentRunsTable({
                       ) : null}
                     </td>
                     <td className={CELL_CLASS}>
-                      <StatusBadge status={run.status} className="h-5 px-2 py-0" />
+                      <StatusBadge status={run.status} size="sm" />
                     </td>
                     <td className={CELL_CLASS}>
                       <span

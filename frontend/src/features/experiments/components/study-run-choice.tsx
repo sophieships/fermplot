@@ -112,7 +112,7 @@ export function StudyRunChoice({
                   >
                     <div className="min-w-0">
                       <p className="break-words text-sm font-medium">{runBindingLabel(run)}</p>
-                      <StatusBadge status={run.status} className="mt-1 text-xs" />
+                      <StatusBadge status={run.status} className="mt-1" />
                       {home && (
                         <p className="text-muted-foreground text-xs">Already in this experiment.</p>
                       )}

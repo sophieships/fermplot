@@ -112,7 +112,7 @@ function ExperimentChoices({
                       <span className="break-words font-medium">
                         {experimentDisplayName(experiment)}
                       </span>
-                      <ExperimentStatusBadge status={experiment.status} className="h-5 px-2 py-0" />
+                      <ExperimentStatusBadge status={experiment.status} size="sm" />
                     </span>
                     <span className="text-muted-foreground block text-xs">
                       <span className="font-mono tabular-nums">{experiment.bound_unit_count}</span>{' '}

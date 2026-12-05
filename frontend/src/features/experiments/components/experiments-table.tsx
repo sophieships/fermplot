@@ -100,7 +100,7 @@ export function ExperimentsTable({
                     ) : null}
                   </td>
                   <td className={cn(CELL_CLASS, 'group-hover/row:bg-accent/55')}>
-                    <ExperimentStatusBadge status={experiment.status} className="h-5 px-2 py-0" />
+                    <ExperimentStatusBadge status={experiment.status} size="sm" />
                   </td>
                   <td
                     className={cn(

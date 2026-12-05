@@ -39,7 +39,7 @@ export function UploadDestinationReview({
 }) {
   if (error && !context) {
     return (
-      <Alert variant="error" className="flex flex-wrap items-center gap-3">
+      <Alert variant="error" layout="row" className="flex-wrap">
         <AlertDescription className="flex-1">
           Could not load the destination: {getApiErrorMessage(error)}
         </AlertDescription>
@@ -76,7 +76,7 @@ export function UploadDestinationReview({
         <Fact label="Experiment">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium">{experimentDisplayName(context.experiment)}</span>
-            <ExperimentStatusBadge status={context.experiment.status} className="h-5 px-2 py-0" />
+            <ExperimentStatusBadge status={context.experiment.status} size="sm" />
           </span>
         </Fact>
         <Fact label="Planned unit">

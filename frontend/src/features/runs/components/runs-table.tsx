@@ -129,7 +129,7 @@ function buildOwnColumns(density: RunsDensity, onCompareRun: (run: RunView) => v
       meta: { width: 92 },
       cell: ({ row }) => {
         const status = row.original.data?.status;
-        return status ? <StatusBadge status={status} className="h-5 px-2 py-0" /> : null;
+        return status ? <StatusBadge status={status} size="sm" /> : null;
       },
     }),
   ]);

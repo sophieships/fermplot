@@ -63,7 +63,7 @@ export function UploadQueuedAlert({
       ? 'Processing upload'
       : 'Upload queued';
   return (
-    <Alert variant="info" className="mt-4 p-4">
+    <Alert variant="info" size="lg" className="mt-4">
       <AlertTitle className="mb-2">{title}</AlertTitle>
       <AlertDescription className="block">
         <p>
@@ -125,7 +125,7 @@ export function UploadIngestionFailureAlert({
   retryJob: () => Promise<void>;
 }) {
   return (
-    <Alert variant="error" className="mt-4 p-4">
+    <Alert variant="error" size="lg" className="mt-4">
       <AlertTitle className="mb-2">Ingestion could not be completed</AlertTitle>
       <AlertDescription className="block">
         <p>
@@ -168,7 +168,7 @@ export function DestinationUnconfirmedAlert({
 }) {
   const experimentId = acceptedUpload.destination?.destination.experiment_id;
   return (
-    <Alert variant="warning" className="mt-4 p-4" data-testid="destination-unconfirmed">
+    <Alert variant="warning" size="lg" className="mt-4" data-testid="destination-unconfirmed">
       <AlertTitle className="mb-2">Ingestion finished without a reported binding</AlertTitle>
       <AlertDescription className="block">
         <p>
@@ -196,7 +196,7 @@ export function DestinationUnconfirmedAlert({
 
 export function UploadUnreportedAlert({ jobDetail }: { jobDetail: IngestionJobDetail }) {
   return (
-    <Alert variant="warning" className="mt-4 p-4" data-testid="upload-unreported">
+    <Alert variant="warning" size="lg" className="mt-4" data-testid="upload-unreported">
       <AlertTitle className="mb-2">Ingestion finished without a reported result</AlertTitle>
       <AlertDescription className="block">
         <p>The job reports {jobDetail.status}. Check the run before uploading again.</p>

@@ -38,7 +38,8 @@ export function PanelTableSheet<TRow extends RowData>({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
+        variant="flush"
+        className="data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
         data-testid={testId}
       >
         <SheetHeader>

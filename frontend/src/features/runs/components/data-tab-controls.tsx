@@ -12,15 +12,6 @@ import {
   offeredPresets,
 } from '@/features/runs/lib/metric-presets';
 
-// `first:`/`last:` are re-stated because `ToggleGroupItem` squares its inner corners.
-export const SEGMENTED_CLASS = 'h-[30px] gap-0.5 rounded-md border bg-card p-0.5';
-export const SEGMENTED_ITEM_CLASS = [
-  'h-6 min-w-0 flex-none rounded-[4px] px-2 text-xs font-medium',
-  'first:rounded-l-[4px] last:rounded-r-[4px]',
-  'text-muted-foreground hover:text-foreground',
-  'data-[state=on]:bg-accent data-[state=on]:text-accent-foreground',
-].join(' ');
-
 interface DataTabControlsProps {
   preset: MetricPresetId;
   onPresetChange: (preset: MetricPresetId) => void;
@@ -60,11 +51,11 @@ export function DataTabControls({
         onValueChange={(value) =>
           value && value !== 'custom' && onPresetChange(value as MetricPresetId)
         }
-        className={SEGMENTED_CLASS}
+        variant="segmented"
         aria-label="Metric preset"
       >
         {offeredPresets(preset).map((entry) => (
-          <ToggleGroupItem key={entry.id} value={entry.id} className={SEGMENTED_ITEM_CLASS}>
+          <ToggleGroupItem key={entry.id} value={entry.id}>
             {entry.label}
           </ToggleGroupItem>
         ))}
@@ -76,7 +67,7 @@ export function DataTabControls({
           checked={showAll}
           onCheckedChange={(checked) => onShowAllChange(checked === true)}
         />
-        <Label htmlFor="show-all-metrics" className="text-xs font-normal">
+        <Label htmlFor="show-all-metrics" variant="option" size="sm">
           {metricCount > MAX_PLOTTED_METRICS ? (
             <>
               Show first <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> of{' '}
@@ -98,7 +89,8 @@ export function DataTabControls({
         />
         <Label
           htmlFor="show-invalidated-points"
-          className="text-xs font-normal"
+          variant="option"
+          size="sm"
           title="Curation marked these points invalid. They are excluded from the plot, the table and every calculation unless this is on."
         >
           Show invalidated points
@@ -111,15 +103,12 @@ export function DataTabControls({
         type="single"
         value={xMode}
         onValueChange={(value) => value && onXModeChange(value as RunTimeAxisMode)}
-        className={SEGMENTED_CLASS}
+        variant="segmented"
         aria-label="X axis"
       >
-        <ToggleGroupItem value="relative" className={SEGMENTED_ITEM_CLASS}>
-          Elapsed h
-        </ToggleGroupItem>
+        <ToggleGroupItem value="relative">Elapsed h</ToggleGroupItem>
         <ToggleGroupItem
           value="clock"
-          className={SEGMENTED_ITEM_CLASS}
           disabled={!clockAvailable}
           title={clockAvailable ? undefined : 'This run has no absolute origin to convert against.'}
         >
@@ -131,14 +120,14 @@ export function DataTabControls({
         type="single"
         value={layoutMode}
         onValueChange={(value) => value && onLayoutModeChange(value as RunPlotLayoutMode)}
-        className={SEGMENTED_CLASS}
+        variant="segmented"
         aria-label="Layout"
       >
-        <ToggleGroupItem value="panels" className={SEGMENTED_ITEM_CLASS}>
+        <ToggleGroupItem value="panels">
           <IconLayoutGrid aria-hidden="true" className="size-3.5" />
           Panels
         </ToggleGroupItem>
-        <ToggleGroupItem value="overlay" className={SEGMENTED_ITEM_CLASS}>
+        <ToggleGroupItem value="overlay">
           <IconChartLine aria-hidden="true" className="size-3.5" />
           Overlay
         </ToggleGroupItem>

@@ -100,7 +100,7 @@ export function BoardItemCitations({
 
       {stale && editable ? (
         <Alert variant="warning">
-          <AlertDescription className="flex flex-wrap items-center gap-3">
+          <AlertDescription layout="row">
             <span className="flex-1">
               This narrative’s saved evidence now freezes a different set of citations than the
               board records. Rebind the pins to that set, then save the board.

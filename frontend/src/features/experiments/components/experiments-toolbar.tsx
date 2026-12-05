@@ -63,14 +63,11 @@ export function ExperimentsToolbar({
           const parsed = ExperimentStatusFilterSchema.safeParse(value);
           if (parsed.success) onStatusChange(parsed.data);
         }}
-        className="bg-card flex-wrap gap-0.5 rounded-md border p-0.5"
+        variant="segmented"
+        className="flex-wrap"
       >
         {STATUS_OPTIONS.map((option) => (
-          <ToggleGroupItem
-            key={option.value}
-            value={option.value}
-            className="text-muted-foreground data-[state=on]:bg-accent data-[state=on]:text-accent-foreground h-6 rounded px-2 text-xs font-medium"
-          >
+          <ToggleGroupItem key={option.value} value={option.value}>
             {option.label}
           </ToggleGroupItem>
         ))}

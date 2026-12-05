@@ -323,7 +323,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
 
         {moveOutOfDate ? (
           <Alert variant="warning">
-            <AlertDescription className="flex flex-wrap items-center gap-3">
+            <AlertDescription layout="row">
               <span className="flex-1">Someone else changed this board. Nothing was saved.</span>
               <Button variant="outline" size="sm" onClick={adopt}>
                 Load the current board
@@ -343,7 +343,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
 
         {command.error ? (
           <Alert variant="error">
-            <AlertDescription className="flex flex-wrap items-center gap-3">
+            <AlertDescription layout="row">
               <span className="flex-1">{command.error}</span>
               {command.conflict ? (
                 <Button variant="outline" size="sm" onClick={adopt}>

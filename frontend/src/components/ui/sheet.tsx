@@ -2,9 +2,19 @@
 
 import * as SheetPrimitive from '@radix-ui/react-dialog';
 import { IconX } from '@tabler/icons-react';
+import { cva, type VariantProps } from 'class-variance-authority';
 import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
+
+const sheetContentVariants = cva('', {
+  variants: {
+    variant: {
+      default: '',
+      flush: 'gap-0',
+    },
+  },
+});
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
@@ -43,10 +53,12 @@ function SheetContent({
   className,
   children,
   side = 'right',
+  variant,
   ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content> & {
-  side?: 'top' | 'right' | 'bottom' | 'left';
-}) {
+}: React.ComponentProps<typeof SheetPrimitive.Content> &
+  VariantProps<typeof sheetContentVariants> & {
+    side?: 'top' | 'right' | 'bottom' | 'left';
+  }) {
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -59,6 +71,7 @@ function SheetContent({
           'data-[side=left]:data-[state=closed]:slide-out-to-left data-[side=left]:data-[state=open]:slide-in-from-left data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:sm:max-w-sm',
           'data-[side=top]:data-[state=closed]:slide-out-to-top data-[side=top]:data-[state=open]:slide-in-from-top data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b',
           'data-[side=bottom]:data-[state=closed]:slide-out-to-bottom data-[side=bottom]:data-[state=open]:slide-in-from-bottom data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t',
+          sheetContentVariants({ variant }),
           className
         )}
         {...props}

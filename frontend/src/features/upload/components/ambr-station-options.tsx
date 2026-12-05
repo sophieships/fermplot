@@ -34,7 +34,7 @@ function StationChannels({
           const reasonId = `ambr-channel-${index}-reason`;
           return (
             <li key={channel.variable_key}>
-              <Label className="font-normal">
+              <Label variant="option">
                 <Checkbox
                   checked={isChecked(channel)}
                   disabled={channel.code !== null}

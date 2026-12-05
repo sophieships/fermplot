@@ -18,7 +18,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { cn } from '@/lib/utils';
 import type { GroupingOption, RunsDensity } from '../types';
 
 const GROUPINGS: readonly { id: GroupingOption; label: string }[] = [
@@ -98,7 +97,7 @@ export function RunsToolbar({
         onValueChange={(value) => {
           if (value === 'comfortable' || value === 'compact') onDensityChange(value);
         }}
-        className="bg-card gap-0.5 rounded-md border p-0.5"
+        variant="segmented"
       >
         {(
           [
@@ -106,13 +105,7 @@ export function RunsToolbar({
             ['compact', 'Compact', IconBaselineDensitySmall],
           ] as const
         ).map(([value, label, Icon]) => (
-          <ToggleGroupItem
-            key={value}
-            value={value}
-            className={cn(
-              'text-muted-foreground data-[state=on]:bg-accent data-[state=on]:text-accent-foreground h-6 gap-1.5 rounded px-2 text-xs font-medium'
-            )}
-          >
+          <ToggleGroupItem key={value} value={value}>
             <Icon aria-hidden="true" className="size-3.5" />
             {label}
           </ToggleGroupItem>

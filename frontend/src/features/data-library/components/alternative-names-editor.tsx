@@ -47,7 +47,7 @@ export function AlternativeNamesEditor({ value, onChange }: AlternativeNamesEdit
       {value.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {value.map((name) => (
-            <Badge key={name} variant="secondary" className="gap-1">
+            <Badge key={name} variant="secondary">
               {name}
               <button
                 type="button"

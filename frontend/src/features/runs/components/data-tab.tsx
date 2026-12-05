@@ -367,8 +367,8 @@ export function DataTab({
     <FeatureErrorBoundary featureName="Chart">
       <div className="min-w-0 space-y-3">
         {error && data && (
-          <Alert variant="error" className="px-3 py-2">
-            <AlertDescription className="flex items-center gap-2">
+          <Alert variant="error" size="compact">
+            <AlertDescription layout="inline">
               <span>
                 The requested chart window could not be refreshed. The last data is still shown.
               </span>
@@ -379,7 +379,7 @@ export function DataTab({
           </Alert>
         )}
         {diagnostic && (
-          <Alert variant="warning" className="px-3 py-2" data-testid="diagnostic-quality-banner">
+          <Alert variant="warning" size="compact" data-testid="diagnostic-quality-banner">
             <AlertDescription className="block">
               Diagnostic view: points curation marked invalid are plotted. They are excluded from
               every default plot, table and calculation.
@@ -387,7 +387,7 @@ export function DataTab({
           </Alert>
         )}
         {overlayIsIncomplete(overlay) && (
-          <Alert variant="warning" className="px-3 py-2">
+          <Alert variant="warning" size="compact">
             <AlertDescription className="block">
               The assay overlay is incomplete.
               {overlay.resultsTruncated &&

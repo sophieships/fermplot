@@ -148,7 +148,8 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[400px]"
+        variant="flush"
+        className="data-[side=right]:w-full data-[side=right]:sm:max-w-[400px]"
         data-testid="add-runs-sheet"
       >
         <SheetHeader>
@@ -231,22 +232,11 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
               </p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {draft.map((runId) => (
-                  <Button
-                    key={runId}
-                    variant="outline"
-                    size="sm"
-                    className="h-[26px] px-2 text-xs"
-                    onClick={() => dropFor(runId)}
-                  >
+                  <Button key={runId} variant="outline" size="xs" onClick={() => dropFor(runId)}>
                     {nameById.get(runId) ?? runId}
                   </Button>
                 ))}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-[26px] px-2 text-xs"
-                  onClick={() => setPendingAdd(null)}
-                >
+                <Button variant="ghost" size="xs" onClick={() => setPendingAdd(null)}>
                   Cancel
                 </Button>
               </div>
@@ -281,8 +271,8 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
                 {!atCap && unselected.length > 0 && (
                   <Button
                     variant="ghost"
-                    size="sm"
-                    className="ml-auto h-[22px] px-2 text-xs"
+                    size="xs"
+                    className="ml-auto h-[22px]"
                     onClick={selectAll}
                     data-testid="select-all-runs"
                   >
@@ -430,7 +420,7 @@ function ResultRow({
           {duration !== '--' && <span className="shrink-0 tabular-nums">· {duration}</span>}
         </span>
       </span>
-      <StatusBadge status={run.status} className="shrink-0 text-xs" />
+      <StatusBadge status={run.status} className="shrink-0" />
     </label>
   );
 }

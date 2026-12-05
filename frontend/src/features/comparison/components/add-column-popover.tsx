@@ -117,8 +117,8 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
                 <Button
                   key={aggregation}
                   variant="outline"
-                  size="sm"
-                  className="h-[26px] px-2 text-xs capitalize"
+                  size="xs"
+                  className="capitalize"
                   onClick={() => add(aggregation)}
                 >
                   {AGGREGATION_LABEL[aggregation]}
@@ -136,14 +136,14 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
               />
               <span className="font-mono text-xs text-muted-foreground">h</span>
               <span className="flex-1" />
-              <Button size="sm" className="h-[26px] px-2 text-xs" onClick={() => add('at_t')}>
+              <Button size="xs" onClick={() => add('at_t')}>
                 Add
               </Button>
             </div>
             <Button
               variant="ghost"
-              size="sm"
-              className="mt-1.5 h-[26px] w-full text-xs"
+              size="xs"
+              className="mt-1.5 w-full"
               onClick={() => setMetricCode(null)}
             >
               Back to metrics

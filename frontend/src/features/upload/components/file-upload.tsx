@@ -532,7 +532,7 @@ export default function FileUpload({
         )}
 
       {(uploadMessage ?? plainUpload.error) && (
-        <Alert variant={isSuccess ? 'success' : 'error'} className="mt-4 p-3">
+        <Alert variant={isSuccess ? 'success' : 'error'} size="sm" className="mt-4">
           <AlertDescription className="block text-center">
             {uploadMessage ?? plainUpload.error}
           </AlertDescription>

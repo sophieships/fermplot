@@ -64,7 +64,8 @@ export function CohortMobileSheet({
           </button>
         </SheetTrigger>
         <SheetContent
-          className="gap-0 data-[side=right]:w-full data-[side=right]:max-w-[343px] data-[side=right]:sm:max-w-[343px]"
+          variant="flush"
+          className="data-[side=right]:w-full data-[side=right]:max-w-[343px] data-[side=right]:sm:max-w-[343px]"
           data-testid="cohort-sheet"
         >
           <SheetHeader>

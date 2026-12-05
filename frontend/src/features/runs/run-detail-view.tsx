@@ -81,7 +81,7 @@ export default function RunDetailView() {
       )}
 
       {chartEvents.error && (
-        <Alert variant="error" className="flex items-center gap-3">
+        <Alert variant="error" layout="row">
           <AlertDescription className="flex-1">
             {`Could not load events: ${getApiErrorMessage(chartEvents.error)}`}
           </AlertDescription>

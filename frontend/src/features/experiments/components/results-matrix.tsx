@@ -772,7 +772,7 @@ export function MatrixPageControls({
   return (
     <nav aria-label="Matrix pages" className="flex flex-wrap items-center gap-3">
       <div className="flex items-center gap-2">
-        <Label htmlFor="matrix-page-size" className="text-xs">
+        <Label htmlFor="matrix-page-size" size="sm">
           Runs per page
         </Label>
         <select

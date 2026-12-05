@@ -106,7 +106,7 @@ export function ArtifactVersionDialog({
           ) : null}
           {revision.diverged ? (
             <Alert variant="warning">
-              <AlertDescription className="flex flex-wrap items-center gap-3">
+              <AlertDescription layout="row">
                 <span className="flex-1">
                   This artifact changed since this dialog opened. Your draft is preserved, and
                   nothing will be saved against the definition you started from. Read the current

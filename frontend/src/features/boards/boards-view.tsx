@@ -180,7 +180,7 @@ export default function BoardsView() {
         />
 
         {query.error ? (
-          <Alert variant="error" className="flex shrink-0 items-center gap-3">
+          <Alert variant="error" layout="row" className="shrink-0">
             <AlertDescription className="flex-1">
               Could not load boards: {getApiErrorMessage(query.error)}
             </AlertDescription>

@@ -13,6 +13,16 @@ const alertVariants = cva(
         success: 'border-success/30 bg-success-bg text-success',
         error: 'border-error/30 bg-error-bg text-error',
       },
+      size: {
+        default: '',
+        compact: 'px-3 py-2',
+        sm: 'p-3',
+        lg: 'p-4',
+      },
+      layout: {
+        default: '',
+        row: 'flex items-center gap-3',
+      },
     },
     defaultVariants: {
       variant: 'info',
@@ -27,6 +37,8 @@ const alertVariants = cva(
 function Alert({
   className,
   variant = 'info',
+  size,
+  layout,
   role,
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>) {
@@ -34,30 +46,63 @@ function Alert({
     <div
       data-slot="alert"
       role={role ?? (variant === 'error' ? 'alert' : 'status')}
-      className={cn(alertVariants({ variant }), className)}
+      className={cn(alertVariants({ variant, size, layout }), className)}
       {...props}
     />
   );
 }
 
-function AlertTitle({ className, ...props }: React.ComponentProps<'div'>) {
+const alertTitleVariants = cva('col-start-2 min-h-4 font-medium tracking-tight', {
+  variants: {
+    layout: {
+      default: '',
+      inline: 'flex items-center gap-2',
+    },
+  },
+});
+
+function AlertTitle({
+  className,
+  layout,
+  ...props
+}: React.ComponentProps<'div'> & VariantProps<typeof alertTitleVariants>) {
   return (
     <div
       data-slot="alert-title"
-      className={cn('col-start-2 min-h-4 font-medium tracking-tight', className)}
+      className={cn(alertTitleVariants({ layout }), className)}
       {...props}
     />
   );
 }
 
-function AlertDescription({ className, ...props }: React.ComponentProps<'div'>) {
+const alertDescriptionVariants = cva(
+  'col-start-2 grid justify-items-start gap-1 text-sm [&_p]:leading-relaxed',
+  {
+    variants: {
+      layout: {
+        default: '',
+        inline: 'flex items-center gap-2',
+        row: 'flex flex-wrap items-center gap-3',
+        stack: 'block space-y-2',
+      },
+      size: {
+        default: '',
+        sm: 'text-xs',
+      },
+    },
+  }
+);
+
+function AlertDescription({
+  className,
+  layout,
+  size,
+  ...props
+}: React.ComponentProps<'div'> & VariantProps<typeof alertDescriptionVariants>) {
   return (
     <div
       data-slot="alert-description"
-      className={cn(
-        'col-start-2 grid justify-items-start gap-1 text-sm [&_p]:leading-relaxed',
-        className
-      )}
+      className={cn(alertDescriptionVariants({ layout, size }), className)}
       {...props}
     />
   );

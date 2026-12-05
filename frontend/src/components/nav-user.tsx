@@ -74,8 +74,8 @@ export function NavUser(): React.ReactElement {
             tooltip="Retry identity"
             aria-label="Retry identity"
           >
-            <Avatar className="size-8 rounded-lg">
-              <AvatarFallback className="rounded-lg">!</AvatarFallback>
+            <Avatar shape="square">
+              <AvatarFallback>!</AvatarFallback>
             </Avatar>
             <div className="grid flex-1 text-left text-sm leading-tight">
               <span className="truncate font-medium">Identity unavailable</span>
@@ -94,8 +94,8 @@ export function NavUser(): React.ReactElement {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild tooltip="Sign in">
               <Link to="/login" aria-label="Sign in">
-                <Avatar className="size-8 rounded-lg">
-                  <AvatarFallback className="rounded-lg">—</AvatarFallback>
+                <Avatar shape="square">
+                  <AvatarFallback>—</AvatarFallback>
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-medium">Not signed in</span>
@@ -111,8 +111,8 @@ export function NavUser(): React.ReactElement {
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton size="lg" disabled aria-label="Not signed in">
-            <Avatar className="size-8 rounded-lg">
-              <AvatarFallback className="rounded-lg">—</AvatarFallback>
+            <Avatar shape="square">
+              <AvatarFallback>—</AvatarFallback>
             </Avatar>
             <div className="grid flex-1 text-left text-sm leading-tight">
               <span className="truncate font-medium">Not signed in</span>
@@ -137,8 +137,8 @@ export function NavUser(): React.ReactElement {
               size="lg"
               className="h-auto min-h-12 group-data-[collapsible=icon]:min-h-0 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
-              <Avatar className="size-8 rounded-lg">
-                <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground rounded-lg text-xs font-semibold">
+              <Avatar shape="square">
+                <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground text-xs font-semibold">
                   {principalInitials}
                 </AvatarFallback>
               </Avatar>
@@ -163,8 +163,8 @@ export function NavUser(): React.ReactElement {
           >
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                <Avatar className="size-8 rounded-lg">
-                  <AvatarFallback className="rounded-lg text-xs font-semibold">
+                <Avatar shape="square">
+                  <AvatarFallback className="text-xs font-semibold">
                     {principalInitials}
                   </AvatarFallback>
                 </Avatar>

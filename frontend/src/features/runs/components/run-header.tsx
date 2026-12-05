@@ -97,7 +97,7 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
         'data-testid': 'run-detail-title',
         className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]',
       }}
-      titleAside={<StatusBadge status={run.status} className="text-xs" />}
+      titleAside={<StatusBadge status={run.status} />}
       actions={
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Button
