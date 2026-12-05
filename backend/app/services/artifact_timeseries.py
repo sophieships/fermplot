@@ -15,7 +15,7 @@ from app.models.domain import (
 )
 from app.schemas.artifacts import SeriesEvidence, SeriesPayload, SourceEvidence, TimeseriesSpec
 from app.schemas.auth import Principal
-from app.schemas.scientific_queries import SeriesQueryResult
+from app.schemas.scientific_queries import CompareCapture, SeriesQueryResult
 from app.services.artifact_errors import ArtifactPreparationError
 from app.services.scientific_queries import build_series_result
 
@@ -90,15 +90,24 @@ def _series_edges(
 
 
 def prepare_timeseries(
-    db: Session, actor: Principal, spec: TimeseriesSpec
+    db: Session, actor: Principal, spec: TimeseriesSpec, expected_capture: CompareCapture | None
 ) -> tuple[dict, list[dict], dict, dict]:
     """Prepare sparse series evidence and the inputs it pins."""
     workspace_id = active_workspace(actor).id
-    result = build_series_result(
+    result, event_alignment = build_series_result(
         db,
         actor,
         spec.query,
-        compare_capture=spec.compare_capture,
+        expected_capture=expected_capture,
+    )
+    capture = (
+        CompareCapture(
+            input_revisions=result.input_revisions,
+            catalog_fingerprint=result.catalog_fingerprint,
+            event_alignment=event_alignment,
+        )
+        if event_alignment is not None
+        else None
     )
     edges, sources = _series_edges(db, workspace_id, result)
     labels = {
@@ -137,7 +146,7 @@ def prepare_timeseries(
         quality_filter=result.quality_filter,
         events=result.events,
         phases=result.phases,
-        compare_capture=spec.compare_capture,
+        compare_capture=capture,
     )
     manifest = {
         "manifest_kind": ArtifactManifestKind.SERIES_SELECTION.value,
@@ -156,8 +165,8 @@ def prepare_timeseries(
         "reduction_algorithm": result.reduction_algorithm,
         "reduction_version": result.reduction_version,
     }
-    if spec.compare_capture is not None:
-        manifest["selection"]["compare_capture"] = spec.compare_capture.model_dump(mode="json")
+    if capture is not None:
+        manifest["selection"]["compare_capture"] = capture.model_dump(mode="json")
     warnings = [
         {"code": item.code, "message": item.message, "detail": item.detail}
         for item in result.diagnostics

@@ -9,7 +9,7 @@ const MS_PER_HOUR = 3_600_000;
 const OBSERVATION_TIME_HEADERS = ['observation_timestamp_utc', 'source_time_hours'];
 
 function observationTimeCells(sample: CohortSample | undefined): string[] {
-  return [sample?.timestampUtc ?? '', String(sample?.sourceTimeHours ?? '')];
+  return sample ? [sample.timestampUtc ?? '', String(sample.sourceTimeHours)] : ['', ''];
 }
 
 interface CsvTimeColumn {

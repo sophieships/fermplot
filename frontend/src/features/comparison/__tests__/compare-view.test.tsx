@@ -471,7 +471,7 @@ describe('CompareView', () => {
 
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(
-      await screen.findByRole('option', { name: 'Temperature shift · 2 runs, 1 timed' })
+      await screen.findByRole('option', { name: 'Align to temperature shift · 2 runs, 1 timed' })
     );
 
     expect((await followUrl(view)).get('align')).toBe('event:temperature_shift');

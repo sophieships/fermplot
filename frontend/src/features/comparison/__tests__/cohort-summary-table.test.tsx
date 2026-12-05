@@ -17,6 +17,7 @@ function sample(
     observationOrigin: fixtureOrigin(rowIndex),
     hours: chartHours,
     timeHours: hours,
+    sourceTimeHours: hours,
     value,
     quality,
   });

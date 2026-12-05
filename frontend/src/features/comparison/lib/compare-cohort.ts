@@ -27,7 +27,7 @@ const MS_PER_HOUR = 3_600_000;
 export interface CohortSample {
   observationOrigin: ObservationOrigin;
   timestampUtc: string | null;
-  sourceTimeHours?: number;
+  sourceTimeHours: number;
   hours: number;
   timeHours: number;
   value: number | null;

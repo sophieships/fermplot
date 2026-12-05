@@ -41,10 +41,7 @@ export function compareAlignmentOption(id: CompareAlignment): CompareAlignmentOp
     };
   }
   const eventAnchor = id === 'inoculation' || id === 'induction' ? id : id.slice('event:'.length);
-  const label =
-    id === 'inoculation' || id === 'induction'
-      ? `Align to ${id}`
-      : humanizeCode(eventAnchor) || eventAnchor;
+  const label = `Align to ${(humanizeCode(eventAnchor) || eventAnchor).toLowerCase()}`;
   return { id, label, axis: 'relative', eventAnchor };
 }
 
@@ -103,6 +100,7 @@ export function alignmentRequestFields(
   const option = compareAlignmentOption(alignment);
   if (option.axis === 'clock') return { alignment: 'absolute' };
   if (option.eventAnchor === null) return { alignment: 'relative' };
+  // `relative`, not `absolute`: the anchor rewrites `times`, and `absolute` would read `timestamps` and undo it.
   return { alignment: 'relative', event_anchor: option.eventAnchor };
 }
 
@@ -110,6 +108,7 @@ export function alignmentAxisMode(alignment: CompareAlignment): 'relative' | 'cl
   return compareAlignmentOption(alignment).axis;
 }
 
+/** The shared x span as words. Clock mode plots hours since the epoch, so it prints two dates, never "496395–496563 h". */
 export function alignmentWindowLabel(
   alignment: CompareAlignment,
   xDomain: readonly [number, number]
