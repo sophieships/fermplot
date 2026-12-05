@@ -7484,6 +7484,198 @@
         "title": "DeviationNoteRequest",
         "type": "object"
       },
+      "DryWeightFactorRange": {
+        "description": "The span and row count of published factors at 600 nm.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "factor_max_g_per_l_per_od": {
+            "title": "Factor Max G Per L Per Od",
+            "type": "number"
+          },
+          "factor_min_g_per_l_per_od": {
+            "title": "Factor Min G Per L Per Od",
+            "type": "number"
+          }
+        },
+        "required": [
+          "factor_min_g_per_l_per_od",
+          "factor_max_g_per_l_per_od",
+          "count"
+        ],
+        "title": "DryWeightFactorRange",
+        "type": "object"
+      },
+      "DryWeightFactorRead": {
+        "description": "A published factor, its measurement context, and its citation.",
+        "properties": {
+          "authors": {
+            "title": "Authors",
+            "type": "string"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "factor_max_g_per_l_per_od": {
+            "title": "Factor Max G Per L Per Od",
+            "type": "number"
+          },
+          "factor_min_g_per_l_per_od": {
+            "title": "Factor Min G Per L Per Od",
+            "type": "number"
+          },
+          "growth_conditions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth Conditions"
+          },
+          "instrument": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument"
+          },
+          "journal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal"
+          },
+          "locator": {
+            "title": "Locator",
+            "type": "string"
+          },
+          "path_length": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path Length"
+          },
+          "strain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strain"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "wavelength_nm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wavelength Nm"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "factor_min_g_per_l_per_od",
+          "factor_max_g_per_l_per_od",
+          "strain",
+          "wavelength_nm",
+          "instrument",
+          "path_length",
+          "growth_conditions",
+          "authors",
+          "year",
+          "title",
+          "journal",
+          "doi",
+          "url",
+          "locator"
+        ],
+        "title": "DryWeightFactorRead",
+        "type": "object"
+      },
+      "DryWeightFactorsResponse": {
+        "description": "An organism's published factors at all wavelengths.",
+        "properties": {
+          "organism_code": {
+            "title": "Organism Code",
+            "type": "string"
+          },
+          "range_600_nm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DryWeightFactorRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DryWeightFactorRead"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "organism_code",
+          "range_600_nm",
+          "rows"
+        ],
+        "title": "DryWeightFactorsResponse",
+        "type": "object"
+      },
       "EditValueRequest": {
         "description": "Request body for editing the value of one stored point.\n\n``measurement_type_id`` and ``unit`` are the ones the listing gave for the point, so\nthe edit is refused when the point's column has since been given another metric or unit.",
         "properties": {
@@ -55267,6 +55459,112 @@
           }
         },
         "summary": "Update Organism",
+        "tags": [
+          "organisms"
+        ]
+      }
+    },
+    "/api/organisms/{organism_code}/dry-weight-factors": {
+      "get": {
+        "description": "Return the organism's published factors and their range at 600 nm.",
+        "operationId": "get_dry_weight_factors_api_organisms__organism_code__dry_weight_factors_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organism_code",
+            "required": true,
+            "schema": {
+              "title": "Organism Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DryWeightFactorsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No organism has this code"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Dry Weight Factors",
         "tags": [
           "organisms"
         ]

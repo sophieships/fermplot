@@ -5,7 +5,9 @@ import { runDetailFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import type { DryWeightFactorsResponse } from '@/lib/api/endpoints/organisms';
 import type { DeclaredCalibration } from '@/lib/api/endpoints/run-calibrations';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { RunCalibrationsDialog } from '../components/run-calibrations-dialog';
 import { failFirstRead, renderWithProviders as render } from './test-utils';
@@ -23,13 +25,62 @@ const calibration: DeclaredCalibration = {
   declared_at: '2026-12-02T09:00:00Z',
 };
 
-function serve(initial: DeclaredCalibration[] = []) {
+const corynebacterium = {
+  code: 'corynebacterium_glutamicum',
+  scientific_name: 'Corynebacterium glutamicum',
+  ncbi_taxonomy_id: 1718,
+};
+const publishedFactor = {
+  factor_min_g_per_l_per_od: 0.23,
+  factor_max_g_per_l_per_od: 0.27,
+  strain: 'Itaconic acid producing strains',
+  wavelength_nm: 600,
+  instrument: 'Photometer',
+  path_length: null,
+  growth_conditions: null,
+  authors: 'Schmollack M, et al.',
+  year: 2022,
+  title: 'Corynebacterium glutamicum produces itaconic acid',
+  journal: 'Biotechnology for Biofuels and Bioproducts',
+  doi: '10.1186/s13068-022-02238-3',
+  url: null,
+  locator: 'Methods (PMC9753420)',
+};
+const publishedFactors: DryWeightFactorsResponse = {
+  organism_code: corynebacterium.code,
+  range_600_nm: {
+    factor_min_g_per_l_per_od: 0.23,
+    factor_max_g_per_l_per_od: 0.353,
+    count: 2,
+  },
+  rows: [
+    publishedFactor,
+    {
+      ...publishedFactor,
+      factor_min_g_per_l_per_od: 0.353,
+      factor_max_g_per_l_per_od: 0.353,
+      strain: 'AROM3',
+      instrument: 'V-1200 spectrophotometer',
+      authors: 'Poethe S-S, et al.',
+      year: 2024,
+      title: 'Growth experiments with Corynebacterium glutamicum',
+      journal: 'Applied Microbiology and Biotechnology',
+      doi: '10.1007/s00253-024-13319-8',
+      locator: 'Materials and methods, growth experiments (PMC11525245)',
+    },
+  ],
+};
+
+function serve(initial: DeclaredCalibration[] = [], reference = publishedFactors) {
   const server = { calibrations: initial };
   const write = vi.fn<(path: string, init: RequestInit) => Response | Promise<Response>>();
   const requests = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input));
     if (init?.method && init.method !== 'GET') return write(url.pathname, init);
     if (url.pathname === '/api/runs/run-1/calibrations') return jsonResponse(server);
+    if (url.pathname === '/api/organisms/corynebacterium_glutamicum/dry-weight-factors') {
+      return jsonResponse(reference);
+    }
     if (url.pathname === '/api/runs' && url.searchParams.get('experiment_id') === 'study-1') {
       return jsonResponse({
         runs: [
@@ -82,11 +133,14 @@ function receipt(id: string, revision: string, operation = 'run.calibration.decl
   });
 }
 
-async function openForm(experimentId: string | null = null) {
+async function openForm(
+  experimentId: string | null = null,
+  organism: RunDetail['organism'] = null
+) {
   const user = userEvent.setup();
   await render(
     <RunCalibrationsDialog
-      run={runDetailFixture({ experiment_id: experimentId })}
+      run={runDetailFixture({ experiment_id: experimentId, organism })}
       open
       onOpenChange={vi.fn()}
     />
@@ -157,6 +211,54 @@ describe('Calibrations on the run page', () => {
     await user.type(factor, '0');
     expect(screen.queryByText(/g\/L of dry weight/)).not.toBeInTheDocument();
     expect(submit).toBeDisabled();
+  });
+
+  it('shows the published range for the run organism and opens the citations', async () => {
+    serve();
+    const user = await openForm(null, corynebacterium);
+    const hint = await screen.findByText(/^Published at 600 nm/);
+    expect(hint).toHaveTextContent(
+      'Published at 600 nm: 0.23–0.353 g/L per unit for Corynebacterium glutamicum (2 sources)'
+    );
+    expect(screen.getByLabelText(/^g\/L per AU/)).toHaveValue('');
+
+    const citation = screen.getByText('Methods (PMC9753420)');
+    expect(citation).not.toBeVisible();
+    await user.click(screen.getByText('Sources'));
+
+    expect(citation).toBeVisible();
+    expect(screen.getByText('0.23–0.27 g/L')).toBeVisible();
+    expect(screen.getByText('Itaconic acid producing strains · 600 nm · Photometer')).toBeVisible();
+    expect(screen.getByRole('link', { name: '10.1186/s13068-022-02238-3' })).toHaveAttribute(
+      'href',
+      'https://doi.org/10.1186/s13068-022-02238-3'
+    );
+  });
+
+  it('shows no published hint for a run without an organism', async () => {
+    const { requests } = serve();
+    await openForm();
+
+    expect(screen.queryByText(/^Published at 600 nm/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Sources')).not.toBeInTheDocument();
+    expect(requests).not.toHaveBeenCalledWith(
+      expect.stringContaining('/dry-weight-factors'),
+      expect.anything()
+    );
+  });
+
+  it('shows no published hint when the reference has no 600 nm range', async () => {
+    const { requests } = serve([], { ...publishedFactors, range_600_nm: null, rows: [] });
+    await openForm(null, corynebacterium);
+
+    await waitFor(() =>
+      expect(requests).toHaveBeenCalledWith(
+        expect.stringContaining('/dry-weight-factors'),
+        expect.anything()
+      )
+    );
+    expect(screen.queryByText(/^Published at 600 nm/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Sources')).not.toBeInTheDocument();
   });
 
   it('writes selected study runs in sequence and shows each outcome after a refusal', async () => {

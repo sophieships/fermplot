@@ -13,9 +13,15 @@ from app.core.authorization import require_platform_admin
 from app.core.listing import Offset, escape_like
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.db.seeds.od_dry_weight_factors import DRY_WEIGHT_FACTORS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, Organism, TargetType
 from app.schemas.auth import Principal
+from app.schemas.od_dry_weight_factors import (
+    DryWeightFactorRange,
+    DryWeightFactorRead,
+    DryWeightFactorsResponse,
+)
 from app.schemas.organisms import (
     OrganismCreate,
     OrganismListResponse,
@@ -119,6 +125,36 @@ def get_organism(
 ) -> OrganismRead:
     """Read one organism by its code, also when it is inactive."""
     return OrganismRead.model_validate(_organism_or_404(db, organism_code))
+
+
+@router.get(
+    "/organisms/{organism_code}/dry-weight-factors",
+    response_model=DryWeightFactorsResponse,
+    responses=_NOT_FOUND,
+    dependencies=[Depends(require_auth)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_dry_weight_factors(
+    request: Request,
+    organism_code: str,
+    db: Session = Depends(get_db),
+) -> DryWeightFactorsResponse:
+    """Return the organism's published factors and their range at 600 nm."""
+    _organism_or_404(db, organism_code)
+    rows: list[DryWeightFactorRead] = [
+        row for row in DRY_WEIGHT_FACTORS if row.organism_code == organism_code
+    ]
+    at_600_nm = [row for row in rows if row.wavelength_nm == 600]
+    published_range = None
+    if at_600_nm:
+        published_range = DryWeightFactorRange(
+            factor_min_g_per_l_per_od=min(row.factor_min_g_per_l_per_od for row in at_600_nm),
+            factor_max_g_per_l_per_od=max(row.factor_max_g_per_l_per_od for row in at_600_nm),
+            count=len(at_600_nm),
+        )
+    return DryWeightFactorsResponse(
+        organism_code=organism_code, range_600_nm=published_range, rows=rows
+    )
 
 
 @router.post(

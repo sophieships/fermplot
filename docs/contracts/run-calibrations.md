@@ -40,6 +40,22 @@ records an UPDATE with the old and new declarations. A missing calibration on
 name, factor, note, actor name and declaration time. A run without calibrations
 returns an empty list. An invisible run returns the generic `404 not_found`.
 
+## Published range
+
+`backend/app/db/seeds/od_dry_weight_factors.csv` holds published factors, each
+with its citation and locator, checked against the source. The loader refuses
+the file if a row lacks a citation or locator, has invalid factors, or repeats
+a source and locator for the same organism, strain and instrument.
+
+`GET /api/organisms/{organism_code}/dry-weight-factors` uses the organism
+catalog's authentication and needs no workspace header. An unknown code
+returns `404 organism_not_found`. A known code returns all its rows and the
+lowest minimum, highest maximum and row count at 600 nm. With no rows at
+600 nm, the range is null.
+
+The calibration form shows this range and opens its sources for the dialog's
+run organism.
+
 ## Use in balances
 
 Yield and closure evaluators read calibrations for [biomass from optical density](scientific-specifications.md#biomass-from-optical-density-2026-12-02).

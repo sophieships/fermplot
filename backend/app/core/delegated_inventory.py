@@ -22,6 +22,9 @@ ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
     "GET /api/metrics/{code}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/organisms": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/organisms/{organism_code}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "GET /api/organisms/{organism_code}/dry-weight-factors": DelegatedAllowance(
+        frozenset({"data:read"}), EITHER_MODE
+    ),
     "GET /api/runs": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/runs/{run_id}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/species": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
