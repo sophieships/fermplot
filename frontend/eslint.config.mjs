@@ -39,6 +39,19 @@ const sharedSchemaCopies = [
   },
 ];
 
+const runtimeGeometry = [
+  'width',
+  'min-width',
+  'height',
+  'left',
+  'top',
+  'visibility',
+  'grid-template-columns',
+  'transform',
+  'transition',
+  'break-before',
+];
+
 function keyFactoryRule(feature, factory) {
   return {
     files: [`src/features/${feature}/**/*.{ts,tsx}`],
@@ -163,6 +176,7 @@ const eslintConfig = [
         },
       ],
       'shadcn/require-static-classes': 'error',
+      'shadcn/no-inline-styles': ['error', { allow: runtimeGeometry }],
     },
   },
   {
@@ -171,6 +185,19 @@ const eslintConfig = [
       'shadcn/no-arbitrary-values': 'off',
       'shadcn/no-restyle': 'off',
       'shadcn/require-static-classes': 'off',
+    },
+  },
+  {
+    files: ['src/components/charts/series-swatch.tsx'],
+    rules: {
+      'shadcn/no-inline-styles': ['error', { allow: [...runtimeGeometry, 'background-color'] }],
+    },
+  },
+  {
+    // The legend glyph takes the level's resolved series color, which no theme class can name.
+    files: ['src/features/experiments/components/results-summary-plot.tsx'],
+    rules: {
+      'shadcn/no-inline-styles': ['error', { allow: [...runtimeGeometry, 'color'] }],
     },
   },
   {

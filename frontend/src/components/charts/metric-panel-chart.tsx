@@ -41,6 +41,7 @@ import {
   panelSlotColor,
   type YAxisScale,
 } from './metric-panel-option';
+import { SeriesSwatch } from './series-swatch';
 
 echarts.use([
   TooltipComponent,
@@ -270,11 +271,7 @@ export function MetricPanel({
     >
       <header className="flex h-6 items-center gap-1.5">
         {showSlotSwatch && (
-          <span
-            aria-hidden="true"
-            className="h-[3px] w-3 shrink-0 rounded-xs"
-            style={{ backgroundColor: panelSlotColor(chart.slot ?? 0, theme) }}
-          />
+          <SeriesSwatch shape="line" color={panelSlotColor(chart.slot ?? 0, theme)} />
         )}
         <span id={headingId} className="truncate text-sm font-medium" title={titleDetail}>
           {chart.metricName}

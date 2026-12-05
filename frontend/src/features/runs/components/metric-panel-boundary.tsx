@@ -3,6 +3,7 @@
 import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useState } from 'react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
+import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Button } from '@/components/ui/button';
 import { countLabel, pluralize } from '@/lib/count-label';
@@ -133,11 +134,7 @@ function FailedPanel({
       data-metric={metricName}
     >
       <header className="flex h-6 items-center gap-1.5">
-        <span
-          aria-hidden="true"
-          className="h-[3px] w-3 shrink-0 rounded-xs"
-          style={{ backgroundColor: slotColor }}
-        />
+        <SeriesSwatch shape="line" color={slotColor} />
         <span className="truncate text-sm font-medium">{metricName}</span>
         {unitSymbol && (
           <span className="shrink-0 font-mono text-xs text-muted-foreground">{unitSymbol}</span>

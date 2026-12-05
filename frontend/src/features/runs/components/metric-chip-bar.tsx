@@ -2,6 +2,7 @@
 
 import { IconX } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { MetricPicker } from '@/features/runs/components/metric-picker';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import { formatUnitSymbol } from '@/lib/units';
@@ -40,13 +41,7 @@ export function MetricChipBar({
             className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm border bg-card pr-1 pl-2 text-xs font-medium whitespace-nowrap"
             data-testid="metric-chip"
           >
-            {color && (
-              <span
-                aria-hidden="true"
-                className="h-[3px] w-3 shrink-0 rounded-xs"
-                style={{ backgroundColor: color }}
-              />
-            )}
+            {color && <SeriesSwatch shape="line" color={color} />}
             {metric.name}
             {unit && <span className="font-mono font-normal text-muted-foreground">{unit}</span>}
             <button

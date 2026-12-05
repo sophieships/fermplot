@@ -2,6 +2,7 @@
 
 import { IconPlus, IconX } from '@tabler/icons-react';
 import { LineSample } from '@/components/charts/line-sample';
+import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -48,12 +49,7 @@ export function CohortMobileSheet({
           >
             <span className="flex shrink-0 items-center gap-0.75">
               {[...new Map(runs.map((run) => [run.slot, run])).values()].slice(0, 8).map((run) => (
-                <span
-                  key={run.id}
-                  aria-hidden="true"
-                  className="size-2 rounded-xs"
-                  style={{ backgroundColor: slotColor(run.slot) }}
-                />
+                <SeriesSwatch key={run.id} shape="square" color={slotColor(run.slot)} />
               ))}
             </span>
             Cohort
