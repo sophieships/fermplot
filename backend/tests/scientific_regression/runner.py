@@ -239,7 +239,9 @@ def fixture_setup(engine, root, case, monkeypatch):
             db.commit()
             declare_alignment(engine, actor, db, run)
         elapsed = monotonic() - started
-        jobs = list(db.scalars(select(IngestionJob)))
+        jobs = list(
+            db.scalars(select(IngestionJob).order_by(IngestionJob.started_at, IngestionJob.id))
+        )
         assert jobs and all(job.status == "completed" for job in jobs)
         counts = {
             model.__tablename__: db.query(model).count()
