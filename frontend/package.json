@@ -93,6 +93,8 @@
     "zrender": "^6.1.0"
   },
   "overrides": {
-    "postcss": "^8.5.23"
+    "cross-spawn": "7.1.0",
+    "postcss": "^8.5.23",
+    "ws": "8.23.0"
   }
 }

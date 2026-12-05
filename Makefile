@@ -343,7 +343,7 @@ ci-security:
 	cd backend && uv export --locked --no-dev --no-emit-project -o "$(AUDIT_REQUIREMENTS)"
 	@count=$$(grep -cve '^\s*#' -e '^\s*$$' "$(AUDIT_REQUIREMENTS)" || true); \
 	if [ "$$count" -lt 5 ]; then echo "uv export produced only $$count non-trivial lines; expected production dependencies" >&2; head -20 "$(AUDIT_REQUIREMENTS)"; exit 1; fi
-	uvx --python "$$(cat backend/.python-version)" pip-audit -r "$(AUDIT_REQUIREMENTS)"
+	uvx --python "$$(cat backend/.python-version)" pip-audit --require-hashes --disable-pip -r "$(AUDIT_REQUIREMENTS)"
 
 # This release rehearsal requires both caller-supplied DSNs; INTEGRATION_ENV defaults
 # and blanket test-database pruning must not broaden the invocation's ownership.
