@@ -84,6 +84,7 @@ function series(runId: string, variableName: string): RunComparisonSeries {
     gap_after: [false, false],
     observation_origins: [fixtureOrigin(), fixtureOrigin()],
     times: [0, 1],
+    source_time_hours: [0, 1],
     timestamps: [null, null],
     values: [0.5, 0.7],
     qualities: ['good', 'good'],

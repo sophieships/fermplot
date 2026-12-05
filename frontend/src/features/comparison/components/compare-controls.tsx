@@ -14,12 +14,14 @@ import type {
   UnitReconciliation,
 } from '@/features/comparison/hooks/use-comparison-params';
 import {
-  COMPARE_ALIGNMENTS,
   type CompareAlignment,
+  compareAlignmentChoices,
   compareAlignmentOption,
+  parseCompareAlignment,
 } from '@/features/comparison/lib/compare-alignment';
 import { MetricPresetControl } from '@/features/runs';
 import type { MetricPresetId } from '@/features/runs/lib/metric-presets';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 
 interface CompareControlsProps {
   showInvalidated: boolean;
@@ -28,6 +30,7 @@ interface CompareControlsProps {
   availableCodes: readonly string[];
   onPresetChange: (preset: MetricPresetId) => void;
   alignment: CompareAlignment;
+  events: RunComparisonResponse['events'];
   onAlignmentChange: (alignment: CompareAlignment) => void;
   units: UnitReconciliation;
   onUnitsChange: (units: UnitReconciliation) => void;
@@ -42,6 +45,7 @@ export function CompareControls({
   availableCodes,
   onPresetChange,
   alignment,
+  events,
   onAlignmentChange,
   units,
   onUnitsChange,
@@ -61,14 +65,14 @@ export function CompareControls({
 
       <Select
         value={alignment}
-        onValueChange={(value) => onAlignmentChange(value as CompareAlignment)}
+        onValueChange={(value) => onAlignmentChange(parseCompareAlignment(value))}
       >
         <SelectTrigger size="compact" aria-label="Time alignment" data-testid="alignment-select">
           <IconClock aria-hidden="true" className="size-3.5 text-muted-foreground" />
           <SelectValue>{compareAlignmentOption(alignment).label}</SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {COMPARE_ALIGNMENTS.map((option) => (
+          {compareAlignmentChoices(alignment, events).map((option) => (
             <SelectItem key={option.id} value={option.id}>
               {option.label}
             </SelectItem>

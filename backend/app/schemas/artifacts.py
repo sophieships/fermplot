@@ -4,7 +4,13 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from app.core.artifact_vocabulary import (
     ArtifactEdgeKindName,
@@ -24,10 +30,12 @@ from app.schemas.common import (
     FiniteFloat,
     ResponseModel,
     Revision,
+    allow_omitted_response_fields,
 )
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy, SampleRole
 from app.schemas.runs import ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
+    CompareCapture,
     QueryMissingSeries,
     QueryRevision,
     QueryRunContext,
@@ -145,10 +153,15 @@ NarrativeBlock = Annotated[HeadingNode | ParagraphNode | ListNode, Field(discrim
 class TimeseriesSpec(Closed, ResponseModel):
     """A saved bounded series selection and the presentation it is captured under."""
 
+    model_config = ConfigDict(json_schema_extra=allow_omitted_response_fields("compare_capture"))
+
     kind: Literal["timeseries:v1"]
     schema_version: Literal[1] = 1
     title: str = Field(min_length=1, max_length=TITLE_MAX)
     query: SeriesQuery
+    compare_capture: CompareCapture | None = Field(
+        default=None, exclude_if=lambda capture: capture is None
+    )
 
 
 class ResponseTableSpec(Closed, ResponseModel):
@@ -274,6 +287,9 @@ class SeriesPayload(Closed):
     quality_filter: list[MeasurementQuality]
     events: dict[UUID, list[RunEventSummary]] | None = None
     phases: dict[UUID, list[ProcessPhaseRead]] | None = None
+    compare_capture: CompareCapture | None = Field(
+        default=None, exclude_if=lambda capture: capture is None
+    )
 
 
 class ResponseTablePayload(Closed):

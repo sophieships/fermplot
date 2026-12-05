@@ -31,11 +31,9 @@ from app.core.digests import (
 )
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
-    AcquisitionSourceSegment,
     ArtifactEdgeKind,
     ArtifactManifestKind,
     ArtifactMaterialization,
-    DataSource,
     Run,
 )
 from app.schemas.artifacts import (
@@ -54,9 +52,7 @@ from app.schemas.artifacts import (
     ResolvedCitation,
     ResponseTablePayload,
     ResponseTableSpec,
-    SeriesEvidence,
     SeriesPayload,
-    SourceEvidence,
     TimeseriesSpec,
 )
 from app.schemas.auth import Principal
@@ -68,21 +64,13 @@ from app.schemas.prepared_study import (
     PreparedSelection,
     PreparedStudy,
 )
-from app.schemas.scientific_queries import PAYLOAD_BYTES, SeriesQueryResult
+from app.schemas.scientific_queries import PAYLOAD_BYTES, CompareCapture
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
+from app.services.artifact_errors import ArtifactPreparationError
+from app.services.artifact_timeseries import prepare_timeseries
 from app.services.cohort import resolve_cohort
-from app.services.scientific_queries import (
-    build_prepared_study_and_cohort,
-    build_series_result,
-)
+from app.services.scientific_queries import build_prepared_study_and_cohort
 from app.services.study_summary import summarize_study, summary_exclusion
-
-
-class ArtifactPreparationError(HTTPException):
-    """One preparation refused for a reason the caller can act on."""
-
-    def __init__(self, code: str, status: int = 422) -> None:
-        super().__init__(status, detail={"code": code}, headers=NO_STORE)
 
 
 @dataclass(frozen=True)
@@ -158,142 +146,6 @@ def _presentation(spec: ArtifactSpec) -> dict:
             "sample_role": spec.sample_role,
         }
     return {"title": spec.title}
-
-
-def _series_edges(
-    db: Session, workspace_id: UUID, result: SeriesQueryResult
-) -> tuple[list[dict], list[dict]]:
-    """Pin every consumed run, its acquisitions and the sources those acquisitions parse.
-
-    A pinned source always carries its retained checksum: a source-backed series whose
-    source was never digested cannot be published as verified evidence, so preparation
-    refuses it rather than saving an unverifiable pin. Manually entered observations pin
-    no source and carry their own entry identity in the payload instead.
-
-    Raises:
-        ArtifactPreparationError: A consumed source has no retained checksum.
-    """
-    edges = [
-        {
-            "edge_kind": ArtifactEdgeKind.RUN.value,
-            "run_id": UUID(str(revision.run_id)),
-            "data_revision": int(revision.data_revision),
-            "catalogue_epoch": int(result.catalogue_epoch),
-        }
-        for revision in result.input_revisions
-    ]
-    acquisitions = sorted(
-        {
-            (series.descriptor.acquisition.id, series.descriptor.acquisition.run_id)
-            for series in result.series
-        },
-        key=lambda pair: str(pair[0]),
-    )
-    edges.extend(
-        {
-            "edge_kind": ArtifactEdgeKind.ACQUISITION.value,
-            "run_id": run_id,
-            "acquisition_id": acquisition_id,
-        }
-        for acquisition_id, run_id in acquisitions
-    )
-    if not acquisitions:
-        return edges, []
-    sources = db.execute(
-        select(DataSource.id, DataSource.checksum)
-        .join(
-            AcquisitionSourceSegment,
-            AcquisitionSourceSegment.data_source_id == DataSource.id,
-        )
-        .where(
-            AcquisitionSourceSegment.acquisition_id.in_(
-                [acquisition_id for acquisition_id, _ in acquisitions]
-            ),
-            AcquisitionSourceSegment.workspace_id == workspace_id,
-        )
-        .distinct()
-        .order_by(DataSource.id)
-    ).all()
-    if any(checksum is None for _, checksum in sources):
-        raise ArtifactPreparationError("artifact_source_unverified")
-    edges.extend(
-        {
-            "edge_kind": ArtifactEdgeKind.DATA_SOURCE.value,
-            "data_source_id": source_id,
-            "source_sha256": checksum,
-        }
-        for source_id, checksum in sources
-    )
-    return edges, [
-        {"data_source_id": source_id, "sha256": checksum} for source_id, checksum in sources
-    ]
-
-
-def _prepare_timeseries(
-    db: Session, actor: Principal, spec: TimeseriesSpec
-) -> tuple[dict, list[dict], dict, dict]:
-    workspace_id = active_workspace(actor).id
-    result = build_series_result(db, actor, spec.query)
-    edges, sources = _series_edges(db, workspace_id, result)
-    labels = {
-        run_id: name
-        for run_id, name in db.execute(
-            select(Run.id, Run.name).where(
-                Run.id.in_({item.run_id for item in result.series}),
-                Run.workspace_id == workspace_id,
-            )
-        )
-    }
-    payload = SeriesPayload(
-        kind="timeseries:v1",
-        sources=[SourceEvidence(**source) for source in sources],
-        series_representation=result.series_representation,
-        catalog_fingerprint=result.catalog_fingerprint,
-        catalogue_epoch=result.catalogue_epoch,
-        input_revisions=result.input_revisions,
-        runs=result.runs,
-        reduction_algorithm=result.reduction_algorithm,
-        reduction_version=result.reduction_version,
-        point_budget=result.point_budget,
-        discovered_series=result.discovered_series,
-        original_point_count=result.original_point_count,
-        retained_point_count=result.retained_point_count,
-        excluded_point_count=result.excluded_point_count,
-        series=[
-            SeriesEvidence(
-                series_id=item.series_id,
-                run_label=labels[item.run_id],
-                **item.model_dump(exclude={"series_id"}),
-            )
-            for item in result.series
-        ],
-        missing_series=result.missing_series,
-        quality_filter=result.quality_filter,
-        events=result.events,
-        phases=result.phases,
-    )
-    manifest = {
-        "manifest_kind": ArtifactManifestKind.SERIES_SELECTION.value,
-        "selection": {
-            "schema_version": 1,
-            "query": spec.query.model_dump(mode="json"),
-            "quality_filter": result.quality_filter,
-            "reduction_algorithm": result.reduction_algorithm,
-            "reduction_version": result.reduction_version,
-        },
-        "catalog_fingerprint": result.catalog_fingerprint,
-        "catalogue_epoch": int(result.catalogue_epoch),
-        "discovered_series_count": result.discovered_series,
-        "original_point_count": result.original_point_count,
-        "retained_point_count": result.retained_point_count,
-        "reduction_algorithm": result.reduction_algorithm,
-        "reduction_version": result.reduction_version,
-    }
-    warnings = [
-        {"code": item.code, "message": item.message, "detail": item.detail}
-        for item in result.diagnostics
-    ]
-    return payload.model_dump(mode="json"), edges, manifest, {"warnings": warnings}
 
 
 def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> dict[UUID, int]:
@@ -757,7 +609,13 @@ def _edge_identity(edge: dict) -> dict:
     return {key: value for key, value in sorted(edge.items()) if value is not None}
 
 
-def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
+def prepare_artifact(
+    db: Session,
+    actor: Principal,
+    spec: ArtifactSpec,
+    *,
+    expected_capture: CompareCapture | None = None,
+) -> PreparedArtifact:
     """Prepare one definition under the caller's bounded scientific snapshot.
 
     The evidence is refused above the same byte ceiling a typed query refuses at, so a
@@ -772,7 +630,7 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
     """
     match spec:
         case TimeseriesSpec():
-            payload, edges, manifest, extra = _prepare_timeseries(db, actor, spec)
+            payload, edges, manifest, extra = prepare_timeseries(db, actor, spec, expected_capture)
         case ResponseTableSpec():
             payload, edges, manifest, extra = _prepare_response_table(db, actor, spec)
         case KpiSpec():

@@ -59,6 +59,8 @@ from app.schemas.artifacts import (
     RenderState,
 )
 from app.schemas.auth import Principal
+from app.schemas.scientific_queries import CompareCapture
+from app.services.artifact_errors import CompareCaptureChanged
 from app.services.artifact_kinds import PreparedArtifact, definition_scope, prepare_artifact
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -772,7 +774,9 @@ def read_materialization(
     return _materialization_read(db, workspace_id, artifact, row)
 
 
-def prepare(actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
+def prepare(
+    actor: Principal, spec: ArtifactSpec, *, expected_capture: CompareCapture | None = None
+) -> PreparedArtifact:
     """Prepare one definition in its own short read-only snapshot, holding no lock.
 
     Raises:
@@ -780,7 +784,7 @@ def prepare(actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
         ExperimentRefused: The prepared study refused the selection.
     """
     with scientific_read_session(engine) as snapshot:
-        return prepare_artifact(snapshot, actor, spec)
+        return prepare_artifact(snapshot, actor, spec, expected_capture=expected_capture)
 
 
 def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedArtifact]) -> None:
@@ -978,10 +982,20 @@ def insert_artifact(
 
 
 def create_artifact(
-    db: Session, context: CommandContext, spec: ArtifactSpec, prepared: PreparedArtifact
+    db: Session,
+    context: CommandContext,
+    spec: ArtifactSpec,
+    prepared: PreparedArtifact,
+    *,
+    pinned_compare: bool = False,
 ) -> CommandResult:
     """Fence the prepared inputs, then publish one new artifact and its first evidence."""
-    fence_input_vector(db, context.workspace_id, prepared)
+    try:
+        fence_input_vector(db, context.workspace_id, prepared)
+    except InputsChanged as exc:
+        if not pinned_compare:
+            raise
+        raise CompareCaptureChanged() from exc
     artifact, _ = insert_artifact(db, context, spec, prepared)
     return CommandResult(
         status_code=201,

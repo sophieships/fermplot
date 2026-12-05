@@ -93,6 +93,12 @@ describe('recent cohorts in storage', () => {
     expect(readRecentCohorts('alice:ws-1')).toHaveLength(1);
   });
 
+  it('restores a recorded event kind from storage', () => {
+    rememberCohort('alice:ws-1', { ...entry(['a', 'b']), alignment: 'event:temperature_shift' });
+
+    expect(readRecentCohorts('alice:ws-1')[0].alignment).toBe('event:temperature_shift');
+  });
+
   it('drops a stored value it cannot read rather than throwing', () => {
     window.localStorage.setItem(STORAGE_KEY, 'not json at all');
     expect(readRecentCohorts('alice:ws-1')).toEqual([]);

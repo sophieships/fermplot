@@ -95,6 +95,20 @@ downgrade removes every table, trigger and function it added.
 | `kpi:v1` | One approved summary statistic of one response across the selected study cohort, with optional block and role filters | The named value, its scope and unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
 
+The first Save Evidence from an event-aligned comparison sends
+`compare_capture` with the displayed run revisions, catalog fingerprint,
+and the event rule and resolution for every run, including missing and untimed
+matches. A create carrying this precondition prepares before publishing, including
+when the request asks for async preparation. A changed pin returns
+`409 compare_capture_inputs_changed` and the command creates no artifact or
+version. Saving again starts from the current comparison.
+
+Refreshes and new versions resolve anchors from the current inputs. Each
+event-aligned materialization records the run revisions, catalog fingerprint,
+rule and resolutions it used in `compare_capture` in its payload and manifest
+selection. Earlier materializations retain their original decisions. Every
+publication checks the usual artifact input fence.
+
 There is no expression engine. `kpi:v1` names a statistic the prepared experiment summary
 already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
 `candidate_count`, `below_range_count`, `within_range_count`, `above_range_count`) and
@@ -321,11 +335,11 @@ Only a kind whose catalogue entry says `supports_async_preparation` accepts it;
 `markdown:v1` prepares inline only and answers
 `409 artifact_async_preparation_unsupported`.
 
-An async **create** inserts the artifact and its first definition immediately, so
-`head_version_id` names a version that has no evidence yet while
-`head_materialization_id` is null. That is the shape the counters check requires, and a
-client reading such an artifact sees a head definition with no head materialization until
-the request succeeds.
+An async **create** without a Compare capture precondition inserts the artifact and
+its first definition immediately, so `head_version_id` names a version that has no
+evidence yet while `head_materialization_id` is null. That is the shape the counters
+check requires, and a client reading such an artifact sees a head definition with
+no head materialization until the request succeeds.
 
 An async version inserts its definition but does **not** advance the head. Publication
 advances the head version, the head materialization and the artifact's title together,

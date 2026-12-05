@@ -47,6 +47,7 @@ from app.schemas.artifacts import (
     ArtifactVersionCreate,
     ArtifactVersionPage,
     DataState,
+    TimeseriesSpec,
 )
 from app.schemas.auth import Principal
 from app.services import artifacts as service
@@ -59,6 +60,12 @@ from app.services.command_receipts import (
 )
 
 _SPECS = TypeAdapter(ArtifactSpec)
+
+
+def _definition_spec(spec: ArtifactSpec) -> ArtifactSpec:
+    if isinstance(spec, TimeseriesSpec) and spec.compare_capture is not None:
+        return spec.model_copy(update={"compare_capture": None})
+    return spec
 
 
 router = APIRouter(route_class=no_store_route("invalid_artifact_request"))
@@ -112,7 +119,8 @@ def post_artifact_preview(
     slot: PreparationSlot = Depends(admitted_preparation),
 ) -> ArtifactPreviewRead:
     """Prepare bounded ephemeral evidence for an unsaved definition, writing no domain row."""
-    prepared = service.prepare(actor, body.spec)
+    capture = body.spec.compare_capture if isinstance(body.spec, TimeseriesSpec) else None
+    prepared = service.prepare(actor, _definition_spec(body.spec), expected_capture=capture)
     slot.release()
     return ArtifactPreviewRead(
         kind=prepared.kind,
@@ -184,21 +192,25 @@ def post_artifact(
     slot: PreparationSlot = Depends(admitted_preparation),
 ) -> ArtifactReceiptRead:
     """Create a draft artifact, its first definition and its first saved evidence."""
-    _assert_preparation_admitted(actor, body.spec, body.preparation)
+    capture = body.spec.compare_capture if isinstance(body.spec, TimeseriesSpec) else None
+    spec = _definition_spec(body.spec)
+    # Queueing requires an immutable head definition before the worker can check the capture.
+    preparation = "inline" if capture is not None else body.preparation
+    _assert_preparation_admitted(actor, spec, preparation)
     command = CommandRequest(
         operation="artifacts.create",
         idempotency_key=idempotency_key,
         path={},
         body=body.model_dump(mode="json"),
     )
-    if body.preparation == "async":
+    if preparation == "async":
         slot.release()
         outcome = run_scoped_command(
             request,
             db,
             actor,
             command,
-            handler=lambda context: enqueue_request(db, context, spec=body.spec, artifact=None),
+            handler=lambda context: enqueue_request(db, context, spec=spec, artifact=None),
             check_visibility=lambda: None,
             capability="artifacts",
             minimum_role="technician",
@@ -210,8 +222,10 @@ def post_artifact(
         actor,
         command,
         slot,
-        prepare=lambda: service.prepare(actor, body.spec),
-        handler=lambda context, prepared: service.create_artifact(db, context, body.spec, prepared),
+        prepare=lambda: service.prepare(actor, spec, expected_capture=capture),
+        handler=lambda context, prepared: service.create_artifact(
+            db, context, spec, prepared, pinned_compare=capture is not None
+        ),
         check_visibility=lambda: None,
         capability="artifacts",
         minimum_role="technician",
@@ -324,9 +338,10 @@ def post_artifact_version(
     slot: PreparationSlot = Depends(admitted_preparation),
 ) -> ArtifactReceiptRead:
     """Publish a new definition; every earlier payload, hash and pin stays exactly as it was."""
-    _assert_preparation_admitted(actor, body.spec, body.preparation)
+    spec = _definition_spec(body.spec)
+    _assert_preparation_admitted(actor, spec, body.preparation)
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
-    if artifact.kind != body.spec.kind:
+    if artifact.kind != spec.kind:
         raise HTTPException(409, detail={"code": "artifact_kind_mismatch"})
     command = CommandRequest(
         operation="artifacts.version",
@@ -349,7 +364,7 @@ def post_artifact_version(
             handler=lambda context: enqueue_request(
                 db,
                 context,
-                spec=body.spec,
+                spec=spec,
                 artifact=_commanded(db, context, artifact_id, if_match),
             ),
             check_visibility=check_visibility,
@@ -363,9 +378,9 @@ def post_artifact_version(
         actor,
         command,
         slot,
-        prepare=lambda: service.prepare(actor, body.spec),
+        prepare=lambda: service.prepare(actor, spec),
         handler=lambda context, prepared: service.add_version(
-            db, context, _commanded(db, context, artifact_id, if_match), body.spec, prepared
+            db, context, _commanded(db, context, artifact_id, if_match), spec, prepared
         ),
         check_visibility=check_visibility,
         capability="artifacts",

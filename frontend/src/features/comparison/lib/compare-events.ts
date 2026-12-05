@@ -1,6 +1,7 @@
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { RunEventSummary } from '@/lib/api/endpoints/runs';
 import { humanizeCode } from '@/lib/status';
+import { eventTypeKey } from './compare-alignment';
 import type { CohortAxisMode } from './compare-cohort';
 
 const MS_PER_HOUR = 3_600_000;
@@ -33,7 +34,7 @@ export function cohortEventBands(
       // An event type that humanises to nothing keeps its raw code.
       const label = humanizeCode(event.event_type) || event.event_type;
       // The anchor matches types trimmed and lower-cased; bands group them the same way.
-      const key = event.event_type.trim().toLowerCase();
+      const key = eventTypeKey(event.event_type);
       const span = spans.get(key);
       if (!span) spans.set(key, { label, from: hours, to: hours });
       else {

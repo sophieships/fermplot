@@ -109,6 +109,7 @@ function titerSeries(view: SeriesDescriptor['view']): Series {
     unit: 'g/L',
     observation_origins: [fixtureOrigin(), fixtureOrigin()],
     times: [0, 48],
+    source_time_hours: [0, 48],
     timestamps: [null, null],
     values: [1, 5],
     qualities: ['good', 'good'],

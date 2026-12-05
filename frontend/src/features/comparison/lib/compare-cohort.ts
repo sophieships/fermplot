@@ -27,6 +27,7 @@ const MS_PER_HOUR = 3_600_000;
 export interface CohortSample {
   observationOrigin: ObservationOrigin;
   timestampUtc: string | null;
+  sourceTimeHours: number;
   hours: number;
   timeHours: number;
   value: number | null;
@@ -99,6 +100,7 @@ function seriesSamples(series: RunComparisonSeries, mode: CohortAxisMode): Cohor
     samples.push({
       observationOrigin: series.observation_origins[index],
       timestampUtc: timestamp,
+      sourceTimeHours: series.source_time_hours[index],
       hours,
       timeHours,
       value: series.values[index],

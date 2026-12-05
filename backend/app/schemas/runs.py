@@ -42,6 +42,7 @@ from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_
 from app.schemas.organisms import OrganismCode
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.schemas.series import (
+    EventAlignment,
     ObservationOrigin,
     SeriesDescriptor,
     SeriesGapReason,
@@ -601,6 +602,7 @@ class RunComparisonSeries(DescribedSeries):
     unit: Optional[str] = None
     observation_origins: list[ObservationOrigin]
     times: list[FiniteFloat]
+    source_time_hours: list[FiniteFloat]
     timestamps: list[Optional[datetime]]
     values: list[FiniteFloat]
     qualities: list[MeasurementQuality]
@@ -625,8 +627,9 @@ class RunComparisonSeries(DescribedSeries):
     @model_validator(mode="after")
     def _validate_columns(self) -> "RunComparisonSeries":
         _validate_series_columns(self)
-        if len(self.timestamps) != len(self.times):
-            raise ValueError("times and timestamps must have the same length")
+        for name in ("timestamps", "source_time_hours"):
+            if len(getattr(self, name)) != len(self.times):
+                raise ValueError(f"times and {name} must have the same length")
         return self
 
 
@@ -666,6 +669,7 @@ class RunComparisonResponse(ResponseModel):
     catalog_fingerprint: str
     input_revisions: list[RunDataRevision]
     events: dict[str, list["RunEventSummary"]] = Field(default_factory=dict)
+    event_alignment: EventAlignment | None = None
     alignment: RunComparisonAlignment
     runs: list[RunSummary]
     metrics: list[RunComparisonMetric]
