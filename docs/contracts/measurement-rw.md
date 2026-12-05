@@ -479,29 +479,31 @@ for canonical-unit adoption and scientific readiness.
   `volume_ml`. A fill moves the run's data revision with the rest of the file. A
   sample keeps its identity when corrected. A volume correction accepts a positive
   volume in mL. A time correction replaces the time anchor with elapsed hours, a
-  timestamp, or both. When the run has an origin and both are given, they must agree.
+  timestamp, or both. On a run with an origin, the timestamp and elapsed hours must
+  agree when the caller supplies both.
   With hours alone and a run origin, the command stores the corresponding timestamp.
 - An assay correction replaces the reported value in the result's recorded unit and
   recomputes canonical conversion evidence. It keeps the unit review while the
   reported unit, metric version and canonical unit stay the same. A numeric correction
-  to a censored result changes its bound and keeps its direction. A projection is corrected at its source
-  reading. Adding an independent replicate uses the existing assay creation command.
+  to a censored result changes its bound and keeps its direction. Scientists correct
+  a projection at its source reading. Adding an independent replicate uses the
+  existing assay creation command.
 - The current row supplies every current read, including the sample withdrawal.
   `GET` on either correction path returns one observation's history, with its
   `observation_id` and `corrections` in revision order. Each correction records the
   prior and corrected fields, reason, actor, timestamp, and resulting run revision.
-  Conversion evidence is kept with the assay value it describes.
+  fermPlot keeps conversion evidence with the assay value it describes.
 - Assay imports continue to fill missing sample metadata and refuse conflicts on
   uncorrected fields. A corrected time or volume takes precedence over the file for
   that field. A time correction also governs the raw timestamp and its time zone.
 - A generation reset and a generation replacement delete the assay results and import
-  links of the generation. During replacement, a corrected result is matched by
-  source, sample and metric, and moves to the replacement generation with its ID,
-  effective value and evidence when the reported value, unit and censoring agree. A
-  mismatch refuses the replacement with `assay_corrected_result_conflict`, naming the
+  links of the generation. During replacement, fermPlot matches a corrected result by
+  source, sample and metric. When the reported value, unit and censoring agree, fermPlot
+  moves the result to the replacement generation with its ID, effective value and
+  evidence. A mismatch refuses the replacement with `assay_corrected_result_conflict`, naming the
   corrected results. A scientist can correct them to match the file before retrying.
-  An omitted result is removed, with its correction history recorded in the deletion
-  audit. The sample keeps its ID across generations.
+  If the file omits a corrected result, fermPlot removes it and records its correction
+  history in the deletion audit. The sample keeps its ID across generations.
 - A change of the time origin of the run recomputes `sample_time_hours` from
   `sample_ts_utc`.
 
