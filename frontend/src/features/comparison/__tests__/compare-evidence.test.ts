@@ -57,6 +57,63 @@ describe('save evidence from Compare', () => {
     expect(built.spec.query.quality).toEqual(['good', 'suspect']);
   });
 
+  it('hands off the displayed temperature shift and the run that had no anchor', () => {
+    const [anchored, missing] = payload.series.map((series) => series.run_id);
+    const { draft } = compareEvidenceDraft(
+      selection({
+        alignment: 'event:temperature_shift',
+        comparison: comparison({
+          input_revisions: [
+            { run_id: anchored, data_revision: '5' },
+            { run_id: missing, data_revision: '9' },
+          ],
+          event_alignment: {
+            rule: 'earliest_timed_event',
+            anchors: [
+              {
+                run_id: anchored,
+                event_type: 'temperature_shift',
+                status: 'found',
+                event_id: '11111111-1111-4111-8111-111111111111',
+                event_ts_utc: '2026-08-25T00:00:00Z',
+              },
+              {
+                run_id: missing,
+                event_type: 'temperature_shift',
+                status: 'missing',
+                event_id: null,
+                event_ts_utc: null,
+              },
+            ],
+          },
+        }),
+      })
+    );
+
+    const built = buildArtifactSpec(draft);
+    if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
+    expect(built.spec.query.event_anchor).toBe('temperature_shift');
+    expect(built.spec.compare_capture?.event_alignment.anchors).toEqual([
+      {
+        run_id: '64810e7e-e135-4bac-88bb-76d9e68a1663',
+        event_type: 'temperature_shift',
+        status: 'found',
+        event_id: '11111111-1111-4111-8111-111111111111',
+        event_ts_utc: '2026-08-25T00:00:00Z',
+      },
+      {
+        run_id: '3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77',
+        event_type: 'temperature_shift',
+        status: 'missing',
+        event_id: null,
+        event_ts_utc: null,
+      },
+    ]);
+    expect(built.spec.compare_capture?.input_revisions.map((entry) => entry.data_revision)).toEqual(
+      ['5', '9']
+    );
+  });
+
   it.each([
     { id: 'inoculation', label: 'Align to inoculation', mode: 'relative', anchor: 'inoculation' },
     { id: 'induction', label: 'Align to induction', mode: 'relative', anchor: 'induction' },

@@ -60,6 +60,7 @@ export interface CohortPanelsResult {
   panels: CohortPanel[];
   xDomain: [number, number] | null;
   eventBands: MetricPanelEventBand[];
+  events: RunComparisonResponse['events'];
   exclusions: ComparisonExclusionGroup[];
   diagnostics: ComparisonWarningGroup[];
   emptyResult: ComparisonEmptyState | null;
@@ -138,6 +139,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     [runIds, runSlots, conditions]
   );
 
+  const eventAlignment = comparison?.event_alignment;
   // Memoised: this hook runs on every cursor move and the strip re-renders on a new array.
   const cohort: CohortRun[] = useMemo(
     () =>
@@ -146,8 +148,11 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
         name: runNames.get(runId) ?? runId,
         ...(runStyles.get(runId) ?? { slot: 0, dash: 0, condition: null }),
         failed: failedRunIds.has(runId),
+        noAnchor: eventAlignment?.anchors.some(
+          (anchor) => anchor.run_id === runId && anchor.status !== 'found'
+        ),
       })),
-    [runIds, runNames, runStyles, failedRunIds]
+    [runIds, runNames, runStyles, failedRunIds, eventAlignment]
   );
 
   const plottedMetrics = useMemo(
@@ -248,6 +253,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     panels,
     xDomain,
     eventBands,
+    events: comparison?.events ?? metricCatalog.events,
     exclusions,
     diagnostics,
     emptyResult,

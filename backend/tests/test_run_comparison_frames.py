@@ -382,6 +382,42 @@ def test_the_anchor_is_the_earliest_timed_event_of_any_case(guarded_database, co
 
 
 @pytest.mark.integration
+def test_temperature_shift_uses_the_first_timed_event_and_breaks_exact_ties_by_id(
+    guarded_database, compare_env
+):
+    run_id, (_, _, first, second) = _seed_event_run(
+        guarded_database.database_url,
+        [
+            ("temperature_shift", None),
+            ("temperature_shift", 180),
+            (" Temperature_Shift ", 168),
+            ("temperature_shift", 168),
+        ],
+        [168.0, 180.0],
+    )
+    with TestClient(app) as client:
+        response = _compare(client, [run_id], event_anchor="temperature_shift")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    [series] = body["series"]
+    assert series["times"] == [0.0, 12.0]
+    assert series["source_time_hours"] == [168.0, 180.0]
+    assert body["event_alignment"] == {
+        "rule": "earliest_timed_event",
+        "anchors": [
+            {
+                "run_id": run_id,
+                "event_type": "temperature_shift",
+                "status": "found",
+                "event_id": str(min(first, second)),
+                "event_ts_utc": "2026-05-08T12:00:00Z",
+            }
+        ],
+    }
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize("stored_type", [" Inoculation ", "\tInoculation"])
 def test_an_anchor_stored_with_padding_still_anchors_the_run(
     guarded_database, compare_env, stored_type

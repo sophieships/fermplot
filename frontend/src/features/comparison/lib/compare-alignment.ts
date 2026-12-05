@@ -1,9 +1,26 @@
+import { z } from 'zod';
 import { clockLabel } from '@/components/charts/metric-panel-option';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { countLabel } from '@/lib/count-label';
+import { humanizeCode } from '@/lib/status';
 import type { RunComparisonRequest } from '@/lib/validation/runs.schema';
 
-export const COMPARE_ALIGNMENT_IDS = ['inoculation', 'induction', 'elapsed', 'clock'] as const;
+export function eventTypeKey(value: string): string {
+  return value.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, '').toLowerCase();
+}
 
-export type CompareAlignment = (typeof COMPARE_ALIGNMENT_IDS)[number];
+export const CompareAlignmentSchema = z.union([
+  z.enum(['inoculation', 'induction', 'elapsed', 'clock']),
+  z.custom<`event:${string}`>(
+    (value) =>
+      typeof value === 'string' &&
+      value.startsWith('event:') &&
+      value.length > 'event:'.length &&
+      value.slice('event:'.length) === eventTypeKey(value.slice('event:'.length))
+  ),
+]);
+
+export type CompareAlignment = z.infer<typeof CompareAlignmentSchema>;
 
 export const DEFAULT_COMPARE_ALIGNMENT: CompareAlignment = 'inoculation';
 
@@ -14,31 +31,70 @@ export interface CompareAlignmentOption {
   eventAnchor: string | null;
 }
 
-export const COMPARE_ALIGNMENTS: readonly CompareAlignmentOption[] = [
-  {
-    id: 'inoculation',
-    label: 'Align to inoculation',
-    axis: 'relative',
-    eventAnchor: 'inoculation',
-  },
-  { id: 'induction', label: 'Align to induction', axis: 'relative', eventAnchor: 'induction' },
-  { id: 'elapsed', label: 'Elapsed time', axis: 'relative', eventAnchor: null },
-  { id: 'clock', label: 'Clock time', axis: 'clock', eventAnchor: null },
-];
-
 export function compareAlignmentOption(id: CompareAlignment): CompareAlignmentOption {
-  const option = COMPARE_ALIGNMENTS.find((entry) => entry.id === id);
-  if (!option) throw new Error(`unknown compare alignment: ${id}`);
-  return option;
+  if (id === 'elapsed' || id === 'clock') {
+    return {
+      id,
+      label: id === 'clock' ? 'Clock time' : 'Elapsed time',
+      axis: id === 'clock' ? 'clock' : 'relative',
+      eventAnchor: null,
+    };
+  }
+  const eventAnchor = id === 'inoculation' || id === 'induction' ? id : id.slice('event:'.length);
+  const label =
+    id === 'inoculation' || id === 'induction'
+      ? `Align to ${id}`
+      : humanizeCode(eventAnchor) || eventAnchor;
+  return { id, label, axis: 'relative', eventAnchor };
 }
 
-/** The alignment in `?align=`. Pre-redesign values still map: `relative` → elapsed from start, `absolute` → clock time. */
+export function eventAlignmentId(eventType: string): CompareAlignment {
+  return eventType === 'inoculation' || eventType === 'induction'
+    ? eventType
+    : `event:${eventType}`;
+}
+
+export function compareAlignmentChoices(
+  current: CompareAlignment,
+  events: RunComparisonResponse['events']
+): { id: CompareAlignment; label: string }[] {
+  const coverage = new Map<string, { recorded: number; timed: number }>();
+  for (const runEvents of Object.values(events)) {
+    const forRun = new Map<string, boolean>();
+    for (const event of runEvents) {
+      const key = eventTypeKey(event.event_type);
+      if (key) forRun.set(key, Boolean(forRun.get(key) || event.event_ts_utc));
+    }
+    for (const [key, timed] of forRun) {
+      const count = coverage.get(key) ?? { recorded: 0, timed: 0 };
+      count.recorded += 1;
+      count.timed += Number(timed);
+      coverage.set(key, count);
+    }
+  }
+  const choices = [...coverage]
+    .map(([eventType, count]) => {
+      const id = eventAlignmentId(eventType);
+      const { label } = compareAlignmentOption(id);
+      const partial = count.recorded === count.timed ? '' : `, ${count.timed} timed`;
+      return { id, label: `${label} · ${countLabel(count.recorded, 'run')}${partial}` };
+    })
+    .sort((left, right) => left.label.localeCompare(right.label));
+  if (
+    current !== 'elapsed' &&
+    current !== 'clock' &&
+    !choices.some((choice) => choice.id === current)
+  ) {
+    choices.unshift({ id: current, label: compareAlignmentOption(current).label });
+  }
+  return [...choices, compareAlignmentOption('elapsed'), compareAlignmentOption('clock')];
+}
+
 export function parseCompareAlignment(value: string | null): CompareAlignment {
-  const known = COMPARE_ALIGNMENTS.find((entry) => entry.id === value);
-  if (known) return known.id;
   if (value === 'relative') return 'elapsed';
   if (value === 'absolute') return 'clock';
-  return DEFAULT_COMPARE_ALIGNMENT;
+  const parsed = CompareAlignmentSchema.safeParse(value);
+  return parsed.success ? parsed.data : DEFAULT_COMPARE_ALIGNMENT;
 }
 
 export function alignmentRequestFields(
@@ -47,7 +103,6 @@ export function alignmentRequestFields(
   const option = compareAlignmentOption(alignment);
   if (option.axis === 'clock') return { alignment: 'absolute' };
   if (option.eventAnchor === null) return { alignment: 'relative' };
-  // `relative`, not `absolute`: the anchor rewrites `times`, and `absolute` would read `timestamps` and undo it.
   return { alignment: 'relative', event_anchor: option.eventAnchor };
 }
 
@@ -55,7 +110,6 @@ export function alignmentAxisMode(alignment: CompareAlignment): 'relative' | 'cl
   return compareAlignmentOption(alignment).axis;
 }
 
-/** The shared x span as words. Clock mode plots hours since the epoch, so it prints two dates, never "496395–496563 h". */
 export function alignmentWindowLabel(
   alignment: CompareAlignment,
   xDomain: readonly [number, number]

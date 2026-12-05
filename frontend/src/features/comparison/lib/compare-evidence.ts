@@ -125,6 +125,13 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
     quality: [...quality],
     pointBudget: expressible ? String(budget) : empty.pointBudget,
     includeEvents: selection.eventBands.length > 0,
+    ...(comparison.event_alignment && {
+      compareCapture: {
+        input_revisions: comparison.input_revisions,
+        catalog_fingerprint: comparison.catalog_fingerprint,
+        event_alignment: comparison.event_alignment,
+      },
+    }),
   };
   const summary: EvidenceSummary = {
     runs: selection.runIds.map((runId) => compareRunLabel(selection, runId)),

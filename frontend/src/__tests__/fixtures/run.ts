@@ -187,6 +187,7 @@ export function comparisonResponseFixture(
     input_revisions: [],
     request: comparisonRequestFixture(),
     events: {},
+    event_alignment: null,
     quality_filter: ['good', 'suspect'],
     quality_exclusions: [],
     alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },

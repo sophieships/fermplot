@@ -54,6 +54,7 @@ function series(
     variable_display_name: 'Titer (g/L)',
     unit: overrides.unit === undefined ? 'g/L' : overrides.unit,
     ...fixtureSeriesColumns(points),
+    source_time_hours: points.map((point) => point.time_hours),
     median_interval_hours: overrides.medianInterval === undefined ? 1 : overrides.medianInterval,
     gap_after: overrides.gapAfter ?? points.map(() => false),
     original_point_count: overrides.original ?? points.length,

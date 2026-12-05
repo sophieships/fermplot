@@ -95,6 +95,15 @@ downgrade removes every table, trigger and function it added.
 | `kpi:v1` | One approved summary statistic of one response, scoped by declared block and role | The named value, its unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
 
+When Save Evidence captures an event-aligned comparison, the timeseries
+definition, materialization payload, and manifest selection carry
+`compare_capture`. It pins the displayed run revisions, catalog fingerprint,
+and the event rule and resolution for every run, including missing and untimed
+matches. Preparation resolves the selection under one scientific snapshot and
+returns `409 compare_capture_inputs_changed` if any of these pins differ.
+Publishing also checks the usual artifact input fence. Capturing against newer
+inputs starts from the current comparison.
+
 There is no expression engine. `kpi:v1` names a statistic the prepared experiment summary
 already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
 `candidate_count`, `below_range_count`, `within_range_count`, `above_range_count`) and

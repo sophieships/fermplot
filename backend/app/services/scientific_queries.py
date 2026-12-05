@@ -30,6 +30,7 @@ from app.schemas.scientific_queries import (
     SERIES_MIN_POINT_BUDGET,
     SERIES_RETAINED_POINT_LIMIT,
     SERIES_RUN_LIMIT,
+    CompareCapture,
     PreparedEstimate,
     PreparedQuery,
     QueryDiagnostic,
@@ -459,13 +460,30 @@ def _query_series(prepared: PreparedSeriesRead) -> list[QuerySeries]:
     ]
 
 
-def build_series_result(db: Session, actor: Principal, query: SeriesQuery) -> SeriesQueryResult:
+def build_series_result(
+    db: Session,
+    actor: Principal,
+    query: SeriesQuery,
+    *,
+    compare_capture: CompareCapture | None = None,
+) -> SeriesQueryResult:
     """Extract a bounded series payload, or refuse the whole selection before extraction."""
     admission = admit_series(db, actor, query)
+    revisions = [
+        QueryRevision(run_id=item.run_id, data_revision=str(item.data_revision))
+        for item in admission.scope.input_revisions
+    ]
+    if compare_capture is not None and (
+        revisions != compare_capture.input_revisions
+        or admission.scope.catalog_fingerprint != compare_capture.catalog_fingerprint
+    ):
+        raise Refusal(RefusalKind.BUSY, "compare_capture_inputs_changed", headers=NO_STORE)
     if admission.refusals:
         raise QueryRefused(list(admission.refusals))
     selection = admission.selection
     prepared = prepare_series(db, actor, admission.scope, selection)
+    if compare_capture is not None and prepared.event_alignment != compare_capture.event_alignment:
+        raise Refusal(RefusalKind.BUSY, "compare_capture_inputs_changed", headers=NO_STORE)
     if prepared.retained_point_count > SERIES_RETAINED_POINT_LIMIT:
         raise QueryRefused(
             [
@@ -484,10 +502,7 @@ def build_series_result(db: Session, actor: Principal, query: SeriesQuery) -> Se
         limits=series_limits(),
         catalog_fingerprint=prepared.catalog_fingerprint,
         catalogue_epoch=str(prepared.catalogue_epoch),
-        input_revisions=[
-            QueryRevision(run_id=item.run_id, data_revision=str(item.data_revision))
-            for item in prepared.input_revisions
-        ],
+        input_revisions=revisions,
         runs=[
             QueryRunContext(
                 run_id=UUID(item.run_id),

@@ -12,6 +12,7 @@ export interface CohortRun {
   dash: number;
   condition: string | null;
   failed?: boolean;
+  noAnchor?: boolean;
 }
 
 /** The runs under their condition in palette order; one unnamed group when none has one. */
@@ -150,6 +151,7 @@ function CohortChip({
   onTogglePin: () => void;
   onRemove: () => void;
 }) {
+  const anchorDescriptionId = useId();
   return (
     <span
       className={`inline-flex h-[26px] shrink-0 items-center gap-1 rounded-sm border bg-card pr-1 text-xs font-medium whitespace-nowrap transition-opacity ${
@@ -164,6 +166,7 @@ function CohortChip({
         type="button"
         aria-pressed={pinned}
         aria-label={`Highlight ${run.name} in every chart`}
+        aria-describedby={run.noAnchor ? anchorDescriptionId : undefined}
         onClick={(event) => {
           // A pointer click hands the highlight to the pin, so clicking again to unpin is not
           // overridden by the focus the click left behind. Enter and Space report a detail of 0.
@@ -178,6 +181,11 @@ function CohortChip({
       >
         <LineSample color={color} dash={run.dash} />
         <span className="max-w-56 truncate">{run.name}</span>
+        {run.noAnchor && (
+          <span id={anchorDescriptionId} className="text-muted-foreground">
+            No anchor
+          </span>
+        )}
       </button>
       {run.failed && (
         <span className="inline-flex text-error">

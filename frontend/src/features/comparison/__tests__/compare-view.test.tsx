@@ -367,8 +367,8 @@ describe('CompareView', () => {
 
   it('requests and displays the selected alignment, omitting the default from the URL', async () => {
     const user = fakeTimerUser();
-    vi.mocked(runsAPI.compare).mockImplementation(async (body) =>
-      comparison(
+    vi.mocked(runsAPI.compare).mockImplementation(async (body) => ({
+      ...comparison(
         [RUN_A, RUN_B].map((runId) =>
           series(runId, {
             frame: 'anchor_relative',
@@ -378,8 +378,19 @@ describe('CompareView', () => {
             ),
           })
         )
-      )
-    );
+      ),
+      events: {
+        [RUN_A]: ['inoculation', 'induction'].map((event_type) => ({
+          id: event_type,
+          event_type,
+          event_ts_utc: '2026-08-18T00:00:00Z',
+          time_source: 'manual',
+          created_at: '2026-08-18T00:00:00Z',
+          created_by: null,
+          description: null,
+        })),
+      },
+    }));
     const view = await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h');
@@ -401,6 +412,75 @@ describe('CompareView', () => {
 
     expect((await followUrl(view)).has('align')).toBe(false);
     await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h'));
+  });
+
+  it('offers recorded event kinds by run coverage and marks runs without a timed anchor', async () => {
+    const user = fakeTimerUser();
+    const first = {
+      id: '11a11111-1111-4111-8111-111111111111',
+      event_type: ' Temperature_Shift ',
+      event_ts_utc: '2026-08-25T00:00:00Z',
+      time_source: 'manual',
+      created_at: '2026-08-25T00:00:00Z',
+      created_by: null,
+      description: null,
+    };
+    const untimed = {
+      ...first,
+      id: '11b11111-1111-4111-8111-111111111111',
+      event_type: 'temperature_shift',
+      event_ts_utc: null,
+    };
+    vi.mocked(runsAPI.compare).mockImplementation(async (body) => {
+      const shifted = body.event_anchor === 'temperature_shift';
+      const base = comparison(
+        shifted ? [series(RUN_A, { times: [0, 12] })] : [series(RUN_A), series(RUN_B)]
+      );
+      return {
+        ...base,
+        request: { ...base.request, ...body },
+        events: {
+          [RUN_A]: [first, { ...first, id: 'later', event_ts_utc: '2026-08-25T12:00:00Z' }],
+          [RUN_B]: [untimed],
+        },
+        ...(shifted && {
+          event_alignment: {
+            rule: 'earliest_timed_event' as const,
+            anchors: [
+              {
+                run_id: RUN_A,
+                event_type: 'temperature_shift',
+                status: 'found' as const,
+                event_id: first.id,
+                event_ts_utc: first.event_ts_utc,
+              },
+              {
+                run_id: RUN_B,
+                event_type: 'temperature_shift',
+                status: 'missing_timestamp' as const,
+                event_id: untimed.id,
+                event_ts_utc: null,
+              },
+            ],
+          },
+        }),
+      };
+    });
+    const view = await renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+
+    await user.click(screen.getByTestId('alignment-select'));
+    await user.click(
+      await screen.findByRole('option', { name: 'Temperature shift · 2 runs, 1 timed' })
+    );
+
+    expect((await followUrl(view)).get('align')).toBe('event:temperature_shift');
+    await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–12 h'));
+    const run = within(screen.getByTestId('cohort-strip')).getByRole('button', {
+      name: 'Highlight run_b in every chart',
+    });
+    expect(run).toHaveTextContent('No anchor');
+    expect(run).toHaveAccessibleDescription('No anchor');
   });
 
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
@@ -570,7 +650,7 @@ describe('CompareView', () => {
     await renderView(<CompareView />);
 
     const note = await screen.findByTestId('compare-exclusion-missing_anchor');
-    expect(note).toHaveTextContent('run_b has no inoculation event');
+    expect(note).toHaveTextContent('run_b has no timed inoculation event');
     expect(screen.queryByTestId('failed-run-banner')).not.toBeInTheDocument();
   });
 

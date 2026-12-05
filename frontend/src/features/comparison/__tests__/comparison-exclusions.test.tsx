@@ -71,9 +71,7 @@ describe('exclusionSentence', () => {
         RUN_NAMES,
         'inoculation'
       )
-    ).toBe(
-      'FP-232 has no inoculation event, so it is left off this axis rather than drawn from another origin.'
-    );
+    ).toBe('FP-232 has no timed inoculation event and is off this axis.');
   });
 
   it('counts the series dropped for want of a timestamp', () => {
@@ -102,7 +100,7 @@ describe('CompareAxisNote', () => {
     );
 
     expect(screen.getByTestId('compare-exclusion-missing_anchor')).toHaveTextContent(
-      'FP-232 has no inoculation event'
+      'FP-232 has no timed inoculation event'
     );
     expect(screen.queryByText(/drawn from its own start/)).not.toBeInTheDocument();
   });
