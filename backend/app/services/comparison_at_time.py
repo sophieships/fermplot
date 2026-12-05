@@ -9,12 +9,22 @@ from math import inf, isfinite
 from operator import itemgetter
 from uuid import UUID
 
+import numpy as np
+from numpy.typing import NDArray
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.elapsed import elapsed_hours, exact_time_distance
 from app.core.quality import MeasurementQuality
-from app.models.domain import Acquisition, AssayResult, MeasurementType, ProcessPhase, Sample, Unit
+from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
+    Acquisition,
+    AssayResult,
+    MeasurementType,
+    ProcessPhase,
+    Sample,
+    Unit,
+)
 from app.schemas.runs import (
     RunComparisonMetric,
     RunComparisonTimeRequest,
@@ -22,9 +32,38 @@ from app.schemas.runs import (
 )
 from app.schemas.series import SeriesView
 from app.services.assay_reads import assay_projection
+from app.services.channel_fetch import EPOCH, MICROSECOND
 from app.services.channel_series import ChannelSeries, ChannelSeriesIdentity, ChannelSeriesRead
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import run_assay_ineligibility_reason
+
+
+def _offset_hours(offset: np.int64) -> float:
+    return (int(offset) / 1_000_000) / 3600.0
+
+
+@dataclass(frozen=True)
+class _Readings:
+    hours: NDArray[np.float64]
+    values: NDArray[np.float64]
+    distant_offsets: NDArray[np.int64] | None = None
+
+    def neighbors(self, requested: float) -> list[tuple[float, float, int]]:
+        right = int(self.hours.searchsorted(requested))
+        candidates = []
+        for position in range(max(0, right - 1), min(right + 1, self.hours.size)):
+            if self.distant_offsets is None:
+                hours = float(self.hours[position])
+                count = int(self.hours.searchsorted(hours, side="right")) - int(
+                    self.hours.searchsorted(hours)
+                )
+            else:
+                hours = _offset_hours(self.distant_offsets[position])
+                count = bisect_right(self.distant_offsets, hours, key=_offset_hours) - bisect_left(
+                    self.distant_offsets, hours, key=_offset_hours
+                )
+            candidates.append((hours, float(self.values[position]), count))
+        return candidates
 
 
 @dataclass
@@ -32,34 +71,36 @@ class _TimedSeries:
     acquisition_id: UUID
     unit: str | None
     tolerance_hours: int
-    readings: list[tuple[float, float]] = field(default_factory=list)
+    assay_readings: list[tuple[float, float]] = field(default_factory=list)
+    readings: _Readings | None = None
+
+    def order_assays(self) -> None:
+        if self.assay_readings:
+            self.assay_readings.sort(key=itemgetter(0))
+            hours, values = np.asarray(self.assay_readings).T
+            self.readings = _Readings(hours, values)
+            self.assay_readings.clear()
 
     def fill_nearest(self, result: RunComparisonTimeResult) -> None:
         result.acquisition_id = self.acquisition_id
         result.unit = self.unit
-        if not self.readings:
+        if self.readings is None:
             return
 
-        time_of = itemgetter(0)
         at = result.requested_hours
         target = Fraction(at)
-        right = bisect_left(self.readings, at, key=time_of)
-        neighbors = self.readings[max(0, right - 1) : right + 1]
-        distances = [exact_time_distance(hours, target) for hours, _ in neighbors]
+        neighbors = self.readings.neighbors(at)
+        distances = [exact_time_distance(hours, target) for hours, _, _ in neighbors]
         distance = min(distances)
         winners = [
             reading
             for reading, delta in zip(neighbors, distances, strict=True)
             if delta == distance
         ]
-        observation_hours, value = winners[0]
+        observation_hours, value, _ = winners[0]
         result.observation_hours = observation_hours
         result.distance_hours = float(distance)
-        result.tie_count = sum(
-            bisect_right(self.readings, hours, key=time_of)
-            - bisect_left(self.readings, hours, key=time_of)
-            for hours, _ in winners
-        )
+        result.tie_count = sum(count for _, _, count in winners)
         if distance <= self.tolerance_hours and result.tie_count == 1:
             result.value = value
 
@@ -100,15 +141,32 @@ class ComparisonAtTimes:
                 continue
             if (anchored or absolute) and series.points.missing_instant_count:
                 continue
-            self._collect_channel(series, channel, anchor)
+            channel.readings = self._channel_readings(series, anchor)
 
-    def _collect_channel(
-        self, series: ChannelSeries, channel: _TimedSeries, anchor_ts: datetime | None
-    ) -> None:
-        for position in series.points.plottable.nonzero()[0]:
-            point = series.points.point(int(position))
-            if point.quality != "bad" and isfinite(point.value):
-                channel.readings.append((point.view_hours(anchor_ts), point.value))
+    def _channel_readings(
+        self, series: ChannelSeries, anchor_ts: datetime | None
+    ) -> _Readings | None:
+        points = series.points
+        selected = (
+            ~points.unavailable
+            & np.isfinite(points.value)
+            & (points.quality != CHANNEL_QUALITY_CODES.index("bad"))
+        )
+        values = points.value[selected]
+        if not values.size:
+            return None
+        if anchor_ts is None:
+            return _Readings(points.time_hours[selected], values)
+
+        offsets = points.instants[selected] - (anchor_ts - EPOCH) // MICROSECOND
+        if (offsets[:-1] > offsets[1:]).any():
+            order = offsets.argsort(kind="stable")
+            offsets, values = offsets[order], values[order]
+        hours = (offsets / 1_000_000) / 3600.0
+        # The request bounds keep search positions exact. Distant samples can still need
+        # integer division to avoid rounding their offsets before measuring distance.
+        distant = offsets if max(abs(int(offsets[0])), abs(int(offsets[-1]))) > 2**53 else None
+        return _Readings(hours, values, distant)
 
     def read_assays(
         self,
@@ -170,13 +228,13 @@ class ComparisonAtTimes:
             elif view.frame == "absolute" and instant is None:
                 continue
             if hours is not None and isfinite(hours):
-                series.readings.append((hours, row.canonical_value_numeric))
+                series.assay_readings.append((hours, row.canonical_value_numeric))
 
     def results(self, run_ids: list[str]) -> list[RunComparisonTimeResult]:
         """Return one cell per run and request, withholding cells with multiple series."""
         for series in self._series.values():
             if len(series) == 1:
-                next(iter(series.values())).readings.sort(key=itemgetter(0))
+                next(iter(series.values())).order_assays()
         cells = []
         for column in self.columns:
             for run_id in run_ids:
