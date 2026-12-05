@@ -1,12 +1,10 @@
-# Release images: `make publish-images` builds and pushes the backend and frontend images.
+# Release images use the same commit for CI, the tag, and every build input.
 IMAGE_OWNER ?= sophieships
-GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null)
-# Spelled out, not piped: a failing `git status` must read as unknown, not clean.
-# Under FORCE=1 this parse-time value is the only dirty signal.
-GIT_DIRTY := $(shell s="$$(git status --porcelain --untracked-files=normal 2>/dev/null)" || echo unknown; [ -z "$$s" ] || echo dirty)
+GIT_REVISION := $(shell git rev-parse --verify HEAD 2>/dev/null)
+GIT_SHA := $(shell git rev-parse --short "$(GIT_REVISION)" 2>/dev/null)
 # `=` not `?=`: IMAGE_TAG is an environment variable of the compose stack (.env.example),
 # so `?=` would publish under whatever tag the local stack last exported.
-IMAGE_TAG = sha-$(GIT_SHA)$(if $(GIT_DIRTY),-$(GIT_DIRTY))
+IMAGE_TAG = sha-$(GIT_SHA)
 # `:=` not `?=`: BUILDX_BUILDER is a buildx environment variable, and a shell's
 # `default` builder cannot build multi-platform.
 BUILDX_BUILDER := fermplot-multiarch
@@ -15,7 +13,7 @@ BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 
 publish-images:
-	@if [ -z "$(GIT_SHA)" ]; then \
+	@if [ -z "$(GIT_REVISION)" ] || [ -z "$(GIT_SHA)" ]; then \
 		echo "publish-images: cannot resolve HEAD; refusing to publish an image tagged 'sha-'." >&2; \
 		exit 1; \
 	fi
@@ -37,35 +35,32 @@ publish-images:
 			echo "publish-images: cannot reach origin to check main is current; refusing (FORCE=1 overrides)." >&2; \
 			exit 1; \
 		fi; \
-		head_sha="$$(git rev-parse HEAD)" && fetched_sha="$$(git rev-parse FETCH_HEAD)" || { \
-			echo "publish-images: could not resolve HEAD or FETCH_HEAD to compare against origin/main; refusing." >&2; \
+		fetched_sha="$$(git rev-parse --verify FETCH_HEAD)" || { \
+			echo "publish-images: could not resolve FETCH_HEAD to compare against origin/main; refusing." >&2; \
 			exit 1; \
 		}; \
-		if [ "$$head_sha" != "$$fetched_sha" ]; then \
+		if [ "$(GIT_REVISION)" != "$$fetched_sha" ]; then \
 			echo "publish-images: local main is not at origin/main; images must match merged code (FORCE=1 overrides)." >&2; \
 			exit 1; \
 		fi; \
 	fi
-	@# Outside the FORCE block: FORCE=1 exists for a dirty tree, which has no commit to look up.
-	@if [ -z "$$(git status --porcelain --untracked-files=normal)" ]; then \
-		sha="$$(git rev-parse HEAD)" || exit 1; \
-		green="$$(gh run list -R "$(IMAGE_OWNER)/fermplot" --workflow ci.yml --branch main \
-			--commit "$$sha" --status success --json event \
-			--jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')" || { \
-			echo "publish-images: could not read the CI runs for $$sha; refusing." >&2; \
+	@sha="$(GIT_REVISION)"; \
+	green="$$(gh run list -R "$(IMAGE_OWNER)/fermplot" --workflow ci.yml --branch main \
+		--commit "$$sha" --status success --json event \
+		--jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')" || { \
+		echo "publish-images: could not read the CI runs for $$sha; refusing." >&2; \
+		exit 1; \
+	}; \
+	if [ "$$green" = "0" ]; then \
+		green="$$(gh api "repos/$(IMAGE_OWNER)/fermplot/commits/$$sha/statuses" \
+			--jq '[.[] | select(.context == "merge train" and .state == "success" and .creator.login == "github-actions[bot]")] | length')" || { \
+			echo "publish-images: could not read the commit statuses of $$sha; refusing." >&2; \
 			exit 1; \
 		}; \
-		if [ "$$green" = "0" ]; then \
-			green="$$(gh api "repos/$(IMAGE_OWNER)/fermplot/commits/$$sha/statuses" \
-				--jq '[.[] | select(.context == "merge train" and .state == "success" and .creator.login == "github-actions[bot]")] | length')" || { \
-				echo "publish-images: could not read the commit statuses of $$sha; refusing." >&2; \
-				exit 1; \
-			}; \
-		fi; \
-		if [ "$$green" = "0" ]; then \
-			echo "publish-images: $$sha has no green CI run on main and no merge train status. Main coalesces runs, and a train's status is on the last commit it landed; publish a main commit that has one." >&2; \
-			exit 1; \
-		fi; \
+	fi; \
+	if [ "$$green" = "0" ]; then \
+		echo "publish-images: $$sha has no green CI run on main and no merge train status. Main coalesces runs, and a train's status is on the last commit it landed; publish a main commit that has one." >&2; \
+		exit 1; \
 	fi
 	@# `docker login` records the registry in config.json even when the secret lives in a
 	@# credential store, so this detects "never logged in" without prompting.
@@ -91,15 +86,14 @@ publish-images:
 		echo "  It exists, so it is never re-created. Remove it and re-run: docker buildx rm $(BUILDX_BUILDER)" >&2; \
 		exit 1; \
 	fi
-	@PUBLISH_TAG="$(IMAGE_TAG)" PUBLISH_REVISION="$(GIT_SHA)" PUBLISH_DIRTY="$(GIT_DIRTY)" \
+	@PUBLISH_TAG="$(IMAGE_TAG)" PUBLISH_REVISION="$(GIT_REVISION)" \
 		PUBLISH_BUILDER="$(BUILDX_BUILDER)" PUBLISH_SOURCE="$(REPO_URL)" \
 		scripts/ops/publish-images.sh $(BACKEND_IMAGE) $(FRONTEND_IMAGE)
 	@# :latest moves only after every image exists: pushing it per build left the host pulling
 	@# a new backend against the previous frontend when the frontend build failed. :latest is
 	@# what production pulls, so nothing that skipped a guard may claim it.
-	@if [ -n "$(GIT_DIRTY)" ] || [ "$(FORCE)" = "1" ]; then \
-		echo "publish-images: pushed $(IMAGE_TAG); deliberately NOT moving :latest, because a forced build, or one whose tree could not be verified clean, must not become what the deploy host pulls." >&2; \
-		echo "  To move it anyway, per image: docker buildx imagetools create --tag <image>:latest <image>:$(IMAGE_TAG)" >&2; \
+	@if [ "$(FORCE)" = "1" ] || ! dirty="$$(git status --porcelain --untracked-files=normal)" || [ -n "$$dirty" ]; then \
+		echo "publish-images: leaving :latest in place. Moving it requires an unforced publish and a verified clean tree." >&2; \
 	else \
 		for image in $(BACKEND_IMAGE) $(FRONTEND_IMAGE); do \
 			docker buildx imagetools create --tag $$image:latest $$image:$(IMAGE_TAG) || { \
