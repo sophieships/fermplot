@@ -6,6 +6,7 @@ import argparse
 import os
 import sys
 
+from app.db.corpus.loader import PreviewRefreshBlocked
 from app.db.corpus.workspace import resolve_workspace
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -124,6 +125,9 @@ def main() -> None:
                 for error in inventory.cleanup_errors:
                     print(f"  cleanup error: {error}")
                 raise SystemExit(1)
+    except PreviewRefreshBlocked as exc:
+        db.rollback()
+        print(exc, file=sys.stderr)
     except RetainedStorageError as exc:
         db.rollback()
         print(f"Refusing {args.command}: retained scientific evidence ({exc})", file=sys.stderr)

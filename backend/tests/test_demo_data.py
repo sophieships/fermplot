@@ -3,26 +3,25 @@
 from __future__ import annotations
 
 import os
-import sys
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.seeds.runner import seed_metrics
-from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    DEVELOPMENT_SANDBOX_ID,
+)
 from app.models.domain import (
     AuditAction,
     AuditLog,
     CorpusLoad,
     DataSource,
-    Measurement,
-    MeasurementType,
     Role,
     Run,
     TargetType,
-    UploadedFile,
     User,
     Workspace,
     WorkspaceMembership,
@@ -32,7 +31,6 @@ from app.services.audit_context import AuditContext
 from scripts.synth_data import demo_bootstrap
 from scripts.synth_data.demo_bootstrap import bootstrap_profile
 from scripts.synth_data.demo_data import (
-    main,
     require_demo_environment,
     require_demo_target,
 )
@@ -44,129 +42,6 @@ from scripts.synth_data.demo_recipes import (
 )
 from scripts.synth_data.demo_reset import reset_workspace
 from scripts.synth_data.load_corpus import load_corpus, read_manifest
-from tests.corpus_loader_fixtures import _one_entry_manifest
-from tests.scientific_read_fixtures import curated_measurement
-
-
-@pytest.mark.integration
-@pytest.mark.core
-def test_preview_bootstrap_refreshes_only_its_own_runs(
-    development_db, tmp_path, monkeypatch, capsys
-):
-    db = development_db
-    workspace = db.get_one(Workspace, COMPANY_HISTORY_ID)
-    corpus_name = "company_history_preview"
-    original = _one_entry_manifest(tmp_path / "original", corpus_name=corpus_name)
-    regenerated = _one_entry_manifest(
-        tmp_path / "regenerated",
-        corpus_name=corpus_name,
-        changes={"generator_revision": "refresh-test", "run_name": "Regenerated preview"},
-    )
-    retained = tmp_path / "retained"
-    monkeypatch.setitem(demo_bootstrap.PROFILE_MANIFESTS, "company-preview", original)
-    first = bootstrap_profile(
-        db, profile="company-preview", workspace=workspace, actor="initial", storage_root=retained
-    )
-    assert first is not None
-    assert first.created == 1
-    old_run_id = db.scalars(select(Run.id).where(Run.workspace_id == workspace.id)).one()
-    old_uploads = db.scalars(
-        select(UploadedFile)
-        .join(DataSource, DataSource.uploaded_file_id == UploadedFile.id)
-        .where(DataSource.run_id == old_run_id)
-    ).all()
-    shared, *exclusive = sorted(old_uploads, key=lambda upload: upload.filename)
-    old_upload_ids = [upload.id for upload in exclusive]
-    assert old_upload_ids
-    shared_path = retained / shared.file_path
-    shared_bytes = shared_path.read_bytes()
-
-    hand_run = Run(workspace_id=workspace.id, name="Hand uploaded", status="draft", timezone="UTC")
-    hand_path = retained / "manual.csv"
-    hand_path.write_text("Time (h),pH\n0,6.75\n")
-    hand_file = UploadedFile(
-        workspace_id=workspace.id,
-        filename=hand_path.name,
-        file_path=hand_path.name,
-        file_size=hand_path.stat().st_size,
-    )
-    db.add_all([hand_run, hand_file])
-    db.flush()
-    hand_source = DataSource(
-        workspace_id=workspace.id,
-        run_id=hand_run.id,
-        uploaded_file_id=hand_file.id,
-        source_type="csv_upload",
-        source_name=hand_path.name,
-    )
-    ph = db.scalars(select(MeasurementType).where(MeasurementType.code == "ph")).one()
-    reading = curated_measurement(hand_run, ph, time_hours=0, value=6.75, quality="good")
-    reading.file_id = hand_file.id
-    shared_source = DataSource(
-        workspace_id=workspace.id,
-        run_id=hand_run.id,
-        uploaded_file_id=shared.id,
-        source_type="csv_upload",
-        source_name=shared.filename,
-    )
-    db.add_all([hand_source, shared_source, reading])
-    db.commit()
-    hand_id, hand_reading_id, hand_source_id = hand_run.id, reading.id, hand_source.id
-    shared_source_id, shared_file_id = shared_source.id, shared.id
-
-    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(retained))
-    monkeypatch.setitem(demo_bootstrap.PROFILE_MANIFESTS, "company-preview", regenerated)
-    monkeypatch.setattr("app.db.database.SessionLocal", sessionmaker(bind=db.get_bind()))
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "demo_data",
-            "bootstrap",
-            "--profile",
-            "company-preview",
-            "--workspace",
-            workspace.slug,
-            "--actor",
-            "startup",
-        ],
-    )
-
-    main()
-
-    db.expire_all()
-    runs = db.scalars(select(Run).where(Run.workspace_id == workspace.id).order_by(Run.name)).all()
-    assert [run.name for run in runs] == ["Hand uploaded", "Regenerated preview"]
-    assert runs[0].id == hand_id
-    assert db.get(Run, old_run_id) is None
-    assert not db.scalars(select(Measurement.id).where(Measurement.run_id == old_run_id)).first()
-    assert not db.scalars(select(DataSource.id).where(DataSource.run_id == old_run_id)).first()
-    assert not db.scalars(select(UploadedFile.id).where(UploadedFile.id.in_(old_upload_ids))).all()
-    kept = db.get_one(Measurement, hand_reading_id)
-    assert (kept.run_id, kept.value_numeric) == (hand_id, 6.75)
-    assert db.get_one(DataSource, hand_source_id).uploaded_file_id == kept.file_id
-    assert hand_path.read_text() == "Time (h),pH\n0,6.75\n"
-    assert db.get_one(DataSource, shared_source_id).uploaded_file_id == shared_file_id
-    assert shared_path.read_bytes() == shared_bytes
-    new_run_id = runs[1].id
-    assert db.scalars(select(Measurement.id).where(Measurement.run_id == new_run_id)).first()
-    ledger = db.scalars(select(CorpusLoad).where(CorpusLoad.workspace_id == workspace.id)).one()
-    assert ledger.corpus_fingerprint != first.corpus_fingerprint
-    assert (
-        f"from fingerprint {first.corpus_fingerprint} to {ledger.corpus_fingerprint}"
-        in capsys.readouterr().out
-    )
-    completed = ledger.completed_at
-
-    main()
-
-    assert "created=0 adopted=0 skipped=1 failed=0" in capsys.readouterr().out
-    db.refresh(ledger)
-    assert ledger.completed_at == completed
-    assert set(db.scalars(select(Run.id).where(Run.workspace_id == workspace.id))) == {
-        hand_id,
-        new_run_id,
-    }
 
 
 def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):

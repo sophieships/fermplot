@@ -45,12 +45,13 @@ from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
 )
 from app.db.corpus.load_ledger import (
+    PreviewRefreshBlocked,
     expected_measurement_total,
     prepare_load_ledger,
-    require_development_preview,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.organisms import validate_corpus_organisms
+from app.db.corpus.preview_purge import require_development_preview
 from app.db.corpus.workspace_lock import workspace_corpus_lock
 from app.models.domain import (
     CorpusLoad,
@@ -83,6 +84,20 @@ from app.services.upload_storage import (
 )
 
 logger = logging.getLogger(__name__)
+
+__all__ = [
+    "SOURCE_IDENTITY_MARKER",
+    "CorpusLoadSummary",
+    "CorpusTimeline",
+    "FaultHook",
+    "MetricCatalogNotReadyError",
+    "PreviewRefreshBlocked",
+    "ProgressHook",
+    "corpus_timeline",
+    "load_corpus",
+    "read_manifest",
+    "refresh_development_preview",
+]
 
 
 @dataclass
@@ -337,6 +352,33 @@ def load_corpus(
     )
 
 
+def refresh_development_preview(
+    db: Session,
+    manifest_path: Path,
+    *,
+    workspace: Workspace,
+    actor: str,
+    timezone_name: str = "America/Los_Angeles",
+    dry_run: bool = False,
+    storage_root: Path | None = None,
+) -> CorpusLoadSummary:
+    """Ensure the preview in its seeded development workspace.
+
+    Raises PreviewRefreshBlocked if existing dependencies require keeping the old load.
+    A dry run validates the manifest and target without writing data.
+    """
+    return _load_corpus(
+        db,
+        manifest_path,
+        workspace=workspace,
+        actor=actor,
+        timezone_name=timezone_name,
+        dry_run=dry_run,
+        storage_root=storage_root,
+        development_preview=True,
+    )
+
+
 def _load_corpus(
     db: Session,
     manifest_path: Path,
@@ -390,6 +432,7 @@ def _load_corpus(
             entries=entries,
             summary=summary,
             development_preview=development_preview,
+            storage_root=resolved_storage_root,
         )
         if ledger is None:
             summary.skipped = summary.expected
@@ -440,6 +483,7 @@ def _initialize_load_ledger(
     entries: list[dict[str, Any]],
     summary: CorpusLoadSummary,
     development_preview: bool,
+    storage_root: Path,
 ) -> CorpusLoad | None:
     ledger, summary.previous_fingerprint = prepare_load_ledger(
         db,
@@ -449,6 +493,7 @@ def _initialize_load_ledger(
         expected_measurements=summary.expected_measurements,
         warnings=summary.warnings,
         development_preview=development_preview,
+        storage_root=storage_root,
     )
     if ledger is not None:
         db.commit()

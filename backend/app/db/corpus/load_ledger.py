@@ -2,40 +2,18 @@
 
 from __future__ import annotations
 
-import os
+from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.seeds.workspaces import COMPANY_HISTORY_ID, WORKSPACES
-from app.models.domain import (
-    AnalysisRun,
-    CorpusLoad,
-    CorpusLoadItem,
-    DataSource,
-    Measurement,
-    MeasurementChannel,
-    Run,
-    ScientificInputManifest,
-    UploadedFile,
-    Workspace,
-)
-from app.services.retained_storage import RetainedStorageError
+from app.db.corpus.preview_purge import PreviewDependency, purge_preview
+from app.models.domain import CorpusLoad, CorpusLoadItem, Workspace
 
 
-def require_development_preview(workspace: Workspace, corpus_name: str) -> None:
-    """Restrict in-place refresh to the seeded Company History preview in development."""
-    if os.getenv("ENV") != "development":
-        raise RuntimeError("Demo data commands require ENV=development")
-    seed = next(seed for seed in WORKSPACES if seed.id == COMPANY_HISTORY_ID)
-    if (
-        corpus_name != "company_history_preview"
-        or workspace.id != seed.id
-        or workspace.slug != seed.slug
-        or workspace.status != "active"
-    ):
-        raise ValueError("preview refresh requires the active Fictional Company History workspace")
+class PreviewRefreshBlocked(RuntimeError):
+    """An existing dependency keeps the old development preview in place."""
 
 
 def expected_measurement_total(entries: list[dict[str, Any]]) -> int | None:
@@ -58,6 +36,7 @@ def prepare_load_ledger(
     expected_measurements: int | None,
     warnings: list[str],
     development_preview: bool,
+    storage_root: Path,
 ) -> tuple[CorpusLoad | None, str | None]:
     """Stage a ledger and any preview replacement under the caller's workspace lock."""
     first = entries[0]
@@ -74,9 +53,14 @@ def prepare_load_ledger(
                 f"corpus {first['corpus_name']!r} already exists with a different fingerprint; "
                 "load_demo_corpus --replace loads it into a fresh workspace"
             )
-        require_development_preview(workspace, ledger.corpus_name)
         previous_fingerprint = ledger.corpus_fingerprint
-        _delete_preview(db, ledger)
+        try:
+            purge_preview(db, ledger, storage_root=storage_root)
+        except PreviewDependency as exc:
+            raise PreviewRefreshBlocked(
+                f"Kept {ledger.corpus_name} at fingerprint {previous_fingerprint}; "
+                f"refresh to {first['corpus_fingerprint']} blocked by {exc}"
+            ) from exc
         ledger = None
     if ledger is None:
         ledger = CorpusLoad(
@@ -128,53 +112,3 @@ def _has_missing_run(db: Session, ledger: CorpusLoad) -> bool:
         )
         is not None
     )
-
-
-def _delete_preview(db: Session, ledger: CorpusLoad) -> None:
-    workspace_id = ledger.workspace_id
-    created_runs = select(CorpusLoadItem.run_id).where(
-        CorpusLoadItem.corpus_load_id == ledger.id,
-        CorpusLoadItem.workspace_id == workspace_id,
-        CorpusLoadItem.disposition == "created",
-    )
-    run_ids = list(
-        db.scalars(
-            select(Run.id)
-            .where(Run.workspace_id == workspace_id, Run.id.in_(created_runs))
-            .with_for_update()
-        )
-    )
-    if (
-        db.scalar(
-            select(ScientificInputManifest.id)
-            .where(ScientificInputManifest.run_id.in_(run_ids))
-            .limit(1)
-        )
-        is not None
-    ):
-        raise RetainedStorageError("retained_evidence_pinned")
-
-    source_uploads = select(DataSource.uploaded_file_id).where(DataSource.run_id.in_(run_ids))
-    measurement_uploads = select(Measurement.file_id).where(Measurement.run_id.in_(run_ids))
-    upload_ids = list(
-        db.scalars(
-            select(UploadedFile.id)
-            .where(
-                UploadedFile.workspace_id == workspace_id,
-                UploadedFile.id.in_(source_uploads.union(measurement_uploads)),
-            )
-            .with_for_update()
-        )
-    )
-    db.execute(delete(Measurement).where(Measurement.run_id.in_(run_ids)))
-    db.execute(delete(MeasurementChannel).where(MeasurementChannel.run_id.in_(run_ids)))
-    db.execute(delete(AnalysisRun).where(AnalysisRun.run_id.in_(run_ids)))
-    db.execute(delete(Run).where(Run.id.in_(run_ids), Run.workspace_id == workspace_id))
-    db.execute(
-        delete(UploadedFile).where(
-            UploadedFile.id.in_(upload_ids),
-            ~select(DataSource.id).where(DataSource.uploaded_file_id == UploadedFile.id).exists(),
-            ~select(Measurement.id).where(Measurement.file_id == UploadedFile.id).exists(),
-        )
-    )
-    db.execute(delete(CorpusLoad).where(CorpusLoad.id == ledger.id))
