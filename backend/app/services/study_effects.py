@@ -46,6 +46,10 @@ class RefusalReason(StrEnum):
     RANK_DEFICIENT = "rank_deficient"
 
 
+class CellBudgetExceeded(Exception):
+    """The fitted design needs more predicted cells than the caller can accept."""
+
+
 class LeftOutReason(StrEnum):
     """Why a unit of the study is not in the fit."""
 
@@ -429,7 +433,11 @@ def _margins(design: _Design, fit: _Fit) -> tuple[list[LevelMean], list[Effect]]
 
 
 def fit_study_effects(
-    units: Sequence[StudyUnit], factors: Sequence[str], scale: Scale
+    units: Sequence[StudyUnit],
+    factors: Sequence[str],
+    scale: Scale,
+    *,
+    max_cells: int | None = None,
 ) -> StudyEffects | Refusal:
     """Return the study effects model of one response, or why it gives no number.
 
@@ -439,6 +447,7 @@ def fit_study_effects(
     Raises:
         ValueError: no factor, a factor named twice, a repeated unit id, a unit without
             exactly one level per factor, or a scale that is not a ``Scale``.
+        CellBudgetExceeded: the fitted design has more cells than ``max_cells`` allows.
     """
     names = tuple(factors)
     scale = Scale(scale)
@@ -457,6 +466,8 @@ def fit_study_effects(
     refusal = _rank_refusal(design, x)
     if refusal is not None:
         return refusal
+    if max_cells is not None and math.prod(map(len, design.levels)) > max_cells:
+        raise CellBudgetExceeded
     y = np.array([response for _, response, _ in used])
     fit = _Fit(x, y, scale)
     fits = [

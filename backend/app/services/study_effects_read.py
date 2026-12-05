@@ -47,6 +47,7 @@ from app.services.experiment_refusals import ExperimentRefused
 from app.services.prepared_study import current_value, prepare_study
 from app.services.study_effects import (
     STUDY_MODEL_VERSION,
+    CellBudgetExceeded,
     Refusal,
     Scale,
     StudyEffects,
@@ -302,6 +303,7 @@ def _response_effects(
     design: _Design,
     factors: Sequence[ActiveFactor],
     scale: Scale,
+    max_cells: int,
 ) -> ResponseEffects:
     def entry(**outcome) -> ResponseEffects:
         return ResponseEffects(
@@ -337,6 +339,7 @@ def _response_effects(
         ],
         names,
         scale,
+        max_cells=max_cells,
     )
     if isinstance(result, Refusal):
         return entry(outcome="refused", refusal=_refusal(result, units))
@@ -355,16 +358,30 @@ def study_effects(
     if not study.cohort_complete or len(study.rows) != study.totals.runs:
         raise ExperimentRefused("prepared_cohort_incomplete", RefusalKind.CONFLICT)
     design = _design(study, factors)
+    min_cell_bytes = len(
+        EffectsCell(
+            levels=[""] * len(factors), units=0, estimate=0, low=0, high=0
+        ).model_dump_json()
+    )
+    remaining_cells = PREPARED_BYTES // min_cell_bytes
+    responses = []
+    for item in study.responses:
+        try:
+            response = _response_effects(
+                study, item, design, factors, scales[item.id], remaining_cells
+            )
+        except CellBudgetExceeded as exc:
+            raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE) from exc
+        responses.append(response)
+        if response.fit is not None:
+            remaining_cells -= len(response.fit.cells)
     result = StudyEffectsRead(
         experiment_id=study.experiment_id,
         record_revision=study.record_revision,
         context_revision=study.context_revision,
         model_version=STUDY_MODEL_VERSION,
         active_responses=study.totals.active_responses,
-        responses=[
-            _response_effects(study, item, design, factors, scales[item.id])
-            for item in study.responses
-        ],
+        responses=responses,
     )
     if len(result.model_dump_json().encode()) > PREPARED_BYTES:
         raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)

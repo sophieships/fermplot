@@ -176,6 +176,13 @@ payload bound a `413`, as for the summary. The result carries the experiment's
 responses and one entry per fitted response: `fitted` with the fit, `refused` with the
 refusal, or `withheld` with its reason.
 
+Before predicting cell means for a fit, the read checks the product of the factor level
+counts against a shared cell budget. The budget is the 5 MiB prepared-payload limit
+divided by the minimum JSON size of a cell for that number of factors, rounded down.
+Each fitted response uses part of the budget. A grid that exceeds the remaining budget
+refuses the read as `413 prepared_payload_too_large`. The complete serialized response
+must also fit within 5 MiB.
+
 **The scale.** Each response's `analysis_scale` on `experiment_response_definitions` is
 `raw` unless the response upsert that creates it declares `log`. It cannot change
 afterwards: an upsert that sends a different scale for an existing response is refused
