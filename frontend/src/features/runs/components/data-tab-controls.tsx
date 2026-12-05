@@ -6,14 +6,12 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { RunPlotLayoutMode } from '@/features/runs/hooks/use-run-plot-params';
-import {
-  MAX_PLOTTED_METRICS,
-  type MetricPresetId,
-  offeredPresets,
-} from '@/features/runs/lib/metric-presets';
+import { MAX_PLOTTED_METRICS, type MetricPresetId } from '@/features/runs/lib/metric-presets';
+import { MetricPresetControl } from './metric-preset-control';
 
 interface DataTabControlsProps {
   preset: MetricPresetId;
+  availableCodes: readonly string[];
   onPresetChange: (preset: MetricPresetId) => void;
   metricCount: number;
   showAll: boolean;
@@ -29,6 +27,7 @@ interface DataTabControlsProps {
 
 export function DataTabControls({
   preset,
+  availableCodes,
   onPresetChange,
   metricCount,
   showAll,
@@ -43,23 +42,11 @@ export function DataTabControls({
 }: DataTabControlsProps) {
   return (
     <div className="flex flex-wrap items-center gap-3" data-testid="data-tab-controls">
-      <ToggleGroup
-        type="single"
-        value={preset}
-        // Radix reports "" when the pressed item is toggled off. Custom is dropped: selecting it
-        // fell through `defaultSelection` and replaced the chips.
-        onValueChange={(value) =>
-          value && value !== 'custom' && onPresetChange(value as MetricPresetId)
-        }
-        variant="segmented"
-        aria-label="Metric preset"
-      >
-        {offeredPresets(preset).map((entry) => (
-          <ToggleGroupItem key={entry.id} value={entry.id}>
-            {entry.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      <MetricPresetControl
+        preset={preset}
+        availableCodes={availableCodes}
+        onPresetChange={onPresetChange}
+      />
 
       <div className="flex items-center gap-2">
         <Checkbox

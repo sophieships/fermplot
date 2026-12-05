@@ -340,6 +340,7 @@ export default function CompareView() {
           showInvalidated={showInvalidated}
           onShowInvalidatedChange={setShowInvalidated}
           preset={presetForSelection(plottedCodes, availableCodes)}
+          availableCodes={availableCodes}
           onPresetChange={params.setPreset}
           alignment={alignment}
           onAlignmentChange={params.setAlignment}

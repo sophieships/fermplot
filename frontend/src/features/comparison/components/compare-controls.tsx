@@ -18,12 +18,14 @@ import {
   type CompareAlignment,
   compareAlignmentOption,
 } from '@/features/comparison/lib/compare-alignment';
-import { type MetricPresetId, offeredPresets } from '@/features/runs/lib/metric-presets';
+import { MetricPresetControl } from '@/features/runs';
+import type { MetricPresetId } from '@/features/runs/lib/metric-presets';
 
 interface CompareControlsProps {
   showInvalidated: boolean;
   onShowInvalidatedChange: (value: boolean) => void;
   preset: MetricPresetId;
+  availableCodes: readonly string[];
   onPresetChange: (preset: MetricPresetId) => void;
   alignment: CompareAlignment;
   onAlignmentChange: (alignment: CompareAlignment) => void;
@@ -37,6 +39,7 @@ export function CompareControls({
   showInvalidated,
   onShowInvalidatedChange,
   preset,
+  availableCodes,
   onPresetChange,
   alignment,
   onAlignmentChange,
@@ -50,23 +53,11 @@ export function CompareControls({
       className="flex min-w-0 flex-wrap items-center gap-2.5 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-0.5"
       data-testid="compare-controls"
     >
-      <ToggleGroup
-        type="single"
-        value={preset}
-        // Radix reports "" when the pressed item is toggled off; Custom is derived from the chips
-        // and cannot be chosen.
-        onValueChange={(value) =>
-          value && value !== 'custom' && onPresetChange(value as MetricPresetId)
-        }
-        variant="segmented"
-        aria-label="Metric preset"
-      >
-        {offeredPresets(preset).map((entry) => (
-          <ToggleGroupItem key={entry.id} value={entry.id}>
-            {entry.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      <MetricPresetControl
+        preset={preset}
+        availableCodes={availableCodes}
+        onPresetChange={onPresetChange}
+      />
 
       <Select
         value={alignment}

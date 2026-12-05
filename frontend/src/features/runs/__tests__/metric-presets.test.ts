@@ -57,10 +57,29 @@ describe('defaultSelection', () => {
     expect(defaultSelection('growth', ['ph', 'od_600'])).toEqual(['od_600']);
   });
 
-  it('falls back to the run’s first metrics rather than an empty grid', () => {
+  it('selects the microbial substrates and by-products present in the catalog', () => {
+    expect(
+      defaultSelection('metabolites', [
+        'agitation',
+        'lactose_conc',
+        'ethanol_conc',
+        'acetate_conc',
+        'glycerol_conc',
+        'methanol_conc',
+      ])
+    ).toEqual(['methanol_conc', 'glycerol_conc', 'acetate_conc', 'ethanol_conc', 'lactose_conc']);
+  });
+
+  it('falls back to the first four metrics for the default preset', () => {
     const selection = defaultSelection('growth', ['ph', 'do', 'temperature', 'agitation', 'cer']);
 
     expect(selection).toEqual(['ph', 'do', 'temperature', 'agitation']);
+  });
+
+  it('selects no metrics for an unavailable non-default preset', () => {
+    expect(
+      defaultSelection('metabolites', ['ph', 'do', 'temperature', 'agitation', 'cer'])
+    ).toEqual([]);
   });
 });
 

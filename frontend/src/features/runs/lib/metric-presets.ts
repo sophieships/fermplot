@@ -35,7 +35,18 @@ export const METRIC_PRESETS: readonly MetricPreset[] = [
   {
     id: 'metabolites',
     label: 'Metabolites',
-    members: ['glucose', 'lactate_conc', 'glutamine_conc', 'ammonia_conc', 'osmolality'],
+    members: [
+      'glucose',
+      'lactate_conc',
+      'glutamine_conc',
+      'ammonia_conc',
+      'osmolality',
+      'methanol_conc',
+      'glycerol_conc',
+      'acetate_conc',
+      'ethanol_conc',
+      'lactose_conc',
+    ],
   },
   {
     id: 'process',
@@ -80,8 +91,9 @@ export function defaultSelection(
   availableCodes: readonly string[]
 ): readonly string[] {
   const resolved = resolvePreset(id, availableCodes);
-  if (resolved.length > 0) return resolved;
-  return availableCodes.slice(0, DEFAULT_FALLBACK_PANELS);
+  return id === DEFAULT_METRIC_PRESET && resolved.length === 0
+    ? availableCodes.slice(0, DEFAULT_FALLBACK_PANELS)
+    : resolved;
 }
 
 export const DEFAULT_FALLBACK_PANELS = 4;

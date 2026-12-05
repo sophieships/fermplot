@@ -757,6 +757,67 @@ describe('CompareView', () => {
     expect(screen.getByRole('radio', { name: 'Custom' })).toBeEnabled();
   });
 
+  it('disables unavailable presets and leaves the current comparison in place', async () => {
+    const { router } = await renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    const metabolites = screen.getByRole('radio', { name: 'Metabolites' });
+
+    expect(metabolites).toBeDisabled();
+    expect(metabolites).toHaveAccessibleDescription('No metrics from this preset are available.');
+    await userEvent.setup().click(metabolites);
+
+    expect(new URLSearchParams(router.state.location.searchStr).get('preset')).toBeNull();
+    expect(screen.getByTestId('metric-panel')).toHaveTextContent('Product Concentration');
+  });
+
+  it('plots methanol and glycerol when Metabolites is chosen for a microbial cohort', async () => {
+    const measurements = [
+      { code: 'agitation', name: 'Agitation', unit: 'rpm' },
+      { code: 'glycerol_conc', name: 'Glycerol', unit: 'g/L' },
+      { code: 'methanol_conc', name: 'Methanol', unit: 'g/L' },
+    ];
+    const runIds = [RUN_A, RUN_B];
+    vi.mocked(runsAPI.compare).mockImplementation(async ({ metrics }) => {
+      const selected = measurements.filter(({ code }) => !metrics || metrics.includes(code));
+      return {
+        ...comparison(
+          selected.flatMap(({ code, name, unit }) =>
+            runIds.map((id) =>
+              series(id, {
+                series_id: code,
+                variable_name: code,
+                variable_display_name: name,
+                unit,
+                descriptor: fixtureDescriptor(id, { unit_symbol: unit }),
+              })
+            )
+          )
+        ),
+        metrics: selected.map(({ code, name, unit }) => ({
+          variable_name: code,
+          variable_display_name: name,
+          units: [unit],
+          measurement_category: 'process_variable',
+          run_ids: runIds,
+        })),
+      };
+    });
+    await renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    const metabolites = screen.getByRole('radio', { name: 'Metabolites' });
+
+    expect(metabolites).toBeEnabled();
+    await userEvent.setup().click(metabolites);
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId('metric-panel').map((panel) => panel.getAttribute('data-metric'))
+      ).toEqual(['Methanol', 'Glycerol'])
+    );
+    expect(metabolites).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: 'Growth' })).toBeDisabled();
+  });
+
   it('leaves Add runs to the cohort strip once runs are picked', async () => {
     await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');

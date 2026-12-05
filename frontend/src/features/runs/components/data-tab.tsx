@@ -409,6 +409,7 @@ export function DataTab({
 
         <DataTabControls
           preset={presetForSelection(selectedCodes, availableCodes)}
+          availableCodes={availableCodes}
           onPresetChange={plot.setPreset}
           metricCount={metrics.length}
           showAll={plot.showAll}
