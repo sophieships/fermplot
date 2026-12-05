@@ -19,9 +19,7 @@ the lead's treatment groups, the same groups its response table shows, and it is
 as the workspace's report.
 """
 
-from math import floor, log10
-from urllib.parse import urlencode
-
+from app.db.demo_board_finding import lead_finding
 from app.db.study_api import StudyApi
 
 LEAD_RUN_BOUNDS = (6, 12)
@@ -65,7 +63,7 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
         : min(LEAD_METRICS, SERIES_CEILING // len(lead["run_ids"]))
     ]
     alignment = _alignment(api, lead["run_ids"])
-    finding = _finding(api, lead)
+    finding = lead_finding(api, lead)
     artifacts = _lead_artifacts(lead, lead_metrics, alignment, finding)
     if review is not lead:
         artifacts.insert(-1, _table_artifact("review-responses", review))
@@ -235,101 +233,6 @@ def _table_artifact(slug: str, study: dict) -> dict:
             "query": _table_query(study, grouped=True),
         },
     }
-
-
-def _finding(api: StudyApi, study: dict) -> str:
-    """State which treatment gave the best mean primary response, read as Table 1 groups it.
-
-    Raises:
-        ValueError: If no run of the study has a current primary response value.
-    """
-    primary = study["responses"][0]
-    query = [("run_ids", run_id) for run_id in study["run_ids"]]
-    query += [("response_ids", primary["id"]), ("limit", 200)]
-    if study["condition_kind"] is not None:
-        query += [("group_by", "treatment"), ("condition_kind", study["condition_kind"])]
-    matrix = api.request("GET", f"/api/experiments/{study['id']}/matrix?{urlencode(query)}")
-    values, unit = {}, None
-    for row in matrix["rows"]:
-        cell = next(cell for cell in row["cells"] if cell["response_id"] == primary["id"])
-        if cell["freshness"] == "current" and (cell["scalar"] or {}).get("value") is not None:
-            values[row["id"]] = cell["scalar"]["value"]
-            unit = (cell["evidence"] or {}).get("output_unit") or unit
-    if not values:
-        raise ValueError(f"Study {study['name']!r}: no run has a current {primary['label']!r}")
-    suffix = f" {unit['symbol']}" if unit else ""
-    symbols = (
-        {entry["id"]: entry["symbol"] for entry in api.request("GET", "/api/units")}
-        if any(
-            item["unit_id"]
-            for row in matrix["rows"]
-            for item in (row["unit"] or {}).get("conditions", [])
-        )
-        else {}
-    )
-    labelled = []
-    for group in matrix["treatment_groups"]:
-        found = [values[run_id] for run_id in group["run_ids"] if run_id in values]
-        if found:
-            labelled.append(
-                (sum(found) / len(found), len(found), _treatment_label(matrix, group, symbols))
-            )
-    label = primary["label"]
-    if len(labelled) < 2:
-        return (
-            f"In this simulated study, the mean {label} was "
-            f"{_figure(sum(values.values()) / len(values))}{suffix} over {_runs(len(values))}."
-        )
-    objective = primary["objective"]
-    if objective == "target":
-        target = float(primary["target_value"])
-        labelled.sort(key=lambda entry: (abs(entry[0] - target), entry[2]))
-        (best, best_n, best_label), (other, other_n, other_label) = labelled[:2]
-        return (
-            f"In this simulated study, {best_label} came closest to the "
-            f"{_figure(target)}{suffix} target for {label}: a mean of {_figure(best)}{suffix} "
-            f"over {_runs(best_n)}, against {_figure(other)}{suffix} over {_runs(other_n)} "
-            f"for {other_label}."
-        )
-    lowest = objective == "minimize"
-    labelled.sort(key=lambda entry: (entry[0] if lowest else -entry[0], entry[2]))
-    (best, best_n, best_label), (other, other_n, other_label) = labelled[:2]
-    return (
-        f"In this simulated study, {best_label} gave the {'lowest' if lowest else 'highest'} "
-        f"mean {label}: {_figure(best)}{suffix} over {_runs(best_n)}, "
-        f"{_figure(abs(best - other))}{suffix} {'below' if lowest else 'above'} {other_label} "
-        f"({_figure(other)}{suffix} over {_runs(other_n)})."
-    )
-
-
-def _treatment_label(matrix: dict, group: dict, symbols: dict[str, str]) -> str:
-    row = next(row for row in matrix["rows"] if row["id"] == group["run_ids"][0])
-    kind = matrix["selection"]["condition_kind"]
-    order = {
-        column["factor_version_id"]: index for index, column in enumerate(matrix["factor_columns"])
-    }
-    conditions = sorted(
-        (item for item in row["unit"]["conditions"] if item["kind"] == kind),
-        key=lambda item: order.get(item["factor_version_id"], len(order)),
-    )
-    return ", ".join(
-        f"{item['factor_name']} {item['value_categorical']}"
-        if item["value_numeric"] is None
-        else f"{item['factor_name']} {item['value_numeric']}"
-        + (f" {symbols[item['unit_id']]}" if item["unit_id"] else "")
-        for item in conditions
-    )
-
-
-def _figure(value: float) -> str:
-    """At least three significant figures, never in exponent form."""
-    if value == 0:
-        return "0"
-    return f"{value:,.{max(0, 2 - floor(log10(abs(value))))}f}"
-
-
-def _runs(count: int) -> str:
-    return f"{count} run" if count == 1 else f"{count} runs"
 
 
 def _lead_artifacts(
