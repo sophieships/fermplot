@@ -110,7 +110,7 @@ export function CohortMobileSheet({
               )),
             ])}
           </div>
-          <SheetFooter className="flex-row items-center border-t">
+          <SheetFooter bordered className="flex-row items-center">
             <span className="mr-auto text-xs text-muted-foreground">
               <span className="font-mono tabular-nums">{runs.length}</span> of{' '}
               <span className="font-mono tabular-nums">{cap}</span>

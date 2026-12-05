@@ -118,10 +118,9 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
                   key={aggregation}
                   variant="outline"
                   size="xs"
-                  className="capitalize"
                   onClick={() => add(aggregation)}
                 >
-                  {AGGREGATION_LABEL[aggregation]}
+                  <span className="capitalize">{AGGREGATION_LABEL[aggregation]}</span>
                 </Button>
               ))}
             </div>
@@ -131,7 +130,7 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
                 type="number"
                 value={atHours}
                 onChange={(event) => setAtHours(event.target.value)}
-                className="h-[26px] w-20 font-mono text-xs tabular-nums"
+                className="h-[26px] w-20 font-mono tabular-nums"
                 aria-label="Elapsed hours"
               />
               <span className="font-mono text-xs text-muted-foreground">h</span>

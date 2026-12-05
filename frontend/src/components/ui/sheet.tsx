@@ -96,11 +96,15 @@ function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {
+function SheetFooter({
+  className,
+  bordered,
+  ...props
+}: React.ComponentProps<'div'> & { bordered?: boolean }) {
   return (
     <div
       data-slot="sheet-footer"
-      className={cn('mt-auto flex flex-col gap-2 p-4', className)}
+      className={cn('mt-auto flex flex-col gap-2 p-4', bordered && 'border-t', className)}
       {...props}
     />
   );

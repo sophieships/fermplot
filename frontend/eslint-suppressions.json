@@ -44,26 +44,6 @@
       "count": 1
     }
   },
-  "src/features/comparison/components/add-column-popover.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
-  "src/features/comparison/components/add-runs-sheet.tsx": {
-    "shadcn/no-restyle": {
-      "count": 6
-    }
-  },
-  "src/features/comparison/components/cohort-mobile-sheet.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "src/features/comparison/components/compare-controls.tsx": {
-    "shadcn/no-restyle": {
-      "count": 4
-    }
-  },
   "src/features/comparison/hooks/use-comparison-data.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
