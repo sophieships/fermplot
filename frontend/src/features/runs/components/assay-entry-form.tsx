@@ -1,6 +1,7 @@
 'use client';
 
 import { IconDeviceFloppy } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
@@ -16,12 +17,20 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
-import { type AssayResultCreateRequest, type SampleRead } from '@/lib/api/endpoints/samples';
+import {
+  type AssayResultCreateRequest,
+  assayResultsAPI,
+  type SampleRead,
+} from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatUnitSymbol } from '@/lib/units';
 import type { DataRevision, Quality } from '@/lib/validation/common.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { useSampleCommand } from '../hooks/use-sample-command';
 import { useUnitCatalogue } from '../hooks/use-unit-symbols';
+import { runKeys } from '../lib/query-keys';
+import { permitsWorkspaceWrite } from '../lib/workspace-role';
+import { AssayCorrectionDialog } from './assay-correction-dialog';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
 
@@ -29,13 +38,53 @@ interface AssayEntryFormProps {
   runId: string;
   existingSamples: SampleRead[];
   onCreated: (dataRevision: DataRevision) => void | Promise<void>;
+  onDuplicate?: () => void;
 }
 
-export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntryFormProps) {
+function DuplicateAssayCorrection({
+  runId,
+  resultId,
+  sampleCode,
+  onCorrected,
+}: {
+  runId: string;
+  resultId: string;
+  sampleCode: string;
+  onCorrected: (revision: DataRevision) => void;
+}) {
+  const { scopeKey, principal } = useCurrentUser();
+  const canCorrect = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
+  const result = useQuery({
+    queryKey: runKeys.assayResult(scopeKey, runId, resultId),
+    queryFn: () => assayResultsAPI.listRun(runId, { result_id: resultId, limit: 1 }),
+    enabled: canCorrect,
+    select: ({ assay_results }) => assay_results[0] ?? null,
+  });
+  if (!canCorrect) return null;
+  if (result.error) return <LoadError error={result.error} onRetry={() => void result.refetch()} />;
+  if (result.isPending) return null;
+  if (!result.data) return <p className="text-sm">The existing result is no longer available.</p>;
+  return (
+    <AssayCorrectionDialog
+      runId={runId}
+      target={{ result: result.data, sampleCode }}
+      canCorrect
+      triggerLabel="Correct"
+      onCorrected={onCorrected}
+    />
+  );
+}
+
+export function AssayEntryForm({
+  runId,
+  existingSamples,
+  onCreated,
+  onDuplicate,
+}: AssayEntryFormProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const command = useSampleCommand(runId);
+  const [duplicate, setDuplicate] = useState<{ resultId: string; sampleCode: string } | null>(null);
   // A sample created here stays known after its assay fails, so the retry does not recreate it.
   const createdSampleIds = useRef(new Map<string, string>());
 
@@ -51,6 +100,13 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
   const [dilutionFactor, setDilutionFactor] = useState('');
   const [note, setNote] = useState('');
   const [quality, setQuality] = useState<Quality>('good');
+
+  const command = useSampleCommand(runId, {
+    onDuplicate: (resultId) => {
+      setDuplicate({ resultId, sampleCode: sampleCode.trim() });
+      onDuplicate?.();
+    },
+  });
 
   const { symbols: unitSymbols, error: unitsError, refetch: retryUnits } = useUnitCatalogue();
   const unitOptions = [...unitSymbols.values()].sort((a, b) => a.localeCompare(b));
@@ -99,6 +155,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
 
   function submit() {
     setMessage(null);
+    setDuplicate(null);
     if (!sampleCode.trim()) {
       setError('Sample code is required.');
       return;
@@ -294,13 +351,28 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button onClick={submit} disabled={submitting}>
             <IconDeviceFloppy className="mr-2 size-4" />
             Save assay result
           </Button>
           {(error ?? command.error) && (
-            <p className="text-sm text-destructive">{error ?? command.error}</p>
+            <p role="alert" className="text-sm text-destructive">
+              {error ?? command.error}
+            </p>
+          )}
+          {duplicate && (
+            <DuplicateAssayCorrection
+              runId={runId}
+              resultId={duplicate.resultId}
+              sampleCode={duplicate.sampleCode}
+              onCorrected={(revision) => {
+                setDuplicate(null);
+                command.reset();
+                resetValueFields();
+                void onCreated(revision);
+              }}
+            />
           )}
           {message && <p className="text-sm text-muted-foreground">{message}</p>}
         </div>
