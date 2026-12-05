@@ -44,7 +44,8 @@ from app.schemas.study_effects import (
     StudyEffectsRead,
 )
 from app.services.experiment_refusals import ExperimentRefused
-from app.services.prepared_study import current_value, prepare_study
+from app.services.prepared_matrix_values import current_value
+from app.services.prepared_study import prepare_study
 from app.services.study_effects import (
     STUDY_MODEL_VERSION,
     CellBudgetExceeded,

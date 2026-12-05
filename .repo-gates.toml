@@ -124,7 +124,7 @@ version = "acb8a0163e3dcedbe71497e406925723456eab2b"
 "frontend/src/features/upload/__tests__/destination-upload.test.tsx" = 24639
 "frontend/src/features/upload/components/file-upload.tsx" = 20724
 "frontend/src/lib/api/__tests__/client.test.ts" = 25443
-"frontend/src/lib/render/__tests__/render-artifact.test.ts" = 26158
+"frontend/src/lib/render/__tests__/render-artifact.test.ts" = 21914
 "frontend/src/lib/validation/artifacts.schema.ts" = 25504
 "frontend/src/providers/__tests__/auth-provider.test.tsx" = 26659
 

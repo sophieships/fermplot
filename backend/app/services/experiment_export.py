@@ -580,6 +580,9 @@ def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
         if field in matrix.model_fields_set
     ]
     headers.extend(projection_fields)
+    coverage = matrix.filter_coverage
+    if coverage is not None:
+        headers.extend(("evaluated_runs", "not_evaluable_runs", "filter_exclusion_reason"))
     writer.writerow(headers)
     base = {
         "source_kind": source.kind,
@@ -610,6 +613,10 @@ def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
             },
         ),
     }
+    if coverage is not None:
+        selection_row.update(
+            evaluated_runs=coverage.evaluated_runs, not_evaluable_runs=coverage.not_evaluable_runs
+        )
     writer.writerow([selection_row.get(key) for key in headers])
     specs = {spec.id: spec for spec in matrix.specs}
     definitions = {definition.id: definition for definition in matrix.responses}
@@ -682,6 +689,16 @@ def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
             writer.writerow([row.get(key) for key in headers])
             if stream.tell() > MANIFEST_BYTES:
                 raise HTTPException(413, detail={"code": "export_too_large"})
+    if coverage is not None:
+        for exclusion in coverage.exclusions:
+            row = {
+                **base,
+                "row_kind": "filter_exclusion",
+                "run_id": exclusion.run_id,
+                "run_name": exclusion.run_name,
+                "filter_exclusion_reason": exclusion.reason.model_dump(mode="json"),
+            }
+            writer.writerow([row.get(key) for key in headers])
     encoded = stream.getvalue().encode("utf-8")
     if len(encoded) > MANIFEST_BYTES:
         raise HTTPException(413, detail={"code": "export_too_large"})

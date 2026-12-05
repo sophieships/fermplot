@@ -1,7 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { type SeriesPayload, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
+import { UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
+import type { RenderOptions } from '@/lib/render/artifact-rendering';
+import {
+  RENDERER_PROFILE,
+  type SeriesPayload,
+  SeriesPayloadSchema,
+} from '@/lib/validation/artifacts.schema';
 import {
   comparisonRequestFixture,
   comparisonResponseFixture,
@@ -9,6 +15,15 @@ import {
 } from './fixtures/run';
 
 const FIXTURES = path.resolve(__dirname, '../../../docs/contracts/fixtures/artifact-payloads');
+
+export const artifactRenderOptions: RenderOptions = {
+  width: 1024,
+  height: 320,
+  theme: UNSTYLED_CHART_THEME,
+  locale: 'en-US',
+  timeZone: 'UTC',
+  profile: RENDERER_PROFILE,
+};
 
 export const SUPPORTED_FIXTURES = [
   'timeseries-v1',

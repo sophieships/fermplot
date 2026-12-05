@@ -22,7 +22,8 @@ from app.schemas.experiment_lifecycle import (
 )
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
 from app.services.pilot_catalogue_plans import active_plan
-from app.services.prepared_study import current_value, prepare_study
+from app.services.prepared_matrix_values import current_value
+from app.services.prepared_study import prepare_study
 from app.services.scientific_catalog import CatalogueEpochChanged, fence_catalog_epoch
 
 

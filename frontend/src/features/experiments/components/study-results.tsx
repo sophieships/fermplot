@@ -32,6 +32,7 @@ import {
   useStudySummary,
 } from '../hooks/use-study-results';
 import { DesignUnavailable } from './design-controls';
+import { MatrixFilterReport } from './matrix-filter-report';
 import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
 import { ResponseJobsPanel } from './response-jobs';
 import { EffectsView } from './results-effects';
@@ -264,7 +265,8 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
           ) : (
             <>
               <CohortRefusal study={study} />
-              {study.rows.length ? (
+              <MatrixFilterReport study={study} onHistory={setHistory} />
+              {study.rows.length > 0 && (
                 <MatrixTable
                   study={study}
                   factorUnits={factorUnits}
@@ -289,10 +291,6 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                       : undefined
                   }
                 />
-              ) : (
-                <p className="text-muted-foreground rounded-md border p-6 text-sm">
-                  {selection.valueFilter ? 'No runs match this table filter.' : 'No runs selected.'}
-                </p>
               )}
               <MatrixPageControls
                 study={study}

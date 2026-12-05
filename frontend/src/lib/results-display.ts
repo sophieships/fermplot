@@ -1,3 +1,4 @@
+import type { components } from '@/lib/api/generated/openapi';
 import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
 import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
 import type {
@@ -153,6 +154,57 @@ export function freshnessDetail(
     : 'Unknown freshness';
   if (!cell.freshness_reasons.length) return label;
   return `${label}: ${cell.freshness_reasons.map((code) => (Object.hasOwn(FRESHNESS_REASON_LABELS, code) ? FRESHNESS_REASON_LABELS[code] : 'an input changed')).join(', ')}`;
+}
+
+type FilterCoverage = components['schemas']['FilterCoverage'];
+type PreparedFactorColumn = components['schemas']['PreparedFactorColumn'];
+type FilterMatrix = Pick<
+  components['schemas']['PreparedStudy'],
+  'factor_columns' | 'filter_coverage' | 'filtered_runs' | 'selection' | 'totals'
+>;
+
+export function matrixFilterCoverageText(matched: number, coverage: FilterCoverage): string {
+  return `${matched} matched · ${coverage.evaluated_runs} evaluated · ${coverage.not_evaluable_runs} not evaluable`;
+}
+
+export function matrixEmptyMessage(matrix: FilterMatrix): string {
+  if (matrix.totals.runs === 0) return 'No runs selected.';
+  if (matrix.filter_coverage?.evaluated_runs === 0)
+    return 'No runs could be evaluated for this table filter.';
+  if (matrix.filtered_runs === 0)
+    return matrix.filter_coverage
+      ? 'No runs match this table filter.'
+      : 'No matches were recorded for this table filter.';
+  return 'No runs on this page.';
+}
+
+export function factorColumnLabel(
+  column: PreparedFactorColumn,
+  columns: readonly PreparedFactorColumn[]
+): string {
+  return columns.filter((entry) => entry.factor_name === column.factor_name).length > 1
+    ? `${column.factor_name} · ${column.factor_version_id}`
+    : column.factor_name;
+}
+
+export function matrixFilterExclusionReason(
+  reason: components['schemas']['FilterExclusion']['reason'],
+  matrix: Pick<FilterMatrix, 'factor_columns' | 'selection'>
+): string {
+  if (reason.kind === 'factor') {
+    const columns = matrix.factor_columns ?? [];
+    const column = columns.find((entry) => entry.factor_version_id === reason.factor_version_id);
+    const label = column ? factorColumnLabel(column, columns) : 'the selected factor';
+    const source = matrix.selection.condition_kind ? `${matrix.selection.condition_kind} ` : '';
+    return `Missing ${source}value for ${label}`;
+  }
+  const details = [];
+  if (reason.freshness !== 'current') details.push(freshnessDetail(reason));
+  if (reason.unavailable_reason) details.push('the retained result can no longer be read');
+  if (reason.outcome_reason) details.push(reasonLabel(reason.outcome_reason));
+  if (reason.failure_code)
+    details.push(`Latest job failed: ${jobFailureText(reason.failure_code)}`);
+  return details.join(' · ') || 'No current numeric value';
 }
 
 export function blockLabel(label: string | null): string {

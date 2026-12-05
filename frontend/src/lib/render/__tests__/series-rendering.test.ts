@@ -1,23 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { artifactFixture, artifactRenderOptions as options } from '@/__tests__/artifact-fixtures';
 import type { ProcessPhase, RunEventSummary } from '@/lib/api/endpoints/runs';
-import { UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
-import {
-  RENDERER_PROFILE,
-  type SeriesPayload,
-  SeriesPayloadSchema,
-} from '@/lib/validation/artifacts.schema';
-import type { RenderOptions } from '../artifact-rendering';
+import { type SeriesPayload, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import { retainedPointTable, seriesCharts, seriesNotices } from '../series-rendering';
-
-const options: RenderOptions = {
-  width: 1024,
-  height: 320,
-  theme: UNSTYLED_CHART_THEME,
-  locale: 'en-US',
-  timeZone: 'UTC',
-  profile: RENDERER_PROFILE,
-};
 
 const RUN_A = '64810e7e-e135-4bac-88bb-76d9e68a1663';
 const RUN_B = '3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77';
