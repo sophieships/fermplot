@@ -23,7 +23,7 @@ from app.core.authorization import active_workspace, workspace_not_found
 from app.core.clock import transaction_now
 from app.core.commands import assert_record_revision
 from app.core.digests import ARTIFACT_V1, canonical_bytes
-from app.core.listing import keyset_page
+from app.core.listing import keyset_page, search_keyset
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
@@ -844,6 +844,7 @@ def read_publications(
     limit: int,
     cursor: str | None,
     board_id: UUID | None,
+    search: str | None,
 ) -> ReportPublicationPage:
     """List this workspace's editions newest first behind a stable scoped cursor."""
     workspace_id = active_workspace(actor).id
@@ -851,6 +852,7 @@ def read_publications(
     statement = select(ReportPublication).where(ReportPublication.workspace_id == workspace_id)
     if board_id is not None:
         statement = statement.where(ReportPublication.board_id == board_id)
+    statement, scope = search_keyset(statement, scope, ReportPublication.title, search)
     page, next_cursor = keyset_page(
         db,
         statement,

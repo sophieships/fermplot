@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import Select, literal, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
+from app.core.digests import sha256_hex
 from app.kernel.refusals import Refusal, RefusalKind
 
 
@@ -89,6 +90,18 @@ def keyset_page(
 def escape_like(text: str) -> str:
     """Make user text match literally inside an ``ILIKE`` pattern escaped with a backslash."""
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def search_keyset(
+    statement: Select, scope: str, column: InstrumentedAttribute[str], search: str | None
+) -> tuple[Select, str]:
+    """Filter a listing by literal substring and bind its cursor to the search text."""
+    if search is None:
+        return statement, scope
+    pattern = f"%{escape_like(search)}%"
+    return statement.where(
+        column.ilike(pattern, escape="\\")
+    ), f"{scope}:{sha256_hex(search.encode())}"
 
 
 MAX_OFFSET = 2**31 - 1

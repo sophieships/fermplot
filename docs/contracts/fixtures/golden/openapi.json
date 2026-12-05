@@ -37151,7 +37151,7 @@
     },
     "/api/artifacts": {
       "get": {
-        "description": "List this workspace's artifacts newest first behind a stable scoped cursor.\n\n``state`` and ``kind`` narrow the query itself. ``freshness`` narrows on the computed\ndata state, so it examines a bounded number of artifacts per request and answers with\nthe cursor to continue from. A cursor belongs to the exact selection that minted it.",
+        "description": "List this workspace's artifacts newest first behind a stable scoped cursor.\n\n``state``, ``kind`` and ``search`` narrow the query itself. ``freshness`` evaluates the\ncomputed data state for a bounded number of artifacts per request and returns the\ncursor to continue from. A cursor belongs to the exact selection that minted it.",
         "operationId": "list_artifacts",
         "parameters": [
           {
@@ -37241,6 +37241,26 @@
                 }
               ],
               "title": "Freshness"
+            }
+          },
+          {
+            "description": "Case-insensitive literal title substring.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive literal title substring.",
+              "title": "Search"
             }
           },
           {
@@ -39706,6 +39726,26 @@
                 }
               ],
               "title": "State"
+            }
+          },
+          {
+            "description": "Case-insensitive literal title substring.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive literal title substring.",
+              "title": "Search"
             }
           },
           {
@@ -55762,6 +55802,26 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "Case-insensitive literal title substring.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive literal title substring.",
+              "title": "Search"
             }
           },
           {

@@ -2,6 +2,7 @@
   "margin": 0.05,
   "routes": {
     "index.html": 231229,
+    "src/components/modals/search-record-requests.ts": 252074,
     "src/features/access-requests/access-requests-view.tsx": 244571,
     "src/features/analytics/analytics-view.tsx": 240419,
     "src/features/artifacts/artifact-detail-view.tsx": 340739,

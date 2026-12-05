@@ -85,7 +85,7 @@ credential verifier is never stored.
 
 | Route | Role | Behaviour |
 | --- | --- | --- |
-| `GET /api/boards` | viewer | Newest first, default 25, max 100, stable scoped cursor |
+| `GET /api/boards` | viewer | Newest first, default 25, max 100, stable cursor scoped to the workspace, state, and search. `search` matches a literal, case-insensitive title substring |
 | `POST /api/boards` | technician | 201; creates the identity and its first items |
 | `GET /api/boards/{id}` | viewer | Board, ordered items, evidence, freshness, citation state; `ETag` |
 | `PUT /api/boards/{id}` | technician | Replaces title, mode and the complete ordered item list |

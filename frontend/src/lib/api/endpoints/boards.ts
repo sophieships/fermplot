@@ -29,7 +29,7 @@ export type CitationState = Schemas['BoardCitationRead']['state'];
 export type Authorship = BoardRead['authorship'];
 export type TemplateSlotType = TemplateSlotRead['slot_type'];
 
-type BoardListParams = { limit?: number; cursor?: string; state?: BoardState };
+type BoardListParams = { limit?: number; cursor?: string; state?: BoardState; search?: string };
 
 /** One board read with the revision `If-Match` must name on its next command. */
 type VersionedBoard = { data: BoardDetail; etag: string };

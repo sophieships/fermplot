@@ -24,7 +24,7 @@ from app.core.authorization import active_workspace, workspace_not_found
 from app.core.board_limits import BoardItemOrigin
 from app.core.clock import utc_now
 from app.core.digests import ARTIFACT_V1, canonical_bytes
-from app.core.listing import keyset_page
+from app.core.listing import keyset_page, search_keyset
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
@@ -250,7 +250,13 @@ def read_board(db: Session, actor: Principal, board_id: UUID) -> BoardDetail:
 
 
 def read_boards(
-    db: Session, actor: Principal, *, limit: int, cursor: str | None, state: str | None
+    db: Session,
+    actor: Principal,
+    *,
+    limit: int,
+    cursor: str | None,
+    state: str | None,
+    search: str | None,
 ) -> BoardPage:
     """List this workspace's boards newest first, behind a stable scoped cursor."""
     workspace_id = active_workspace(actor).id
@@ -258,6 +264,7 @@ def read_boards(
     statement = select(Board).where(Board.workspace_id == workspace_id)
     if state is not None:
         statement = statement.where(Board.state == state)
+    statement, scope = search_keyset(statement, scope, Board.title, search)
     page, next_cursor = keyset_page(
         db,
         statement,

@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.clock import utc_now
 from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes, dedup_key
-from app.core.listing import after_cursor, encode_cursor, keyset_page
+from app.core.listing import after_cursor, encode_cursor, keyset_page, search_keyset
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import engine, scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
@@ -627,12 +627,13 @@ def read_artifacts(
     limit: int,
     cursor: str | None,
     state: str | None,
+    search: str | None,
     kind: str | None = None,
     data_state: str | None = None,
 ) -> ArtifactPage:
     """List this workspace's artifacts newest first, behind a stable scoped cursor.
 
-    ``state`` and ``kind`` are stored columns and narrow the statement itself. Freshness
+    State, kind, and title filters narrow the statement itself. Freshness
     is computed rather than stored, so ``data_state`` narrows scanned windows instead: at
     most ``FRESHNESS_SCAN_LIMIT`` artifacts are examined per request and the cursor names
     the last artifact examined, which is the last returned only when the page filled. The
@@ -646,6 +647,7 @@ def read_artifacts(
         statement = statement.where(Artifact.state == state)
     if kind is not None:
         statement = statement.where(Artifact.kind == kind)
+    statement, scope = search_keyset(statement, scope, Artifact.title, search)
     key = {"moment": Artifact.created_at, "identity": Artifact.id}
     if data_state is None:
         page, next_cursor = keyset_page(

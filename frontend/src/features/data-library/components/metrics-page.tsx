@@ -1,7 +1,7 @@
 'use client';
 
 import { IconPlus } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
+import { getRouteApi, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
@@ -31,6 +31,8 @@ import { MetricsList } from './metrics-list';
 import { MetricsSkeleton } from './metrics-skeleton';
 import { SpeciesList } from './species-list';
 
+const metricsRoute = getRouteApi('/_dashboard/data-library/metrics');
+
 function MetricsHeader(): React.ReactElement {
   return (
     <PageHeader
@@ -54,7 +56,8 @@ function EmptySelectionState() {
 }
 
 export function MetricsPage() {
-  const [selectedMetricCode, setSelectedMetricCode] = useState<string | null>(null);
+  const { metric: selectedMetricCode, tab } = metricsRoute.useSearch();
+  const navigate = metricsRoute.useNavigate();
   const [formOpen, setFormOpen] = useState(false);
   const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
@@ -79,6 +82,10 @@ export function MetricsPage() {
 
   const { delete: deleteMutation, review: reviewMutation } = useMetricMutations();
 
+  const selectMetric = (code?: string) => {
+    void navigate({ search: { metric: code }, replace: true });
+  };
+
   const handleSearchChange = (query: string) => {
     setInternalSearchQuery(query);
     setSearchQuery(query);
@@ -97,7 +104,7 @@ export function MetricsPage() {
   const confirmDelete = (code: string) => {
     deleteMutation.mutate(code, {
       onSuccess: () => {
-        if (selectedMetricCode === code) setSelectedMetricCode(null);
+        if (selectedMetricCode === code) selectMetric();
       },
     });
     setDeletingCode(null);
@@ -137,7 +144,16 @@ export function MetricsPage() {
     <>
       <PageContainer fill>
         <MetricsHeader />
-        <Tabs defaultValue="metrics" className="min-h-0 flex-1 gap-4">
+        <Tabs
+          value={tab === 'species' ? 'species' : 'metrics'}
+          onValueChange={(value) =>
+            void navigate({
+              search: (previous) => ({ ...previous, tab: value === 'species' ? value : undefined }),
+              replace: true,
+            })
+          }
+          className="min-h-0 flex-1 gap-4"
+        >
           <TabsList>
             <TabsTrigger value="metrics">Metrics</TabsTrigger>
             <TabsTrigger value="species">Species</TabsTrigger>
@@ -167,8 +183,8 @@ export function MetricsPage() {
                     {hasGroups ? (
                       <MetricsList
                         groups={sortedGroups}
-                        selectedMetricCode={selectedMetricCode}
-                        onSelectMetric={setSelectedMetricCode}
+                        selectedMetricCode={selectedMetricCode ?? null}
+                        onSelectMetric={selectMetric}
                       />
                     ) : (
                       <MetricsEmptyState

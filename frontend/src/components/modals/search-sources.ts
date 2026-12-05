@@ -1,0 +1,114 @@
+import {
+  type Icon,
+  IconChartHistogram,
+  IconFlask,
+  IconLayoutBoard,
+  IconReport,
+  IconRoute2,
+  IconRulerMeasure,
+} from '@tabler/icons-react';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { CapabilityName } from '@/lib/validation/capabilities.schema';
+
+const RECORD_RESULT_LIMIT = 5;
+
+const requests = async () => (await import('./search-record-requests')).recordRequests;
+
+interface SearchHit {
+  id: string;
+  label: string;
+  href: string;
+  hint?: string;
+}
+
+interface SearchSource {
+  id: string;
+  title: string;
+  icon: Icon;
+  capability?: CapabilityName;
+  list: (search: string, signal: AbortSignal) => Promise<SearchHit[]>;
+}
+
+export const SEARCH_SOURCES: readonly SearchSource[] = [
+  {
+    id: 'runs',
+    title: 'Runs',
+    icon: IconRoute2,
+    list: async (search, signal) => {
+      const { runs } = await runsAPI.list({ search, limit: 8 }, { signal });
+      return runs.map((run) => ({
+        id: run.id,
+        label: run.name,
+        href: `/runs/${run.id}`,
+        hint: [run.status, run.program, run.campaign].filter(Boolean).join(' · '),
+      }));
+    },
+  },
+  {
+    id: 'experiments',
+    title: 'Experiments',
+    icon: IconFlask,
+    list: async (search, signal) => {
+      const { experiments } = await (await requests()).experiments(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
+      return experiments.map(({ id, name }) => ({ id, label: name, href: `/experiments/${id}` }));
+    },
+  },
+  {
+    id: 'metrics',
+    title: 'Metrics',
+    icon: IconRulerMeasure,
+    list: async (search, signal) => {
+      const { metrics } = await (await requests()).metrics(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
+      return metrics.map(({ code, display_name }) => ({
+        id: code,
+        label: display_name,
+        href: `/data-library/metrics?metric=${encodeURIComponent(code)}`,
+      }));
+    },
+  },
+  {
+    id: 'boards',
+    title: 'Boards',
+    icon: IconLayoutBoard,
+    capability: 'artifacts',
+    list: async (search, signal) => {
+      const { items } = await (await requests()).boards(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
+      return items.map(({ id, title }) => ({ id, label: title, href: `/boards/${id}` }));
+    },
+  },
+  {
+    id: 'artifacts',
+    title: 'Artifacts',
+    icon: IconChartHistogram,
+    capability: 'artifacts',
+    list: async (search, signal) => {
+      const { items } = await (await requests()).artifacts(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
+      return items.map(({ id, title }) => ({ id, label: title, href: `/artifacts/${id}` }));
+    },
+  },
+  {
+    id: 'reports',
+    title: 'Reports',
+    icon: IconReport,
+    capability: 'reports',
+    list: async (search, signal) => {
+      const { items } = await (await requests()).reports(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
+      return items.map(({ id, title }) => ({ id, label: title, href: `/reports/${id}` }));
+    },
+  },
+];
