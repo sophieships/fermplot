@@ -402,22 +402,53 @@ describe('kpi rendering', () => {
     ]);
   });
 
-  it('renders a KPI frozen before contributors carried their label, role and block', () => {
+  it('uses the run ID for a maximum frozen before contributors carried their label', () => {
+    const document = artifactFixture('kpi-v1-before-run-labels') as Record<string, unknown>;
     const result = renderStoredPayload(
-      artifactFixture('kpi-v1-before-run-labels'),
-      'Mean titer',
+      { ...document, statistic: 'maximum', value: 6 },
+      'Maximum titer',
       options,
       PAYLOAD_SCHEMA_BUILD
     );
     expect(result.supported).toBe(true);
     if (!result.supported) throw new Error('unreachable');
-    expect(result.rendering.kpi?.text).toBe('4.5 g/L-artifact');
-    expect(result.rendering.kpi?.scope).toContain(' - unblocked runs - ');
+    expect(result.rendering.kpi?.text).toBe('6 g/L-artifact');
+    expect(result.rendering.kpi?.scope).toBe('Mean - unblocked runs - all roles');
+    expect(result.rendering.kpi?.runLabels).toEqual(['3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77']);
     expect(result.rendering.tables[0].rows.map((row) => row.cells[0].text)).toEqual([
       '64810e7e-e135-4bac-88bb-76d9e68a1663',
       '3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77',
     ]);
     expect(result.rendering.tables[0].rows.map((row) => row.cells[0].detail)).toEqual([null, null]);
+  });
+
+  it('names every tied minimum and excludes a different scalar that displays the same value', () => {
+    const payload = KpiPayloadSchema.parse(artifactFixture('kpi-v1'));
+    const [first, second] = payload.contributors;
+    const rendering = renderArtifact(
+      {
+        ...payload,
+        statistic: 'minimum',
+        value: 3,
+        candidate_count: 3,
+        eligible_count: 3,
+        contributors: [
+          first,
+          { ...second, value: 3 },
+          {
+            ...second,
+            run_id: 'c0de5de2-8819-4ee5-856b-a179df9c98b8',
+            analysis_result_id: '9ebc0490-3331-4c67-a1cf-618ea67a51e0',
+            run_label: 'Near the minimum',
+            value: 3.0001,
+          },
+        ],
+      },
+      'Minimum titer',
+      options
+    );
+
+    expect(rendering.kpi?.runLabels).toEqual(['Artifact run 0', 'Artifact run 1']);
   });
 
   it('blocks a KPI with no eligible result instead of showing a bare dash', () => {

@@ -107,6 +107,10 @@ the prepared experiment reader only. Neither
 kind touches `measurements`, `measurements_raw`, `measurements_normalized` or
 `assay_results`, which a SQL trap with a positive control asserts.
 
+A KPI table shows each contributor's run and retained scalar, with copyable execution,
+result and input manifest IDs under that run's provenance disclosure. A minimum or maximum
+names every contributor whose exact retained scalar equals the stored statistic.
+
 The narrative AST is a closed discriminated union: headings (levels 1–4), paragraphs,
 ordered and unordered lists, and the inline nodes text, emphasis, inline code and
 citation. There is no node for raw HTML, an image, a link, a URL, an embed, a callback or
