@@ -158,7 +158,7 @@ def list_metrics(
 
     total = query.count()
     items = (
-        query.order_by(MeasurementType.name, MeasurementType.id).offset(offset).limit(limit).all()
+        query.order_by(MeasurementType.name, MeasurementType.code).offset(offset).limit(limit).all()
     )
 
     return MetricListResponse(

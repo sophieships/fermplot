@@ -1,4 +1,4 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine
@@ -54,6 +54,36 @@ def test_metric_search_matches_alternative_names(guarded_database, api_client, p
     assert literal_percent.json() == {"metrics": [], "total": 0, "limit": 50, "offset": 0}
     assert last_page.json()["total"] == 3
     assert [row["code"] for row in last_page.json()["metrics"]] == ["qzx_unnamed"]
+
+
+@pytest.mark.integration
+def test_metric_list_pages_past_the_default_limit_in_code_order(
+    guarded_database, api_client, principal_factory
+):
+    engine = create_engine(guarded_database.database_url)
+    codes = [f"zqp_{index:02d}" for index in range(51)]
+    try:
+        with Session(engine) as db:
+            db.add_all(
+                [
+                    MeasurementType(id=UUID(int=1000 - index), code=code, name="Zqp Paged")
+                    for index, code in enumerate(codes)
+                ]
+            )
+            db.add(
+                MeasurementType(id=uuid4(), code="zqp_retired", name="Zqp Paged", is_active=False)
+            )
+            db.flush()
+            client = api_client(db=db, principal=principal_factory())
+            first = client.get("/api/metrics", params={"search": "zqp_"}).json()
+            second = client.get("/api/metrics", params={"search": "zqp_", "offset": 50}).json()
+    finally:
+        engine.dispose()
+
+    assert (first["total"], first["limit"], first["offset"]) == (51, 50, 0)
+    assert [row["code"] for row in first["metrics"]] == codes[:50]
+    assert (second["total"], second["offset"]) == (51, 50)
+    assert [row["code"] for row in second["metrics"]] == codes[50:]
 
 
 @pytest.mark.integration
