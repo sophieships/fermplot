@@ -99,8 +99,8 @@ number has a null `value_numeric` and `curated_value_numeric`.
 `GET /api/runs/{run_id}/flagged-points` lists the channel readings that are `suspect` or
 `bad` after point overrides. It uses offset paging and orders by metric code, then by
 elapsed hours, with readings without elapsed hours last within their metric. Each row
-gives the source cell, metric, elapsed hours, effective value and quality, ingestion
-validation flags, and the latest applied curation that set the quality, if any.
+gives the source cell, metric, elapsed hours, effective value and quality. It also gives
+the ingestion validation flags and the latest applied curation that set the quality, if any.
 The request can select a source cell by `data_source_id`, `column_name` and `row_index`.
 The Runs list and Dashboard link to this list on the run's Quality tab. A metric link
 there opens Data with the selected reading visible and reads one hour of its metric
