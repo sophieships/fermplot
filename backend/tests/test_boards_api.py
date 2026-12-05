@@ -612,6 +612,28 @@ def test_a_board_listing_cursor_keeps_the_rows_that_share_its_timestamp(series_s
     ]
 
 
+def test_board_search_matches_literal_titles_and_scopes_the_cursor(series_study):
+    for title in ("FP-510 Methanol %_| review", "FP-510 Methanol AB| review", "Methanol %_| notes"):
+        created = _create_board(series_study, title=title, mode="grid", items=[])
+        assert created.status_code == 201, created.text
+
+    params = {"search": "mEtHaNoL %_|", "state": "active", "limit": 1}
+    first = series_study.client.get("/api/boards", params=params)
+    assert first.status_code == 200, first.text
+    assert [item["title"] for item in first.json()["items"]] == ["Methanol %_| notes"]
+    cursor = first.json()["next_cursor"]
+    assert cursor
+    second = series_study.client.get("/api/boards", params={**params, "cursor": cursor})
+    assert second.status_code == 200, second.text
+    assert [item["title"] for item in second.json()["items"]] == ["FP-510 Methanol %_| review"]
+    assert second.json()["next_cursor"] is None
+    wrong_search = series_study.client.get(
+        "/api/boards", params={**params, "search": "methane", "cursor": cursor}
+    )
+    assert wrong_search.status_code == 422
+    assert wrong_search.json()["detail"]["code"] == "invalid_cursor"
+
+
 def test_a_malformed_board_request_is_refused_privately_and_unstored(series_study):
     """Every refusal this router answers is private and unstored, validation included."""
     refused = series_study.client.post(
