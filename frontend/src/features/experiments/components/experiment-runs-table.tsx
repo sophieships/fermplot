@@ -27,7 +27,7 @@ const COLUMNS: readonly Column[] = [
 const MIN_WIDTH = COLUMNS.reduce((total, column) => total + column.width, 0);
 
 const CELL_CLASS =
-  'h-inherit truncate border-b px-2.5 py-0 align-middle bg-card group-hover/row:bg-accent/55';
+  'truncate border-b px-2.5 py-0 align-middle bg-card group-hover/row:bg-accent/55';
 const ROW_LINK_CLASS =
   'text-primary hover:bg-accent focus-visible:ring-ring flex h-[22px] items-center rounded px-1.5 text-xs font-medium outline-none focus-visible:ring-2';
 

@@ -25,7 +25,7 @@ const COLUMNS: readonly Column[] = [
 
 const MIN_WIDTH = COLUMNS.reduce((total, column) => total + column.width, 0);
 
-const CELL_CLASS = 'h-inherit truncate border-b px-2.5 py-0 align-middle bg-card';
+const CELL_CLASS = 'truncate border-b px-2.5 py-0 align-middle bg-card';
 const DATE_CLASS = 'font-mono text-[13px] tabular-nums';
 
 interface ExperimentsTableProps {

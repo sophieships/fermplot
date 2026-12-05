@@ -62,6 +62,9 @@ through `@theme inline`:
   labels are mandatory on every chart. If you change a slot, re-run the validator command
   quoted in the `globals.css` comment.
 
+`shadcn/no-raw-colors` in `frontend/eslint.config.mjs` rejects Tailwind palette colours anywhere
+in `frontend/src`.
+
 Which status and quality token each run state uses is decided once, in
 `frontend/src/lib/status.ts` (`RUN_STATUS_META`, `QUALITY_META`).
 

@@ -441,7 +441,7 @@ export default function CompareView() {
         </div>
 
         {showInvalidated && (
-          <p role="status" className="my-2 text-xs text-amber-700 dark:text-amber-400">
+          <p role="status" className="my-2 text-xs text-warning">
             Diagnostic mode includes invalidated data. Bad points are marked and included in
             exports.
           </p>
