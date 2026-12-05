@@ -275,7 +275,11 @@ def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_p
 
 
 @pytest.mark.integration
-def test_same_corpus_name_rejects_changed_fingerprint(requires_postgres, tmp_path):
+@pytest.mark.parametrize("environment", ["production", "development"])
+def test_same_corpus_name_rejects_changed_fingerprint(
+    requires_postgres, tmp_path, monkeypatch, environment
+):
+    monkeypatch.setenv("ENV", environment)
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -780,6 +784,7 @@ def test_orphan_sweep_deletes_only_unheld_unpinned_directories(tmp_path, monkeyp
     _, orphan = _retained_copy(base_dir, entry, storage_root, workspace_id)
     db = MagicMock()
     db.get.return_value = None
+    db.scalar.return_value = None
 
     def refuse_pinned(db, *, storage_root, paths):
         with pytest.raises(RetainedStorageError, match="busy"):

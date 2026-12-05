@@ -89,6 +89,12 @@ def main() -> None:
                 dry_run=args.dry_run,
             )
             if summary is not None:
+                if summary.previous_fingerprint is not None:
+                    print(
+                        f"Refreshed {summary.corpus_name} in {workspace.slug} "
+                        f"from fingerprint {summary.previous_fingerprint} "
+                        f"to {summary.corpus_fingerprint}"
+                    )
                 verb = "validated" if args.dry_run else "loaded"
                 print(
                     f"{verb} {summary.corpus_name}: created={summary.created} "

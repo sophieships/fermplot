@@ -23,10 +23,10 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
+from app.db.corpus.load_ledger import expected_measurement_total
 from app.db.corpus.loader import (
     CorpusLoadSummary,
     MetricCatalogNotReadyError,
-    expected_measurement_total,
     load_corpus,
     read_manifest,
 )

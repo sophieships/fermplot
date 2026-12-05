@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import subprocess
+from functools import partial
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.db.corpus.loader import _load_corpus
 from app.models.domain import Workspace
 from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.demo_recipes import SANDBOX_MANIFEST
@@ -53,7 +55,12 @@ def bootstrap_profile(
             RunRecipe(),
             FULL_CORPUS_DIR,
         )
-    return load_corpus(
+    load = (
+        partial(_load_corpus, development_preview=True)
+        if profile == "company-preview"
+        else load_corpus
+    )
+    return load(
         db,
         manifest_path,
         workspace=workspace,
