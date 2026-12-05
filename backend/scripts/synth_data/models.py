@@ -80,6 +80,7 @@ class RunRecipe(BaseModel):
     run_start_day: int | None = None
     anomaly_profile: AnomalyProfile = "normal"
     sampling_profile: SamplingProfile = "standard"
+    reported_productivity_g_l_h: float | None = None
     tags: list[str] = Field(default_factory=list)
     duration_h: float = 48.0
     dt_h: float = 0.05

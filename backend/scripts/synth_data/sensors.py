@@ -103,8 +103,6 @@ OFFLINE_SPECS: dict[str, OfflineSpec] = {
     "Protease Activity (AU/mL)": OfflineSpec(cv=0.08, loq=0.02, decimals=3),
     "Foam Proxy": OfflineSpec(cv=0.08, loq=0.01, decimals=3),
     "Total Nitrogen (g/L)": OfflineSpec(cv=0.05, loq=0.05, decimals=2, every=2),
-    "Productivity (g/L/h)": OfflineSpec(cv=0.06, decimals=4),
-    "Yield (%)": OfflineSpec(cv=0.06, decimals=1),
 }
 DEFAULT_OFFLINE = OfflineSpec(cv=0.05, decimals=3)
 

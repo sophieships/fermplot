@@ -98,7 +98,7 @@ def test_the_inventory_counts_the_manifest_and_an_empty_ledger(session):
     assert inventory.corpus_name == "company_history_preview"
     assert inventory.entry_count == 12
     assert inventory.selected_count == 12
-    assert inventory.expected_measurement_count == 94899
+    assert inventory.expected_measurement_count == 94497
     assert (inventory.already_completed, inventory.previously_failed) == (0, 0)
     assert inventory.never_attempted == 12
     assert inventory.is_resume is False

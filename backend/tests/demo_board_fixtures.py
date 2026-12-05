@@ -35,6 +35,7 @@ def demo_study(
     objective="maximize",
     target=None,
     scale=Scale.RAW,
+    assay_codes=(),
 ):
     """Declare one study: its run count, distinct treatments, responses and run markers.
 
@@ -50,6 +51,7 @@ def demo_study(
         runs=runs,
         levels=levels,
         responses=responses,
+        assay_codes=assay_codes,
         events=events,
         phases=phases,
         status=status,
@@ -64,7 +66,14 @@ class FakeDemoApi(StudyApi):
     def __init__(
         self,
         studies,
-        metrics=("product_concentration", "dry_cell_weight", "glucose", "acetate_conc", "our"),
+        metrics=(
+            "product_concentration",
+            "dry_cell_weight",
+            "glucose",
+            "acetate_conc",
+            "our",
+            "methanol_conc",
+        ),
     ):
         self.base_url = "http://fake"
         self.workspace_id = "ws"
@@ -277,7 +286,16 @@ class FakeDemoApi(StudyApi):
                 "objective": study["objective"] if position == 1 else "descriptive",
                 "target_value": None if study["target"] is None else str(study["target"]),
                 "retired_at": None,
-                "active_spec": {"metric_id": demo_uuid(f"metric:{code}")},
+                "active_spec": {
+                    "metric_id": demo_uuid(f"metric:{code}"),
+                    "spec": {
+                        "input": {
+                            "source_kind": (
+                                "assay_results" if code in study["assay_codes"] else "measurements"
+                            )
+                        }
+                    },
+                },
             }
             for position, (label, code) in enumerate(study["responses"], 1)
         ]

@@ -67,8 +67,6 @@ ASSAY_METRICS = [
     "Acetate (g/L)",
     "Protease Activity (AU/mL)",
     "Foam Proxy",
-    "Productivity (g/L/h)",
-    "Yield (%)",
 ]
 
 DEFAULTS: dict[str, Any] = {
@@ -233,8 +231,6 @@ class BacillusFamily:
     sampled_nitrogen_g: float = 0.0
     x_at_feed_start: float | None = None
     v_at_feed_start: float | None = None
-    initial_glucose_g: float = 0.0
-    initial_biomass_g: float = 0.0
     _last_sampled_l: float = 0.0
     product_compound: str = "protein"
     biomass_g_per_unit: float = 1.0
@@ -430,14 +426,7 @@ class BacillusFamily:
         # Harvest sampling still removes nitrogen even though physiology stops there.
         if ctx.dt_h == 0.0:
             self._account_for_samples(state)
-        t = state.time_h
         protease_au = AU_PER_ML_PER_G_PER_L * state.species.get("protease", 0.0)
-        glucose_consumed_g = (
-            self.initial_glucose_g
-            + state.delivered_kg.get("glucose", 0.0) * 1000.0
-            - state.species.get("glucose", 0.0) * state.v
-        )
-        biomass_gain_g = state.x * state.v - self.initial_biomass_g
         foam = bounded(0.05 + 0.010 * state.p + 0.05 * protease_au, 0.0, 0.9)
         return {
             "OD 600": state.x * OD_PER_G_DCW,
@@ -449,8 +438,6 @@ class BacillusFamily:
             "Acetate (g/L)": state.species.get("acetate", 0.0),
             "Protease Activity (AU/mL)": protease_au,
             "Foam Proxy": foam,
-            "Productivity (g/L/h)": state.p / t if t > 0 else 0.0,
-            "Yield (%)": 100.0 * max(biomass_gain_g, 0.0) / max(glucose_consumed_g, 1e-9),
         }
 
 
@@ -523,9 +510,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         base_molarity=BASE_MOLARITY,
         base_density_kg_per_l=BASE_DENSITY_KG_PER_L,
     )
-    family.initial_glucose_g = medium_glucose * config.initial_volume_l
     family.initial_nitrogen_g = medium_nitrogen * config.initial_volume_l
-    family.initial_biomass_g = planned["inoculum_density"] * config.initial_volume_l
     result = run_reactor(
         recipe,
         family,
@@ -556,7 +541,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     )
     rows = result.rows
     final = rows[-1]
-    family.initial_biomass_g = rows[0]["Dry Cell Weight (g/L)"] * config.initial_volume_l
     audit = clean_trajectory_carbon_audit(
         rows,
         substrate_columns={"Glucose (g/L)": "glucose", "Acetate (g/L)": "acetate"},
@@ -642,7 +626,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "max_protease_AU_per_mL": round(max(protease), 4),
         "max_foam_proxy": round(max(r["Foam Proxy"] for r in rows), 3),
         "peak_product_g_per_L": round(peak_titer, 3),
-        "productivity_g_per_L_per_h": round(final["Productivity (g/L/h)"], 4),
+        "productivity_g_per_L_per_h": round(
+            final["Product Concentration (g/L)"] / final["Time (h)"], 4
+        ),
         "max_acetate_g_per_L": round(max(r["Acetate (g/L)"] for r in rows), 3),
         "nitrogen_limitation_h": round(nitrogen_limitation_h, 2),
         "Yxs_observed_g_per_g": round(_observed_yield(rows), 4),
@@ -698,8 +684,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         signatures=signatures,
         assay_plan={
             "Product Concentration (g/L)": {"from_h": recipe.induction_h},
-            "Productivity (g/L/h)": {"from_h": recipe.induction_h},
-            "Yield (%)": {"from_h": recipe.feed_start_h},
             "Protease Activity (AU/mL)": {"from_h": recipe.feed_start_h},
         },
     )

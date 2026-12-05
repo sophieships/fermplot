@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import logging
 import re
 from collections.abc import Sequence
@@ -479,12 +480,17 @@ class CSVProcessor:
                 },
             )
         time_groups: dict[int, dict[str, Any]] = {}
+        excluded = (
+            set(json.loads(self.interpretation.options)["excluded_columns"])
+            if self.interpretation.options is not None
+            else set()
+        )
         current_time_col = None
         for i, (header, kind) in enumerate(zip(headers, kinds, strict=True)):
             if kind is not None:
                 current_time_col = i
                 time_groups[i] = {"kind": kind, "variables": []}
-            elif texts.iloc[:, i].str.strip().ne("").any():
+            elif header not in excluded and texts.iloc[:, i].str.strip().ne("").any():
                 if current_time_col is None:
                     raise CsvRefusal(
                         f"Column {header!r} comes before the first time column",
@@ -493,6 +499,8 @@ class CSVProcessor:
                     )
                 time_groups[current_time_col]["variables"].append(i)
 
+        if excluded:
+            return {index: group for index, group in time_groups.items() if group["variables"]}
         return time_groups
 
     def _declared_relative_origin(self, time_groups: dict[int, dict[str, Any]]) -> datetime | None:

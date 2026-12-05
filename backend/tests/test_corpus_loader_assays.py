@@ -15,6 +15,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Measurement,
+    MeasurementRaw,
     MeasurementType,
     Run,
     Sample,
@@ -47,16 +48,21 @@ def test_loaded_assays_are_an_audited_assay_upload_of_the_run(guarded_database, 
             assert acquisition.source_kind == "assay"
             assert (segment.data_source_id, segment.channel_kind) == (source.id, "assay_results")
             assert assay.observation_origin["kind"] == "assay_result"
-            curated = (
-                db.query(Measurement)
-                .filter(
-                    Measurement.run_id == run.id,
-                    Measurement.measurement_type_id == assay.measurement_type_id,
-                    Measurement.time_hours == db.get(Sample, assay.sample_id).sample_time_hours,
-                )
-                .one()
-            )
-            assert curated.value_numeric == pytest.approx(assay.value_numeric)
+        online = {
+            code
+            for (code,) in db.query(MeasurementType.code)
+            .join(Measurement, Measurement.measurement_type_id == MeasurementType.id)
+            .filter(Measurement.run_id == run.id)
+        }
+        offline = {
+            code
+            for (code,) in db.query(MeasurementType.code)
+            .join(AssayResult, AssayResult.measurement_type_id == MeasurementType.id)
+            .filter(AssayResult.run_id == run.id)
+        }
+        assert {"product_concentration", "dry_cell_weight", "glucose"} <= offline
+        assert "temperature" in online
+        assert online.isdisjoint(offline)
         samples = db.query(Sample).filter(Sample.run_id == run.id).all()
         assert {assay.sample_id for assay in assays} == {sample.id for sample in samples}
         job = db.query(IngestionJob).filter_by(data_source_id=source.id).one()
@@ -110,8 +116,39 @@ def test_an_assay_column_whose_unit_reaches_the_cut_loads_no_assay(guarded_datab
             )
         }
         assert loaded and "acetate_conc" not in loaded
+        assert db.query(MeasurementRaw).filter_by(column_name=renamed["Acetate (g/L)"]).count() > 0
     finally:
         db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("site", "timezone"),
+    [
+        ("Redwood City PD", "America/Los_Angeles"),
+        ("Durham GMP", "America/New_York"),
+        ("Basel Pilot", "Europe/Zurich"),
+        ("Singapore MSAT", "Asia/Singapore"),
+        ("Cork Supply", "Europe/Dublin"),
+        (None, "UTC"),
+    ],
+)
+def test_corpus_runs_and_sources_use_the_site_timezone(guarded_database, tmp_path, site, timezone):
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with sessionmaker(bind=engine)() as db:
+            workspace = _seed_workspace(db, "site-timezone")
+            manifest_path = _one_entry_manifest(tmp_path / "corpus", changes={"site": site})
+
+            result = load_corpus(
+                db, manifest_path, workspace=workspace, actor="acceptance-test", timezone_name="UTC"
+            )
+
+            assert result.created == 1, result.errors
+            assert db.query(Run).one().timezone == timezone
+            assert {zone for (zone,) in db.query(DataSource.interpretation_timezone)} == {timezone}
+    finally:
         engine.dispose()
 
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from app.db.corpus.manifest import AnomalyProfile
 from app.db.corpus.studies import (
@@ -126,6 +126,7 @@ def _response(
     unit: str | None,
     method: str,
     *,
+    source_kind: Literal["measurements", "assay_results"] = "measurements",
     objective: str = "descriptive",
     is_primary: bool = False,
     window: dict[str, Any] | None = None,
@@ -145,7 +146,7 @@ def _response(
             "metric_code": metric_code,
             "unit": unit,
             "dimensionless": unit is None,
-            "source_kind": "measurements",
+            "source_kind": source_kind,
             "window": window or {"kind": "all"},
             "method": method,
             "quality": ["good"],
@@ -255,6 +256,7 @@ ECOLI_INDUCTION_DOE = StudySpec(
             "product_concentration",
             "g/L",
             "last:v1",
+            source_kind="assay_results",
             objective="maximize",
             is_primary=True,
         ),
@@ -264,11 +266,12 @@ ECOLI_INDUCTION_DOE = StudySpec(
             "acetate_conc",
             "g/L",
             "max:v1",
+            source_kind="assay_results",
             objective="within_range",
             range_low=0.0,
             range_high=2.0,
         ),
-        _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
+        _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1", source_kind="assay_results"),
     ),
 )
 
@@ -354,7 +357,15 @@ CHO_FEED_DOE = StudySpec(
         # Whole-run window: the lactate peak sits at the temperature shift, and phase windows
         # resolve only for acquisitions with an absolute time origin, which elapsed-hours
         # corpus CSVs do not carry.
-        _response("Max lactate", 2, "lactate_conc", "g/L", "max:v1", objective="minimize"),
+        _response(
+            "Max lactate",
+            2,
+            "lactate_conc",
+            "g/L",
+            "max:v1",
+            source_kind="assay_results",
+            objective="minimize",
+        ),
         _response("Peak VCD", 3, "viable_cell_density", "10^6 cells/mL", "max:v1"),
         _response(
             "Final viability",
@@ -442,6 +453,7 @@ PICHIA_METHANOL = StudySpec(
             "methanol_conc",
             "g/L",
             "max:v1",
+            source_kind="assay_results",
             objective="within_range",
             range_low=0.0,
             range_high=4.0,
@@ -509,10 +521,19 @@ YEAST_CLONES_STUDY = StudySpec(
             "ethanol_conc",
             "g/L",
             "last:v1",
+            source_kind="assay_results",
             objective="maximize",
             is_primary=True,
         ),
-        _response("Final glycerol", 2, "glycerol_conc", "g/L", "last:v1", objective="minimize"),
+        _response(
+            "Final glycerol",
+            2,
+            "glycerol_conc",
+            "g/L",
+            "last:v1",
+            source_kind="assay_results",
+            objective="minimize",
+        ),
         _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
     ),
 )
@@ -604,6 +625,7 @@ BACILLUS_MEDIUM_PH = StudySpec(
             "protease_activity",
             "AU/mL",
             "max:v1",
+            source_kind="assay_results",
             objective="maximize",
             is_primary=True,
         ),
@@ -686,6 +708,7 @@ ECOLI_SCALE_UP = StudySpec(
             "last:v1",
             objective="maximize",
             is_primary=True,
+            source_kind="assay_results",
         ),
         _response("Peak OUR", 2, "our", "mmol/L*hr", "max:v1"),
         _response(
@@ -872,6 +895,7 @@ PENICILLIN_GOLDEN = StudySpec(
             "broth_viscosity",
             "cP",
             "max:v1",
+            source_kind="assay_results",
             objective="within_range",
             range_low=0.0,
             range_high=400.0,
@@ -932,7 +956,15 @@ QA_FIXTURE_STUDY = StudySpec(
     factors=(FactorSpec("Scenario", "categorical", tuple(name for name, _ in QA_FIXTURES)),),
     units=_qa_units(),
     responses=(
-        _response("Last glucose", 1, "glucose", "g/L", "last:v1", is_primary=True),
+        _response(
+            "Last glucose",
+            1,
+            "glucose",
+            "g/L",
+            "last:v1",
+            source_kind="assay_results",
+            is_primary=True,
+        ),
         _response("Max temperature", 2, "temperature", "C", "max:v1"),
         _response("Min DO", 3, "do", "%", "min:v1"),
     ),
