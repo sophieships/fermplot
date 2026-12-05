@@ -260,6 +260,12 @@ element `nitrogen` (N). The gas N2 is `dinitrogen`. `amino_acids`, `product` and
 `viable_cells` have no formula. The `biomass` row gives an empirical default,
 `CH1.8O0.5N0.2`, with an ash fraction of 0.05/1.05.
 
+Published biomass compositions are species seed rows. The species read includes their
+citation, organism, strain, conditions, supported elements, and oxygen and ash basis
+from `biomass_compositions.csv`. These references require an explicit species choice.
+A run's organism never selects one. A closure uses one only when its biomass metric
+names that species (#133 decision 2).
+
 ## Units and conversion
 
 A unit is a root, or it names a `base_unit_id` and the ratio that converts a value to

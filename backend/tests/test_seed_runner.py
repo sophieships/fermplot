@@ -2,7 +2,7 @@
 
 import pytest
 from click.testing import CliRunner
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, delete, func, select, text
 
 from app.db.database import SessionLocal
 from app.db.seeds import species as species_seed
@@ -240,6 +240,45 @@ def test_a_seed_with_nothing_missing_writes_nothing_and_keeps_the_catalogue_epoc
     with SessionLocal() as db:
         assert read_catalog_epoch(db) == before
     assert catalog_state() == state
+
+
+def test_the_metrics_command_adds_only_the_published_compositions_to_the_previous_seed(
+    requires_postgres,
+):
+    added = {
+        "biomass_ecoli_mg1655_glucose_limited",
+        "biomass_ecoli_mg1655_ammonium_limited",
+        "biomass_scerevisiae_cenpk_glucose_limited",
+        "biomass_scerevisiae_ec1118_anaerobic_must",
+        "biomass_kphaffii_x33_glucose_limited",
+        "biomass_kphaffii_x33_glycerol_limited",
+        "biomass_kphaffii_x33_methanol_limited",
+        "biomass_bsubtilis_rb50_nitrogen_limited",
+        "biomass_pchrysogenum_bcb1_penicillin_v",
+        "biomass_cho_tf70r_low_glucose",
+    }
+    timestamps = select(Species.code, Species.updated_at)
+    with SessionLocal() as db:
+        db.execute(delete(Species).where(Species.code.in_(added)))
+        db.commit()
+        before = dict(db.execute(timestamps).tuples().all())
+        epoch = read_catalog_epoch(db)
+
+    result = CliRunner().invoke(cli, ["metrics"])
+
+    assert result.exit_code == 0, result.output
+    with SessionLocal() as db:
+        after = dict(db.execute(timestamps).tuples().all())
+        subtilis = db.get(Species, "biomass_bsubtilis_rb50_nitrogen_limited")
+        assert read_catalog_epoch(db) > epoch
+    assert after.keys() - before.keys() == added
+    assert {code: timestamp for code, timestamp in after.items() if code not in added} == before
+    assert subtilis is not None
+    assert (subtilis.formula, subtilis.carbon_fraction, subtilis.nitrogen_fraction) == (
+        None,
+        0.4839,
+        0.1242,
+    )
 
 
 def test_a_seed_row_the_checks_refuse_fails_the_command_and_names_the_row(

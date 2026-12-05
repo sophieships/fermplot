@@ -135,6 +135,25 @@ class SpeciesPartRead(BaseModel):
     grams_per_gram: float
 
 
+class SpeciesCitationRead(BaseModel):
+    """The source and experimental basis of a published biomass composition."""
+
+    organism_code: str
+    strain: str | None
+    conditions: str
+    elements_supported: list[Literal["carbon", "nitrogen", "electrons"]]
+    oxygen_basis: Literal["measured", "reconciled", "not assayed"]
+    ash_basis: Literal["measured", "residual", "not given"]
+    basis_note: str | None
+    authors: str
+    year: str
+    title: str
+    journal: str | None
+    doi: str | None
+    url: str | None
+    locator: str
+
+
 class SpeciesRead(BaseModel):
     """One catalogue row with the numbers its formula gives, computed on read."""
 
@@ -151,6 +170,7 @@ class SpeciesRead(BaseModel):
     inchikey: str | None
     pubchem_cid: int | None
     used_by_cells: UsedByCells
+    citation: SpeciesCitationRead | None
     gives: list[SpeciesPartRead]
     molar_mass: float | None = Field(
         description="Grams per mole, per carbon mole for an empirical formula"

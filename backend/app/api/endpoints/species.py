@@ -14,6 +14,7 @@ from app.core.authorization import require_platform_admin
 from app.core.listing import Offset, escape_like
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.db.seeds.biomass_compositions import BIOMASS_COMPOSITIONS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, Species, TargetType
 from app.schemas.auth import Principal
@@ -78,6 +79,7 @@ def _read(db: Session, rows: Sequence[Species]) -> list[SpeciesRead]:
     return [
         SpeciesRead(
             **{field: getattr(row, field) for field in FIELDS},
+            citation=BIOMASS_COMPOSITIONS.get(row.code),
             gives=[
                 SpeciesPartRead(
                     species=part.species, moles=part.moles, grams_per_gram=part.grams_per_gram

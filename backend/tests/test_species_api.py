@@ -135,6 +135,28 @@ def test_a_row_reads_its_numbers_from_its_formula_and_its_parts(client):
     assert (material["formula"], material["molar_mass"], material["gives"]) == (None, None, [])
 
 
+def test_a_published_biomass_species_reads_with_its_citation(client):
+    code = "biomass_ecoli_mg1655_glucose_limited"
+    [row] = _named(client, code)
+    [default] = _named(client, "biomass")
+    single = client.patch(f"/api/species/{code}", json={"name": row["name"]})
+
+    citation = row["citation"]
+    assert citation["doi"] == "10.1099/mic.0.000118"
+    assert citation["organism_code"] == "escherichia_coli"
+    assert citation["strain"] == "K-12 MG1655"
+    assert (
+        citation["conditions"]
+        == "aerobic chemostat, glucose minimal medium, glucose-limited, D 0.30 h-1"
+    )
+    assert citation["elements_supported"] == ["carbon", "nitrogen", "electrons"]
+    assert citation["ash_basis"] == "residual"
+    assert citation["oxygen_basis"] == "measured"
+    assert default["citation"] is None
+    assert single.status_code == 200, single.text
+    assert single.json()["citation"]["doi"] == "10.1099/mic.0.000118"
+
+
 @pytest.mark.parametrize(
     ("formula", "kind", "grams_per_mole", "token"),
     [

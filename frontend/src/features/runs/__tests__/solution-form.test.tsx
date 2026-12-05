@@ -61,6 +61,7 @@ const glucose: Species = {
   inchikey: null,
   pubchem_cid: null,
   used_by_cells: 'yes',
+  citation: null,
   gives: [],
   molar_mass: 180.156,
   degree_of_reduction: null,

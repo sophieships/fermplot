@@ -13,6 +13,16 @@ glycerol,Glycerol,C3H8O3,molecular,0,,,,,,,"Glycerin|Glycerine|Propane-1,2,3-tri
 ethanol,Ethanol,C2H6O,molecular,0,,,,,,,Ethyl alcohol|EtOH|C2H5OH|Absolute ethanol|Ethanol absolute|Dehydrated ethanol,LFQSCWFLJHTTHZ-UHFFFAOYSA-N,702,yes,46.07
 penicillin,Penicillin G,C16H18N2O4S,molecular,0,,,,,,,Benzylpenicillin|Penicillin,JGSARLDLIJGVTE-MBNYWOFBSA-N,5904,no,334.4
 biomass,Biomass,CH1.8O0.5N0.2,empirical,0,0.047619047619047616,,,,,,,,,not_known,
+biomass_ecoli_mg1655_glucose_limited,"E. coli MG1655, glucose-limited chemostat, D 0.3/h",CH1.73O0.42N0.23,empirical,0,0.0577,,,,,,,,,not_known,
+biomass_ecoli_mg1655_ammonium_limited,"E. coli MG1655, ammonium-limited chemostat, D 0.1/h",CH1.75O0.46N0.19,empirical,0,0.0959,,,,,,,,,not_known,
+biomass_scerevisiae_cenpk_glucose_limited,"S. cerevisiae CEN.PK113-7D, glucose-limited chemostat",CH1.851O0.61N0.167,empirical,0,,,,,,,,,,not_known,
+biomass_scerevisiae_ec1118_anaerobic_must,"S. cerevisiae EC1118, anaerobic synthetic must, 240 g/L glucose, 16 C",CH1.604O0.488N0.209,empirical,0,0.060,,,,,,,,,not_known,
+biomass_kphaffii_x33_glucose_limited,"K. phaffii X-33 control, glucose-limited chemostat, 21% O2",CH1.7458O0.6355N0.1376S0.00174,empirical,0,0.071,,,,,,,,,not_known,
+biomass_kphaffii_x33_glycerol_limited,"K. phaffii X-33, glycerol-limited chemostat, D 0.1/h",CH1.7916O0.6450N0.1780S0.00224,empirical,0,0.068,,,,,,,,,not_known,
+biomass_kphaffii_x33_methanol_limited,"K. phaffii X-33, methanol-limited chemostat, D 0.1/h",CH1.8529O0.5999N0.2133S0.00385,empirical,0,0.074,,,,,,,,,not_known,
+biomass_bsubtilis_rb50_nitrogen_limited,"B. subtilis riboflavin producer, ammonium-limited chemostat, D 0.4/h (C and N only)",,,0,,,,0.4839,0.1242,https://doi.org/10.1128/JB.183.24.7308-7317.2001,,,,not_known,
+biomass_pchrysogenum_bcb1_penicillin_v,"P. chrysogenum BCB1, mu 0.03/h",CH1.734O0.590N0.162S0.005,empirical,0,0.0272,,,,,,,,,not_known,
+biomass_cho_tf70r_low_glucose,"CHO TF 70R (t-PA), low-glucose continuous culture",CH1.76O0.54N0.22,empirical,0,0.081,,,,,,,,,not_known,
 nitrogen,Nitrogen,N,molecular,0,,,,,,,,,,not_known,
 lactose,Lactose,C12H22O11,molecular,0,,,,,,,"D-Lactose|Lactose, anhydrous|Milk sugar",GUBGYTABKSRVRQ-DCSYEGIMSA-N,6134,yes,342.30
 oxygen,Oxygen,O2,molecular,0,,,,,,,O2|Oxygen gas,MYMOFIZGZYHOMD-UHFFFAOYSA-N,977,not_known,31.999
