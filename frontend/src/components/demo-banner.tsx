@@ -12,10 +12,7 @@ export function DemoBanner(): React.ReactElement | null {
   if (principal?.demo !== true) return null;
   return (
     <div className="px-4 pt-6 lg:px-6 2xl:px-8">
-      <Alert
-        aria-labelledby={titleId}
-        className="flex flex-wrap items-center justify-between gap-3 p-3"
-      >
+      <Alert aria-labelledby={titleId} layout="row" size="sm" className="flex-wrap justify-between">
         <AlertTitle id={titleId}>Demo workspace: read-only, simulated data.</AlertTitle>
         <Button variant="outline" size="sm" asChild>
           <Link to="/request-access">Request access</Link>

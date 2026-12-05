@@ -1,3 +1,4 @@
+import { plugin as shadcn } from '@shadcn/lint';
 import importPlugin from 'eslint-plugin-import';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 import react from 'eslint-plugin-react';
@@ -132,6 +133,51 @@ const eslintConfig = [
         ...restrictedSyntax,
         ...sharedSchemaCopies,
       ],
+    },
+  },
+  {
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
+    plugins: { shadcn },
+    rules: {
+      'shadcn/no-unknown-classes': ['error', { allow: ['toaster'] }],
+      'shadcn/no-raw-colors': 'error',
+      'shadcn/no-arbitrary-values': [
+        'error',
+        { allow: ['layout', 'ring-[3px]', 'transition-[color,box-shadow]'] },
+      ],
+      'shadcn/no-restyle': [
+        'error',
+        {
+          allow: ['layout'],
+          contracts: [
+            {
+              pattern: '^Table(Cell|Head)$',
+              allow: ['layout', 'font-mono', 'tabular-nums', 'font-medium', 'space-x-*', 'space-y-*'],
+            },
+            { pattern: '^Input$', allow: ['layout', 'font-mono', 'tabular-nums', 'pl-7', 'pl-9'] },
+            { pattern: '^PopoverContent$', allow: ['layout', 'p-0'] },
+            {
+              pattern: '^(Tabs|TabsContent|CardContent|CardFooter)$',
+              allow: ['layout', 'space-y-*', 'gap-*'],
+            },
+            {
+              // collapsible.tsx re-exports the Radix parts without classes, so the caller styles them.
+              pattern: '^Collapsible(Trigger|Content)$',
+              allow: ['layout', 'spacing', 'typography', 'color', 'shape', 'effects', 'motion'],
+            },
+          ],
+        },
+      ],
+      'shadcn/require-static-classes': 'error',
+    },
+  },
+  {
+    files: ['src/components/ui/**'],
+    rules: {
+      'shadcn/no-arbitrary-values': 'off',
+      'shadcn/no-restyle': 'off',
+      'shadcn/require-static-classes': 'off',
     },
   },
   {

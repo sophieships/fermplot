@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { TablePagination } from '@/components/table-pagination';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { Metric } from '@/lib/api/endpoints/metrics';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
-import { useMetrics } from '../hooks/use-metrics';
+import { METRIC_LIBRARY_PAGE_SIZE, useMetrics } from '../hooks/use-metrics';
 import { useMetricsAdmin } from '../hooks/use-metrics-admin';
 import { MetricDetailPanel } from './metric-detail-panel';
 import { MetricForm } from './metric-form';
@@ -62,6 +63,9 @@ export function MetricsPage() {
 
   const {
     sortedGroups,
+    total,
+    offset,
+    setOffset,
     isLoading,
     isError,
     error,
@@ -174,6 +178,13 @@ export function MetricsPage() {
                       />
                     )}
                   </div>
+                  <TablePagination
+                    offset={offset}
+                    limit={METRIC_LIBRARY_PAGE_SIZE}
+                    total={total}
+                    onOffsetChange={setOffset}
+                    label="Metric pages"
+                  />
                 </div>
               </div>
             </div>

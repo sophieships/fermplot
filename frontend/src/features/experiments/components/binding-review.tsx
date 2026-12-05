@@ -29,7 +29,7 @@ export function BindingReview({ review }: { review: MembershipReview }) {
             >
               {runBindingLabel(run)}
             </Link>
-            <StatusBadge status={run.status} className="ml-2 text-xs" />
+            <StatusBadge status={run.status} className="ml-2" />
             <p>
               Current experiment:{' '}
               {run.experiment_id === null

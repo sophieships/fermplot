@@ -4958,15 +4958,25 @@
         "type": "object"
       },
       "CatalogueStatus": {
-        "description": "Whether curated observations in the workspace carry superseded catalogue evidence.",
+        "description": "Withheld observations in the workspace and whether the global pilot plan admits work.\n\n``stale`` is true when curated observations in the workspace carry superseded unit\nevidence. ``pilot_plan`` is ``none`` with no active registration, ``stale`` when the\nactive registration's epoch is not the current catalogue epoch or its plan schema is\nearlier than this release admits, and ``current`` otherwise.",
         "properties": {
+          "pilot_plan": {
+            "enum": [
+              "none",
+              "current",
+              "stale"
+            ],
+            "title": "Pilot Plan",
+            "type": "string"
+          },
           "stale": {
             "title": "Stale",
             "type": "boolean"
           }
         },
         "required": [
-          "stale"
+          "stale",
+          "pilot_plan"
         ],
         "title": "CatalogueStatus",
         "type": "object"
@@ -5344,6 +5354,26 @@
           "kind"
         ],
         "title": "CollectionOrigin",
+        "type": "object"
+      },
+      "CommandBusy": {
+        "properties": {
+          "detail": {
+            "properties": {
+              "code": {
+                "const": "command_busy",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "detail"
+        ],
         "type": "object"
       },
       "CommandReceiptRead": {
@@ -34993,7 +35023,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -35178,7 +35234,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -35843,7 +35925,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -35983,11 +36091,45 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
-            "description": "The request names no workspace, or conflicts with its state"
+            "description": "The request names no workspace, or conflicts with its state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -36484,7 +36626,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -36978,7 +37146,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -37404,7 +37598,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -37593,7 +37813,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -37934,7 +38180,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -39329,7 +39601,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -39641,7 +39939,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -39810,7 +40134,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -39999,7 +40349,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -40230,7 +40606,7 @@
     },
     "/api/catalogue-status": {
       "get": {
-        "description": "Report whether the workspace has curated observations withheld by a catalogue change.",
+        "description": "Report withheld observations in the workspace and whether the pilot plan is current.",
         "operationId": "get_catalogue_status_api_catalogue_status_get",
         "parameters": [
           {
@@ -40483,7 +40859,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -40659,7 +41061,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -40825,7 +41253,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -41049,6 +41503,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/Refused"
@@ -41060,6 +41517,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "command_busy",
                                       "idempotency_key_mismatch",
                                       "point_channel_changed"
                                     ]
@@ -41276,7 +41734,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -41442,7 +41926,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -41608,7 +42118,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -41784,7 +42320,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -42024,7 +42586,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -42182,7 +42766,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -42356,7 +42966,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -43254,7 +43890,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -43574,7 +44236,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -44040,7 +44728,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -44875,7 +45589,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -45257,7 +45997,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -45449,7 +46215,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -46540,7 +47332,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -47216,7 +48034,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -47422,7 +48266,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -48788,7 +49658,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -49122,7 +50018,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -49314,7 +50236,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -49834,7 +50782,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -50036,7 +51010,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -50518,7 +51518,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -50868,7 +51894,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -51144,7 +52196,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -51317,7 +52395,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -51500,7 +52604,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -51879,7 +53009,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -52133,7 +53289,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -52592,7 +53774,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -52848,7 +54056,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -53315,7 +54549,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -53618,6 +54878,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/Refused"
@@ -53629,6 +54892,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "command_busy",
                                       "organism_code_taken",
                                       "organism_name_taken",
                                       "organism_taxonomy_id_taken"
@@ -53949,6 +55213,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/Refused"
@@ -53960,6 +55227,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "command_busy",
                                       "organism_name_taken",
                                       "organism_taxonomy_id_taken"
                                     ]
@@ -54535,7 +55803,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -56043,7 +57337,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -56398,6 +57718,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/Refused"
@@ -56409,6 +57732,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "command_busy",
                                       "idempotency_key_mismatch",
                                       "run_status_move_refused"
                                     ]
@@ -57277,7 +58601,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -57461,7 +58811,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -58482,7 +59858,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -59513,7 +60915,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -59779,7 +61207,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -60203,7 +61657,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -60554,7 +62034,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -60800,6 +62306,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/Refused"
@@ -60811,6 +62320,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "command_busy",
                                       "solution_in_use"
                                     ]
                                   }
@@ -61005,7 +62515,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -61264,6 +62800,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/Refused"
@@ -61275,6 +62814,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "command_busy",
                                       "solution_has_channel"
                                     ]
                                   }
@@ -61508,7 +63048,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -61664,7 +63230,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -61958,7 +63550,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -62447,7 +64065,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -63158,7 +64802,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -63378,7 +65048,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -64005,13 +65697,43 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
               }
             },
-            "description": "The upload volume cannot hold a file"
+            "description": "The upload volume cannot hold a file",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -64705,7 +66427,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -65285,6 +67029,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/Refused"
@@ -65296,6 +67043,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "command_busy",
                                       "idempotency_key_mismatch"
                                     ]
                                   }
@@ -68917,7 +70665,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -69875,7 +71645,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -70543,7 +72335,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -71316,7 +73130,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -71610,7 +73446,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -72455,7 +74313,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -72774,7 +74654,29 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/Refused"
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 }
@@ -73157,6 +75059,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/Refused"
@@ -73168,6 +75073,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "command_busy",
                                       "species_code_taken",
                                       "species_inchikey_taken",
                                       "species_name_taken",
@@ -73755,6 +75661,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/Refused"
@@ -73766,6 +75675,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "command_busy",
                                       "species_formula_in_use",
                                       "species_inchikey_taken",
                                       "species_name_taken",
@@ -74434,7 +76344,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -74935,7 +76871,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -75236,7 +77198,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -77364,7 +79352,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -77519,7 +79533,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -77664,7 +79704,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -77799,7 +79865,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -77974,7 +80066,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -78139,7 +80257,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
@@ -78269,11 +80413,45 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
-            "description": "The request names no workspace, or conflicts with its state"
+            "description": "The request names no workspace, or conflicts with its state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {

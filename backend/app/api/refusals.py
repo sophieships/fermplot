@@ -125,17 +125,20 @@ def declare_refusal(
     description: str,
     *,
     headers: dict[str, dict[str, object]] | None = None,
+    named: Mapping[str, Mapping[str, object]] | None = None,
 ) -> None:
     """Add the shared coded ``Refused`` body to a status, beside the details the route names.
 
-    The route's own description, details and headers stay. A code its details name validates
-    only against them.
+    ``named`` maps a code to the body that declares it, added beside the route's own details.
+    The route's own description, details and headers stay. A code its details or ``named``
+    name validates only against them.
     """
+    named = named or {}
     response = operation["responses"].get(str(status_code), {})
     schema = response.get("content", {}).get("application/json", {}).get("schema")
     branches = schema.get("anyOf", [schema]) if schema else []
-    codes = sorted({code for body in branches if (code := _body_code(body))})
-    declare_bodies(operation, status_code, description, _excluding(REFUSED, codes))
+    codes = sorted({code for body in branches if (code := _body_code(body))} | named.keys())
+    declare_bodies(operation, status_code, description, *named.values(), _excluding(REFUSED, codes))
     if headers:
         operation["responses"][str(status_code)].setdefault("headers", {}).update(headers)
 

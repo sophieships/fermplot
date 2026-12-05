@@ -82,6 +82,7 @@ from app.workers.ingestion_result import complete_ingestion_artifacts
 from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobClaim, JobRefused
+from app.workers.job_wake import wake_on_commit
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,7 @@ def _stage_job(db: Session, queued_by: QueuedBy, job: IngestionJob, max_attempts
         enqueue(db, queued_by, entry)
     else:
         enqueue_unreceipted(db, queued_by, entry)
+    wake_on_commit(db, INGESTION_JOB_KIND)
 
 
 def _queue(

@@ -6,7 +6,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
 import { toast } from '@/__tests__/toast-mock';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import type { Metric } from '@/lib/api/endpoints/metrics';
+import type { Metric, MetricsListParams } from '@/lib/api/endpoints/metrics';
 import { MetricsPage } from '../components/metrics-page';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), create: vi.fn(), isAdmin: false }));
@@ -135,6 +135,28 @@ it('keeps the Create metric dialog closed after a save succeeds during a list er
   );
   expect(await screen.findByText('Titer')).toBeVisible();
   expect(screen.queryByRole('dialog', { name: 'Create metric' })).not.toBeInTheDocument();
+});
+
+it('pages to the metrics past the first fifty', async () => {
+  const user = userEvent.setup();
+  const all = Array.from({ length: 51 }, (_, index) => {
+    const number = String(index).padStart(2, '0');
+    return metric(`metric_${number}`, `Metric ${number}`);
+  });
+  mocks.list.mockImplementation(({ offset = 0, limit = 50 }: MetricsListParams = {}) =>
+    Promise.resolve({ metrics: all.slice(offset, offset + limit), total: all.length })
+  );
+  await renderPage();
+
+  expect(await screen.findByRole('button', { name: /Metric 49/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Metric 50/ })).not.toBeInTheDocument();
+  expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+
+  expect(await screen.findByRole('button', { name: /Metric 50/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Metric 00/ })).not.toBeInTheDocument();
+  expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 50, offset: 50 }));
 });
 
 describe('metrics search', () => {

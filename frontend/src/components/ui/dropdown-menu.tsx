@@ -2,6 +2,7 @@
 
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import { IconCircleFilled } from '@tabler/icons-react';
+import { cva, type VariantProps } from 'class-variance-authority';
 import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
@@ -89,18 +90,29 @@ function DropdownMenuRadioItem({
   );
 }
 
+const dropdownMenuLabelVariants = cva('px-2 py-1.5 text-sm font-medium data-[inset]:pl-8', {
+  variants: {
+    variant: {
+      default: '',
+      muted: 'text-xs font-normal text-muted-foreground',
+    },
+  },
+});
+
 function DropdownMenuLabel({
   className,
   inset,
+  variant,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
-  inset?: boolean;
-}) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Label> &
+  VariantProps<typeof dropdownMenuLabelVariants> & {
+    inset?: boolean;
+  }) {
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
       data-inset={inset}
-      className={cn('px-2 py-1.5 text-sm font-medium data-[inset]:pl-8', className)}
+      className={cn(dropdownMenuLabelVariants({ variant }), className)}
       {...props}
     />
   );

@@ -56,9 +56,20 @@ class KindLoop:
         self._exit = exit_process
         self._stopping = threading.Event()
 
-    def run_until_stopped(self, stopping: threading.Event, *, poll_seconds: float) -> None:
-        """Run jobs until ``stopping`` is set; a database fault waits one poll and retries."""
+    def run_until_stopped(
+        self,
+        stopping: threading.Event,
+        *,
+        poll_seconds: float,
+        wake: threading.Event | None = None,
+    ) -> None:
+        """Run jobs until ``stopping`` is set; a database fault waits one poll and retries.
+
+        An idle loop waits at most ``poll_seconds``, less when ``wake`` is set. Whoever
+        sets ``wake`` sets it on stop as well.
+        """
         self._stopping = stopping
+        idle = stopping if wake is None else wake
         while not stopping.is_set():
             try:
                 claimed = self.run_once()
@@ -66,7 +77,9 @@ class KindLoop:
                 logger.exception("A job pass failed in the database; retrying after the poll")
                 claimed = False
             if not claimed:
-                stopping.wait(poll_seconds)
+                idle.wait(poll_seconds)
+                if wake is not None:
+                    wake.clear()
 
     def _deadline_monotonic(self, deadline_at: datetime) -> float:
         with Session(self._engine) as db:

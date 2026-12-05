@@ -316,7 +316,12 @@ export default function CompareView() {
       )}
 
       {fallbackNotice && (
-        <Alert variant="info" className="mt-3 px-3 py-2" data-testid="alignment-fallback-notice">
+        <Alert
+          variant="info"
+          size="compact"
+          className="mt-3"
+          data-testid="alignment-fallback-notice"
+        >
           <AlertDescription className="block">{fallbackNotice}</AlertDescription>
         </Alert>
       )}
@@ -418,7 +423,7 @@ export default function CompareView() {
       </div>
 
       {showInvalidated && (
-        <p role="status" className="my-2 text-xs text-amber-700 dark:text-amber-400">
+        <p role="status" className="my-2 text-xs text-warning">
           Diagnostic mode includes invalidated data. Bad points are marked and included in exports.
         </p>
       )}

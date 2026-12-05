@@ -39,6 +39,22 @@ scripts/ops/alpha-deploy.sh sha-<short>
    (`to=`, `to_images=`), the kind, the smoke result and whether it went back.
    `to_images=none` means the box did not give the digests of the new tag.
 
+### Stale pilot plan
+
+The smoke check asks `/api/catalogue-status` whether the active pilot plan is current.
+A release that writes catalogue rows, such as a migration that updates `species`, moves
+`scientific_catalog_epoch.revision` past the epoch of the active registration. Refresh
+jobs and previews then refuse until the plan is registered and activated again.
+
+When this is the only failed check, `alpha-deploy.sh` keeps the new tag, logs
+`smoke=stale-plan rolled_back=no` and exits with an error that names the re-activation
+steps. Going back would not help: the previous tag runs on the same catalogue. Run the
+steps in [empty-database-bootstrap.md](empty-database-bootstrap.md) "Pilot plan and rate
+results" against the live stack, with `--env-file .env.prod` in place of `.env.next`,
+then run the smoke check again. A deploy with no active plan does not fail this check.
+After a way back, the last message also names the steps when the previous tag reports a
+stale plan.
+
 ### After a failure
 
 When one of the steps 4 to 7 fails, `alpha-deploy.sh` asks the box for the kind of the

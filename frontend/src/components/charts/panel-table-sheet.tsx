@@ -38,7 +38,8 @@ export function PanelTableSheet<TRow extends RowData>({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
+        variant="flush"
+        className="data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
         data-testid={testId}
       >
         <SheetHeader>
@@ -54,7 +55,7 @@ export function PanelTableSheet<TRow extends RowData>({
                     <th
                       key={header.id}
                       scope="col"
-                      className="sticky top-0 bg-background py-1.5 pr-3 text-left font-medium shadow-[inset_0_-1px_0_var(--border)]"
+                      className="sticky top-0 bg-background py-1.5 pr-3 text-left font-medium shadow-hairline-bottom"
                     >
                       <table.FlexRender header={header} />
                     </th>
@@ -68,7 +69,7 @@ export function PanelTableSheet<TRow extends RowData>({
                   {row.getAllCells().map((cell) => (
                     <td
                       key={cell.id}
-                      className="py-1 pr-3 font-mono text-[13px] tabular-nums first:w-20"
+                      className="py-1 pr-3 font-mono text-mono tabular-nums first:w-20"
                     >
                       <table.FlexRender cell={cell} />
                     </td>

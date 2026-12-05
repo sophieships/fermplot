@@ -174,7 +174,7 @@ function CohortChip({
         onMouseLeave={() => onHover(false)}
         onFocus={() => onFocus(true)}
         onBlur={() => onFocus(false)}
-        className="inline-flex h-full min-w-0 items-center gap-[7px] rounded-l-sm pl-2 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="inline-flex h-full min-w-0 items-center gap-1.75 rounded-l-sm pl-2 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <LineSample color={color} dash={run.dash} />
         <span className="max-w-56 truncate">{run.name}</span>
@@ -190,6 +190,7 @@ function CohortChip({
         type="button"
         onClick={onRemove}
         aria-label={`Remove ${run.name} from the cohort`}
+        // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
         className="inline-flex size-[18px] items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <IconX aria-hidden="true" className="size-3" />

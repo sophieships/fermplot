@@ -262,14 +262,7 @@ Docker Desktop gives the Mac node as many CPUs as its VM has (Settings > Resourc
 
 ### 1. GHCR login on the box
 
-The box pulls with a read-only classic PAT (`read:packages`, no expiry) that lives only
-on the Mac. Pipe it over SSH so it never reaches a shell history, a file on the box, or
-this repository:
-
-```bash
-ssh fermplot-alpha 'docker login ghcr.io -u sophieships --password-stdin' \
-  < <ghcr-token-file>
-```
+[Configure read-only registry access](host-maintenance.md#registry-access) for the deploy account.
 
 ### 2. Sync the deploy directory
 
@@ -313,7 +306,7 @@ The production stack runs one API process and one worker from the same
 backend image. The worker waits for the API health check, so the entrypoint has applied
 migrations and readiness checks before it claims jobs. The API and worker bind the same `/srv/fermplot/storage` parent at `/app/storage`, with
 uploads under it. Default connection ceilings are 10 for the API and 3 for the worker;
-the worker's job threads add seventeen unpooled connections. `make ci-compose` renders the production overlays and enforces the shared
+the worker's job threads add eighteen unpooled connections. `make ci-compose` renders the production overlays and enforces the shared
 image, storage mount, worker command,
 and connection budget, including the 20-connection operator and maintenance reserve.
 
@@ -563,6 +556,9 @@ lifetime.
 
 ## (f) TLS, vhost, DNS
 
+Use the [hybrid TLS rollout](hybrid-transport.md) to move the edge-to-origin path to
+Cloudflare Tunnel after verifying a canary.
+
 Order: certificate on the box, then vhost, then DNS, then flip the zone to Full
 (strict). DNS first serves a Cloudflare 5xx while the origin has no cert.
 
@@ -676,6 +672,8 @@ a certificate error.
 
 ## (g) Routine deploy
 
+Use the [host maintenance procedure](host-maintenance.md) for system updates or a reboot.
+
 A release is one of four kinds. `deploy.sh --classify <tag>` on the box prints the kind
 and stops nothing.
 
@@ -769,7 +767,9 @@ its credentials belong to; `FERMPLOT_BACKUP_BUCKET` overrides it, and
 `s3:GetObject`. Versioning keeps an overwritten object for 7 days; the lifecycle rule
 expires current objects at 35.
 
-Install (the script is synced to the box by (d)(2)):
+Install (the script is synced to the box by (d)(2)). Use the
+[backup client rollout](hybrid-transport.md#backup-uploads) to verify hybrid TLS on S3
+before switching the root cron entry:
 
 ```bash
 ssh fermplot-alpha
@@ -789,44 +789,26 @@ file and the docker socket both need it. Cron sends no mail: the script writes o
 its log and the box has no mail agent. The script appends the system directories to
 `PATH`; cron's does not include `docker` or `aws`.
 
-**A failed or missed backup raises an alarm.** After `aws s3 ls` finds the uploaded
+**Backup heartbeat.** After `aws s3 ls` finds the uploaded
 object, the script publishes `backup_succeeded` = 1 (namespace `fermplot/capacity`,
 dimension `Prefix=alpha`, us-east-1); a failed dump, upload or check publishes nothing
 and the script exits 1. A run killed mid-dump can still upload that day's object: gzip
 closes a valid stream over a truncated dump, which passes `gzip -t` and can restore without
 an error. Treat a day's object as unusable unless that day published its heartbeat, and
-rerun the script to replace it. The existing `fermplot-cloudwatch-capacity-metric` policy already
-allows this, so the role needs no IAM change. The us-east-1 alarm
-`fermplot-backup-missed` goes to `ALARM` after 26 hours with no heartbeat and notifies
-the SNS topic `fermplot-ses-events`, which mails `sophie@fermplot.com` (see (m)). CloudWatch
-alarms notify only a topic in their own region, which is why the heartbeat goes to
-us-east-1. The topic's policy admitted only SES, so it also names this alarm and the
-[stuck-state](stuck-states.md#schedule-and-alarms) alarms. Run the
-script once first: with no heartbeat at all the alarm fires within the hour. Create or
-update both from the Mac; rerunning replaces them:
+rerun the script to replace it. The existing `fermplot-cloudwatch-capacity-metric` policy
+allows the heartbeat. With `backup_alert_email` set, the
+[backup Terraform configuration](data-volume-recovery.md) creates the
+`fermplot-backup-missed` alarm and its dedicated SNS topic in the heartbeat's Region.
+Confirm the email subscription and check the state after a successful backup:
 
 ```bash
-aws sns set-topic-attributes --region us-east-1 \
-  --topic-arn arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events --attribute-name Policy \
-  --attribute-value '{"Version":"2012-10-17","Statement":[
-    {"Sid":"AllowSESPublish","Effect":"Allow","Principal":{"Service":"ses.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events","Condition":{"StringEquals":{"AWS:SourceAccount":"<aws-account-id>"}}},
-    {"Sid":"AllowAlarms","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":["arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-backup-missed","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states-missed"]}}}]}'
-aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-backup-missed \
-  --alarm-description "No verified alpha backup in 26 hours (scripts/ops/pg-backup-to-s3.sh)" \
-  --namespace fermplot/capacity --metric-name backup_succeeded --dimensions Name=Prefix,Value=alpha \
-  --statistic Sum --period 3600 --evaluation-periods 26 --datapoints-to-alarm 26 \
-  --threshold 1 --comparison-operator LessThanThreshold --treat-missing-data breaching \
-  --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events \
-  --ok-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
 aws cloudwatch describe-alarms --region us-east-1 --alarm-names fermplot-backup-missed \
   --query 'MetricAlarms[].{state:StateValue,missing:TreatMissingData}'
 ```
 
-Rehearse the alarm by commenting out the cron entry, waiting 26 hours past the last
-heartbeat for the `ALARM` mail, then restoring the entry and running the script once by
-hand, which returns the alarm to `OK`. `aws cloudwatch set-alarm-state --region us-east-1
---alarm-name fermplot-backup-missed --state-value ALARM --state-reason rehearsal` tests
-only the mail route.
+To test delivery, temporarily set the alarm state with `aws cloudwatch set-alarm-state
+--region us-east-1 --alarm-name fermplot-backup-missed --state-value ALARM
+--state-reason rehearsal`. The next metric evaluation restores its computed state.
 
 Confirm the schedule and that objects are arriving:
 
@@ -892,10 +874,8 @@ because `fermplot_failed` already exists, and it holds the only good copy. Run
 `DROP DATABASE fermplot`, then only the `CREATE DATABASE` and `gzip -dc` steps, then
 `up -d`.
 
-**Uploads are not in these backups.** `/srv/fermplot/storage/uploads` holds the source
-files behind every ingested run and is protected only by living on the EBS volume. An
-EBS snapshot of the data volume covers it; take one before anything that touches the
-volume.
+[Data-volume snapshots and recovery](data-volume-recovery.md) covers scheduled snapshots,
+backup alarms, and recovery of uploads and retained inputs.
 
 ---
 

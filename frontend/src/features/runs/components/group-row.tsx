@@ -35,6 +35,7 @@ export function GroupRow({
           className={cn(
             // 29, not 30: the cell draws the row's 1px rule under it and the spec's 30 is the whole row.
             'flex h-[29px] w-full items-center px-2.5 text-left text-xs',
+            // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
             'focus-visible:ring-ring/50 transition-colors outline-none hover:bg-[color-mix(in_srgb,var(--accent)_55%,var(--muted))] focus-visible:ring-[3px]'
           )}
         >

@@ -6,7 +6,8 @@ artifact materializations and response previews, each claim one job at a time an
 its job body in the worker process. All three are jobs of the `jobs` table, and each
 runs on the loop every job kind has (`docs/contracts/jobs.md`). A fourth thread, the
 reaper, recovers jobs no loop of this process is running and deletes ended preview jobs
-and expired preparation admissions. SIGTERM stops all of them with ingestion.
+and expired preparation admissions. A fifth listens for committed enqueues and wakes an
+idle loop. SIGTERM stops all of them with ingestion.
 
 ## What it needs
 
@@ -21,9 +22,10 @@ and expired preparation admissions. SIGTERM stops all of them with ingestion.
   `capability_disabled`.
 - An active registered pilot plan (`docs/ops/pilot-catalogue.md`), otherwise recompute
   admission refuses with `pilot_plan_inactive`.
-- Connection budget: seventeen unpooled connections beside the worker's pool. Each job
+- Connection budget: eighteen unpooled connections beside the worker's pool. Each job
   thread holds its loop's, its heartbeat's and its body's control and science
-  connections; the reaper holds one. `scripts/check-worker-compose.py` counts them.
+  connections; the reaper holds one and the wake listener one.
+  `scripts/check-worker-compose.py` counts them.
 - Memory: the worker has `mem_limit: 2g` in production and a `memswap_limit` equal to
   it, so it gets no swap. The four job kinds share that bound; a job that
   exceeds it kills the worker, which restarts, and the reaper recovers the job once

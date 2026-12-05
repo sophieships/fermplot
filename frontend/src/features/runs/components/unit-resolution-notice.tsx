@@ -66,7 +66,7 @@ export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutio
   if (columns.length === 0 && excludedAssays.length === 0 && mixed.length === 0) return null;
 
   return (
-    <Alert variant="warning" className="px-3 py-2" data-testid="unit-resolution-notice">
+    <Alert variant="warning" size="compact" data-testid="unit-resolution-notice">
       <AlertDescription className="block">
         {mixed.map((warning) => (
           <span className="block" key={warning.code}>

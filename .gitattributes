@@ -17,6 +17,9 @@ backend/ty-baseline.json linguist-generated
 docs/contracts/mcp/agent-guide.md linguist-generated
 docs/contracts/mcp/tools.json linguist-generated
 
+# make golden-openapi
+docs/contracts/fixtures/golden/openapi.json linguist-generated
+
 # backend/scripts/synth_data: generate.py writes v2 and v3, demo_recipes.py the manifest.
 backend/sample-data/v2/** linguist-generated
 backend/sample-data/v3/** linguist-generated

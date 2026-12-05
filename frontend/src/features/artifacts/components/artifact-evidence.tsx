@@ -34,15 +34,9 @@ const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
   loading: () => <Skeleton className="h-80 w-full" />,
 });
 
-const TONE_CLASS: Record<RenderStatus['tone'], string> = {
-  neutral: 'text-status-neutral bg-status-neutral-bg border-current/25',
-  caution: 'text-warning bg-warning-bg border-current/25',
-  blocked: 'text-error bg-error-bg border-current/25',
-};
-
 export function StatusPill({ status }: { status: RenderStatus }) {
   return (
-    <Badge variant="status" className={TONE_CLASS[status.tone]} title={status.detail ?? undefined}>
+    <Badge variant="status" tone={status.tone} title={status.detail ?? undefined}>
       <span aria-hidden="true">{status.glyph}</span>
       {status.label}
     </Badge>
@@ -231,6 +225,7 @@ function InlineNodes({
         }
         if (node.type === 'code') {
           return (
+            // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
             <code key={key} className="bg-muted rounded px-1 font-mono text-[0.9em]">
               {node.value}
             </code>

@@ -28,6 +28,7 @@ export interface NavGroupProps {
 const BADGE_CAP = 99;
 
 const GROUP_LABEL_CLASS =
+  // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
   'text-muted-foreground font-mono text-[10.5px] tracking-[0.06em] uppercase';
 
 const ACTIVE_ITEM_CLASS = 'data-[active=true]:[&>svg]:text-primary';

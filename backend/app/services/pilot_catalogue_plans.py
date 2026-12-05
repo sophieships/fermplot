@@ -23,6 +23,7 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION, PilotCataloguePlan
+from app.schemas.catalogue_status import PilotPlanState
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -188,6 +189,25 @@ def active_plan(db: Session, *, lock: bool = False) -> ActivePlan | None:
     if not current_schema(registration.plan):
         return None
     return ActivePlan(registration=registration, control_revision=active.control_revision)
+
+
+def active_plan_state(db: Session) -> PilotPlanState:
+    """Report whether the active registration still admits work under this catalogue."""
+    registration = db.execute(
+        select(PilotCatalogueRegistration.catalogue_epoch, PilotCatalogueRegistration.plan)
+        .join(
+            ActivePilotCataloguePlan,
+            ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
+        )
+        .where(ActivePilotCataloguePlan.id == 1)
+    ).first()
+    if registration is None:
+        return "none"
+    if not current_schema(registration.plan):
+        return "stale"
+    if registration.catalogue_epoch != read_catalog_epoch(db):
+        return "stale"
+    return "current"
 
 
 def plan_admission_refusal(plan: dict, *, spec: ScientificSpecV1) -> str | None:

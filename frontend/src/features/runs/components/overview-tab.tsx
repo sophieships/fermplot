@@ -115,7 +115,7 @@ export function OverviewTab({ run }: { run: RunDetail }) {
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Status</dt>
               <dd className="mt-0.5">
-                <StatusBadge status={run.status} className="text-xs" />
+                <StatusBadge status={run.status} />
               </dd>
             </div>
             <div className={detailItemClassName}>

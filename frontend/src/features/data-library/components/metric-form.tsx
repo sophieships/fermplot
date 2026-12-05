@@ -204,9 +204,7 @@ function MetricFormFields({
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="space-y-2">
-        <Label htmlFor="displayName" className="required">
-          Display name
-        </Label>
+        <Label htmlFor="displayName">Display name</Label>
         <Input
           id="displayName"
           type="text"

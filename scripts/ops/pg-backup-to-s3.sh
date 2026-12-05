@@ -42,13 +42,23 @@ env_value() {
     printf '%s' "$line"
 }
 
-account="$(aws sts get-caller-identity --query Account --output text)" \
+aws_cli="${FERMPLOT_BACKUP_AWS:-aws}"
+if [[ -n "${FERMPLOT_BACKUP_AWS:-}" ]]; then
+    [[ "$aws_cli" == /* && -x "$aws_cli" ]] || fail "FERMPLOT_BACKUP_AWS must name an absolute executable path"
+    version="$("$aws_cli" --version 2>&1)" || fail "cannot read the backup AWS CLI version"
+    if [[ ! "$version" =~ ^aws-cli/2[.]([0-9]+)[.]([0-9]+)([[:space:]]|$) ]] ||
+        (( BASH_REMATCH[1] < 34 || (BASH_REMATCH[1] == 34 && BASH_REMATCH[2] < 54) )); then
+        fail "the selected AWS CLI must be version 2.34.54 or a later v2 release"
+    fi
+fi
+
+account="$("$aws_cli" sts get-caller-identity --query Account --output text)" \
     || fail "aws sts get-caller-identity failed"
 [[ "$account" =~ ^[0-9]{12}$ ]] || fail "aws sts get-caller-identity returned no account id"
 BUCKET="${BUCKET:-fermplot-backups-$account}"
 
 # s3 cp and s3 ls cannot check the bucket owner, so check it before the first write.
-aws s3api head-bucket --bucket "$BUCKET" --expected-bucket-owner "$account" \
+"$aws_cli" s3api head-bucket --bucket "$BUCKET" --expected-bucket-owner "$account" \
     || fail "bucket $BUCKET is missing or not owned by the caller's account"
 
 [ -d "$DEPLOY_DIR" ] || fail "no deploy directory at $DEPLOY_DIR"
@@ -72,20 +82,20 @@ if ! docker compose --env-file "$ENV_FILE" \
         -f docker-compose.base.yml -f docker-compose.prod.yml \
         exec -T db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" \
         | gzip -9 \
-        | aws s3 cp - "$DESTINATION" --only-show-errors; then
+        | "$aws_cli" s3 cp - "$DESTINATION" --only-show-errors; then
     fail "pg_dump | gzip | aws s3 cp pipeline returned non-zero; $DESTINATION is not trustworthy"
 fi
 
 # `aws s3 ls` on a missing key exits non-zero, which proves the object landed.
 log "uploaded:"
-aws s3 ls "$DESTINATION" --human-readable || fail "$DESTINATION is not listed after upload"
+"$aws_cli" s3 ls "$DESTINATION" --human-readable || fail "$DESTINATION is not listed after upload"
 
 # The alarm fermplot-backup-missed fires when this heartbeat is absent for 26 hours.
-aws cloudwatch put-metric-data --region "$METRIC_REGION" --namespace fermplot/capacity \
+"$aws_cli" cloudwatch put-metric-data --region "$METRIC_REGION" --namespace fermplot/capacity \
     --metric-name backup_succeeded --dimensions "Prefix=$PREFIX" --value 1 --unit Count \
     || fail "backup verified but the heartbeat was not published"
 
 log "recent backups:"
-aws s3 ls "s3://$BUCKET/$PREFIX/" --human-readable | tail -n 7
+"$aws_cli" s3 ls "s3://$BUCKET/$PREFIX/" --human-readable | tail -n 7
 
 log "done"

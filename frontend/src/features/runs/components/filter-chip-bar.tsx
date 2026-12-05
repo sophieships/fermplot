@@ -150,6 +150,7 @@ export function FilterChipBar({
                 type="button"
                 aria-label={`Remove filter: ${chip.attribute.toLowerCase()} ${chip.operator} ${chip.value}`}
                 onClick={() => onFiltersChange(chip.clear)}
+                // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
                 className="text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex size-[18px] items-center justify-center rounded-[3px] outline-none focus-visible:ring-2"
               >
                 <IconX aria-hidden="true" className="size-3" />
@@ -310,7 +311,7 @@ function FreeTextStep({
         if (trimmed) onSubmit(trimmed);
       }}
     >
-      <Label htmlFor={fieldId} className="text-xs">
+      <Label htmlFor={fieldId} size="sm">
         {label}
       </Label>
       <Input

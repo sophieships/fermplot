@@ -48,14 +48,15 @@ export function SelectionToolbar({
       data-testid="runs-selection-toolbar"
       data-placement={docked ? 'docked' : 'floating'}
       className={cn(
+        // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
         'bg-popover text-popover-foreground pointer-events-auto z-25 mx-auto flex max-w-full min-h-[46px] w-fit flex-wrap items-center justify-center gap-2 rounded-lg border py-1.5 pr-2 pl-3.5 shadow-[0_8px_24px_color-mix(in_srgb,var(--foreground)_18%,transparent)]',
         docked ? 'relative shrink-0' : 'absolute inset-x-0 bottom-[22px]',
         className
       )}
     >
       <span className="text-sm font-medium whitespace-nowrap" title={capSentence}>
-        <span className="font-mono text-[13px] tabular-nums">{selectedCount}</span> of{' '}
-        <span className="font-mono text-[13px] tabular-nums">{compareLimit}</span> selected
+        <span className="font-mono text-mono tabular-nums">{selectedCount}</span> of{' '}
+        <span className="font-mono text-mono tabular-nums">{compareLimit}</span> selected
       </span>
 
       <ToolbarPrimitive.Separator className="bg-border mx-1 h-5 w-px" />

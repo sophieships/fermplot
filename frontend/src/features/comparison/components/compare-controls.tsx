@@ -20,15 +20,6 @@ import {
 } from '@/features/comparison/lib/compare-alignment';
 import { type MetricPresetId, offeredPresets } from '@/features/runs/lib/metric-presets';
 
-// Restated from `data-tab-controls.tsx` rather than imported, so one surface cannot restyle the other.
-export const SEGMENTED_CLASS = 'h-[30px] gap-0.5 rounded-md border bg-card p-0.5';
-export const SEGMENTED_ITEM_CLASS = [
-  'h-6 min-w-0 flex-none rounded-[4px] px-2 text-xs font-medium',
-  'first:rounded-l-[4px] last:rounded-r-[4px]',
-  'text-muted-foreground hover:text-foreground',
-  'data-[state=on]:bg-accent data-[state=on]:text-accent-foreground',
-].join(' ');
-
 interface CompareControlsProps {
   showInvalidated: boolean;
   onShowInvalidatedChange: (value: boolean) => void;
@@ -67,11 +58,11 @@ export function CompareControls({
         onValueChange={(value) =>
           value && value !== 'custom' && onPresetChange(value as MetricPresetId)
         }
-        className={SEGMENTED_CLASS}
+        variant="segmented"
         aria-label="Metric preset"
       >
         {offeredPresets(preset).map((entry) => (
-          <ToggleGroupItem key={entry.id} value={entry.id} className={SEGMENTED_ITEM_CLASS}>
+          <ToggleGroupItem key={entry.id} value={entry.id}>
             {entry.label}
           </ToggleGroupItem>
         ))}
@@ -82,7 +73,7 @@ export function CompareControls({
         onValueChange={(value) => onAlignmentChange(value as CompareAlignment)}
       >
         <SelectTrigger
-          className="h-[30px] gap-[7px] px-2 text-xs font-medium data-[size=default]:h-[30px]"
+          className="h-[30px] gap-1.75 px-2 text-xs font-medium data-[size=default]:h-[30px]"
           aria-label="Time alignment"
           data-testid="alignment-select"
         >
@@ -104,15 +95,11 @@ export function CompareControls({
           type="single"
           value={units}
           onValueChange={(value) => value && onUnitsChange(value as UnitReconciliation)}
-          className={SEGMENTED_CLASS}
+          variant="segmented"
           aria-label="Mixed units"
         >
-          <ToggleGroupItem value="strict" className={SEGMENTED_ITEM_CLASS}>
-            Exclude
-          </ToggleGroupItem>
-          <ToggleGroupItem value="warn" className={SEGMENTED_ITEM_CLASS}>
-            Split panels
-          </ToggleGroupItem>
+          <ToggleGroupItem value="strict">Exclude</ToggleGroupItem>
+          <ToggleGroupItem value="warn">Split panels</ToggleGroupItem>
         </ToggleGroup>
       </span>
 
@@ -131,14 +118,14 @@ export function CompareControls({
         type="single"
         value={viewMode}
         onValueChange={(value) => value && onViewModeChange(value as ComparisonViewMode)}
-        className={SEGMENTED_CLASS}
+        variant="segmented"
         aria-label="Layout"
       >
-        <ToggleGroupItem value="grid" className={SEGMENTED_ITEM_CLASS}>
+        <ToggleGroupItem value="grid">
           <IconLayoutGrid aria-hidden="true" className="size-3.5" />
           Grid
         </ToggleGroupItem>
-        <ToggleGroupItem value="overlay" className={SEGMENTED_ITEM_CLASS}>
+        <ToggleGroupItem value="overlay">
           <IconChartLine aria-hidden="true" className="size-3.5" />
           Overlay
         </ToggleGroupItem>

@@ -14,23 +14,6 @@ import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
 import type { RunDetail, RunEventSummary } from '@/lib/api/endpoints/runs';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
-// The rail (`border-b`) lives on the list, inside the scroll container, not on the
-// container itself. `overflow-x: auto` on the wrapper forces `overflow-y` to `auto` as well
-// (per the CSS Overflow spec, `visible` on one axis computes to `auto` when the other is not), and the
-// active underline's `-bottom-px` reaches 1px past the trigger to sit over the rail. With the
-// rail on the wrapper that pixel was scrollable overflow, and on any platform with classic
-// scrollbars the strip grew a vertical scrollbar. `min-w-full` keeps the rail spanning the
-// wrapper when the tabs are narrower than it.
-const TAB_LIST_CLASS =
-  'h-auto w-max min-w-full justify-start gap-5 rounded-none border-b bg-transparent p-0';
-const TAB_TRIGGER_CLASS = [
-  'relative h-9 flex-none rounded-none border-0 bg-transparent px-0 pb-2 shadow-none',
-  'text-muted-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none',
-  'data-[state=active]:text-foreground',
-  'after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-transparent',
-  'data-[state=active]:after:bg-primary',
-].join(' ');
-
 interface RunTabsProps {
   run: RunDetail;
   activeTab: RunTab;
@@ -56,29 +39,29 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
       }}
       className="min-w-0"
     >
+      {/* The rail (the underline list's `border-b`) lives on the list, inside the scroll
+          container, not on the container itself. `overflow-x: auto` on the wrapper forces
+          `overflow-y` to `auto` as well (per the CSS Overflow spec, `visible` on one axis computes
+          to `auto` when the other is not), and the active underline's `-bottom-px` reaches 1px
+          past the trigger to sit over the rail. With the rail on the wrapper that pixel was
+          scrollable overflow, and on any platform with classic scrollbars the strip grew a
+          vertical scrollbar. `min-w-full` keeps the rail spanning the wrapper when the tabs are
+          narrower than it. */}
       <div className="w-full overflow-x-auto" data-testid="run-detail-tabs-scroll">
-        <TabsList className={TAB_LIST_CLASS}>
-          <TabsTrigger value="overview" className={TAB_TRIGGER_CLASS}>
-            Overview
-          </TabsTrigger>
-          <TabsTrigger value="data" className={TAB_TRIGGER_CLASS}>
-            Data
-          </TabsTrigger>
-          <TabsTrigger value="analysis" className={TAB_TRIGGER_CLASS}>
-            Analysis
-          </TabsTrigger>
-          <TabsTrigger value="assays" className={TAB_TRIGGER_CLASS}>
+        <TabsList variant="underline" className="w-max min-w-full">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="data">Data</TabsTrigger>
+          <TabsTrigger value="analysis">Analysis</TabsTrigger>
+          <TabsTrigger value="assays">
             Assays
             <TabCount value={counts.assays} />
           </TabsTrigger>
-          <TabsTrigger value="quality" className={TAB_TRIGGER_CLASS}>
-            Quality
-          </TabsTrigger>
-          <TabsTrigger value="mappings" className={TAB_TRIGGER_CLASS}>
+          <TabsTrigger value="quality">Quality</TabsTrigger>
+          <TabsTrigger value="mappings">
             Mappings
             <TabCount value={counts.mappings} />
           </TabsTrigger>
-          <TabsTrigger value="events" className={TAB_TRIGGER_CLASS}>
+          <TabsTrigger value="events">
             Events
             <TabCount value={events?.length} />
           </TabsTrigger>

@@ -114,7 +114,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
           'data-testid': 'experiment-detail-title',
           className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]',
         }}
-        titleAside={<ExperimentStatusBadge status={experiment.status} className="text-xs" />}
+        titleAside={<ExperimentStatusBadge status={experiment.status} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ExperimentAuthoring experiment={experiment} />
@@ -139,11 +139,11 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
             {pluralize(experiment.run_count, 'run')}
           </span>
         </div>
-        <dl className="mt-[13px] flex min-w-0 flex-wrap gap-x-[26px] gap-y-2.5">
+        <dl className="mt-[13px] flex min-w-0 flex-wrap gap-x-6.5 gap-y-2.5">
           {meta.map((entry) => (
             <div key={entry.label}>
               <dt className="text-muted-foreground text-xs">{entry.label}</dt>
-              <dd className="mt-px font-mono text-[13px] tabular-nums" title={entry.title}>
+              <dd className="mt-px font-mono text-mono tabular-nums" title={entry.title}>
                 {entry.value}
               </dd>
             </div>

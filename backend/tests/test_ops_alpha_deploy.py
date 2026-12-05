@@ -168,6 +168,38 @@ def test_a_failed_smoke_check_puts_the_previous_tag_and_its_files_back(releases:
     assert releases.log() == [releases.entry("code-only", "fail", "yes")]
 
 
+def test_a_migration_that_leaves_the_pilot_plan_stale_stays_deployed_and_names_the_reactivation(
+    releases: Releases,
+):
+    (releases.host / "state" / f"head-{releases.new}").write_text("rev_02")
+    (releases.host / "state" / "smoke").write_text("stale-plan\n")
+
+    completed = releases.deploy("--allow-migration", releases.new)
+
+    assert completed.returncode == 1
+    assert f"Deployed {releases.new}, but the active pilot plan" in completed.stderr
+    assert '"Pilot plan and rate results"' in completed.stderr
+    assert "undo-migration.sh" not in completed.stderr
+    assert image_tag(releases.host) == releases.new
+    assert current(releases.host) == "rev_02"
+    assert calls(releases.host).count("smoke") == 1
+    assert releases.log() == [releases.entry("migration", "stale-plan", "no")]
+
+
+def test_a_failed_smoke_check_that_goes_back_onto_a_stale_plan_names_the_reactivation(
+    releases: Releases,
+):
+    (releases.host / "state" / "smoke").write_text("fail\nstale-plan\n")
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 1
+    assert f"{releases.live} is live again and passes the smoke check, but" in completed.stderr
+    assert '"Pilot plan and rate results"' in completed.stderr
+    assert image_tag(releases.host) == releases.live
+    assert releases.log() == [releases.entry("code-only", "fail", "yes")]
+
+
 def test_a_failed_smoke_check_on_the_previous_tag_too_is_reported(releases: Releases):
     (releases.host / "state" / "smoke").write_text("fail\nfail\n")
 

@@ -39,7 +39,8 @@ Reads select observations by metric code (`stored_channel_statement`,
 deployment. The stored-channel selector ignores `is_active` and `is_reviewed`.
 Deactivating a metric does not by itself hide its observations.
 The metric list (`GET /api/metrics`) leaves out inactive
-metrics unless the request asks for them.
+metrics unless the request asks for them. It is an offset list, ordered by name and then
+code, and its `total` counts the rows the same filters select.
 
 ## Catalog changes
 
@@ -777,8 +778,12 @@ requires all running ingestion attempts to finish first.
 - Each catalog change gets a metric revision and a global audit entry.
 - A second run of the same plan changes nothing.
 - A numeric assay result with no reported unit that converts makes the adoption refuse.
-  Adoption also refuses a reported unit on another root that requires a species conversion.
-  The adoption path does not record the required species evidence.
+- A numeric result can have its reported unit on the root paired with the target's root,
+  as `mM` is with `g/L`. The adoption converts it through the molar mass of the metric's
+  species, as ingestion does. The adoption writes its unit evidence again with the
+  species, the molar mass and the metric's species fingerprint. A metric with no species, or a species with no
+  formula, makes the adoption refuse, and the message names the reason and the species.
+  A reported unit on any other root also refuses.
 - A plan replaces an existing canonical unit only where its `replaces` names that unit.
 
 The adoption can recover an absent reported unit for a finite numeric, source-owned

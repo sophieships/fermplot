@@ -150,6 +150,12 @@ at a time and calls the kind's body in the worker process, with a watch thread b
 - The reaper thread calls `reap` every pass, on its own connection, after its sweep of
   expired preparation admissions and ended preview jobs. It leaves the claims the loops
   of its own process are running.
+- A loop that finds no job waits its kind's poll interval, or less when it is woken
+  (`job_wake.py`). An enqueue wakes a kind with `wake_on_commit` in its own transaction:
+  PostgreSQL delivers the `NOTIFY` on commit and drops it on rollback. Each worker has
+  one wake thread listening on its own connection. A wake lost while that connection is
+  down leaves the job to the next poll; the thread reconnects and then wakes every loop
+  once. Ingestion is the kind whose enqueue sends a wake.
 
 Each worker transaction goes through `transact` (`job_queue.py`), which runs it with the
 command statement and lock timeouts and commits it. A timeout skips that heartbeat or

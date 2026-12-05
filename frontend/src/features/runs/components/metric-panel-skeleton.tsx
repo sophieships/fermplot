@@ -25,7 +25,7 @@ export function MetricPanelSkeleton() {
             <Block key={tick} className="h-[9px] w-5" />
           ))}
         </div>
-        <Block className="mb-5 flex-1 rounded-md opacity-[0.62]" />
+        <Block className="mb-5 flex-1 rounded-md opacity-62" />
       </div>
       <div className="mt-1.5 h-4">
         <Block className="h-[9px] w-[172px]" />

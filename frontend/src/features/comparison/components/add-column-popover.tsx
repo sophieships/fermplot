@@ -64,7 +64,7 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-sm border border-dashed border-border bg-transparent px-[7px] text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-sm border border-dashed border-border bg-transparent px-1.75 text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           data-testid="add-column-button"
         >
           <IconPlus aria-hidden="true" className="size-3" />
@@ -117,8 +117,8 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
                 <Button
                   key={aggregation}
                   variant="outline"
-                  size="sm"
-                  className="h-[26px] px-2 text-xs capitalize"
+                  size="xs"
+                  className="capitalize"
                   onClick={() => add(aggregation)}
                 >
                   {AGGREGATION_LABEL[aggregation]}
@@ -136,14 +136,14 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
               />
               <span className="font-mono text-xs text-muted-foreground">h</span>
               <span className="flex-1" />
-              <Button size="sm" className="h-[26px] px-2 text-xs" onClick={() => add('at_t')}>
+              <Button size="xs" onClick={() => add('at_t')}>
                 Add
               </Button>
             </div>
             <Button
               variant="ghost"
-              size="sm"
-              className="mt-1.5 h-[26px] w-full text-xs"
+              size="xs"
+              className="mt-1.5 w-full"
               onClick={() => setMetricCode(null)}
             >
               Back to metrics

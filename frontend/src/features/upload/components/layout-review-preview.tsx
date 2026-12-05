@@ -64,7 +64,7 @@ export function LayoutRefusalAlert({
   return (
     <Alert variant="error">
       <AlertTitle>{overBound(refusal.context) ? 'Too large to preview' : title}</AlertTitle>
-      <AlertDescription className="block space-y-2">
+      <AlertDescription layout="stack">
         <p>{refusal.message}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-xs">
           {facts
