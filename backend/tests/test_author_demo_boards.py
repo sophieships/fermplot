@@ -6,6 +6,7 @@ from app.db import author_demo_boards
 from app.db.author_demo_boards import apply_plan, verify
 from app.db.demo_board_plan import plan_workspace
 from app.db.study_api import Journal
+from app.services.study_effects import Scale
 from tests.demo_board_fixtures import FakeDemoApi, demo_study, demo_uuid
 
 SETPOINT = demo_study(
@@ -108,15 +109,15 @@ def _paragraph(plan):
     return next(block for block in blocks if block["type"] == "paragraph")["content"]
 
 
-def test_the_lead_report_states_the_best_treatment_against_the_next_and_cites_its_evidence():
-    # Setpoint k holds runs k, k+4 and k+8: means 1.1, 1.6, 2.2 and 1.1 g/L.
-    values = (1.0, 1.5, 2.0, 1.2, 1.2, 1.7, 2.4, 1.0, 1.1, 1.6, 2.2, 1.1)
+def test_the_lead_report_states_an_unresolved_difference_and_cites_its_evidence():
+    values = (0.9, 1.4, 1.6, 0.9, 1.3, 1.8, 2.0, 1.3, 1.1, 1.6, 1.8, 1.1)
     lead = demo_study("FP-510 methanol setpoint optimization", 12, levels=4, values=values)
     plan = plan_workspace(FakeDemoApi([lead, FEED]))
 
     finding = (
-        "In this simulated study, Setpoint 2 g/L gave the highest mean Titer at harvest: "
-        "2.20 g/L over 3 runs, 0.600 g/L above Setpoint 1 g/L (1.60 g/L over 3 runs)."
+        "In this simulated study, Setpoint 2 g/L had the highest observed mean Titer at harvest: "
+        "1.80 g/L over 3 runs, 0.200 g/L above Setpoint 1 g/L (1.60 g/L over 3 runs). "
+        "The difference is not resolved by this experiment (95% interval from -0.177 to 0.577 g/L)."
     )
     assert plan["lead"]["finding"] == finding
     content = _paragraph(plan)
@@ -129,6 +130,53 @@ def test_the_lead_report_states_the_best_treatment_against_the_next_and_cites_it
     ]
 
 
+def test_the_lead_report_makes_no_call_when_the_interval_excludes_zero_below_the_power_threshold():
+    # With SD 0.2 and 8 residual degrees of freedom, the 0.45 gap exceeds the
+    # 95% half-width (about 0.377) and is below the effect detectable with 80% power.
+    values = (0.9, 1.4, 1.85, 0.9, 1.3, 1.8, 2.25, 1.3, 1.1, 1.6, 2.05, 1.1)
+    study = demo_study("Screen", 12, levels=4, values=values)
+
+    assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
+        "In this simulated study, Setpoint 2 g/L had the highest observed mean Titer at harvest: "
+        "2.05 g/L over 3 runs, 0.450 g/L above Setpoint 1 g/L (1.60 g/L over 3 runs)."
+    )
+
+
+@pytest.mark.parametrize(
+    ("values", "scale", "finding"),
+    [
+        (
+            (1.0, 2.0, 3.0, 1.5, 2.5, 3.0, 2.0),
+            Scale.RAW,
+            "3.00 g/L over 2 runs for Setpoint 2 g/L and 2.25 g/L over 2 runs for Setpoint 1 g/L.",
+        ),
+        (
+            (-1.0, -2.0, 1.0, 2.0, 2.0, 3.0),
+            Scale.LOG,
+            "2.00 g/L over 2 runs for Setpoint 2 g/L and 0.500 g/L over 2 runs for Setpoint 0 g/L.",
+        ),
+    ],
+    ids=["unbalanced", "refused"],
+)
+def test_the_lead_report_gives_means_only_without_a_balanced_fit(values, scale, finding):
+    study = demo_study("Screen", len(values), levels=3, values=values, scale=scale)
+
+    assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
+        "In this simulated study, the observed mean Titer at harvest was " + finding
+    )
+
+
+def test_the_lead_report_uses_a_ratio_interval_on_the_log_scale():
+    study = demo_study("Screen", 6, levels=2, values=(1, 2, 2, 4, 4, 8), scale=Scale.LOG)
+
+    assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
+        "In this simulated study, Setpoint 1 g/L had the highest observed mean Titer at harvest: "
+        "4.67 g/L over 3 runs, 2.33 g/L above Setpoint 0 g/L (2.33 g/L over 3 runs). "
+        "The difference is not resolved by this experiment "
+        "(95% interval for the ratio of geometric means from 0.416 to 9.63)."
+    )
+
+
 def test_a_minimized_response_counts_only_runs_with_a_current_value():
     # Setpoint 0: 3.0, 4.0 and one run without a value; setpoint 1: 5.0, 6.0, 7.0.
     study = demo_study(
@@ -136,8 +184,8 @@ def test_a_minimized_response_counts_only_runs_with_a_current_value():
     )
 
     assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
-        "In this simulated study, Setpoint 0 g/L gave the lowest mean Titer at harvest: "
-        "3.50 g/L over 2 runs, 2.50 g/L below Setpoint 1 g/L (6.00 g/L over 3 runs)."
+        "In this simulated study, the observed mean Titer at harvest was "
+        "3.50 g/L over 2 runs for Setpoint 0 g/L and 6.00 g/L over 3 runs for Setpoint 1 g/L."
     )
 
 

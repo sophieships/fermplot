@@ -1,0 +1,160 @@
+"""Write the demo lead board finding from its response matrix and Effects read."""
+
+from math import exp, floor, log, log10
+from statistics import fmean
+from urllib.parse import urlencode
+
+from app.db.study_api import StudyApi
+
+
+def lead_finding(api: StudyApi, study: dict) -> str:
+    """Describe the observed primary response using the same treatment groups as Table 1.
+
+    Raises:
+        ValueError: If no run of the study has a current primary response value.
+    """
+    primary = study["responses"][0]
+    query = [("run_ids", run_id) for run_id in study["run_ids"]]
+    query += [("response_ids", primary["id"]), ("limit", 200)]
+    if study["condition_kind"] is not None:
+        query += [("group_by", "treatment"), ("condition_kind", study["condition_kind"])]
+    matrix = api.request("GET", f"/api/experiments/{study['id']}/matrix?{urlencode(query)}")
+    values, unit = {}, None
+    for row in matrix["rows"]:
+        cell = next(cell for cell in row["cells"] if cell["response_id"] == primary["id"])
+        if cell["freshness"] == "current" and (cell["scalar"] or {}).get("value") is not None:
+            values[row["id"]] = cell["scalar"]["value"]
+            unit = (cell["evidence"] or {}).get("output_unit") or unit
+    if not values:
+        raise ValueError(f"Study {study['name']!r}: no run has a current {primary['label']!r}")
+    suffix = f" {unit['symbol']}" if unit else ""
+    symbols = (
+        {entry["id"]: entry["symbol"] for entry in api.request("GET", "/api/units")}
+        if any(
+            item["unit_id"]
+            for row in matrix["rows"]
+            for item in (row["unit"] or {}).get("conditions", [])
+        )
+        else {}
+    )
+    labelled = []
+    for group in matrix["treatment_groups"]:
+        run_ids = [run_id for run_id in group["run_ids"] if run_id in values]
+        if run_ids:
+            labelled.append(
+                (
+                    sum(values[run_id] for run_id in run_ids) / len(run_ids),
+                    _treatment_label(matrix, group, symbols),
+                    run_ids,
+                )
+            )
+    label = primary["label"]
+    if len(labelled) < 2:
+        return (
+            f"In this simulated study, the mean {label} was "
+            f"{_figure(sum(values.values()) / len(values))}{suffix} over {_runs(len(values))}."
+        )
+    objective = primary["objective"]
+    if objective == "target":
+        target = float(primary["target_value"])
+        labelled.sort(key=lambda entry: (abs(entry[0] - target), entry[1]))
+        (best, best_label, best_runs), (other, other_label, other_runs) = labelled[:2]
+        return (
+            f"In this simulated study, {best_label} came closest to the "
+            f"{_figure(target)}{suffix} target for {label}: a mean of {_figure(best)}{suffix} "
+            f"over {_runs(len(best_runs))}, against {_figure(other)}{suffix} "
+            f"over {_runs(len(other_runs))} for {other_label}."
+        )
+    lowest = objective == "minimize"
+    labelled.sort(key=lambda entry: (entry[0] if lowest else -entry[0], entry[1]))
+    (best, best_label, best_runs), (other, other_label, other_runs) = labelled[:2]
+    best_mean = f"{_figure(best)}{suffix} over {_runs(len(best_runs))}"
+    other_mean = f"{_figure(other)}{suffix} over {_runs(len(other_runs))}"
+    interval = _top_two_interval(api, study, primary["id"], set(values), best_runs, other_runs)
+    if interval is None:
+        return (
+            f"In this simulated study, the observed mean {label} was {best_mean} for {best_label} "
+            f"and {other_mean} for {other_label}."
+        )
+    finding = (
+        f"In this simulated study, {best_label} had the {'lowest' if lowest else 'highest'} "
+        f"observed mean {label}: {best_mean}, "
+        f"{_figure(abs(best - other))}{suffix} {'below' if lowest else 'above'} {other_label} "
+        f"({other_mean})."
+    )
+    low, high, log_scale = interval
+    if low <= 0 <= high:
+        bounds = (
+            f"for the ratio of geometric means from {_figure(exp(low))} to {_figure(exp(high))}"
+            if log_scale
+            else f"from {_figure(low)} to {_figure(high)}{suffix}"
+        )
+        finding += f" The difference is not resolved by this experiment (95% interval {bounds})."
+    return finding
+
+
+def _top_two_interval(
+    api: StudyApi,
+    study: dict,
+    response_id: str,
+    observed_runs: set[str],
+    best_runs: list[str],
+    other_runs: list[str],
+) -> tuple[float, float, bool] | None:
+    if study["condition_kind"] != "planned" or len(study["factors"]) != 1:
+        return None
+    path = f"/api/experiments/{study['id']}/effects?{urlencode({'response_ids': response_id})}"
+    try:
+        (response,) = api.request("GET", path)["responses"]
+    except RuntimeError as exc:
+        if str(exc).startswith((f"GET {path}: HTTP 409:", f"GET {path}: HTTP 413:")):
+            return None
+        raise
+    fit = response["fit"]
+    if fit is None or len({cell["units"] for cell in fit["cells"]}) != 1:
+        return None
+    units = {run_id: unit for unit in fit["units"] for run_id in unit["run_ids"]}
+    if not observed_runs <= units.keys() or any(
+        unit["value_count"] != sum(run_id in observed_runs for run_id in unit["run_ids"])
+        for unit in fit["units"]
+    ):
+        return None
+    best = {units[run_id]["unit_id"]: units[run_id]["response"] for run_id in best_runs}
+    other = {units[run_id]["unit_id"]: units[run_id]["response"] for run_id in other_runs}
+    difference = fmean(best.values()) - fmean(other.values())
+    # In a balanced one-factor fit, all pairs have the same standard error as a reference contrast.
+    effect = fit["effects"][0]
+    log_scale = fit["scale"] == "log"
+    transform = log if log_scale else float
+    half_width = (transform(effect["high"]) - transform(effect["low"])) / 2
+    return difference - half_width, difference + half_width, log_scale
+
+
+def _treatment_label(matrix: dict, group: dict, symbols: dict[str, str]) -> str:
+    row = next(row for row in matrix["rows"] if row["id"] == group["run_ids"][0])
+    kind = matrix["selection"]["condition_kind"]
+    order = {
+        column["factor_version_id"]: index for index, column in enumerate(matrix["factor_columns"])
+    }
+    conditions = sorted(
+        (item for item in row["unit"]["conditions"] if item["kind"] == kind),
+        key=lambda item: order.get(item["factor_version_id"], len(order)),
+    )
+    return ", ".join(
+        f"{item['factor_name']} {item['value_categorical']}"
+        if item["value_numeric"] is None
+        else f"{item['factor_name']} {item['value_numeric']}"
+        + (f" {symbols[item['unit_id']]}" if item["unit_id"] else "")
+        for item in conditions
+    )
+
+
+def _figure(value: float) -> str:
+    """At least three significant figures, never in exponent form."""
+    if value == 0:
+        return "0"
+    return f"{value:,.{max(0, 2 - floor(log10(abs(value))))}f}"
+
+
+def _runs(count: int) -> str:
+    return f"{count} run" if count == 1 else f"{count} runs"

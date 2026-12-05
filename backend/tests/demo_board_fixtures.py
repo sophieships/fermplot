@@ -1,6 +1,7 @@
 """In-memory workspace API and test-client adapter shared by the demo board author tests."""
 
 import uuid
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
 from app.db.study_api import StudyApi
@@ -9,6 +10,7 @@ from app.schemas.artifacts import ArtifactCreate
 from app.schemas.boards import BoardCreate
 from app.schemas.reports import ReportPublishRequest
 from app.services.starter_templates import TEMPLATES
+from app.services.study_effects import Refusal, Scale, StudyUnit, fit_study_effects
 
 ORIGIN = datetime(2026, 11, 1, tzinfo=timezone.utc)
 GRAMS_PER_LITRE = str(uuid.uuid5(uuid.NAMESPACE_URL, "unit:g/L"))
@@ -32,6 +34,7 @@ def demo_study(
     values=None,
     objective="maximize",
     target=None,
+    scale=Scale.RAW,
 ):
     """Declare one study: its run count, distinct treatments, responses and run markers.
 
@@ -42,6 +45,7 @@ def demo_study(
         values=values or (1.0,) * runs,
         objective=objective,
         target=target,
+        scale=scale,
         name=name,
         runs=runs,
         levels=levels,
@@ -54,7 +58,7 @@ def demo_study(
     )
 
 
-class FakeDemoApi:
+class FakeDemoApi(StudyApi):
     """Answer the author's reads from declared studies and keep what its commands create."""
 
     def __init__(
@@ -288,7 +292,35 @@ class FakeDemoApi:
         ]
         if parts[4] == "matrix":
             return self._matrix(study, units, conditions, responses[0]["id"])
+        if parts[4] == "effects":
+            return self._effects(study, units, responses[0]["id"])
         return {"responses": responses}
+
+    def _effects(self, study, units, primary_id):
+        fit = None
+        outcome = "withheld"
+        if all(value is not None for value in study["values"]):
+            result = fit_study_effects(
+                [
+                    StudyUnit(
+                        unit["id"],
+                        unit["block_label"],
+                        {"Setpoint": str(i % study["levels"])},
+                        (value,),
+                        True,
+                    )
+                    for i, (unit, value) in enumerate(zip(units, study["values"], strict=True))
+                ],
+                ["Setpoint"],
+                study["scale"],
+            )
+            outcome = "refused"
+            if not isinstance(result, Refusal):
+                outcome, fit = "fitted", asdict(result)
+                runs = {unit["id"]: unit["current_run_id"] for unit in units}
+                for unit in fit["units"]:
+                    unit["run_ids"] = [runs[unit["unit_id"]]]
+        return {"responses": [{"response_id": primary_id, "outcome": outcome, "fit": fit}]}
 
     def _matrix(self, study, units, conditions, primary_id):
         """Answer the grouped response matrix: one group per treatment, first seen first."""
