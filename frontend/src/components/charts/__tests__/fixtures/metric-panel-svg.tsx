@@ -1,0 +1,74 @@
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
+import { vi } from 'vitest';
+
+// Mocked: happy-dom cannot paint a canvas. The panel import is only for its echarts.use().
+vi.mock('echarts-for-react/lib/core', () => ({
+  default: () => <div data-testid="metric-panel-chart" />,
+}));
+
+import '../../metric-panel-chart';
+import {
+  type MetricPanelInput,
+  type MetricPanelOption,
+  PANEL_CHART_HEIGHT_PX,
+  PANEL_WIDTH,
+} from '../../metric-panel-option';
+import { TEST_CHART_THEME } from './chart-theme';
+
+// SVG: happy-dom cannot paint a 2d context. echarts.use() is process-wide, so these
+// assertions only hold while vitest gives this file its own module registry.
+echarts.use([SVGRenderer]);
+
+export function metricPanelInput(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
+  return {
+    metricName: 'Acidity (pH)',
+    unit: null,
+    points: [
+      [0, 7.05],
+      [12, 6.98],
+      [24, null],
+      [36, 6.9],
+      [48, 6.88],
+    ],
+    assayPoints: [],
+    flaggedPoints: [],
+    events: [
+      { hours: 0, label: 'Inoculation' },
+      { hours: 8, label: 'Feed start' },
+    ],
+    productionBand: { from: 12, to: 48 },
+    xDomain: [0, 48],
+    plotWidthPx: PANEL_WIDTH,
+    xMode: 'relative',
+    clockOriginMs: Date.UTC(2026, 7, 17, 2, 0, 0),
+    slot: 0,
+    theme: TEST_CHART_THEME,
+    ...overrides,
+  };
+}
+
+export function renderMetricPanelSvg(
+  option: MetricPanelOption,
+  width = PANEL_WIDTH,
+  zoom?: [number, number]
+): string {
+  const container = document.createElement('div');
+  const chart = echarts.init(container, undefined, {
+    renderer: 'svg',
+    width,
+    height: PANEL_CHART_HEIGHT_PX,
+  });
+  try {
+    chart.setOption(option);
+    if (zoom) {
+      chart.dispatchAction(
+        { type: 'dataZoom', startValue: zoom[0], endValue: zoom[1] },
+        { flush: true }
+      );
+    }
+    return container.innerHTML;
+  } finally {
+    chart.dispose();
+  }
+}
