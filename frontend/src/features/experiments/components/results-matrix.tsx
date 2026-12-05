@@ -799,8 +799,13 @@ export function MatrixPageControls({
         Previous
       </Button>
       <span className="text-muted-foreground text-xs">
-        Page {page} of {pages} · {study.rows.length} of {countLabel(matching, 'run')} shown
-        {study.filtered_runs != null && study.filtered_runs !== study.totals.runs
+        Page {page} of {pages} ·{' '}
+        {study.filter_coverage
+          ? `${countLabel(study.rows.length, 'run')} shown`
+          : `${study.rows.length} of ${countLabel(matching, 'run')} shown`}
+        {!study.filter_coverage &&
+        study.filtered_runs != null &&
+        study.filtered_runs !== study.totals.runs
           ? ` · ${countLabel(study.totals.runs, 'run')} in total`
           : ''}
       </span>

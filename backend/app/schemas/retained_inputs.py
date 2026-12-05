@@ -22,6 +22,8 @@ from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.scientific_methods import Outcome, ReasonCode, ScalarResult
 
+ScalarOutcomeReason = ReasonCode | None
+
 ResolverReason = Literal[
     "acquisition_unresolved",
     "metric_identity_unresolved",
@@ -356,7 +358,7 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
     outcome: Outcome
     accounting: RetainedAccounting
     value: FiniteFloat | None = None
-    reason: ReasonCode | None = None
+    reason: ScalarOutcomeReason = None
     origin_ids: tuple[str, ...] = Field(max_length=8)
     tie_count: int | None = Field(default=None, ge=0)
     time_hours: FiniteFloat | None = None

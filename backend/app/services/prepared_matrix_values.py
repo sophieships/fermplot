@@ -1,0 +1,147 @@
+"""Order and compare prepared matrix values without reevaluating evidence."""
+
+import operator
+from decimal import Decimal
+from uuid import UUID
+
+from app.schemas.experiment_design import ConditionKindInput
+from app.schemas.prepared_study import (
+    FilterCoverage,
+    FilterExclusion,
+    FilterFactorReason,
+    FilterResponseReason,
+    MatrixResponseSort,
+    MatrixSort,
+    MatrixValueFilter,
+    PreparedCell,
+    PreparedCondition,
+    PreparedRun,
+    PreparedSelection,
+)
+from app.services.scientific_methods import Outcome
+
+
+def current_value(cell: PreparedCell) -> float | None:
+    """Return only a current finite scalar for presentation ordering or eligibility."""
+    if (
+        cell.freshness == "current"
+        and cell.scalar is not None
+        and cell.scalar.outcome == Outcome.VALUE
+    ):
+        return cell.scalar.value
+    return None
+
+
+def _condition(
+    row: PreparedRun,
+    version_id: UUID,
+    kind: ConditionKindInput | None,
+) -> PreparedCondition | None:
+    if row.unit is not None:
+        return next(
+            (
+                item
+                for item in row.unit.conditions
+                if item.factor_version_id == version_id and item.kind == kind
+            ),
+            None,
+        )
+    return None
+
+
+def _response_cell(row: PreparedRun, response_id: UUID) -> PreparedCell:
+    return next(cell for cell in row.cells if cell.response_id == response_id)
+
+
+def _column_value(
+    row: PreparedRun,
+    selector: MatrixSort | MatrixValueFilter,
+    selection: PreparedSelection,
+) -> Decimal | str | None:
+    if selector.kind == "factor":
+        condition = _condition(row, selector.factor_version_id, selection.condition_kind)
+        if condition is None:
+            return None
+        return (
+            Decimal(condition.value_numeric)
+            if condition.value_numeric is not None
+            else condition.value_categorical
+        )
+    if selector.kind == "response":
+        value = current_value(_response_cell(row, selector.response_id))
+        return Decimal(str(value)) if value is not None else None
+    if selector.kind == "run_name":
+        return row.name
+    if row.unit is None:
+        return None
+    return row.unit.sample_role if selector.kind == "sample_role" else row.unit.block_label
+
+
+def _filter_reason(
+    row: PreparedRun, predicate: MatrixValueFilter
+) -> FilterFactorReason | FilterResponseReason:
+    if predicate.kind == "factor":
+        return FilterFactorReason(kind="factor", factor_version_id=predicate.factor_version_id)
+    cell = _response_cell(row, predicate.response_id)
+    return FilterResponseReason(
+        kind="response",
+        freshness=cell.freshness,
+        freshness_reasons=cell.freshness_reasons,
+        unavailable_reason=cell.unavailable_reason,
+        outcome_reason=cell.scalar.reason if cell.scalar else None,
+        failure_code=cell.latest_job.failure_code
+        if cell.freshness == "uncomputed" and cell.latest_job is not None
+        else None,
+    )
+
+
+def filter_rows(
+    rows: list[PreparedRun], predicate: MatrixValueFilter, selection: PreparedSelection
+) -> tuple[list[PreparedRun], FilterCoverage]:
+    """Return matching rows and evaluation coverage for the full candidate set."""
+    compare = {
+        "lt": operator.lt,
+        "lte": operator.le,
+        "eq": operator.eq,
+        "gte": operator.ge,
+        "gt": operator.gt,
+    }[predicate.operator]
+    threshold = Decimal(predicate.value)
+    matched = []
+    exclusions = []
+    for row in rows:
+        value = _column_value(row, predicate, selection)
+        if value is None:
+            exclusions.append(
+                FilterExclusion(
+                    run_id=row.id,
+                    run_name=row.name,
+                    reason=_filter_reason(row, predicate),
+                )
+            )
+        elif compare(value, threshold):
+            matched.append(row)
+    return matched, FilterCoverage(
+        evaluated_runs=len(rows) - len(exclusions),
+        not_evaluable_runs=len(exclusions),
+        exclusions=exclusions,
+    )
+
+
+def order_runs(rows: list[PreparedRun], selection: PreparedSelection) -> list[PreparedRun]:
+    """Order one typed column with nulls last and ascending UUID ties in either direction."""
+    selector = selection.sort
+    if selector is None and selection.sort_response_id is not None:
+        selector = MatrixResponseSort(
+            kind="response", response_id=selection.sort_response_id, direction=selection.direction
+        )
+    if selector is not None:
+        ordered = sorted(rows, key=lambda row: row.id)
+        valued = [(row, _column_value(row, selector, selection)) for row in ordered]
+        present = [(row, value) for row, value in valued if value is not None]
+        present.sort(key=lambda item: item[1], reverse=selector.direction == "desc")
+        return [row for row, _ in present] + [row for row, value in valued if value is None]
+    if selection.run_ids is not None and selection.group_by is None:
+        positions = {identity: index for index, identity in enumerate(selection.run_ids)}
+        return sorted(rows, key=lambda row: positions[row.id])
+    return sorted(rows, key=lambda row: row.id)

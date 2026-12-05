@@ -3,6 +3,9 @@ import {
   blockLabel,
   cellDisplay,
   freshnessDetail,
+  matrixEmptyMessage,
+  matrixFilterCoverageText,
+  matrixFilterExclusionReason,
   SAMPLE_ROLE_LABELS,
 } from '@/lib/results-display';
 import type { ResponseTablePayload } from '@/lib/validation/artifacts.schema';
@@ -105,6 +108,30 @@ export function matrixTable(payload: ResponseTablePayload): RenderTable {
   };
 }
 
+export function matrixExclusionTable(matrix: PreparedStudy): RenderTable | null {
+  const exclusions = matrix.filter_coverage?.exclusions;
+  if (!exclusions?.length) return null;
+  return {
+    caption: 'Runs not evaluable',
+    columns: [
+      { key: 'run', label: 'Run', unit: null, numeric: false },
+      { key: 'reason', label: 'Reason', unit: null, numeric: false },
+    ],
+    rows: exclusions.map(({ run_id, run_name, reason }) => ({
+      key: run_id,
+      cells: [
+        { text: run_name, value: null, detail: null, status: null },
+        {
+          text: matrixFilterExclusionReason(reason, matrix),
+          value: null,
+          detail: null,
+          status: null,
+        },
+      ],
+    })),
+  };
+}
+
 export interface MatrixCoverage {
   withValue: number;
   total: number;
@@ -148,6 +175,14 @@ export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverag
       label: 'Page',
       value: `offset ${matrix.selection.offset}, limit ${matrix.selection.limit}, ${matrix.rows.length} rows of ${matrix.filtered_runs ?? matrix.totals.runs}${matrix.filtered_runs != null ? ` matching (${matrix.totals.runs} in scope)` : ''}`,
     },
+    ...(matrix.filter_coverage
+      ? [
+          {
+            label: 'Table filter',
+            value: matrixFilterCoverageText(matrix.filtered_runs ?? 0, matrix.filter_coverage),
+          },
+        ]
+      : []),
     { label: 'Coverage', value: `${counts.withValue} of ${counts.total} cells carry a value` },
     {
       label: 'Response specifications',
@@ -168,7 +203,7 @@ export function matrixNotices(
     notices.push({
       code: 'no_rows',
       status: blockedStatus('Empty'),
-      message: 'No run is in this selection.',
+      message: matrixEmptyMessage(matrix),
     });
   }
   if (!matrix.cohort_complete) {

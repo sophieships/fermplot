@@ -35,10 +35,13 @@ from app.schemas.retained_inputs import (
     RetainedScalarResult,
     RetainedUnit,
     RetainedWindow,
+    ScalarOutcomeReason,
 )
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, SpecOutput
 
 SampleRole = Literal["treatment", "control", "blank", "unclassified"]
+Freshness = Literal["current", "stale", "uncomputed", "unavailable"]
+UnavailableReason = Literal["retained_payload_unavailable"]
 FreshnessReason = Literal[
     "spec_changed",
     "method_changed",
@@ -358,9 +361,9 @@ class PreparedCell(ClosedStrict, ResponseModel):
     catalogue_epoch: Revision | None = None
     plan_registration_id: UUID | None = None
     plan_digest: Digest | None = None
-    freshness: Literal["current", "stale", "uncomputed", "unavailable"]
+    freshness: Freshness
     freshness_reasons: list[FreshnessReason] = Field(default_factory=list)
-    unavailable_reason: Literal["retained_payload_unavailable"] | None = None
+    unavailable_reason: UnavailableReason | None = None
     scalar: RetainedScalarResult | None = None
     rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     evidence: PreparedEvidence | None = None
@@ -436,7 +439,46 @@ class PreparedTreatmentGroup(ClosedStrict):
     continued_after: bool
 
 
-_OPTIONAL_PROJECTION_FIELDS = ("factor_columns", "filtered_runs", "treatment_groups")
+class FilterFactorReason(ClosedStrict):
+    """Identify the selected factor version missing from a candidate run."""
+
+    kind: Literal["factor"]
+    factor_version_id: UUID
+
+
+class FilterResponseReason(ClosedStrict):
+    """Carry the prepared response evidence that prevented a numeric comparison."""
+
+    kind: Literal["response"]
+    freshness: Freshness
+    freshness_reasons: list[FreshnessReason]
+    unavailable_reason: UnavailableReason | None
+    outcome_reason: ScalarOutcomeReason
+    failure_code: ResponseFailureCode | None
+
+
+class FilterExclusion(ClosedStrict):
+    """Identify a candidate run and explain why the filter could not assess it."""
+
+    run_id: UUID
+    run_name: str
+    reason: Annotated[FilterFactorReason | FilterResponseReason, Field(discriminator="kind")]
+
+
+class FilterCoverage(ClosedStrict):
+    """Count comparisons and retain all exclusions from the original cohort."""
+
+    evaluated_runs: int = Field(ge=0)
+    not_evaluable_runs: int = Field(ge=0)
+    exclusions: list[FilterExclusion]
+
+
+_OPTIONAL_PROJECTION_FIELDS = (
+    "factor_columns",
+    "filtered_runs",
+    "treatment_groups",
+    "filter_coverage",
+)
 
 
 class PreparedStudy(ClosedStrict, ResponseModel):
@@ -466,6 +508,7 @@ class PreparedStudy(ClosedStrict, ResponseModel):
     factor_columns: list[PreparedFactorColumn] = Field(default_factory=list)
     filtered_runs: int | None = Field(None, ge=0)
     treatment_groups: list[PreparedTreatmentGroup] = Field(default_factory=list)
+    filter_coverage: FilterCoverage | None = None
 
     @model_serializer(mode="wrap")
     def preserve_matrix_projection_presence(

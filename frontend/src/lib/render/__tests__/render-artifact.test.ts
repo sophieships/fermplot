@@ -350,6 +350,59 @@ describe('response table rendering', () => {
     expect(rendering.notices).toHaveLength(0);
   });
 
+  it('renders the saved filter coverage and each excluded run using its retained reason', () => {
+    const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));
+    const matrix = payload.matrix;
+    const stored = ResponseTablePayloadSchema.parse({
+      ...payload,
+      matrix: {
+        ...matrix,
+        rows: [],
+        resolved_run_ids: [],
+        filtered_runs: 0,
+        filter_coverage: {
+          evaluated_runs: 0,
+          not_evaluable_runs: 2,
+          exclusions: [
+            {
+              run_id: matrix.rows[0].id,
+              run_name: 'B21',
+              reason: {
+                kind: 'response',
+                freshness: 'stale',
+                freshness_reasons: ['spec_changed'],
+                unavailable_reason: null,
+                outcome_reason: null,
+                failure_code: null,
+              },
+            },
+            {
+              run_id: matrix.rows[1].id,
+              run_name: 'B22',
+              reason: {
+                kind: 'response',
+                freshness: 'current',
+                freshness_reasons: [],
+                unavailable_reason: null,
+                outcome_reason: 'phase_binding_missing',
+                failure_code: null,
+              },
+            },
+          ],
+        },
+      },
+    });
+    const rendering = renderArtifact(stored, 'Matrix', options);
+    const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
+    expect(facts['Table filter']).toBe('0 matched · 0 evaluated · 2 not evaluable');
+    expect(rendering.notices[0].message).toBe('No runs could be evaluated for this table filter.');
+    const exclusions = rendering.tables.find((table) => table.caption === 'Runs not evaluable');
+    expect(exclusions?.rows.map((row) => row.cells.map((cell) => cell.text))).toEqual([
+      ['B21', 'Stale: the definition changed'],
+      ['B22', 'this run has no bound phase'],
+    ]);
+  });
+
   it('marks a cell with no published computation as missing', () => {
     const document = artifactFixture('response-table-v1') as {
       matrix: { rows: { cells: { scalar: unknown; freshness: string }[] }[] };
