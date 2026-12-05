@@ -1,4 +1,4 @@
-import { SERIES_LINE_DASHES } from '@/components/charts/metric-panel-option';
+import { SERIES_LINE_DASHES, SERIES_LINE_WIDTH_PX } from '@/components/charts/metric-panel-option';
 import { compareLevelOrder, type LevelOrder } from '@/features/experiments/lib/summary-plot-option';
 import { CHART_SLOT_COUNT } from '@/lib/chart-theme';
 
@@ -58,6 +58,11 @@ export interface RunStyle {
   slot: number;
   dash: number;
   condition: string | null;
+}
+
+/** Overlay reserves dashes for metrics, so runs sharing a color step up in width. */
+export function overlayRunLineWidth(dash: number): number {
+  return SERIES_LINE_WIDTH_PX + dash;
 }
 
 const NO_CONDITION_LABEL = 'No condition';
