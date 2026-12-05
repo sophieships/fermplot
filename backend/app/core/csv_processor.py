@@ -481,7 +481,7 @@ class CSVProcessor:
             )
         time_groups: dict[int, dict[str, Any]] = {}
         excluded = (
-            set(json.loads(self.interpretation.options)["excluded_columns"])
+            set(json.loads(self.interpretation.options).get("excluded_columns", ()))
             if self.interpretation.options is not None
             else set()
         )
