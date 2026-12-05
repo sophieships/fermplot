@@ -367,7 +367,10 @@ def _assay_unit_refusals() -> Generator[None]:
 @router.post(
     "/samples/{sample_id}/corrections",
     response_model=RunCommandReceiptRead,
-    responses=validation_responses(HOURS_DISAGREE),
+    responses=validation_responses(
+        HOURS_DISAGREE,
+        coded_refusal("sample_time_out_of_range", message=TEXT, field=TEXT),
+    ),
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)

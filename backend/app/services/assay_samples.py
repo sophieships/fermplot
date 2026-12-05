@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.kernel.refusals import CodedError
-from app.models.domain import AssayResult, Sample, SampleImport
+from app.models.domain import Sample, SampleImport
 from app.services.assay_csv import ResolvedSampleMetadata
 from app.services.run_frame_hours import ElapsedHoursDisagree, hours_on_origin
 
@@ -25,20 +24,6 @@ CORRECTABLE_SAMPLE_FIELDS = SAMPLE_TIME_FIELDS | {"volume_ml"}
 
 class AssaySampleRefused(CodedError, ValueError):
     """An assay file's sample cannot be stored on the run as the file gives it."""
-
-
-def corrected_assays(
-    db: Session, run_id: str, data_source_id: str
-) -> dict[tuple[UUID, UUID], AssayResult]:
-    """Find corrected observations by their stable identity within this assay source."""
-    return {
-        (result.sample_id, result.measurement_type_id): result
-        for result in db.query(AssayResult).filter(
-            AssayResult.run_id == run_id,
-            AssayResult.data_source_id == data_source_id,
-            AssayResult.correction_history != [],
-        )
-    }
 
 
 def assay_sample_hours(

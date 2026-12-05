@@ -84,11 +84,16 @@ from app.services.assay_csv import (
     resolve_sample_metadata,
     summarize_assay_csv,
 )
+from app.services.assay_failure_messages import corrected_assay_conflict_message
+from app.services.assay_replay import (
+    corrected_assays,
+    matches_corrected_value,
+    replace_assay_generation,
+)
 from app.services.assay_samples import (
     ASSAY_SAMPLE_FIELDS,
     AssaySampleRefused,
     assay_sample_hours,
-    corrected_assays,
     reconcile_assay_sample,
 )
 from app.services.attempt_lease import AttemptProgress
@@ -1606,6 +1611,7 @@ class IngestionPipeline:
             coordinate_frame="sample_collection",
         )
         corrected = corrected_assays(self._db, run_id, data_source_id)
+        conflicts: list[str] = []
         samples_by_code: dict[str, Sample] = {}
         samples_created = 0
         result_count = 0
@@ -1694,7 +1700,10 @@ class IngestionPipeline:
 
             correction = corrected.get((sample.id, metric.id))
             if correction is not None:
-                correction.ingestion_job_id = job.id
+                if matches_corrected_value(correction, row, unit.id):
+                    correction.ingestion_job_id = job.id
+                else:
+                    conflicts.append(f"{row.sample_code} / {row.analyte} (row {row.row_number})")
                 continue
 
             result_metadata = {
@@ -1737,6 +1746,12 @@ class IngestionPipeline:
                 )
             result_count += 1
 
+        if conflicts:
+            code = "assay_corrected_result_conflict"
+            message = corrected_assay_conflict_message(conflicts)
+            context = {"corrected_results": conflicts}
+            self._fail_step(job, step, message, code=code, context=context)
+            raise AssayRowResolutionError(message, code=code, context=context)
         self._check_catalogue_epoch(job, step, catalogue_epoch, "assay conversion")
         stage_required_audit(
             self._db,
@@ -2027,15 +2042,7 @@ class IngestionPipeline:
     ) -> None:
         """Replace older source generations only after the new one is complete."""
         if data_source.source_kind == "assay":
-            self._db.query(AssayResult).filter(
-                AssayResult.data_source_id == data_source.id,
-                AssayResult.ingestion_job_id.is_distinct_from(job.id),
-                AssayResult.correction_history == [],
-            ).delete(synchronize_session=False)
-            self._db.query(SampleImport).filter(
-                SampleImport.data_source_id == data_source.id,
-                SampleImport.ingestion_job_id != job.id,
-            ).delete(synchronize_session=False)
+            replace_assay_generation(self._db, data_source, job.id, ctx)
         self._db.query(Measurement).filter(
             Measurement.ingestion_job_id.in_(
                 select(IngestionJob.id).where(

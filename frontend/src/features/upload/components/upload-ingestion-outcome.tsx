@@ -140,7 +140,8 @@ export function UploadIngestionFailureAlert({
           </p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          {jobDetail.error_code === 'assay_sample_metadata_conflict' && (
+          {(jobDetail.error_code === 'assay_sample_metadata_conflict' ||
+            jobDetail.error_code === 'assay_corrected_result_conflict') && (
             <Link
               to="/runs/$id"
               params={{ id: jobDetail.run_id }}

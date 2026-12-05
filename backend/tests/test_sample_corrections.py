@@ -8,9 +8,10 @@ from uuid import UUID
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import Run, Sample
+from app.models.domain import AuditLog, Run, Sample
 from app.services.ingestion_pipeline import AssayRowResolutionError
 from app.services.reactor_inputs import sample_withdrawals
+from tests.test_curation_reprocess import _replace_stored_source
 from tests.unit_resolution_support import (
     authorize_ingest_api_key,
     create_run,
@@ -22,6 +23,7 @@ from tests.unit_resolution_support import (
 )
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
+ASSAY_HEADER = "sample_code,sample_time_hours,sample_volume_ml,analyte,value,unit\n"
 
 
 @pytest.fixture
@@ -36,8 +38,7 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
         client,
         headers["X-Api-Key"],
         "assay.csv",
-        "sample_code,sample_time_hours,sample_volume_ml,analyte,value,unit\n"
-        "S-1,8,100,glucose,4200,mg/L\n",
+        ASSAY_HEADER + "S-1,8,100,glucose,4200,mg/L\n",
         run_id,
         file_kind="assay",
     )
@@ -65,6 +66,9 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
         assert corrected.status_code == 200, corrected.text
         assert corrected.json()["result"]["data_revision"] == str(before + offset)
 
+    _replace_stored_source(
+        ingested["data_source_id"], ASSAY_HEADER + "S-1,8,100,glucose,5500,mg/L\n", "assay.csv"
+    )
     replayed_source = client.post(
         f"/api/ingestions/{ingested['data_source_id']}/reprocess", headers=keyed(headers)
     )
@@ -118,6 +122,116 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
         assert db.query(Run).filter_by(id=UUID(run_id)).one().data_revision == before + 4
         samples = db.query(Sample).filter(Sample.run_id == run_id).all()
         assert sample_withdrawals(samples, has_sampled_volume=False).withdrawals == ((9, 0.125),)
+
+
+@pytest.mark.parametrize("omit", [False, True], ids=["conflict", "omission"])
+def test_replacement_reconciles_corrected_assay_results(client, headers, omit):
+    run_id = create_run("replace corrected assay")
+    assays = f"/api/runs/{run_id}/assay-results"
+    retained = "S-2,9,100,glucose,3,g/L\n"
+    recorded = "S-1,8,100,glucose,4,g/L\n"
+    ingested = ingest(
+        client,
+        headers["X-Api-Key"],
+        "assay.csv",
+        ASSAY_HEADER + recorded + retained,
+        run_id,
+        file_kind="assay",
+    )
+    source_id = ingested["data_source_id"]
+    rows = client.get(assays, headers=headers).json()["assay_results"]
+    result_id = next(row["id"] for row in rows if row["value_numeric"] == 4)
+    path = f"/api/assay-results/{result_id}/corrections"
+    corrected = client.post(
+        path, headers=keyed(headers), json={"value_numeric": 5, "reason": "Reviewed instrument"}
+    )
+    assert corrected.status_code == 200, corrected.text
+    replacement = ASSAY_HEADER + ("" if omit else recorded) + retained
+    _replace_stored_source(source_id, replacement, "assay.csv")
+    job = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
+    assert job.status_code == 202, job.text
+    if omit:
+        run_ingestion_worker()
+        (row,) = client.get(assays, headers=headers).json()["assay_results"]
+        assert row["value_numeric"] == 3
+        assert client.get(path, headers=headers).status_code == 404
+        with SessionLocal() as db:
+            audit = (
+                db.query(AuditLog)
+                .filter_by(action="delete", target_type="assay_result", target_id=result_id)
+                .one()
+            )
+            assert audit.before_json is not None
+            (edit,) = audit.before_json["correction_history"]
+            assert (
+                edit["before"]["value_numeric"],
+                edit["after"]["value_numeric"],
+                edit["reason"],
+            ) == (4, 5, "Reviewed instrument")
+    else:
+        with pytest.raises(AssayRowResolutionError) as refused:
+            run_ingestion_worker()
+        assert refused.value.code == "assay_corrected_result_conflict"
+        detail = client.get(f"/api/ingestions/{job.json()['id']}", headers=headers).json()
+        assert "S-1" in detail["safe_error_message"]
+        assert "Correct result" in detail["safe_error_message"]
+        rows = client.get(assays, headers=headers).json()["assay_results"]
+        assert next(row["value_numeric"] for row in rows if row["id"] == result_id) == 5
+
+
+def test_an_hours_only_correction_stays_anchored_when_the_run_origin_moves(client, headers):
+    run_id = create_run("corrected collection instant")
+    run_path = f"/api/runs/{run_id}"
+    first_origin = client.patch(
+        run_path, headers=keyed(headers), json={"origin_ts_utc": "2025-01-01T00:00:00Z"}
+    )
+    assert first_origin.status_code == 200, first_origin.text
+    created = client.post(
+        f"{run_path}/samples",
+        headers=keyed(headers),
+        json={"sample_code": "S-1", "sample_ts_utc": "2025-01-01T08:00:00Z"},
+    )
+    assert created.status_code == 201, created.text
+    path = f"/api/samples/{created.json()['result']['id']}"
+    corrected = client.post(
+        f"{path}/corrections",
+        headers=keyed(headers),
+        json={"sample_time_hours": 9, "reason": "Checked collection time"},
+    )
+    assert corrected.status_code == 200, corrected.text
+    moved = client.patch(
+        run_path, headers=keyed(headers), json={"origin_ts_utc": "2025-01-01T01:00:00Z"}
+    )
+    assert moved.status_code == 200, moved.text
+    sample = client.get(path, headers=headers).json()
+    assert (sample["sample_time_hours"], sample["sample_ts_utc"]) == (8, "2025-01-01T09:00:00Z")
+
+
+@pytest.mark.parametrize("kind", ["sample", "assay_result"])
+def test_identical_correction_returns_the_current_revision_without_history(client, headers, kind):
+    run_id = create_run("identical correction")
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        headers=keyed(headers),
+        json={"sample_code": "S-1", "sample_time_hours": 8, "volume_ml": 100},
+    )
+    assert sample.status_code == 201, sample.text
+    path = f"/api/samples/{sample.json()['result']['id']}"
+    body = {"sample_time_hours": 8, "volume_ml": 100, "reason": "Checked collection log"}
+    created = sample
+    if kind == "assay_result":
+        created = client.post(
+            f"{path}/assay-results",
+            headers=keyed(headers),
+            json={"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 3},
+        )
+        assert created.status_code == 201, created.text
+        path = f"/api/assay-results/{created.json()['result']['id']}"
+        body = {"value_numeric": 3, "reason": "Checked output"}
+    corrected = client.post(f"{path}/corrections", headers=keyed(headers), json=body)
+    assert corrected.status_code == 200, corrected.text
+    assert corrected.json()["result"] == created.json()["result"]
+    assert client.get(f"{path}/corrections", headers=headers).json() == []
 
 
 def test_sample_correction_requires_a_scientist_and_valid_fields(client, headers, monkeypatch):

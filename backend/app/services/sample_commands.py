@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.clock import database_now
+from app.core.digests import ASCII_COMPACT, canonical_bytes
+from app.core.elapsed import project_instant
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AssayResult,
@@ -24,6 +26,7 @@ from app.schemas.samples import (
     SampleCorrectRequest,
     SampleCreateRequest,
 )
+from app.services.assay_reads import assay_value_snapshot
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run
@@ -317,7 +320,6 @@ def correct_sample(
     before: dict[str, Any] = {}
     after: dict[str, Any] = {}
     if payload.sample_time_hours is not None or payload.sample_ts_utc is not None:
-        before.update(_sample_time(sample))
         timestamp = payload.sample_ts_utc
         if timestamp is not None:
             timestamp = (
@@ -325,33 +327,36 @@ def correct_sample(
                 if timestamp.tzinfo is None
                 else timestamp.astimezone(UTC)
             )
-        sample.sample_time_hours = hours_on_origin(
+        hours = hours_on_origin(
             "sample_time_hours", timestamp, run.origin_ts_utc, payload.sample_time_hours
         )
-        sample.sample_ts_utc = timestamp
-        sample.sample_ts_raw = sample.timezone = None
-        sample.time_source = "manual"
-        after.update(_sample_time(sample))
-    if payload.volume_ml is not None:
+        if hours != sample.sample_time_hours or (
+            timestamp is not None and timestamp != sample.sample_ts_utc
+        ):
+            if timestamp is None and run.origin_ts_utc is not None and hours is not None:
+                try:
+                    timestamp = project_instant(hours, run.origin_ts_utc)
+                except OverflowError as exc:
+                    raise Refusal(
+                        RefusalKind.INVALID,
+                        "sample_time_out_of_range",
+                        message="Collection hours are outside the timestamp range on this run",
+                        field="sample_time_hours",
+                    ) from exc
+            before.update(_sample_time(sample))
+            sample.sample_time_hours = hours
+            sample.sample_ts_utc = timestamp
+            sample.sample_ts_raw = sample.timezone = None
+            sample.time_source = "manual"
+            after.update(_sample_time(sample))
+    if payload.volume_ml is not None and payload.volume_ml != sample.volume_ml:
         before["volume_ml"] = sample.volume_ml
         sample.volume_ml = after["volume_ml"] = payload.volume_ml
+    if not after:
+        return CommandResult(200, "sample", sample.id, run.data_revision, None)
     return _record_correction(
         db, context, run, sample, TargetType.SAMPLE, payload.reason, before, after
     )
-
-
-def _assay_value(result: AssayResult) -> dict[str, Any]:
-    metadata = result.result_metadata or {}
-    return {
-        "value_numeric": result.value_numeric,
-        "value_text": result.value_text,
-        "value_json": result.value_json,
-        "censoring": result.censoring,
-        "unit_id": str(result.unit_id) if result.unit_id else None,
-        "canonical_value_numeric": result.canonical_value_numeric,
-        "canonical_unit_id": str(result.canonical_unit_id) if result.canonical_unit_id else None,
-        **{key: metadata[key] for key in (EVIDENCE_KEY, REVIEW_KEY) if key in metadata},
-    }
 
 
 def correct_assay_result(
@@ -370,6 +375,13 @@ def correct_assay_result(
             "assay_projection",
             message="Correct the source reading for this assay projection",
         )
+    if (
+        payload.value_numeric == result.value_numeric
+        and payload.value_text == result.value_text
+        and canonical_bytes(payload.value_json, ASCII_COMPACT)
+        == canonical_bytes(result.value_json, ASCII_COMPACT)
+    ):
+        return CommandResult(200, "assay_result", result.id, run.data_revision, None)
     epoch = read_catalog_epoch(db)
     metric = db.query(MeasurementType).filter_by(id=result.measurement_type_id).one()
     resolver, fingerprints = _assay_catalogue(db, epoch)
@@ -378,7 +390,8 @@ def correct_assay_result(
         if result.unit_id is not None
         else None
     )
-    before = _assay_value(result)
+    before = assay_value_snapshot(result)
+    canonical_unit_id = result.canonical_unit_id
     result.value_numeric, result.value_text, result.value_json = (
         payload.value_numeric,
         payload.value_text,
@@ -392,6 +405,8 @@ def correct_assay_result(
         if key not in (EVIDENCE_KEY, REVIEW_KEY)
     }
     convert_assay_value(result, metric, unit, resolver, fingerprints[str(metric.id)], fingerprints)
+    if REVIEW_KEY in before and result.canonical_unit_id == canonical_unit_id:
+        result.result_metadata = {**(result.result_metadata or {}), REVIEW_KEY: before[REVIEW_KEY]}
     changed = _record_correction(
         db,
         context,
@@ -400,7 +415,7 @@ def correct_assay_result(
         TargetType.ASSAY_RESULT,
         payload.reason,
         before,
-        _assay_value(result),
+        assay_value_snapshot(result),
     )
     fence_catalog_epoch(db, epoch)
     return changed
