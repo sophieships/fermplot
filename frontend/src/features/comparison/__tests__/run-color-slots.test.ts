@@ -1,4 +1,6 @@
+import type { LineSeriesOption } from 'echarts/charts';
 import { describe, expect, it } from 'vitest';
+import { seriesOf } from '@/__tests__/chart-series';
 import {
   comparisonRequestFixture,
   comparisonResponseFixture,
@@ -8,17 +10,17 @@ import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-t
 import { buildMetricPanelOption, PANEL_WIDTH } from '@/components/charts/metric-panel-option';
 import type { RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import {
-  FIXTURE_ACQUISITION_ID,
-  fixtureDescriptor,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
-import { cohortPanels } from '../lib/compare-cohort';
-import {
   assignRunColorSlots,
   assignRunStyles,
   type RunCondition,
   sameRunColorSlots,
-} from '../lib/run-color-slots';
+} from '@/lib/run-styles';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
+import { type CohortPanel, cohortPanels } from '../lib/compare-cohort';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
@@ -107,17 +109,21 @@ const COMPARISON = comparisonResponseFixture({
       measurement_category: null,
     },
   ],
-  series: [series(RUN_A, 'OD600'), series(RUN_B, 'OD600')],
+  series: [],
   missing_series: [],
   warnings: [],
 });
 
-function panelsFor(runIds: string[], slots: ReadonlyMap<string, number>) {
+function panelsFor(
+  runIds: string[],
+  slots: ReadonlyMap<string, number>,
+  conditions: ReadonlyMap<string, RunCondition> = new Map()
+) {
   return cohortPanels({
-    comparison: COMPARISON,
+    comparison: { ...COMPARISON, series: runIds.map((runId) => series(runId, 'OD600')) },
     metricCodes: ['OD600'],
     runIds,
-    runStyles: assignRunStyles(runIds, slots, new Map()),
+    runStyles: assignRunStyles(runIds, slots, conditions),
     runNames: new Map([
       [RUN_A, 'Run A'],
       [RUN_B, 'Run B'],
@@ -128,10 +134,29 @@ function panelsFor(runIds: string[], slots: ReadonlyMap<string, number>) {
   });
 }
 
-function seriesColors(option: ReturnType<typeof buildMetricPanelOption>): string[] {
-  return (option.series as Array<{ itemStyle?: { color?: string } }>)
-    .map((entry) => entry.itemStyle?.color)
-    .filter((color): color is string => typeof color === 'string');
+function panelLines(panel: CohortPanel) {
+  const option = buildMetricPanelOption({
+    metricName: panel.name,
+    unit: panel.unit,
+    series: panel.series.map((entry) => ({
+      key: entry.runId,
+      name: entry.runName,
+      slot: entry.slot,
+      dash: entry.dash,
+      points: entry.points,
+      gapSpans: entry.gapSpans,
+      flaggedPoints: entry.flaggedPoints,
+    })),
+    flaggedPoints: [],
+    events: [],
+    productionBand: null,
+    xDomain: [0, 1],
+    plotWidthPx: PANEL_WIDTH,
+    xMode: 'relative',
+    clockOriginMs: null,
+    theme: TEST_CHART_THEME,
+  });
+  return seriesOf(option).filter((entry): entry is LineSeriesOption => entry.type === 'line');
 }
 
 describe('comparison colours follow the run, not the panel', () => {
@@ -139,29 +164,7 @@ describe('comparison colours follow the run, not the panel', () => {
 
   it('colours every cohort series by its run slot', () => {
     const [panel] = panelsFor([RUN_A, RUN_B], slots);
-    const option = buildMetricPanelOption({
-      metricName: panel.name,
-      unit: panel.unit,
-      series: panel.series.map((entry) => ({
-        key: entry.runId,
-        name: entry.runName,
-        slot: entry.slot,
-        dash: entry.dash,
-        points: entry.points,
-        gapSpans: entry.gapSpans,
-        flaggedPoints: entry.flaggedPoints,
-      })),
-      flaggedPoints: [],
-      events: [],
-      productionBand: null,
-      xDomain: [0, 1],
-      plotWidthPx: PANEL_WIDTH,
-      xMode: 'relative',
-      clockOriginMs: null,
-      theme: TEST_CHART_THEME,
-    });
-
-    expect(seriesColors(option)).toEqual([TEST_CHART_THEME.series[0], TEST_CHART_THEME.series[1]]);
+    expect(panelLines(panel).map((line) => line.itemStyle?.color)).toEqual(['blue', 'green']);
   });
 
   it('keeps a run its colour when the cohort in front of it shrinks', () => {
@@ -188,26 +191,27 @@ const TWELVE = Array.from({ length: 12 }, (_, index) => `run-${index + 1}`);
 
 describe('assignRunStyles', () => {
   it('colors runs by condition in setpoint order and dashes the replicates', () => {
-    const setpoints = [2, 0.5, 4, 1];
+    const setpoints = [10, 0.5, 20, 2];
     const conditions = new Map(
       TWELVE.map((runId, index) => [runId, methanol(setpoints[index % 4])])
     );
 
-    const styles = assignRunStyles(TWELVE, assignRunColorSlots(new Map(), TWELVE), conditions);
-
-    expect(TWELVE.map((runId) => styles.get(runId))).toEqual([
-      { slot: 2, dash: 0, condition: 'Methanol setpoint 2 g/L' },
-      { slot: 0, dash: 0, condition: 'Methanol setpoint 0.5 g/L' },
-      { slot: 3, dash: 0, condition: 'Methanol setpoint 4 g/L' },
-      { slot: 1, dash: 0, condition: 'Methanol setpoint 1 g/L' },
-      { slot: 2, dash: 1, condition: 'Methanol setpoint 2 g/L' },
-      { slot: 0, dash: 1, condition: 'Methanol setpoint 0.5 g/L' },
-      { slot: 3, dash: 1, condition: 'Methanol setpoint 4 g/L' },
-      { slot: 1, dash: 1, condition: 'Methanol setpoint 1 g/L' },
-      { slot: 2, dash: 2, condition: 'Methanol setpoint 2 g/L' },
-      { slot: 0, dash: 2, condition: 'Methanol setpoint 0.5 g/L' },
-      { slot: 3, dash: 2, condition: 'Methanol setpoint 4 g/L' },
-      { slot: 1, dash: 2, condition: 'Methanol setpoint 1 g/L' },
+    const [panel] = panelsFor(TWELVE, assignRunColorSlots(new Map(), TWELVE), conditions);
+    expect(
+      panelLines(panel).map((line) => [line.itemStyle?.color, line.lineStyle?.type ?? 'solid'])
+    ).toEqual([
+      ['magenta', 'solid'],
+      ['blue', 'solid'],
+      ['olive', 'solid'],
+      ['green', 'solid'],
+      ['magenta', [6, 3]],
+      ['blue', [6, 3]],
+      ['olive', [6, 3]],
+      ['green', [6, 3]],
+      ['magenta', [1.5, 2.5]],
+      ['blue', [1.5, 2.5]],
+      ['olive', [1.5, 2.5]],
+      ['green', [1.5, 2.5]],
     ]);
   });
 

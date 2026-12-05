@@ -4,8 +4,8 @@ import { IconAlertTriangle, IconPlus, IconX } from '@tabler/icons-react';
 import { useId } from 'react';
 import { LineSample } from '@/components/charts/line-sample';
 import { pluralize } from '@/lib/count-label';
+import { overlayRunLineWidth } from '@/lib/run-styles';
 import type { ComparisonViewMode } from '../hooks/use-comparison-params';
-import { overlayRunLineWidth } from '../lib/run-color-slots';
 
 export interface CohortRun {
   id: string;

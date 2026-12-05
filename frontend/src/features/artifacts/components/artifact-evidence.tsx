@@ -3,8 +3,8 @@
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { LineSample } from '@/components/charts/line-sample';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
-import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -212,9 +212,9 @@ function ChartLegend({
                 off && 'text-muted-foreground line-through'
               )}
             >
-              <SeriesSwatch
-                shape="bar"
+              <LineSample
                 color={off ? theme.mutedForeground : panelSlotColor(series.slot, theme)}
+                dash={series.dash}
               />
               {series.name}
             </button>
