@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     Strict,
@@ -19,7 +20,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
-from app.core.metric_filter import normalize_metric_filter
+from app.core.metric_filter import normalize_metric_filter, validate_metric_code
 from app.core.quality import MeasurementQuality
 from app.core.record_producers import OriginKind
 from app.core.run_event_limits import (
@@ -295,8 +296,12 @@ class ExpectedRunRevision(BaseModel):
 class RunComparisonTimeRequest(ResponseModel):
     """One metric and requested hour for a cohort summary column."""
 
-    metric_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    requested_hours: FiniteFloat
+    metric_code: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1),
+        BeforeValidator(validate_metric_code),
+    ]
+    requested_hours: FiniteFloat = Field(ge=-1_000_000, le=1_000_000)
 
 
 class RunComparisonRequest(ResponseModel):
@@ -317,7 +322,7 @@ class RunComparisonRequest(ResponseModel):
     requested_unit: Optional[str] = None
     compatibility_mode: RunComparisonCompatibilityMode = "warn"
     at_times: list[RunComparisonTimeRequest] = Field(
-        default_factory=list, exclude_if=lambda v: not v
+        default_factory=list, max_length=32, exclude_if=lambda v: not v
     )
 
     @model_validator(mode="after")
@@ -682,7 +687,7 @@ class RunComparisonTimeResult(RunComparisonTimeRequest):
     unit: str | None = None
     value: FiniteFloat | None = None
     observation_hours: FiniteFloat | None = None
-    distance_hours: FiniteFloat | str | None = None
+    distance_hours: FiniteFloat | None = None
     tie_count: int = 0
 
 

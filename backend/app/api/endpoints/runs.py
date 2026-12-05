@@ -521,8 +521,7 @@ def compare_runs(
     }
     fingerprint = canonical_digest(identity, ASCII_COMPACT)
 
-    columns = [column for column in comparison.at_times if "\x00" not in column.metric_code]
-    at_times = ComparisonAtTimes(columns) if columns else None
+    at_times = ComparisonAtTimes(comparison.at_times) if comparison.at_times else None
 
     with performance_phase("db_fetch") as phase:
         prepared = prepare_series(

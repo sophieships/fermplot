@@ -4,7 +4,6 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal
 from fractions import Fraction
 from math import inf, isfinite
 from operator import itemgetter
@@ -55,10 +54,7 @@ class _TimedSeries:
         ]
         observation_hours, value = winners[0]
         result.observation_hours = observation_hours
-        try:
-            result.distance_hours = float(distance)
-        except OverflowError:
-            result.distance_hours = str(Decimal(distance.numerator) / Decimal(distance.denominator))
+        result.distance_hours = float(distance)
         if distance <= self.tolerance_hours:
             result.tie_count = sum(
                 bisect_right(self.readings, hours, key=time_of)

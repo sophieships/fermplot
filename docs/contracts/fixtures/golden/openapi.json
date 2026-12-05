@@ -23263,6 +23263,7 @@
             "items": {
               "$ref": "#/components/schemas/RunComparisonTimeRequest"
             },
+            "maxItems": 32,
             "title": "At Times",
             "type": "array"
           },
@@ -23412,6 +23413,7 @@
             "items": {
               "$ref": "#/components/schemas/RunComparisonTimeRequest"
             },
+            "maxItems": 32,
             "title": "At Times",
             "type": "array"
           },
@@ -23897,6 +23899,8 @@
             "type": "string"
           },
           "requested_hours": {
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
             "title": "Requested Hours",
             "type": "number"
           }
@@ -23929,9 +23933,6 @@
                 "type": "number"
               },
               {
-                "type": "string"
-              },
-              {
                 "type": "null"
               }
             ],
@@ -23954,6 +23955,8 @@
             "title": "Observation Hours"
           },
           "requested_hours": {
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
             "title": "Requested Hours",
             "type": "number"
           },

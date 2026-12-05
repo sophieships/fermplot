@@ -211,6 +211,38 @@ def test_at_time_resolves_equal_rounded_distances_by_exact_distance(guarded_data
     assert (cell["value"], cell["observation_hours"], cell["tie_count"]) == (0.5, 1.0, 1)
 
 
+@pytest.mark.integration
+def test_at_time_rejects_excess_columns_control_characters_and_out_of_range_hours(
+    guarded_database, compare_env
+):
+    run_id, _ = _seed_event_run(guarded_database.database_url, [], [1.0])
+    valid = {"metric_code": METRIC_CODE, "requested_hours": 1.0}
+    with TestClient(app) as client:
+        for columns in (
+            [valid] * 33,
+            [{**valid, "metric_code": f"{METRIC_CODE}\x00"}],
+            [{**valid, "metric_code": f"{METRIC_CODE}\t"}],
+            [{**valid, "metric_code": f"{METRIC_CODE}\x85"}],
+            [{**valid, "requested_hours": 1_000_001.0}],
+            [{**valid, "requested_hours": -1_000_001.0}],
+        ):
+            response = _compare(client, [run_id], at_times=columns)
+            assert response.status_code == 422, response.text
+        response = _compare(
+            client,
+            [run_id],
+            event_anchor=None,
+            at_times=[
+                {"metric_code": METRIC_CODE, "requested_hours": t} for t in (-1_000_000, 1_000_000)
+            ]
+            + [valid] * 30,
+        )
+    assert response.status_code == 200, response.text
+    cells = response.json()["at_time_results"]
+    assert len(cells) == 32
+    assert [cell["distance_hours"] for cell in cells[:2]] == [1_000_001.0, 999_999.0]
+
+
 def _curves(payload: dict) -> str:
     """Series JSON without the run, its identifiers, timestamps or observation origins."""
     curves = [

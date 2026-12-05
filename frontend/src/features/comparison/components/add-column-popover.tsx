@@ -13,6 +13,7 @@ import {
   columnKey,
 } from '@/features/comparison/lib/compare-summary';
 import { formatUnitSymbol } from '@/lib/units';
+import { COMPARISON_HOUR_LIMIT, MAX_COMPARISON_AT_TIMES } from '@/lib/validation/runs.schema';
 
 interface AddColumnPopoverProps {
   metrics: readonly { code: string; name: string; unit: string | null; atTimeOnly?: boolean }[];
@@ -25,6 +26,8 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
   const [metricCode, setMetricCode] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [atHours, setAtHours] = useState('0');
+  const atTimeLimit =
+    columns.filter((column) => column.aggregation === 'at_t').length >= MAX_COMPARISON_AT_TIMES;
 
   const metric = metrics.find((entry) => entry.code === metricCode) ?? null;
   const needle = query.trim().toLowerCase();
@@ -131,6 +134,8 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
               <Input
                 type="number"
                 step="any"
+                min={-COMPARISON_HOUR_LIMIT}
+                max={COMPARISON_HOUR_LIMIT}
                 value={atHours}
                 onChange={(event) => setAtHours(event.target.value)}
                 className="h-[26px] w-20 font-mono tabular-nums"
@@ -140,7 +145,9 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
               <span className="flex-1" />
               <Button
                 size="xs"
-                disabled={!atHours || !Number.isFinite(Number(atHours))}
+                disabled={
+                  atTimeLimit || !atHours || !(Math.abs(Number(atHours)) <= COMPARISON_HOUR_LIMIT)
+                }
                 onClick={() => add('at_t')}
               >
                 Add
