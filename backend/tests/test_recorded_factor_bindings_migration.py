@@ -69,12 +69,22 @@ def test_recorded_assignment_upgrade_uses_the_authored_interval_and_retains_ambi
                     "open",
                     "observed",
                     "close",
+                    "between",
                     "next_open",
+                    "corrected",
                     "next_run",
                     "next_binding",
                     "first_binding",
-                    "ambiguous",
-                    "recorded",
+                    "pre_binding_recorded",
+                    "first_recorded",
+                    "between_bindings_recorded",
+                    "second_recorded",
+                    "gap_factor",
+                    "gap_version",
+                    "legacy_unit",
+                    "legacy_run",
+                    "legacy_binding",
+                    "legacy_recorded",
                     "planned",
                 )
             }
@@ -91,7 +101,9 @@ def test_recorded_assignment_upgrade_uses_the_authored_interval_and_retains_ambi
                     ("open", "experiment.runs.bind"),
                     ("observed", "experiment.conditions.edit"),
                     ("close", "experiment.runs.unassign"),
+                    ("between", "experiment.conditions.edit"),
                     ("next_open", "experiment.runs.bind"),
+                    ("corrected", "experiment.conditions.edit"),
                 ],
                 start=2,
             ):
@@ -101,7 +113,15 @@ def test_recorded_assignment_upgrade_uses_the_authored_interval_and_retains_ambi
             connection.execute(
                 text("""
                 INSERT INTO runs (id, workspace_id, experiment_id, name)
-                VALUES (:next_run, :workspace, :experiment, 'Replacement')
+                VALUES (:next_run, :workspace, :experiment, 'Replacement'),
+                       (:legacy_run, :workspace, :experiment, 'Legacy run')
+            """),
+                ids,
+            )
+            connection.execute(
+                text("""
+                INSERT INTO experiment_design_units (id, workspace_id, experiment_id, position, current_run_id)
+                VALUES (:legacy_unit, :workspace, :experiment, 2, :legacy_run)
             """),
                 ids,
             )
@@ -117,7 +137,23 @@ def test_recorded_assignment_upgrade_uses_the_authored_interval_and_retains_ambi
                     (id, workspace_id, experiment_id, unit_id, run_id,
                      bound_at, bound_change_id, unbound_at, unbound_change_id)
                 VALUES (:first_binding, :workspace, :experiment, :unit, :run, now(), :open, now(), :close),
-                       (:next_binding, :workspace, :experiment, :unit, :next_run, now(), :next_open, NULL, NULL)
+                       (:next_binding, :workspace, :experiment, :unit, :next_run, now(), :next_open, NULL, NULL),
+                       (:legacy_binding, :workspace, :experiment, :legacy_unit, :legacy_run, NULL, NULL, NULL, NULL)
+            """),
+                ids,
+            )
+            connection.execute(
+                text("""
+                INSERT INTO factor_definitions (id, workspace_id, experiment_id, name, kind, position)
+                VALUES (:gap_factor, :workspace, :experiment, 'Dose', 'numeric', 2)
+            """),
+                ids,
+            )
+            connection.execute(
+                text("""
+                INSERT INTO factor_definition_versions
+                    (id,workspace_id,experiment_id,factor_id,name,kind,version,dimensionless)
+                VALUES (:gap_version,:workspace,:experiment,:gap_factor,'Dose','numeric',1,true)
             """),
                 ids,
             )
@@ -128,10 +164,16 @@ def test_recorded_assignment_upgrade_uses_the_authored_interval_and_retains_ambi
                      value_numeric, provenance, reason, actor_name, change_id,
                      superseded_at, superseded_by_change_id)
                 VALUES
-                    (:ambiguous, :workspace, :experiment, :unit, :factor, :version, 'recorded',
+                    (:pre_binding_recorded, :workspace, :experiment, :unit, :factor, :version, 'recorded',
                      7.100000000000000001, 'Run log', 'Original reading', 'Scientist', :early, now(), :observed),
-                    (:recorded, :workspace, :experiment, :unit, :factor, :version, 'recorded',
-                     7.3, 'Run log', 'Correction', 'Scientist', :observed, NULL, NULL),
+                    (:first_recorded, :workspace, :experiment, :unit, :factor, :version, 'recorded',
+                     7.3, 'Run log', 'First run reading', 'Scientist', :observed, now(), :corrected),
+                    (:between_bindings_recorded, :workspace, :experiment, :unit, :gap_factor, :gap_version, 'recorded',
+                     2.0, 'Detached log', NULL, 'Scientist', :between, NULL, NULL),
+                    (:second_recorded, :workspace, :experiment, :unit, :factor, :version, 'recorded',
+                     8.2, 'Replacement run log', 'Correction', 'Scientist', :corrected, NULL, NULL),
+                    (:legacy_recorded, :workspace, :experiment, :legacy_unit, :factor, :version, 'recorded',
+                     6.8, 'Legacy run log', NULL, 'Scientist', :early, NULL, NULL),
                     (:planned, :workspace, :experiment, :unit, :factor, :version, 'planned',
                      7.5, NULL, NULL, 'Scientist', :early, NULL, NULL)
             """),
@@ -142,26 +184,33 @@ def test_recorded_assignment_upgrade_uses_the_authored_interval_and_retains_ambi
         with engine.connect() as connection:
             assignments = connection.execute(
                 text("""
-                SELECT id, binding_id, value_numeric::text FROM condition_assignments
+                SELECT id, binding_id, value_numeric::text, superseded_by_change_id FROM condition_assignments
             """)
             ).all()
             assert set(assignments) == {
-                (ids["recorded"], ids["first_binding"], "7.3"),
-                (ids["planned"], None, "7.5"),
+                (ids["first_recorded"], ids["first_binding"], "7.3", ids["corrected"]),
+                (ids["second_recorded"], ids["next_binding"], "8.2", None),
+                (ids["legacy_recorded"], ids["legacy_binding"], "6.8", None),
+                (ids["planned"], None, "7.5", None),
             }
             original = connection.execute(
                 text("""
                 SELECT id, assignment->>'value_numeric', assignment->>'reason',
                        assignment->>'superseded_by_change_id' FROM condition_assignments_quarantine
             """)
-            ).one()
-            assert tuple(original) == (
-                ids["ambiguous"],
-                "7.100000000000000001",
-                "Original reading",
-                str(ids["observed"]),
-            )
-        rewrite = "UPDATE condition_assignments SET binding_id = :next_binding WHERE id = :recorded"
+            ).all()
+            assert set(original) == {
+                (
+                    ids["pre_binding_recorded"],
+                    "7.100000000000000001",
+                    "Original reading",
+                    str(ids["observed"]),
+                ),
+                (ids["between_bindings_recorded"], "2.0", None, None),
+            }
+        rewrite = (
+            "UPDATE condition_assignments SET binding_id = :next_binding WHERE id = :first_recorded"
+        )
         assert _refused(engine, rewrite, ids)[0] == "23514"
         downgrade = _alembic(guarded_database, "downgrade", "product_aliases_20261205_01")
         assert downgrade.returncode != 0

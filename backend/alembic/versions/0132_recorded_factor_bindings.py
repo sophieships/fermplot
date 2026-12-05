@@ -65,11 +65,11 @@ def upgrade() -> None:
             JOIN experiment_unit_bindings AS binding
               ON (binding.unit_id, binding.experiment_id, binding.workspace_id)
                = (assignment.unit_id, assignment.experiment_id, assignment.workspace_id)
-            JOIN experiment_changes AS opened ON opened.id = binding.bound_change_id
+            LEFT JOIN experiment_changes AS opened ON opened.id = binding.bound_change_id
             LEFT JOIN experiment_changes AS closed ON closed.id = binding.unbound_change_id
             WHERE assignment.kind = 'recorded'
               AND authored.operation = 'experiment.conditions.edit'
-              AND opened.record_revision < authored.record_revision
+              AND (binding.bound_change_id IS NULL OR opened.record_revision < authored.record_revision)
               AND (binding.unbound_at IS NULL OR authored.record_revision < closed.record_revision)
             GROUP BY assignment.id
             HAVING count(*) = 1
@@ -108,6 +108,11 @@ def upgrade() -> None:
         "chk_condition_binding_kind", _ASSIGNMENTS, "(kind = 'recorded') = (binding_id IS NOT NULL)"
     )
     op.drop_index("uq_condition_assignments_current", table_name=_ASSIGNMENTS)
+    op.create_index(
+        "idx_condition_assignments_current_unit", _ASSIGNMENTS, ["unit_id"],
+        postgresql_where=sa.text("superseded_at IS NULL"),
+    )
+    op.create_index("idx_condition_assignments_binding_id", _ASSIGNMENTS, ["binding_id"])
     for kind, identity in (("planned", "unit_id"), ("recorded", "binding_id")):
         op.create_index(
             f"uq_condition_assignments_{kind}_current",
@@ -120,6 +125,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Restore unit-only assignments when no recorded evidence would lose lineage."""
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute("""
         LOCK TABLE condition_assignments IN ACCESS EXCLUSIVE MODE;
         DO $$ BEGIN
@@ -135,6 +141,8 @@ def downgrade() -> None:
     )
     op.drop_index("uq_condition_assignments_recorded_current", table_name=_ASSIGNMENTS)
     op.drop_index("uq_condition_assignments_planned_current", table_name=_ASSIGNMENTS)
+    op.drop_index("idx_condition_assignments_current_unit", table_name=_ASSIGNMENTS)
+    op.drop_index("idx_condition_assignments_binding_id", table_name=_ASSIGNMENTS)
     op.drop_constraint("chk_condition_binding_kind", _ASSIGNMENTS, type_="check")
     op.drop_constraint("condition_assignments_binding_fkey", _ASSIGNMENTS, type_="foreignkey")
     op.drop_constraint("uq_binding_id_unit_scope", _BINDINGS, type_="unique")
