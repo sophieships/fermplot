@@ -540,6 +540,10 @@ answer keeps the scope, context, catalog, plan and execution identities and obey
 
 ### Summary plot
 
+The Results Summary opens on planned values, grouped by the first active factor in design
+order and colored by the second active factor when present. A study without active factors
+opens ungrouped.
+
 A primary summary factor adds `plot.points` to each response. The list is complete and
 unpaged, from the same loop and snapshot as the statistics and the member page. Each
 eligible run appears once, ordered by UUID, with its unchanged value and its execution,
@@ -556,8 +560,9 @@ primary value stays eligible, and the plot shows it in a labeled missing-value s
 never at zero.
 
 The plot places numeric factors on a numeric axis and categorical factors in columns, and
-keeps incompatible primary versions apart. Each declared block, and the unblocked runs,
-form a facet. The second factor's color shows its levels in the same facet. One dot is one
+keeps incompatible primary versions apart. Numeric axes extend to round tick marks.
+Each declared block, and the unblocked runs, form a facet. The second factor's color shows
+its levels in the same facet. One dot is one
 eligible run. A fixed horizontal pixel offset may separate dots at the same place, and
 never changes a value. The level means come from the block and factor statistics. Those
 means include every level of the second factor, and the labels say so. The plot adds no

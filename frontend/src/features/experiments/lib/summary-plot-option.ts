@@ -12,6 +12,7 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import { type NiceAxisExtent, niceExtent, numericExtent } from '@/lib/numeric-extent';
 import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { type FactorUnitLabels, factorUnitLabel } from './factor-unit-label';
 
@@ -114,17 +115,17 @@ export interface SummaryPlotPanel {
   numeric: boolean;
   missing: boolean;
   categories: string[];
-  xDomain: [number, number] | null;
+  xExtent: NiceAxisExtent | null;
   points: SummaryPlotDatum[];
   means: FactorValueSummary[];
 }
 
-function domain(values: number[]): [number, number] | null {
-  if (!values.length) return null;
-  const low = Math.min(...values);
-  const high = Math.max(...values);
+function plotExtent(values: number[]): NiceAxisExtent | null {
+  const extent = numericExtent(values);
+  if (!extent) return null;
+  const [low, high] = extent;
   const pad = (high - low || Math.abs(low) || 1) * 0.08;
-  return [low - pad, high + pad];
+  return niceExtent([low - pad, high + pad]);
 }
 
 export function summaryPlotModel(
@@ -165,7 +166,7 @@ export function summaryPlotModel(
     response.response.objective === 'within_range'
       ? [Number(response.response.range_low), Number(response.response.range_high)]
       : [];
-  const yDomain = domain([...points.map((point) => point.value), ...bounds]);
+  const yExtent = plotExtent([...points.map((point) => point.value), ...bounds]);
   const panels: SummaryPlotPanel[] = [];
   const primaryName = versions.values().next().value?.factor_name ?? 'primary factor';
   const definitions: [string, SummaryPlotCondition | null][] = [...versions.entries()].sort(
@@ -187,8 +188,8 @@ export function summaryPlotModel(
           ),
         ].sort()
       : [`No ${source} value`];
-    const xDomain = numeric
-      ? domain(versionPoints.map((point) => Number(point.primary!.value_numeric)))
+    const xExtent = numeric
+      ? plotExtent(versionPoints.map((point) => Number(point.primary!.value_numeric)))
       : null;
     for (const block of response.blocks) {
       const blockPoints = versionPoints.filter(
@@ -213,7 +214,7 @@ export function summaryPlotModel(
         numeric,
         missing: !condition,
         categories,
-        xDomain,
+        xExtent,
         points: blockPoints.map((point) => {
           const ids = overlaps.get(JSON.stringify([levelKey(point.primary), point.value]))!;
           return {
@@ -239,7 +240,7 @@ export function summaryPlotModel(
   return {
     panels,
     levels,
-    yDomain,
+    yExtent,
     bounds,
     source,
     units,
@@ -359,8 +360,7 @@ export function summaryPlotOption(
     xAxis: panel.numeric
       ? {
           ...baseValueAxis(),
-          min: panel.xDomain?.[0],
-          max: panel.xDomain?.[1],
+          ...panel.xExtent,
           axisLabel: { color: theme.axis, formatter: formatMeasurementValue },
           axisLine: axisStroke,
           axisTick: axisStroke,
@@ -375,8 +375,7 @@ export function summaryPlotOption(
         },
     yAxis: {
       ...baseValueAxis(),
-      min: model.yDomain?.[0],
-      max: model.yDomain?.[1],
+      ...model.yExtent,
       axisLabel: { color: theme.axis, formatter: formatMeasurementValue },
       axisLine: axisStroke,
       axisTick: axisStroke,
