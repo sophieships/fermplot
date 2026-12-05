@@ -664,8 +664,7 @@ analysis run returns the quality selection that it used in `quality_filter`.
 ## Growth rate window
 
 `GET /api/runs/{run_id}/growth-suggestion` suggests one exponential growth window on a
-run and the log-linear rate of the chosen metric over it. The run Analysis tab shows
-it as a suggestion.
+run and the log-linear rate of the chosen metric over it.
 
 - The server calculates the suggestion on each read and stores nothing: no analysis run,
   no result, no job, no receipt.
@@ -694,8 +693,8 @@ over the chosen window as one closed interval.
 
 - The evaluator (`scientific_methods.evaluate`) calculates it. The search only chooses
   the interval, and no other fit reaches the response.
-- `rate` carries the `outcome` and `reason` of the evaluator unchanged, with `value`,
-  `r_squared`, `n` and `standard_error`.
+- The API's `rate` carries the `outcome` and `reason` of the evaluator unchanged, with
+  `value`, `r_squared`, `n` and the selected fit's `standard_error`.
 - The unit is `1/h`, and `doubling_time_hours` is `ln 2 / value`. Values stay in the unit
   of the series.
 - The evaluator receives every point of the series with its quality. `accounting` counts
@@ -739,8 +738,12 @@ that the search reads and the points that the evaluator includes.
 `rate.value` is null when the evaluator returns no value over the window. `rate.outcome`
 and `rate.reason` say why.
 
-The card labels the rate and doubling time with the metric name. A concentration rate
-excludes dilution by feed, so its slope can differ from the culture's growth rate.
+The run Analysis card shows the window, point estimate, doubling time, R² and sample count.
+It labels the rate estimate “Exploratory” and includes the metric name on the rate and
+doubling time. The search and fit use the same data, and choosing the steepest qualifying
+slope favors higher estimates. The card omits standard errors and intervals pending
+validation of the window selection and its uncertainty. A concentration rate excludes dilution
+by feed, so its slope can differ from the culture's growth rate.
 
 **Refusals.**
 

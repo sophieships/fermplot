@@ -72,17 +72,19 @@ describe('GrowthSuggestionCard', () => {
     read.mockResolvedValue(fixtureSuggestedGrowth());
   });
 
-  it('names the fitted metric on the rate and doubling time and notes feed dilution', async () => {
+  it('shows the exploratory rate and fit diagnostics without uncertainty', async () => {
     renderCard();
 
     const result = await screen.findByTestId('growth-suggestion-result');
     expect(result).toHaveTextContent('SeriesDry Cell Weight (g/L)');
     expect(result).toHaveTextContent('Window2 to 6.5 h');
-    expect(result).toHaveTextContent('Log-linear rate of Dry Cell Weight0.4167 1/h');
+    expect(result).toHaveTextContent('Exploratory log-linear rate of Dry Cell Weight0.4167 1/h');
     expect(result).toHaveTextContent('Doubling time of Dry Cell Weight1.664 h');
     expect(result).toHaveTextContent('R²0.9988');
     expect(result).toHaveTextContent('n6');
-    expect(screen.queryByText(/Growth rate/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('growth-suggestion-card')).not.toHaveTextContent(
+      /standard error|interval|±|\b0\.004\b/i
+    );
     expect(screen.getByText('A concentration rate excludes dilution by feed.')).toBeVisible();
     expect(screen.getByText('Suggested from the data. Not declared and not saved.')).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Metric' })).toHaveTextContent('Dry Cell Weight');
