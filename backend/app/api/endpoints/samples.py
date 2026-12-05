@@ -10,7 +10,7 @@ from sqlalchemy.orm import Query as OrmQuery
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_command
-from app.api.refusals import TEXT, coded_refusal, validation_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_scientist,
@@ -43,6 +43,7 @@ from app.services.command_receipts import command_body
 from app.services.run_commands import visible_run
 from app.services.run_frame_hours import ELAPSED_HOURS_DISAGREE
 from app.services.sample_commands import (
+    ASSAY_RESULT_EXISTS,
     correct_assay_result,
     correct_sample,
     visible_sample,
@@ -239,6 +240,7 @@ def get_sample(
 def list_run_assay_results(
     request: Request,
     run_id: UUID,
+    result_id: UUID | None = Query(None),
     sample_id: UUID | None = Query(None),
     metric_code: str | None = Query(None),
     quality: str | None = Query(None),
@@ -249,11 +251,13 @@ def list_run_assay_results(
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> AssayResultListResponse:
-    """List assay results for a run, optionally filtered by sample, metric, or quality."""
+    """List assay results for a run, optionally filtered by result, sample, metric, or quality."""
     _get_scoped_run_or_404(db, run_id, principal)
     allowed_qualities = requested_quality_filter(quality)
 
     query = assay_result_query(db).filter(AssayResult.run_id == run_id)
+    if result_id is not None:
+        query = query.filter(AssayResult.id == result_id)
     if sample_id is not None:
         query = query.filter(AssayResult.sample_id == sample_id)
     if metric_code:
@@ -314,6 +318,13 @@ def list_sample_assay_results(
     "/samples/{sample_id}/assay-results",
     response_model=RunCommandReceiptRead,
     status_code=201,
+    responses=refusal_responses(
+        409,
+        "A manual result already exists for the sample, analyte, and method",
+        coded_refusal(
+            ASSAY_RESULT_EXISTS, message=TEXT, existing_result_id={**TEXT, "format": "uuid"}
+        ),
+    ),
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)

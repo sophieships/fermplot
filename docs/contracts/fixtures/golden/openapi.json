@@ -58916,7 +58916,7 @@
     },
     "/api/runs/{run_id}/assay-results": {
       "get": {
-        "description": "List assay results for a run, optionally filtered by sample, metric, or quality.",
+        "description": "List assay results for a run, optionally filtered by result, sample, metric, or quality.",
         "operationId": "list_run_assay_results_api_runs__run_id__assay_results_get",
         "parameters": [
           {
@@ -58927,6 +58927,23 @@
               "format": "uuid",
               "title": "Run Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result Id"
             }
           },
           {
@@ -64892,6 +64909,35 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "assay_result_exists",
+                              "type": "string"
+                            },
+                            "existing_result_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "existing_result_id"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/CommandBusy"
                     },
                     {
@@ -64906,6 +64952,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "assay_result_exists",
                                       "command_busy"
                                     ]
                                   }
@@ -64920,7 +64967,7 @@
                 }
               }
             },
-            "description": "The request conflicts with the current state, or was busy",
+            "description": "A manual result already exists for the sample, analyte, and method",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying a busy command",

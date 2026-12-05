@@ -1,10 +1,11 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeSample } from '@/__tests__/fixtures/run';
+import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { APIError } from '@/lib/api/errors';
 import { AssayEntryForm } from '../assay-entry-form';
+import { AssaysTab } from '../assays-tab';
 
 vi.mock(
   '@/lib/api/endpoints/metrics',
@@ -15,7 +16,10 @@ vi.mock(
 );
 
 vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { role: 'scientist' } },
+  }),
 }));
 
 vi.mock(
@@ -30,8 +34,14 @@ vi.mock(
   '@/lib/api/endpoints/samples',
   () =>
     ({
-      samplesAPI: { create: vi.fn() },
-      assayResultsAPI: { create: vi.fn() },
+      samplesAPI: { create: vi.fn(), listAllRun: vi.fn() },
+      assayResultsAPI: {
+        create: vi.fn(),
+        listAllRun: vi.fn(),
+        listRun: vi.fn(),
+        corrections: vi.fn(),
+        correct: vi.fn(),
+      },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/samples')>
 );
 
@@ -57,6 +67,78 @@ describe('AssayEntryForm samples', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     serveCommands();
+  });
+
+  it('opens Correct for the result named by a duplicate refusal', async () => {
+    const existingId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+    const sample = makeSample({ id: SAMPLE_ID, run_id: RUN_ID, sample_code: 'S-001' });
+    const assay = makeAssay({
+      id: existingId,
+      run_id: RUN_ID,
+      sample_id: SAMPLE_ID,
+      unit_symbol: 'g/L',
+      value_numeric: 3.3,
+    });
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
+      items: [sample],
+      total: 1,
+      truncated: false,
+    });
+    vi.mocked(assayResultsAPI.listAllRun)
+      .mockResolvedValueOnce({ items: [], total: 0, truncated: false })
+      .mockResolvedValue({
+        items: [{ ...assay, id: 'another-result' }],
+        total: 2,
+        truncated: true,
+      });
+    vi.mocked(assayResultsAPI.create).mockRejectedValueOnce(
+      new APIError(409, 'Conflict', {
+        detail: {
+          code: 'assay_result_exists',
+          message: 'An assay result already exists for this sample, analyte, and method.',
+          existing_result_id: existingId,
+        },
+      })
+    );
+    vi.mocked(assayResultsAPI.listRun).mockResolvedValue({
+      assay_results: [assay],
+      total: 1,
+      limit: 1,
+      offset: 0,
+      has_more: false,
+      next_cursor: null,
+    });
+    vi.mocked(assayResultsAPI.corrections).mockResolvedValue({
+      observation_id: existingId,
+      corrections: [],
+    });
+    vi.mocked(assayResultsAPI.correct).mockResolvedValue(
+      commandReceipt('assay_result.correct', 'assay_result', existingId, '4')
+    );
+    const onAssaysChanged = vi.fn();
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />);
+
+    await screen.findByLabelText('Sample code');
+    await fillRequiredFields();
+    await save();
+
+    expect(await screen.findByText(/An assay result already exists/)).toBeVisible();
+    await userEvent.click(await screen.findByRole('button', { name: /^Correct$/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Correct result' });
+    const value = within(dialog).getByLabelText('Reported value (g/L)');
+    expect(value).toHaveValue(3.3);
+    await userEvent.clear(value);
+    await userEvent.type(value, '4.2');
+    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Checked instrument output');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save correction' }));
+
+    await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledWith('4'));
+    expect(assayResultsAPI.correct).toHaveBeenCalledWith(
+      existingId,
+      { value_numeric: 4.2, reason: 'Checked instrument output' },
+      expect.any(String)
+    );
+    expect(assayResultsAPI.create).toHaveBeenCalledTimes(1);
   });
 
   it('creates a sample then posts the assay result and refreshes', async () => {

@@ -1,5 +1,6 @@
 """Sample and assay writers under the scoped command runner: keys, receipts, refusals and rows."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -18,9 +19,11 @@ from app.models.domain import (
     Workspace,
 )
 from app.services import sample_commands, sample_writes
+from tests.database_synchronization import wait_for_lock_waiters
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
+    ingest,
     keyed,
     prepare_ingest_env,
 )
@@ -188,6 +191,107 @@ def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, 
         workspace_id = db.get(Run, UUID(run_id)).workspace_id
     assert [row.target_id for row in _audits("assay_result", workspace_id)] == [
         receipt["result"]["id"]
+    ]
+
+
+@pytest.mark.parametrize(
+    "first_method,second_method",
+    [({"method": "\tHPLC "}, {"method": "hplc"}), ({"method": " \t "}, {})],
+)
+def test_probable_duplicate_assay_names_the_result_to_correct(
+    client, headers, first_method, second_method
+):
+    run_id = create_run("duplicate assay")
+    sample_id = _sample(client, headers, run_id)
+    path = f"/api/samples/{sample_id}/assay-results"
+    body = {"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 1}
+    first = client.post(path, json={**body, **first_method}, headers=keyed(headers))
+    assert first.status_code == 201, first.text
+    result_id = first.json()["result"]["id"]
+    before = _receipts("assay_result.create")
+
+    duplicate = client.post(
+        path, json={**body, **second_method, "value_numeric": 2}, headers=keyed(headers)
+    )
+
+    assert duplicate.status_code == 409, duplicate.text
+    detail = duplicate.json()["detail"]
+    assert (detail["code"], detail["existing_result_id"]) == ("assay_result_exists", result_id)
+    assert _receipts("assay_result.create") == before
+    assert _rows(AssayResult, run_id) == 1
+    assert _revision(run_id) == 2
+
+    different_method = client.post(
+        path, json={**body, "method": "enzymatic"}, headers=keyed(headers)
+    )
+    assert different_method.status_code == 201, different_method.text
+    assert _rows(AssayResult, run_id) == 2
+    existing = client.get(
+        f"/api/runs/{run_id}/assay-results", params={"result_id": result_id}, headers=headers
+    )
+    assert existing.status_code == 200, existing.text
+    (row,) = existing.json()["assay_results"]
+    assert (row["id"], row["value_numeric"]) == (result_id, 1)
+
+
+def test_two_overlapping_assay_submissions_leave_one_result(client, headers):
+    run_id = create_run("overlapping assays")
+    sample_id = _sample(client, headers, run_id)
+    path = f"/api/samples/{sample_id}/assay-results"
+    body = {"measurement_type_code": "glucose", "unit_symbol": "g/L", "method": "HPLC"}
+    before = _receipts("assay_result.create")
+
+    def submit(value):
+        return client.post(path, json={**body, "value_numeric": value}, headers=keyed(headers))
+
+    with SessionLocal() as blocker, ThreadPoolExecutor(max_workers=2) as pool:
+        blocker.execute(select(Run.id).where(Run.id == UUID(run_id)).with_for_update())
+        pending = [pool.submit(submit, value) for value in (1, 2)]
+        wait_for_lock_waiters(blocker, minimum_waiters=2)
+        blocker.commit()
+        first, second = sorted(
+            (future.result(timeout=30) for future in pending), key=lambda r: r.status_code
+        )
+
+    assert (first.status_code, second.status_code) == (201, 409), (first.text, second.text)
+    result_id = first.json()["result"]["id"]
+    assert second.json()["detail"]["existing_result_id"] == result_id
+    (row,) = client.get(path, headers=headers).json()["assay_results"]
+    assert row["id"] == result_id
+    assert _receipts("assay_result.create") == before + 1
+    assert _revision(run_id) == 2
+
+
+def test_imported_assay_does_not_block_a_manual_result(client, headers):
+    run_id = create_run("imported and manual assays")
+    imported = ingest(
+        client,
+        headers["X-Api-Key"],
+        "assay.csv",
+        "sample_code,sample_time_hours,analyte,value,unit,method\nS-1,8,glucose,1,g/L,HPLC\n",
+        run_id,
+        file_kind="assay",
+    )
+    assert imported["status"] == "completed"
+    (sample,) = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()["samples"]
+    path = f"/api/samples/{sample['id']}/assay-results"
+
+    created = client.post(
+        path,
+        json={
+            "measurement_type_code": "glucose",
+            "unit_symbol": "g/L",
+            "value_numeric": 2,
+            "method": "HPLC",
+        },
+        headers=keyed(headers),
+    )
+
+    assert created.status_code == 201, created.text
+    rows = client.get(path, headers=headers).json()["assay_results"]
+    assert sorted((row["value_numeric"], row["method"]) for row in rows) == [
+        (1, "HPLC"),
+        (2, "HPLC"),
     ]
 
 
