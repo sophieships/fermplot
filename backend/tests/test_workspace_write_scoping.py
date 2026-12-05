@@ -278,6 +278,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 },
             )
             assert company_assay_response.status_code == 201
+            company_assay_id = company_assay_response.json()["result"]["id"]
 
             hidden_assay = client.post(
                 f"/api/samples/{company_sample_id}/assay-results",
@@ -325,6 +326,16 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 client.post(
                     f"/api/runs/{company_run_id}/samples",
                     json={"sample_code": "HIDDEN", "sample_time_hours": 1},
+                    headers=_keyed(),
+                ),
+                client.post(
+                    f"/api/samples/{company_sample_id}/corrections",
+                    json={"volume_ml": 2, "reason": "Cross-workspace probe"},
+                    headers=_keyed(),
+                ),
+                client.post(
+                    f"/api/assay-results/{company_assay_id}/corrections",
+                    json={"value_numeric": 2, "reason": "Cross-workspace probe"},
                     headers=_keyed(),
                 ),
                 client.patch(

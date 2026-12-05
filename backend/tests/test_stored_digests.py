@@ -12,6 +12,7 @@ import pytest
 from pydantic import BaseModel
 
 from app.core.ambr.options import channel_token, manifest_digest
+from app.core.digests import canonical_request_hash
 from app.core.source_interpretation import SourceInterpretation
 from app.db.corpus.fingerprint import entry_fingerprint
 from app.db.corpus.loader import _source_identity, _validate_manifest_identity
@@ -30,7 +31,7 @@ from app.schemas.retained_inputs import (
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services import experiments
 from app.services.catalogue_readiness import catalogue_snapshot
-from app.services.command_receipts import advisory_lock_key, canonical_request_hash
+from app.services.command_receipts import advisory_lock_key
 from app.services.experiment_context import encoded_context
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.ingestion_pipeline import IngestionPipeline

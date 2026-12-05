@@ -2273,6 +2273,7 @@ class Sample(Base):
         phase_label: Optional phase name until ProcessPhase lands.
         volume_ml: Broth the sample removed from the vessel, in mL.
         sample_metadata: JSONB for method/source-specific sample details.
+        correction_history: Correction evidence kept with the sample.
         ingestion_job_id: Historical first-import provenance; associations own generation lineage.
         created_at: Record creation timestamp.
         updated_at: Record last-modified timestamp.
@@ -2282,6 +2283,9 @@ class Sample(Base):
     __table_args__ = (
         UniqueConstraint("run_id", "sample_code", name="uq_samples_run_code"),
         CheckConstraint("volume_ml > 0", name="chk_samples_volume_ml_positive"),
+        CheckConstraint(
+            "jsonb_typeof(correction_history) = 'array'", name="chk_samples_correction_history"
+        ),
         Index("idx_samples_run_time", "run_id", "sample_time_hours"),
         Index("idx_samples_data_source_id", "data_source_id"),
         Index("idx_samples_ingestion_job_id", "ingestion_job_id"),
@@ -2322,6 +2326,9 @@ class Sample(Base):
     phase_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
     volume_ml: Mapped[float | None] = mapped_column(Float, nullable=True)
     sample_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    correction_history: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default="[]", deferred=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
@@ -2392,6 +2399,7 @@ class AssayResult(Base):
         quality: Locked quality indicator (`good`, `suspect`, `bad`).
         validation_flags: Validation results for the reported value.
         result_metadata: JSONB for assay-specific metadata.
+        correction_history: Assay values before and after each correction, with their evidence.
         ingestion_job_id: Direct ingestion generation lineage for replay cleanup.
         created_at: Record creation timestamp.
         updated_at: Record last-modified timestamp.
@@ -2399,6 +2407,10 @@ class AssayResult(Base):
 
     __tablename__ = "assay_results"
     __table_args__ = (
+        CheckConstraint(
+            "jsonb_typeof(correction_history) = 'array'",
+            name="chk_assay_results_correction_history",
+        ),
         CheckConstraint(
             "quality IN ('good','suspect','bad')",
             name="chk_assay_results_quality",
@@ -2493,6 +2505,9 @@ class AssayResult(Base):
     quality: Mapped[str] = mapped_column(String(20), nullable=False, server_default="good")
     validation_flags: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     result_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    correction_history: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default="[]", deferred=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),

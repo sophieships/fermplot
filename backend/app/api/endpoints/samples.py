@@ -1,5 +1,7 @@
 """Read and single-record write endpoints for run samples and offline assays."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -11,6 +13,7 @@ from app.api.command_routes import run_command
 from app.api.refusals import TEXT, coded_refusal, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import (
+    require_workspace_scientist,
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
@@ -26,8 +29,11 @@ from app.models.domain import AssayResult, MeasurementType, Run, Sample, Unit
 from app.schemas.auth import Principal
 from app.schemas.runs import RunCommandReceiptRead
 from app.schemas.samples import (
+    AssayResultCorrectRequest,
     AssayResultCreateRequest,
     AssayResultListResponse,
+    CorrectionHistoryRead,
+    SampleCorrectRequest,
     SampleCreateRequest,
     SampleListResponse,
     SampleRead,
@@ -37,13 +43,15 @@ from app.services.command_receipts import command_body
 from app.services.run_commands import visible_run
 from app.services.run_frame_hours import ELAPSED_HOURS_DISAGREE
 from app.services.sample_commands import (
+    correct_assay_result,
+    correct_sample,
+    visible_sample,
+)
+from app.services.sample_commands import (
     create_assay_result as create_assay_result_command,
 )
 from app.services.sample_commands import (
     create_sample as create_sample_command,
-)
-from app.services.sample_commands import (
-    visible_sample,
 )
 from app.services.unit_resolution import AssayUnitIncompatibleError, RejectedCanonicalUnitError
 
@@ -81,23 +89,22 @@ def _get_scoped_run_or_404(
     return run
 
 
-def _get_scoped_sample_or_404(
+def _get_scoped_observation[Observation: (Sample, AssayResult)](
     db: Session,
-    sample_id: UUID,
+    model: type[Observation],
+    observation_id: UUID,
     principal: Principal,
-) -> Sample:
-    sample = (
+) -> Observation:
+    observation = (
         scope_workspace_query(
-            db.query(Sample).join(Run, Sample.run_id == Run.id),
-            Run.workspace_id,
-            principal,
+            db.query(model).join(Run, model.run_id == Run.id), Run.workspace_id, principal
         )
-        .filter(Sample.id == sample_id)
+        .filter(model.id == observation_id)
         .first()
     )
-    if sample is None:
+    if observation is None:
         raise workspace_not_found()
-    return sample
+    return observation
 
 
 def _assay_results_response(
@@ -220,7 +227,7 @@ def get_sample(
     db: Session = Depends(get_db),
 ) -> SampleRead:
     """Return one sample by id."""
-    return sample_read(_get_scoped_sample_or_404(db, sample_id, principal))
+    return sample_read(_get_scoped_observation(db, Sample, sample_id, principal))
 
 
 @router.get(
@@ -294,7 +301,7 @@ def list_sample_assay_results(
     db: Session = Depends(get_db),
 ) -> AssayResultListResponse:
     """List assay results for a single sample."""
-    _get_scoped_sample_or_404(db, sample_id, principal)
+    _get_scoped_observation(db, Sample, sample_id, principal)
     query = (
         assay_result_query(db)
         .filter(AssayResult.sample_id == sample_id)
@@ -320,7 +327,7 @@ def create_assay_result(
     db: Session = Depends(get_db),
 ) -> RunCommandReceiptRead:
     """Create one offline assay result for a sample and answer the command's receipt."""
-    try:
+    with _assay_unit_refusals():
         return run_command(
             request,
             response,
@@ -336,6 +343,12 @@ def create_assay_result(
                 db, context, scoped_id, payload
             ),
         )
+
+
+@contextmanager
+def _assay_unit_refusals() -> Generator[None]:
+    try:
+        yield
     except RejectedCanonicalUnitError as exc:
         raise Refusal(
             RefusalKind.INVALID,
@@ -349,3 +362,104 @@ def create_assay_result(
             status_code=422,
             detail={"code": exc.code, "message": str(exc), **exc.context},
         ) from exc
+
+
+@router.post(
+    "/samples/{sample_id}/corrections",
+    response_model=RunCommandReceiptRead,
+    responses=validation_responses(
+        HOURS_DISAGREE,
+        coded_refusal("sample_time_out_of_range", message=TEXT, field=TEXT),
+    ),
+    dependencies=[Depends(require_workspace_scientist)],
+)
+@limiter.limit(WRITE_LIMIT)
+def record_sample_correction(
+    request: Request,
+    response: Response,
+    sample_id: UUID,
+    payload: SampleCorrectRequest,
+    key: str = Depends(require_idempotency_key),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+) -> RunCommandReceiptRead:
+    """Correct a sample's collection time or withdrawal volume."""
+    return run_command(
+        request,
+        response,
+        db,
+        actor,
+        key,
+        operation="sample.correct",
+        target=("sample_id", sample_id),
+        minimum_role="scientist",
+        visible=lambda db, _, scoped_id: _get_scoped_observation(db, Sample, scoped_id, actor),
+        body=command_body(payload),
+        handler=lambda context, scoped_id: correct_sample(db, context, scoped_id, payload),
+    )
+
+
+@router.post(
+    "/assay-results/{result_id}/corrections",
+    response_model=RunCommandReceiptRead,
+    dependencies=[Depends(require_workspace_scientist)],
+)
+@limiter.limit(WRITE_LIMIT)
+def record_assay_correction(
+    request: Request,
+    response: Response,
+    result_id: UUID,
+    payload: AssayResultCorrectRequest,
+    key: str = Depends(require_idempotency_key),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+) -> RunCommandReceiptRead:
+    """Correct the reported value of an independent assay result."""
+    with _assay_unit_refusals():
+        return run_command(
+            request,
+            response,
+            db,
+            actor,
+            key,
+            operation="assay_result.correct",
+            target=("result_id", result_id),
+            minimum_role="scientist",
+            visible=lambda db, _, scoped_id: _get_scoped_observation(
+                db, AssayResult, scoped_id, actor
+            ),
+            body=command_body(payload),
+            handler=lambda context, scoped_id: correct_assay_result(
+                db, context, scoped_id, payload
+            ),
+        )
+
+
+@router.get("/samples/{sample_id}/corrections", response_model=CorrectionHistoryRead)
+@limiter.limit(DATA_LIMIT)
+def list_sample_corrections(
+    request: Request,
+    sample_id: UUID,
+    principal: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+) -> CorrectionHistoryRead:
+    """Read the sample's corrections in revision order."""
+    sample = _get_scoped_observation(db, Sample, sample_id, principal)
+    return CorrectionHistoryRead.model_validate(
+        {"observation_id": sample.id, "corrections": sample.correction_history}
+    )
+
+
+@router.get("/assay-results/{result_id}/corrections", response_model=CorrectionHistoryRead)
+@limiter.limit(DATA_LIMIT)
+def list_assay_corrections(
+    request: Request,
+    result_id: UUID,
+    principal: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+) -> CorrectionHistoryRead:
+    """Read the assay result's corrections in revision order."""
+    result = _get_scoped_observation(db, AssayResult, result_id, principal)
+    return CorrectionHistoryRead.model_validate(
+        {"observation_id": result.id, "corrections": result.correction_history}
+    )

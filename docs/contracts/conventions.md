@@ -195,14 +195,16 @@ association of objects the request names. History, audit, receipt and snapshot r
 record such a change are not objects for this rule; the state check or `If-Match` stops a
 repeat from applying twice. A command that does both is a creating command.
 
-Three commands that create nothing require the key under the same rule. A metric mapping
+Four cases require the key for commands that create nothing. A metric mapping
 update is one: it records a changed metric as
 `manual`, and a repeat, which finds the metric already set, stores the method the request
-names. Clock-alignment declare and withdraw are the others: the request names the data
+names. Clock-alignment declare and withdraw name the data
 source and not the alignment, so a late repeat of a declaration inserts a new alignment
 after a withdrawal, and a late repeat of a withdrawal removes a declaration made after
-it. A late repeat that writes the named row back to what the request sent, over a later
-edit, does not count; `If-Match` is the guard against that.
+it. Sample or assay correction is the fourth case: a correction to the current value
+returns a successful receipt at the current revision. The key keeps a retry of that
+request from adding a correction after somebody else changes the observation.
+For other edits of a named row, `If-Match` guards against overwriting a later edit.
 
 Clients may send a key on any command, and the browser does.
 
