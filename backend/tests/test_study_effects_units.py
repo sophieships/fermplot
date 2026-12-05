@@ -1,10 +1,12 @@
 """Runs become study units by their design declarations, and only current values feed a fit."""
 
 import math
+from itertools import combinations
 from uuid import uuid4
 
 import pytest
 
+from app.services import study_effects as effects_model
 from app.services import study_effects_read
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
@@ -288,6 +290,75 @@ def test_each_selected_response_gets_its_own_entry_beside_the_active_count(prepa
         ("Acetate", "raw", "fitted"),
     ]
     assert read.responses[0].inputs_digest != read.responses[1].inputs_digest
+
+
+def test_a_fittable_twenty_factor_grid_is_refused_before_the_first_prediction(
+    prepared_studies, titer, monkeypatch
+):
+    factors = [ActiveFactor(uuid4(), f"Factor {index}", 1) for index in range(20)]
+    corners = [(), (), *((i,) for i in range(20)), *combinations(range(20), 2)]
+    runs = [
+        prepared_studies.run(
+            {titer.id: 10.0},
+            {factor.id: "1" if i in corner else "0" for i, factor in enumerate(factors)},
+        )
+        for corner in corners
+    ]
+
+    def unexpected_prediction(*_):
+        pytest.fail("the oversized grid reached its first prediction")
+
+    monkeypatch.setattr(effects_model._Fit, "interval", unexpected_prediction)
+    study = prepared_studies.study([titer], runs)
+    with pytest.raises(ExperimentRefused) as refused:
+        study_effects(study, factors, prepared_studies.raw(study))
+
+    assert (refused.value.status, refused.value.code) == (413, "prepared_payload_too_large")
+
+
+def test_fitted_responses_share_one_cell_budget(prepared_studies, monkeypatch):
+    titer, acetate = prepared_studies.response("Titer"), prepared_studies.response("Acetate")
+    runs = [
+        prepared_studies.run({titer.id: value, acetate.id: value / 10}, {DOSE.id: dose})
+        for dose, value in (("1", 8.0), ("1", 12.0), ("2", 12.0), ("2", 16.0))
+    ]
+    study = prepared_studies.study([titer, acetate], runs)
+    cell_mean = effects_model.CellMean
+    predicted = []
+
+    def record_prediction(*args):
+        cell = cell_mean(*args)
+        predicted.append(cell.levels)
+        return cell
+
+    monkeypatch.setattr(effects_model, "CellMean", record_prediction)
+    monkeypatch.setattr(study_effects_read, "PREPARED_BYTES", 200)
+    with pytest.raises(ExperimentRefused) as refused:
+        study_effects(study, (DOSE,), prepared_studies.raw(study))
+
+    assert (refused.value.status, refused.value.code) == (413, "prepared_payload_too_large")
+    assert predicted == [("1",), ("2",)]
+
+
+def test_a_small_grid_reports_cell_and_effect_intervals(prepared_studies, titer):
+    runs = [
+        prepared_studies.run({titer.id: value}, {DOSE.id: dose})
+        for dose, value in (("1", 8.0), ("1", 12.0), ("2", 12.0), ("2", 16.0))
+    ]
+    fit = _fitted(prepared_studies, titer, runs).fit
+    t_critical = 4.3026527297
+    cell_half_width = t_critical * 2
+    effect_half_width = t_critical * math.sqrt(8)
+
+    assert [(cell.levels, cell.units) for cell in fit.cells] == [(["1"], 2), (["2"], 2)]
+    for cell, mean in zip(fit.cells, (10.0, 14.0), strict=True):
+        assert (cell.estimate, cell.low, cell.high) == pytest.approx(
+            (mean, mean - cell_half_width, mean + cell_half_width)
+        )
+    (effect,) = fit.effects
+    assert (effect.estimate, effect.low, effect.high) == pytest.approx(
+        (4.0, 4.0 - effect_half_width, 4.0 + effect_half_width)
+    )
 
 
 def test_an_incomplete_cohort_is_refused(prepared_studies, titer, blocked):
