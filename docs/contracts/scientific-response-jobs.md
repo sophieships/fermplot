@@ -397,8 +397,8 @@ The value filter names a displayed numeric factor-version column or a selected r
 an operator (`lt`, `lte`, `eq`, `gte` or `gt`) and a finite decimal threshold. It uses the
 selected factor source and the factor version's unit, or the response's output unit. It
 converts no unit. A factor compares as an exact decimal. A response compares by the exact
-decimal spelling of its serialized value. Every candidate is classified as matched,
-evaluated without a match, or not evaluable. A missing factor version
+decimal spelling of its serialized value. The filter puts every candidate in one of three
+classes: matched, evaluated without a match, or not evaluable. A missing factor version
 or a stale, unavailable, uncomputed, or nonnumeric response is not evaluable. A reference
 run with a current numeric response can match. The screen labels the filter "Table only".
 
