@@ -74,7 +74,7 @@ export function ArtifactJobs({
           <TableBody>
             {requests.map((request) => (
               <TableRow key={request.id}>
-                <TableCell className="text-xs break-all">
+                <TableCell size="sm" className="break-all">
                   {request.id}
                   <span className="text-muted-foreground block">
                     target version {request.target_version_id}
@@ -91,7 +91,7 @@ export function ArtifactJobs({
                 <TableCell className="text-right font-mono tabular-nums">
                   {request.attempt_count}
                 </TableCell>
-                <TableCell className="text-xs break-all">
+                <TableCell size="sm" className="break-all">
                   {request.failure_code
                     ? humanizeCode(request.failure_code)
                     : request.materialization_id

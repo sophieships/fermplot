@@ -4,21 +4,6 @@
       "count": 1
     }
   },
-  "src/features/analytics/components/recent-analyses.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "src/features/artifacts/components/artifact-jobs.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
-  "src/features/artifacts/components/save-view-form.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
   "src/features/auth/components/demo-entry.tsx": {
     "shadcn/no-restyle": {
       "count": 1

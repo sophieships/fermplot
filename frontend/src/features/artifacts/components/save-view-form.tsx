@@ -42,7 +42,7 @@ function NameList({ label, names }: { label: string; names: readonly string[] })
       </dt>
       <dd className="mt-1 flex flex-wrap gap-1">
         {names.map((name, index) => (
-          <Badge key={`${index}:${name}`} variant="outline" className="font-normal">
+          <Badge key={`${index}:${name}`} variant="outline">
             {name}
           </Badge>
         ))}

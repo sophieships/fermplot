@@ -9,7 +9,7 @@
   "frontend.knip_findings": 67,
   "frontend.response_schema_suppressions": 0,
   "frontend.set_state_in_effect_suppressions": 25,
-  "frontend.no_restyle_suppressions": 6,
+  "frontend.no_restyle_suppressions": 2,
   "repo.over_cap_files": 118,
   "backend.type_errors": 87.0,
   "frontend.cross_feature_imports": 162,
