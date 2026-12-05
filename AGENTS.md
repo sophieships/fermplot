@@ -76,18 +76,13 @@ needs fixing.
   Resolve overlapping edits against current main and rerun affected tests; keep
   independent work moving. When only CI or the train is running, end the turn; a
   comment from the train or a red `CI success` is yours to fix.
-- Fork pull-request CI runs on GitHub-hosted runners. Same-repository pull requests,
-  Dependabot's included, pushes, train batches and scheduled jobs default to
-  self-hosted runners, which run as a user with no sudo, no Docker group and no
-  credentials. See [CI runner selection](docs/verification-commands.md#ci-runner-selection)
-  for train routing.
-  Only Sophie sets or deletes the `CI_HOSTED` repository variable.
+- All CI jobs run on GitHub-hosted runners. See
+  [CI runner selection](docs/verification-commands.md#ci-runner-selection).
 - To check a change to a workflow that PR CI does not run, an agent starts that workflow
   by hand on its own PR branch, at most twice per change. Never on `main` or a `train/*`
-  branch, never a workflow that publishes, deploys or writes stored data, and never with
-  an input that selects GitHub-hosted runners. The merge check still comes from PR or
-  train CI. Every workflow file an agent adds is meant to merge; there are no temporary
-  workflows.
+  branch, never a workflow that publishes, deploys or writes stored data. The merge
+  check still comes from PR or train CI. Every workflow file an agent adds is meant to
+  merge; there are no temporary workflows.
 - `scripts/metrics-baseline.json` only tightens (`make metrics-baseline`). CI refuses a
   pull request that loosens it unless it carries the `ratchet-loosen` label. The
   orchestrating session applies the label after reading the diff, never a sub-agent, and

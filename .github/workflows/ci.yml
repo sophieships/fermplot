@@ -12,10 +12,6 @@ on:
       task_id:
         description: 'Orchestrator task ID for logging'
         required: false
-      use_hosted:
-        description: Run CI on GitHub-hosted runners
-        type: boolean
-        default: false
       # repo-gates train --targeted-input test_files: a probe of one pull request on the
       # base of a train whose run failed.
       test_files:
@@ -37,14 +33,7 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect changed areas
-    # A matrix would carry each job's labels, but GitHub appends matrix values to check
-    # names, and `CI success` must keep its exact name for the ruleset and the merge train.
-    runs-on: &ci-runner >-
-      ${{ (vars.CI_HOSTED == 'true' ||
-           (github.event_name == 'workflow_dispatch' && inputs.use_hosted) ||
-           (github.event_name == 'pull_request' &&
-            github.event.pull_request.head.repo.full_name != github.repository))
-          && 'ubuntu-24.04' || fromJSON('["self-hosted"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -62,8 +51,6 @@ jobs:
       PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     outputs:
-      # Backend needs the fermplot-full label, so it reads this job's routing.
-      hosted: ${{ runner.environment == 'github-hosted' }}
       active: ${{ steps.live.outputs.active }}
       mode: ${{ steps.mode.outputs.mode }}
       backend: ${{ steps.changes.outputs.backend }}
@@ -207,7 +194,7 @@ jobs:
     name: Pull-request gate (static, selected tests, core set)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'fast'
-    runs-on: *ci-runner
+    runs-on: ubuntu-24.04
     # Core plus every conformance module beside the frontend lanes runs past ten minutes.
     timeout-minutes: 20
     services:
@@ -217,8 +204,6 @@ jobs:
           POSTGRES_DB: fermplot_test
           POSTGRES_USER: fermplot
           POSTGRES_PASSWORD: fermplot_ci_9f8a2b3c7d
-        # No fixed host port: two backend jobs can run concurrently on the same
-        # self-hosted machine. The mapped port is read from job.services below.
         ports:
           - 5432
         # The job starts when the first probe passes, so a short interval keeps the
@@ -245,7 +230,6 @@ jobs:
           bun: "true"
 
       - name: Install Graphviz development headers for the docs dependency group
-        if: runner.environment == 'github-hosted'
         run: &install-graphviz |
           sudo apt-get update
           sudo apt-get install -y graphviz libgraphviz-dev
@@ -266,8 +250,8 @@ jobs:
       - name: Run the pull-request gate
         run: make ci-pr CI_PR_DIFF=--github
         env:
-          CI_UNIT_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '1' }}
-          CI_INTEGRATION_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '3' }}
+          CI_UNIT_WORKERS: "2"
+          CI_INTEGRATION_WORKERS: "2"
           AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -285,10 +269,8 @@ jobs:
     if: >-
       needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' &&
       needs.detect-changes.outputs.probe != 'true'
-    runs-on: ${{ needs.detect-changes.outputs.hosted == 'true' && 'ubuntu-24.04' || fromJSON('["self-hosted", "fermplot-full"]') }}
-    # A hosted run gives integration 2 workers instead of 4, and the suite has outgrown 45
-    # minutes there: run 46313167798 was still in integration at 39m26s when it timed out.
-    timeout-minutes: ${{ needs.detect-changes.outputs.hosted == 'true' && 90 || 45 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: backend
@@ -323,8 +305,6 @@ jobs:
           uv run --locked --no-dev --group test --group lint ty check --baseline ty-baseline.json
           python3 ../scripts/check_type_baseline.py
 
-      # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed path
-      # would let concurrent backend jobs audit each other's export.
       # !cancelled(): a failed install or ruff check must not skip the audit.
       - name: Backend dependency audit
         id: audit
@@ -337,7 +317,7 @@ jobs:
       # to integration mode at import time when TEST_DATABASE_URL is set.
       - name: Run unit tests
         env:
-          CI_UNIT_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '4' }}
+          CI_UNIT_WORKERS: "2"
           RATE_LIMIT_DATA: 2/minute
         run: >-
           uv run pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
@@ -354,8 +334,7 @@ jobs:
       # --- Sphinx documentation (main only) -----------------------------------------
       # Pull-request runs need it too: the integration tests run `make mcp-serve`, whose
       # dependency sync includes the docs group (eralchemy2 -> pygraphviz builds from source).
-      - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
-        if: runner.environment == 'github-hosted'
+      - name: Install Graphviz
         run: *install-graphviz
 
       - name: Install docs dependencies
@@ -438,14 +417,11 @@ jobs:
       - name: Start scientific comparison report
         run: uv run python -m tests.scientific_regression.report prepare
 
-      # Unquoted on purpose: empty on a hosted runner. A self-hosted runner without
-      # ci-slot fails here instead of running outside the host's limit.
       - name: Run integration tests
         env:
-          CI_INTEGRATION_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '4' }}
-          HOST_SLOT: ${{ runner.environment == 'self-hosted' && 'ci-slot fermplot --' || '' }}
+          CI_INTEGRATION_WORKERS: "2"
         run: >-
-          $HOST_SLOT uv run python -m app.db.test_database run -- uv run pytest
+          uv run python -m app.db.test_database run -- uv run pytest
           -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20
           tests -m "integration and not scale and not conformance_sweep"
 
@@ -474,7 +450,7 @@ jobs:
     if: >-
       needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true' &&
       needs.detect-changes.outputs.probe != 'true'
-    runs-on: *ci-runner
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
@@ -526,7 +502,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full' &&
       (needs.detect-changes.outputs.probe != 'true' || needs.detect-changes.outputs.probe_browser == 'true')
-    runs-on: ${{ needs.detect-changes.outputs.hosted == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted", "fermplot-full"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 9
     services:
       postgres: *ci-postgres
@@ -541,12 +517,11 @@ jobs:
           node: "true"
 
       - name: Run the browser journey
-        run: $HOST_SLOT make ci-browser-journey
+        run: make ci-browser-journey
         env:
-          HOST_SLOT: ${{ runner.environment == 'self-hosted' && 'ci-slot fermplot --' || '' }}
           TEST_DATABASE_URL: &browser-test-dsn postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: *browser-test-dsn
-          PLAYWRIGHT_INSTALL_ARGS: ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }}
+          PLAYWRIGHT_INSTALL_ARGS: --with-deps
 
       - name: Upload browser failure artifacts
         if: failure()
@@ -563,7 +538,7 @@ jobs:
     name: Merge train probe (named test files)
     needs: detect-changes
     if: needs.detect-changes.outputs.probe_lanes != ''
-    runs-on: *ci-runner
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres: *ci-postgres
@@ -581,7 +556,6 @@ jobs:
           bun: "true"
 
       - name: Install Graphviz development headers for the docs dependency group
-        if: runner.environment == 'github-hosted'
         run: *install-graphviz
 
       - *relax-postgres-durability
@@ -595,8 +569,8 @@ jobs:
           PROBE_LANES: ${{ needs.detect-changes.outputs.probe_lanes }}
           TEST_PATHS: ${{ needs.detect-changes.outputs.probe_backend }}
           FRONTEND_TEST_PATHS: ${{ needs.detect-changes.outputs.probe_frontend }}
-          CI_UNIT_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '1' }}
-          CI_INTEGRATION_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '3' }}
+          CI_UNIT_WORKERS: "2"
+          CI_INTEGRATION_WORKERS: "2"
           TEST_DATABASE_URL: *browser-test-dsn
           TEST_MIGRATION_DATABASE_URL: *browser-test-dsn
 
@@ -604,7 +578,7 @@ jobs:
     name: Metrics ratchet
     needs: detect-changes
     if: needs.detect-changes.outputs.active == 'true' && needs.detect-changes.outputs.probe != 'true'
-    runs-on: *ci-runner
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -625,9 +599,7 @@ jobs:
           (cd backend && uv sync --locked --no-dev --group lint)
           (cd frontend && bun install --frozen-lockfile && bun run generate:api-types)
 
-      # The action runs from the runner's download of repo-gates, so a GitHub-hosted runner
-      # needs no credentials for the private repository; `make metrics-ratchet` installs
-      # it with git.
+      # The action can run repo-gates without credentials for its private repository.
       - name: Fail if an architecture metric regressed
         uses: sophieships/repo-gates/metrics@21c76be3836265220c88a8bf7e6e31de08facb03
 
@@ -663,7 +635,7 @@ jobs:
       - metrics-ratchet
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'
-    runs-on: *ci-runner
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -730,7 +702,7 @@ jobs:
     name: Advance the merge train
     needs: [ci-success]
     if: always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'train/')
-    runs-on: *ci-runner
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
