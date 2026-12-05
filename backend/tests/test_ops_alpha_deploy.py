@@ -19,7 +19,6 @@ from tests.ops_host_fixtures import (
     image_tag,
     registry_digest,
     running,
-    set_revisions,
 )
 from tests.ops_host_fixtures import releases as releases
 
@@ -48,7 +47,9 @@ def test_a_failed_smoke_check_puts_the_previous_tag_and_its_files_back(releases:
     assert releases.box_compose() == "live"
     assert calls(releases.host).count("smoke") == 2
     back = calls(releases.host)[calls(releases.host).index("smoke") :]
-    pin = f"tag {registry_digest(releases.live)} ghcr.io/sophieships/fermplot/backend:{releases.live}"
+    pin = (
+        f"tag {registry_digest(releases.live)} ghcr.io/sophieships/fermplot/backend:{releases.live}"
+    )
     assert back.index(pin) < back.index("up -d --remove-orphans")
     assert not any(call.startswith("pull") for call in back)
     assert running(releases.host) == STACK

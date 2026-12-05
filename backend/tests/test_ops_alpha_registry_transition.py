@@ -43,7 +43,9 @@ def test_going_back_uses_the_private_digest_from_the_deploy_log(releases: Releas
     if cached:
         assert back.returncode == 0, back.stdout + back.stderr
         pin = f"tag {recorded} {legacy_repo}:{legacy_tag}"
-        assert calls(releases.host).index(pin) < calls(releases.host).index("up -d --remove-orphans")
+        assert calls(releases.host).index(pin) < calls(releases.host).index(
+            "up -d --remove-orphans"
+        )
         assert not any(call.startswith("pull") for call in calls(releases.host))
         assert image_tag(releases.host) == legacy_tag
     else:
