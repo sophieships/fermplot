@@ -78,11 +78,14 @@ def get_boards(
     limit: int = Query(25, ge=1, le=BOARD_PAGE_MAX),
     cursor: str | None = Query(None, max_length=512),
     state: str | None = Query(None, pattern="^(active|archived)$"),
+    search: str | None = Query(
+        None, min_length=1, max_length=255, description="Case-insensitive literal title substring."
+    ),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> BoardPage:
     """List this workspace's boards newest first behind a stable scoped cursor."""
-    return service.read_boards(db, actor, limit=limit, cursor=cursor, state=state)
+    return service.read_boards(db, actor, limit=limit, cursor=cursor, state=state, search=search)
 
 
 @router.post(
