@@ -4,7 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
-import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import { experimentDesignAPI, type Factor } from '@/lib/api/endpoints/experiment-design';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { StudyResults } from '../components/study-results';
@@ -64,6 +64,29 @@ vi.mock('@/providers/auth-provider', () => ({
 
 const summaryRead = vi.mocked(studyResultsAPI.summary);
 const lastParams = () => summaryRead.mock.calls.at(-1)![1];
+const feedFactor: Factor = {
+  id: ids.factor,
+  name: 'Feed rate',
+  kind: 'numeric',
+  position: 1,
+  retired_at: null,
+  active_version: {
+    id: ids.factorVersion,
+    version: 1,
+    name: 'Feed rate',
+    kind: 'numeric',
+    unit_id: ids.unit,
+    dimensionless: false,
+    levels: null,
+  },
+};
+
+function mockFactors(...factors: Factor[]) {
+  vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
+    data: { factors, total: factors.length, limit: 20, offset: 0 },
+    etag: `"experiment:${ids.experiment}:7"`,
+  });
+}
 
 // ECharts transformation inside `dynamic` can exhaust findByRole before React renders.
 beforeAll(async () => {
@@ -88,32 +111,7 @@ beforeEach(() => {
     data: { references: [], total: 0, limit: 20, offset: 0 },
     etag: `"experiment:${ids.experiment}:7"`,
   });
-  vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
-    data: {
-      factors: [
-        {
-          id: ids.factor,
-          name: 'Feed rate',
-          kind: 'numeric',
-          position: 1,
-          retired_at: null,
-          active_version: {
-            id: ids.factorVersion,
-            version: 1,
-            name: 'Feed rate',
-            kind: 'numeric',
-            unit_id: ids.unit,
-            dimensionless: false,
-            levels: null,
-          },
-        },
-      ],
-      total: 1,
-      limit: 20,
-      offset: 0,
-    },
-    etag: `"experiment:${ids.experiment}:7"`,
-  });
+  mockFactors(feedFactor);
 });
 
 async function openSummary() {
@@ -175,6 +173,7 @@ describe('Descriptive study summary', () => {
   });
 
   it('reads the same selection without a sort and reports every denominator', async () => {
+    mockFactors();
     await openSummary();
     expect(lastParams()).toEqual({ limit: 50, offset: 0 });
     const panel = screen.getByRole('region', { name: 'Summary of Peak titer' });
@@ -222,37 +221,57 @@ describe('Descriptive study summary', () => {
     expect(within(table).getByRole('row', { name: /Run A/ })).toHaveTextContent('50tied');
   });
 
-  it('sends a factor and its condition source together, and neither when cleared', async () => {
+  it('opens a one-factor study grouped by that factor and lets the user clear it', async () => {
+    mockFactors({
+      ...feedFactor,
+      name: 'Methanol setpoint',
+      active_version: { ...feedFactor.active_version, name: 'Methanol setpoint' },
+    });
     const user = await openSummary();
-    await user.selectOptions(screen.getByLabelText('Group by factor'), ids.factor);
-    await waitFor(() =>
-      expect(lastParams()).toMatchObject({ factor_id: ids.factor, condition_kind: 'planned' })
-    );
+    expect(screen.getByLabelText('Group by factor')).toHaveDisplayValue('Methanol setpoint');
+    expect(screen.getByLabelText('Color by second factor')).toHaveDisplayValue('No second factor');
+    expect(summaryRead.mock.calls[0][1]).toEqual({
+      limit: 50,
+      offset: 0,
+      factor_id: ids.factor,
+      condition_kind: 'planned',
+    });
     await user.selectOptions(screen.getByLabelText('Condition values'), 'recorded');
     await waitFor(() => expect(lastParams().condition_kind).toBe('recorded'));
     await user.selectOptions(screen.getByLabelText('Group by factor'), '');
     await waitFor(() => expect(lastParams()).toEqual({ limit: 50, offset: 0 }));
+    expect(screen.getByLabelText('Group by factor')).toHaveDisplayValue('No factor grouping');
   });
 
-  it('keeps second-factor colour with explicit source and clears an invalid secondary selection', async () => {
-    const page = await vi.mocked(experimentDesignAPI.factors)(ids.experiment);
-    const second = { ...page.data.factors[0], id: ids.metric, name: 'Temperature shift' };
-    vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
-      ...page,
-      data: { ...page.data, factors: [...page.data.factors, second], total: 2 },
+  it('opens with the first factor grouped and the second coloring the plot', async () => {
+    mockFactors(feedFactor, {
+      ...feedFactor,
+      id: ids.metric,
+      name: 'Temperature shift',
+      position: 2,
+      active_version: { ...feedFactor.active_version, name: 'Temperature shift' },
     });
     const user = await openSummary();
-    expect(screen.getByLabelText('Color by second factor')).toBeDisabled();
-    await user.selectOptions(screen.getByLabelText('Group by factor'), ids.factor);
-    await waitFor(() => expect(screen.getByLabelText('Color by second factor')).toBeEnabled());
-    await user.selectOptions(screen.getByLabelText('Color by second factor'), ids.metric);
+    expect(screen.getByLabelText('Group by factor')).toHaveDisplayValue('Feed rate');
+    expect(screen.getByLabelText('Color by second factor')).toHaveDisplayValue('Temperature shift');
+    expect(summaryRead.mock.calls[0][1]).toEqual({
+      limit: 50,
+      offset: 0,
+      factor_id: ids.factor,
+      second_factor_id: ids.metric,
+      condition_kind: 'planned',
+    });
+    await user.selectOptions(screen.getByLabelText('Color by second factor'), '');
     await waitFor(() =>
-      expect(lastParams()).toMatchObject({
+      expect(lastParams()).toEqual({
+        limit: 50,
+        offset: 0,
         factor_id: ids.factor,
-        second_factor_id: ids.metric,
         condition_kind: 'planned',
       })
     );
+    await user.selectOptions(screen.getByLabelText('Color by second factor'), ids.metric);
+    await waitFor(() => expect(lastParams().second_factor_id).toBe(ids.metric));
     await user.selectOptions(screen.getByLabelText('Condition values'), 'recorded');
     await waitFor(() =>
       expect(lastParams()).toMatchObject({

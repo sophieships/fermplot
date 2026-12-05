@@ -83,21 +83,29 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   );
   const [selectedRunIds, setSelectedRunIds] = useState<string[]>([]);
   const [recomputeIds, setRecomputeIds] = useState<string[] | null>(null);
-  const [factorId, setFactorId] = useState('');
-  const [secondFactorId, setSecondFactorId] = useState('');
-  const [conditionKind, setConditionKind] = useState<ConditionKind>('planned');
+  const [summaryGrouping, setSummaryGrouping] = useState<{
+    factorId: string;
+    secondFactorId: string;
+    conditionKind: ConditionKind;
+  } | null>(null);
   const [denied, setDenied] = useState(false);
   const [history, setHistory] = useState<ResponseHistoryTarget | null>(null);
 
   const definitions = useResponseDefinitions(experiment.id, 0, false, active);
   const references = useStudyReferences(experiment.id, active);
   const factors = useDesignFactors(experiment.id, 0, false, active && view === 'summary');
+  const activeFactors = factors.data?.data.factors;
+  const { factorId, secondFactorId, conditionKind } = summaryGrouping ?? {
+    factorId: activeFactors?.[0]?.id ?? '',
+    secondFactorId: activeFactors?.[1]?.id ?? '',
+    conditionKind: 'planned',
+  };
   const matrix = useStudyMatrix(experiment, selection, active);
   const summary = useStudySummary(
     experiment,
     selection,
     factorId ? { factorId, conditionKind, secondFactorId } : null,
-    active && view === 'summary'
+    active && view === 'summary' && Boolean(activeFactors)
   );
   const effects = useStudyEffects(experiment, active && view === 'effects');
   const onDenied = useCallback(() => setDenied(true), []);
@@ -383,21 +391,27 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
         </TabsContent>
         <TabsContent value="summary" className="min-w-0 space-y-4">
           <SummaryFactorControls
-            factors={factors.data?.data.factors ?? []}
+            factors={activeFactors ?? []}
             factorId={factorId}
             secondFactorId={secondFactorId}
-            onSecondFactorChange={setSecondFactorId}
+            onSecondFactorChange={(nextFactor) =>
+              setSummaryGrouping({ factorId, secondFactorId: nextFactor, conditionKind })
+            }
             conditionKind={conditionKind}
-            disabled={summary.isFetching}
-            onChange={(nextFactor, nextKind) => {
-              setFactorId(nextFactor);
-              if (!nextFactor || nextFactor === secondFactorId) setSecondFactorId('');
-              setConditionKind(nextKind);
-            }}
+            disabled={!activeFactors || summary.isFetching}
+            onChange={(nextFactor, nextKind) =>
+              setSummaryGrouping({
+                factorId: nextFactor,
+                secondFactorId: !nextFactor || nextFactor === secondFactorId ? '' : secondFactorId,
+                conditionKind: nextKind,
+              })
+            }
           />
-          {summary.error ? (
+          {!activeFactors && factors.error ? (
+            <LoadError error={factors.error} onRetry={() => void factors.refetch()} />
+          ) : summary.error ? (
             <LoadError error={summary.error} onRetry={() => void summary.refetch()} />
-          ) : summary.data ? (
+          ) : activeFactors && summary.data ? (
             <SummaryView summary={summary.data} factorUnits={factorUnits} />
           ) : (
             <p role="status" className="text-muted-foreground text-sm">
