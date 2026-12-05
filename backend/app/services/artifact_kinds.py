@@ -64,7 +64,7 @@ from app.schemas.prepared_study import (
     PreparedSelection,
     PreparedStudy,
 )
-from app.schemas.scientific_queries import PAYLOAD_BYTES
+from app.schemas.scientific_queries import PAYLOAD_BYTES, CompareCapture
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
 from app.services.artifact_errors import ArtifactPreparationError
 from app.services.artifact_timeseries import prepare_timeseries
@@ -609,7 +609,13 @@ def _edge_identity(edge: dict) -> dict:
     return {key: value for key, value in sorted(edge.items()) if value is not None}
 
 
-def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
+def prepare_artifact(
+    db: Session,
+    actor: Principal,
+    spec: ArtifactSpec,
+    *,
+    expected_capture: CompareCapture | None = None,
+) -> PreparedArtifact:
     """Prepare one definition under the caller's bounded scientific snapshot.
 
     The evidence is refused above the same byte ceiling a typed query refuses at, so a
@@ -624,7 +630,7 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
     """
     match spec:
         case TimeseriesSpec():
-            payload, edges, manifest, extra = prepare_timeseries(db, actor, spec)
+            payload, edges, manifest, extra = prepare_timeseries(db, actor, spec, expected_capture)
         case ResponseTableSpec():
             payload, edges, manifest, extra = _prepare_response_table(db, actor, spec)
         case KpiSpec():

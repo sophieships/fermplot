@@ -45,6 +45,7 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
       timestampUtc: null,
       hours,
       timeHours: hours,
+      sourceTimeHours: hours,
       value,
       quality: 'good' as const,
       gapAfter: false,

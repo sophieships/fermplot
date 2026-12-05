@@ -79,6 +79,7 @@ const TITER_PANEL = {
           timestampUtc: '2026-08-24T00:00:00Z',
           hours: 0,
           timeHours: 0,
+          sourceTimeHours: 0,
           value: 1,
           quality: 'good' as const,
           gapAfter: false,
@@ -88,6 +89,7 @@ const TITER_PANEL = {
           timestampUtc: '2026-08-24T12:00:00Z',
           hours: 12,
           timeHours: 12,
+          sourceTimeHours: 12,
           value: 2,
           quality: 'good' as const,
           gapAfter: false,
@@ -119,6 +121,7 @@ const TITER_PANEL = {
           timestampUtc: '2026-08-24T00:00:00Z',
           hours: 0,
           timeHours: 0,
+          sourceTimeHours: 0,
           value: 3,
           quality: 'good' as const,
           gapAfter: false,
@@ -150,13 +153,13 @@ describe('cohortPanelCsv', () => {
         `${TITER_B_ID} — observation_timestamp_utc,${TITER_B_ID} — source_time_hours`
     );
     expect(rows[2]).toBe(
-      `anchor_relative:inoculation,0,1,1,good,${originCell(originA0)},3,good,${originCell(originB0)},2026-08-24T00:00:00Z,,2026-08-24T00:00:00Z,`
+      `anchor_relative:inoculation,0,1,1,good,${originCell(originA0)},3,good,${originCell(originB0)},2026-08-24T00:00:00Z,0,2026-08-24T00:00:00Z,0`
     );
   });
 
   it('leaves a cell empty where a run had stopped, never zero', () => {
     expect(cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n')[3]).toBe(
-      `anchor_relative:inoculation,12,1,2,good,${originCell(originA1)},,,,2026-08-24T12:00:00Z,,,`
+      `anchor_relative:inoculation,12,1,2,good,${originCell(originA1)},,,,2026-08-24T12:00:00Z,12,,`
     );
   });
 
@@ -174,8 +177,8 @@ describe('cohortPanelCsv', () => {
       ],
     } satisfies CohortPanel;
     expect(cohortPanelCsv(flagged, 'inoculation').split('\n').slice(2)).toEqual([
-      `anchor_relative:inoculation,0,1,1,good,${originCell(originA0)},2026-08-24T00:00:00Z,`,
-      `anchor_relative:inoculation,12,1,2,suspect,${originCell(originA1)},2026-08-24T12:00:00Z,`,
+      `anchor_relative:inoculation,0,1,1,good,${originCell(originA0)},2026-08-24T00:00:00Z,0`,
+      `anchor_relative:inoculation,12,1,2,suspect,${originCell(originA1)},2026-08-24T12:00:00Z,12`,
     ]);
   });
 
@@ -193,8 +196,8 @@ describe('cohortPanelCsv', () => {
       ],
     } satisfies CohortPanel;
     expect(cohortPanelCsv(repeated, 'inoculation').split('\n').slice(2)).toEqual([
-      `anchor_relative:inoculation,0,1,1,good,${originCell(originA0)},2026-08-24T00:00:00Z,`,
-      `anchor_relative:inoculation,0,2,2,good,${originCell(originA1)},2026-08-24T00:00:00Z,`,
+      `anchor_relative:inoculation,0,1,1,good,${originCell(originA0)},2026-08-24T00:00:00Z,0`,
+      `anchor_relative:inoculation,0,2,2,good,${originCell(originA1)},2026-08-24T00:00:00Z,0`,
     ]);
   });
 });
@@ -221,6 +224,7 @@ const ACIDITY_PANEL = {
           timestampUtc: '2026-08-24T00:00:00Z',
           hours: 0,
           timeHours: 0,
+          sourceTimeHours: 0,
           value: 7,
           quality: 'good' as const,
           gapAfter: false,
@@ -230,6 +234,7 @@ const ACIDITY_PANEL = {
           timestampUtc: '2026-08-24T06:00:00Z',
           hours: 6,
           timeHours: 6,
+          sourceTimeHours: 6,
           value: 6.9,
           quality: 'good' as const,
           gapAfter: false,
@@ -265,6 +270,7 @@ const CLOCK_PANEL = {
           timestampUtc: '2026-08-24T00:00:00Z',
           hours: Date.parse('2026-08-24T00:00:00Z') / 3_600_000,
           timeHours: Date.parse('2026-08-24T00:00:00Z') / 3_600_000,
+          sourceTimeHours: 0,
           value: 1,
           quality: 'good' as const,
           gapAfter: false,
@@ -307,7 +313,7 @@ describe('the CSV time column', () => {
     const rows = cohortPanelCsv(CLOCK_PANEL, 'clock').split('\n');
     expect(rows[1]).toMatch(/^coordinate_group,timestamp_utc,occurrence_at_time,/);
     expect(rows[2]).toBe(
-      `absolute,2026-08-24T00:00:00.000Z,1,1,good,${originCell(originA0)},2026-08-24T00:00:00Z,`
+      `absolute,2026-08-24T00:00:00.000Z,1,1,good,${originCell(originA0)},2026-08-24T00:00:00Z,0`
     );
     expect(cohortBundleCsv([CLOCK_PANEL], 'clock').split('\n')[2]).toMatch(
       /^absolute,2026-08-24T00:00:00\.000Z,1,/
@@ -331,9 +337,9 @@ describe('cohortBundleCsv', () => {
   it('keys rows by coordinate and occurrence across every panel, leaving gaps empty', () => {
     const rows = cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL], 'inoculation').split('\n');
     expect(rows.slice(2)).toEqual([
-      `anchor_relative:inoculation,0,1,1,good,${originCell(originA0)},3,good,${originCell(originB0)},7,good,${originCell(acidityOrigin0)},2026-08-24T00:00:00Z,,2026-08-24T00:00:00Z,,2026-08-24T00:00:00Z,`,
-      `anchor_relative:inoculation,6,1,,,,,,,6.9,good,${originCell(acidityOrigin1)},,,,,2026-08-24T06:00:00Z,`,
-      `anchor_relative:inoculation,12,1,2,good,${originCell(originA1)},,,,,,,2026-08-24T12:00:00Z,,,,,`,
+      `anchor_relative:inoculation,0,1,1,good,${originCell(originA0)},3,good,${originCell(originB0)},7,good,${originCell(acidityOrigin0)},2026-08-24T00:00:00Z,0,2026-08-24T00:00:00Z,0,2026-08-24T00:00:00Z,0`,
+      `anchor_relative:inoculation,6,1,,,,,,,6.9,good,${originCell(acidityOrigin1)},,,,,2026-08-24T06:00:00Z,6`,
+      `anchor_relative:inoculation,12,1,2,good,${originCell(originA1)},,,,,,,2026-08-24T12:00:00Z,12,,,,`,
     ]);
   });
 });
@@ -387,6 +393,7 @@ describe('cohortBundleLongCsv', () => {
               timestampUtc: '2026-08-24T00:00:00Z',
               hours: 0,
               timeHours: 0,
+              sourceTimeHours: 0,
               value: 1,
               quality: 'suspect' as const,
               gapAfter: false,
@@ -396,6 +403,7 @@ describe('cohortBundleLongCsv', () => {
               timestampUtc: '2026-08-24T00:00:00Z',
               hours: 0,
               timeHours: 0,
+              sourceTimeHours: 0,
               value: null,
               quality: 'bad' as const,
               gapAfter: true,
@@ -410,8 +418,8 @@ describe('cohortBundleLongCsv', () => {
       'unit,t_hours_from_induction,observation_timestamp_utc,source_time_hours,value,quality'
     );
     expect(rows[1]).toContain('"run_a, first"');
-    expect(rows[1]).toContain('g/L,0,2026-08-24T00:00:00Z,,1,suspect,false');
-    expect(rows[2]).toContain('g/L,0,2026-08-24T00:00:00Z,,,bad,true');
+    expect(rows[1]).toContain('g/L,0,2026-08-24T00:00:00Z,0,1,suspect,false');
+    expect(rows[2]).toContain('g/L,0,2026-08-24T00:00:00Z,0,,bad,true');
     expect(cohortBundleLongCsv([CLOCK_PANEL], 'clock')).toContain('2026-08-24T00:00:00.000Z');
   });
 });
@@ -444,7 +452,7 @@ describe('cohort CSVs with spreadsheet-hostile names', () => {
         `${TITER_B_ID} — observation_timestamp_utc,${TITER_B_ID} — source_time_hours`
     );
     expect(rows[2]).toBe(
-      `anchor_relative:inoculation,0,1,-5,good,${originCell(originA0)},3,good,${originCell(originB0)},2026-08-24T00:00:00Z,,2026-08-24T00:00:00Z,`
+      `anchor_relative:inoculation,0,1,-5,good,${originCell(originA0)},3,good,${originCell(originB0)},2026-08-24T00:00:00Z,0,2026-08-24T00:00:00Z,0`
     );
   });
 
@@ -462,11 +470,11 @@ describe('cohort CSVs with spreadsheet-hostile names', () => {
     const rows = cohortBundleLongCsv([hostile], 'inoculation').split('\n');
     expect(
       rows[1].startsWith(
-        `${RUN_A_ID},"${formulaCell}",titer,'-x,g/L,0,2026-08-24T00:00:00Z,,-5,good,`
+        `${RUN_A_ID},"${formulaCell}",titer,'-x,g/L,0,2026-08-24T00:00:00Z,0,-5,good,`
       )
     ).toBe(true);
     expect(
-      rows[2].startsWith(`${RUN_B_ID},"Batch\rB",titer,'-x,g/L,0,2026-08-24T00:00:00Z,,3,good,`)
+      rows[2].startsWith(`${RUN_B_ID},"Batch\rB",titer,'-x,g/L,0,2026-08-24T00:00:00Z,0,3,good,`)
     ).toBe(true);
   });
 });

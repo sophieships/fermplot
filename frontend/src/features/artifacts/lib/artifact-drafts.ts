@@ -615,7 +615,6 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
       pointBudget: String(query.point_budget),
       includeEvents: query.include_events,
       includePhases: query.include_phases,
-      ...(spec.compare_capture && { compareCapture: spec.compare_capture }),
     };
   }
   if (spec.kind === 'response_table:v1') {

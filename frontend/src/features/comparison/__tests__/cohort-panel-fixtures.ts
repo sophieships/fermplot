@@ -11,6 +11,7 @@ export function cohortSample(overrides: Partial<CohortSample> = {}): CohortSampl
     timestampUtc: null,
     hours: 0,
     timeHours: 0,
+    sourceTimeHours: 0,
     value: 1,
     quality: 'good',
     gapAfter: false,
