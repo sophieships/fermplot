@@ -7,6 +7,7 @@ import {
   EditValueRequestSchema,
   type MeasurementSelectionRequest,
   MeasurementSelectionRequestSchema,
+  type PointAddress,
   type ReverseActionRequest,
   ReverseActionRequestSchema,
 } from '@/lib/validation/curation.schema';
@@ -26,6 +27,18 @@ const MutationRevisionsSchema = z.looseObject({
 const ReversalRevisionsSchema = MutationRevisionsSchema.partial();
 
 export const curationAPI = {
+  listFlaggedPoints: (
+    runId: string,
+    query: { limit: number; offset: number } & Partial<PointAddress>,
+    signal: AbortSignal
+  ) =>
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/flagged-points',
+      { params: { path: { run_id: runId }, query } },
+      { signal }
+    ),
+
   listRunActions: (runId: string, page: { limit: number; offset: number }) =>
     openapiRequest('get', '/api/runs/{run_id}/curation-actions', {
       params: { path: { run_id: runId }, query: page },

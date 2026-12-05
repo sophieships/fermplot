@@ -13,6 +13,7 @@ interface AttentionRow {
   runId: string;
   title: string;
   detail: string | null;
+  tab?: 'quality';
 }
 
 function pointCount(count: number, label: string): string {
@@ -55,6 +56,7 @@ function AttentionSection({
             <Link
               to="/runs/$id"
               params={{ id: row.runId }}
+              search={{ tab: row.tab }}
               className="flex items-baseline gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent focus-visible:bg-accent"
             >
               <span className="min-w-0 truncate">{row.title}</span>
@@ -128,6 +130,7 @@ export function NeedsAttention(): React.ReactElement {
               runId: run.id,
               title: run.name,
               detail: flagSummary(run.quality),
+              tab: 'quality',
             }))}
           />
         ) : null}

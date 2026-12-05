@@ -82,26 +82,30 @@ export function DataTab({
   serverRelease,
   onDataRevisionObserved,
 }: DataTabProps) {
+  const plot = useRunPlotParams();
+  const { pointHour, showInvalidated } = plot;
+  const focusedMetric = pointHour === null ? undefined : plot.metrics?.[0];
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
-  const [showInvalidated, setShowInvalidated] = useState(false);
   const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
   const [previousRunId, setPreviousRunId] = useState(runId);
   if (previousRunId !== runId) {
     setPreviousRunId(runId);
     setSelection({});
-    setShowInvalidated(false);
     setVisibleWindow(null);
   }
   // Derived, not stored in `selection`: an effect that writes it back leaves the first
   // render after a toggle holding the previous quality, which reads the wrong cache entry.
-  const read = useMemo(
+  const read = useMemo<Omit<RunDataSelection, 'rev'>>(
     () => ({
       ...selection,
+      metrics: focusedMetric === undefined ? selection.metrics : [focusedMetric],
+      start_hours: pointHour ?? selection.start_hours,
+      end_hours: pointHour ?? selection.end_hours,
       catalog: catalogFingerprint,
       release: serverRelease ?? undefined,
       quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
     }),
-    [selection, showInvalidated, catalogFingerprint, serverRelease]
+    [selection, focusedMetric, pointHour, showInvalidated, catalogFingerprint, serverRelease]
   );
   const {
     data,
@@ -118,7 +122,6 @@ export function DataTab({
   const ingestion = useActiveRunIngestion(runId, () => onDataRevisionObserved?.());
   const phases = data?.phases;
   const events = data?.events;
-  const plot = useRunPlotParams();
   const [exportError, setExportError] = useState<string | null>(null);
   const [tableSlot, setTableSlot] = useState<number | null>(null);
 
@@ -249,11 +252,16 @@ export function DataTab({
     () =>
       new Map(
         groups.flatMap((group) => {
-          const shown = groups.length === 1 && visibleWindow ? visibleWindow : group.domain;
+          const shown: ChartWindow | null =
+            group.domain && pointHour !== null
+              ? [pointHour - 0.5, pointHour + 0.5]
+              : groups.length === 1 && visibleWindow
+                ? visibleWindow
+                : group.domain;
           return shown ? [[group.key, shown] as const] : [];
         })
       ),
-    [groups, visibleWindow]
+    [groups, pointHour, visibleWindow]
   );
   const clockAvailable =
     panels.length > 0 && panels.every((panel) => seriesClockOriginMs(panel.descriptor) !== null);
@@ -415,7 +423,7 @@ export function DataTab({
           showAll={plot.showAll}
           onShowAllChange={plot.setShowAll}
           showInvalidated={showInvalidated}
-          onShowInvalidatedChange={setShowInvalidated}
+          onShowInvalidatedChange={plot.setShowInvalidated}
           xMode={plot.xMode}
           onXModeChange={plot.setXMode}
           clockAvailable={clockAvailable}
@@ -423,7 +431,7 @@ export function DataTab({
           onLayoutModeChange={plot.setLayoutMode}
         />
 
-        {(refreshing || visibleWindow) && (
+        {(refreshing || visibleWindow || pointHour !== null) && (
           <div className="flex min-h-7 items-center gap-2 text-xs text-muted-foreground">
             {refreshing && (
               <output className="inline-flex items-center gap-1.5" aria-live="polite">
@@ -432,8 +440,15 @@ export function DataTab({
               </output>
             )}
             <span className="flex-1" />
-            {visibleWindow && (
-              <Button variant="ghost" size="sm" onClick={() => setVisibleWindow(null)}>
+            {(visibleWindow || pointHour !== null) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setVisibleWindow(null);
+                  if (pointHour !== null) plot.clearPoint();
+                }}
+              >
                 Reset zoom
               </Button>
             )}
@@ -495,7 +510,7 @@ export function DataTab({
             events={events}
             slotColor={slotColor}
             seriesSlots={colorSlots.series}
-            onZoomChange={setVisibleWindow}
+            onZoomChange={pointHour === null ? setVisibleWindow : undefined}
             logMetrics={plot.logMetrics}
             onMetricScaleChange={plot.setMetricScale}
             xDomains={groupDomains}
@@ -521,7 +536,9 @@ export function DataTab({
                       seriesSlots={colorSlots.series}
                       onExportPanel={(slot) => void exportPanel(panels.indexOf(group.panels[slot]))}
                       onViewAsTable={(slot) => setTableSlot(panels.indexOf(group.panels[slot]))}
-                      onZoomChange={groups.length === 1 ? setVisibleWindow : undefined}
+                      onZoomChange={
+                        groups.length === 1 && pointHour === null ? setVisibleWindow : undefined
+                      }
                       logMetrics={plot.logMetrics}
                       onMetricScaleChange={plot.setMetricScale}
                     />
