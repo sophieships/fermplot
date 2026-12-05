@@ -266,8 +266,8 @@ Docker Desktop gives the Mac node as many CPUs as its VM has (Settings > Resourc
 
 ### 1. Registry access
 
-Once both release packages are public, the deploy host pulls the images anonymously.
-See [registry access](host-maintenance.md#registry-access).
+Both release packages are public, so the deploy host pulls the images anonymously and
+needs no registry login. See [registry access](host-maintenance.md#registry-access).
 
 ### 2. Sync the deploy directory
 
