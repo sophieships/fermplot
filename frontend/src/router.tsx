@@ -26,6 +26,7 @@ import type { CapabilityName } from '@/lib/validation/capabilities.schema';
 import {
   BatchSearchSchema,
   CompareSearchSchema,
+  ExperimentSearchSchema,
   ExperimentsSearchSchema,
   LoginSearchSchema,
   PageSearchSchema,
@@ -340,7 +341,10 @@ const dashboardPages = [
     ...page(dashboard, '/experiments', ExperimentsView),
     validateSearch: ExperimentsSearchSchema,
   }),
-  createRoute(page(dashboard, '/experiments/$id', ExperimentDetailRoute)),
+  createRoute({
+    ...page(dashboard, '/experiments/$id', ExperimentDetailRoute),
+    validateSearch: ExperimentSearchSchema,
+  }),
   createRoute(page(dashboard, '/reports', gated('reports', ReportsView))),
   createRoute(page(dashboard, '/reports/$publication_id', gated('reports', ReportDetailRoute))),
   createRoute({ ...page(dashboard, '/runs', RunsView), validateSearch: RunsSearchSchema }),

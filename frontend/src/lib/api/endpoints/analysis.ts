@@ -1,14 +1,12 @@
 import { z } from 'zod';
-import type { components } from '../generated/openapi';
+import type { components, paths } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import { type StoredWarnings, StoredWarningsSchema } from '../stored-warnings';
 import type { RequestConfig } from '../types';
 
-interface AnalysisRunsListParams {
-  run_id?: string;
-  limit?: number;
-  offset?: number;
-}
+export type AnalysisRunsListParams = NonNullable<
+  paths['/api/analysis-runs']['get']['parameters']['query']
+>;
 
 type WirePage = components['schemas']['AnalysisRunListResponse'];
 export type AnalysisRunListItem = Omit<WirePage['analysis_runs'][number], 'warnings'> & {

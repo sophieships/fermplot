@@ -1,6 +1,7 @@
 'use client';
 
 import { Link } from '@tanstack/react-router';
+import { AnalysisRunSummary } from '@/components/analysis-run-summary';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -53,7 +54,6 @@ export function RecentAnalyses(): React.ReactElement {
             <TableRow>
               <TableHead>Run</TableHead>
               <TableHead>Analysis</TableHead>
-              <TableHead>Method</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Warnings</TableHead>
               <TableHead>Created</TableHead>
@@ -77,9 +77,8 @@ export function RecentAnalyses(): React.ReactElement {
                     <span className="text-muted-foreground">Not linked to a run</span>
                   )}
                 </TableCell>
-                <TableCell>{analysis.analysis_type}</TableCell>
-                <TableCell>
-                  <span className="text-muted-foreground">{analysis.method_version}</span>
+                <TableCell className="whitespace-normal">
+                  <AnalysisRunSummary analysis={analysis} />
                 </TableCell>
                 <TableCell>{analysis.status}</TableCell>
                 <TableCell className="text-right">{analysis.warnings?.length ?? 0}</TableCell>

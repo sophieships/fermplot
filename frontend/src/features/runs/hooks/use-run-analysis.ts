@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { analysisAPI } from '@/lib/api/endpoints/analysis';
+import { type AnalysisRunsListParams, analysisAPI } from '@/lib/api/endpoints/analysis';
 import { isAPIError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
@@ -25,15 +25,20 @@ export function isAnalysisReadDenied(error: unknown): boolean {
 export function useRunAnalysisRuns(
   runId: string,
   limit: number = ANALYSIS_RUN_PAGE_SIZE,
-  offset: number = 0
+  offset: number = 0,
+  selection: Pick<AnalysisRunsListParams, 'group_responses' | 'older_than'> = {}
 ) {
   const { scopeKey } = useCurrentUser();
+  const params = { limit, offset, ...selection };
 
   return useQuery({
-    queryKey: runKeys.analysisRuns(scopeKey, runId, { limit, offset }),
-    queryFn: () => analysisAPI.list({ run_id: runId, limit, offset }),
+    queryKey: runKeys.analysisRuns(scopeKey, runId, params),
+    queryFn: () => analysisAPI.list({ run_id: runId, ...params }),
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === scopeKey && previousQuery.queryKey[2] === runId
+      previousQuery?.queryKey[1] === scopeKey &&
+      previousQuery.queryKey[2] === runId &&
+      previousQuery.queryKey[4].group_responses === selection.group_responses &&
+      previousQuery.queryKey[4].older_than === selection.older_than
         ? previous
         : undefined,
   });
