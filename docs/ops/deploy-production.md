@@ -191,8 +191,9 @@ Only a clean, unforced publish moves `:latest`, after both release tags are avai
 - Any other answer (no network, no login, a registry error): the recipe stops before it
   builds.
 
-To replace a bad image, merge a fix and publish the new commit. Keep the old tag
-and digest for the deploy log and slot records that reference them.
+To replace a bad image, merge a fix and publish the new commit. Do not delete a tag to
+publish it again: a rebuild gives a new digest, and the deploy log and the slot records
+name the old one.
 
 The frontend image holds no settings, so one image serves every deployment. The browser
 asks the backend for the auth mode, and `AUTH_MODE` in `.env.prod` sets it.

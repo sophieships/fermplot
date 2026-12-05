@@ -6,6 +6,7 @@
 #   publish-images.sh <backend image> <frontend image>
 # All build contexts and Dockerfiles come from the commit export. A published tag never
 # moves: the registry must confirm a tag is missing before the script builds its image.
+# Add a --build-arg here for every new ARG in docker/{backend,frontend}/Dockerfile.
 # A registry cache export failure is only a buildx WARNING: a twenty-minute publish means
 # write access to :buildcache is gone.
 
