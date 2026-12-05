@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - .github/workflows/synth-tests.yml
+      - backend/scripts/synth_data/**
+      - backend/sample-data/**
+      - backend/tests/test_synth_*.py
   schedule:
     - cron: '41 9 * * *'
   workflow_dispatch:
