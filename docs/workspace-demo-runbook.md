@@ -167,9 +167,12 @@ full then preview is an idempotent no-op.
 
 | Profile | Runs | Raw/normalized/curated measurements | Events | Phases |
 | --- | ---: | ---: | ---: | ---: |
-| Development Sandbox | 8 | 52,667 each | 32 | 24 |
+| Development Sandbox | 8 | 53,630 each | 32 | 24 |
 | Company preview | 12 | 74,661 each | 48 | 36 |
 | Company full | 1,000 | Loader-reported `expected_measurements` | Manifest total | Manifest total |
+
+The Development Sandbox manifest counts 54,040 CSV readings. The reset inventory
+counts 410 assay results and their 161 samples separately from time-series measurements.
 
 For every successful load, require `failed=0`, confirm the printed corpus
 fingerprint/generator revision, and compare the post-load reset `--dry-run`
