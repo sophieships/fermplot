@@ -39,6 +39,10 @@ function kpiScope(payload: KpiPayload): string {
   ].join(' - ');
 }
 
+function contributorLabel(contributor: KpiPayload['contributors'][number]): string {
+  return contributor.run_label ?? contributor.run_id;
+}
+
 export function kpiValue(payload: KpiPayload): RenderKpi {
   const unit = COUNTING_STATISTICS.includes(payload.statistic)
     ? null
@@ -52,6 +56,12 @@ export function kpiValue(payload: KpiPayload): RenderKpi {
   return {
     value: payload.value,
     text,
+    runLabels:
+      payload.statistic === 'maximum' || payload.statistic === 'minimum'
+        ? payload.contributors
+            .filter((contributor) => contributor.value === payload.value)
+            .map(contributorLabel)
+        : [],
     unitSymbol: unit,
     statistic: KPI_STATISTIC_LABELS[payload.statistic],
     scope: kpiScope(payload),
@@ -72,15 +82,12 @@ export function kpiContributorTable(payload: KpiPayload): RenderTable {
     columns: [
       { key: 'run', label: 'Run', unit: null, numeric: false },
       { key: 'value', label: 'Retained scalar', unit, numeric: true },
-      { key: 'execution', label: 'Execution', unit: null, numeric: false },
-      { key: 'result', label: 'Result', unit: null, numeric: false },
-      { key: 'manifest', label: 'Input manifest', unit: null, numeric: false },
     ],
     rows: payload.contributors.map((contributor) => ({
       key: contributor.analysis_result_id,
       cells: [
         {
-          text: contributor.run_label ?? contributor.run_id,
+          text: contributorLabel(contributor),
           value: null,
           detail:
             contributor.sample_role === undefined
@@ -89,6 +96,11 @@ export function kpiContributorTable(payload: KpiPayload): RenderTable {
                 ? 'No planned unit'
                 : `${SAMPLE_ROLE_LABELS[contributor.sample_role]} - ${blockLabel(contributor.block_label ?? null)}`,
           status: null,
+          provenance: [
+            { label: 'Execution', value: contributor.analysis_run_id },
+            { label: 'Result', value: contributor.analysis_result_id },
+            { label: 'Input manifest', value: contributor.input_manifest_id },
+          ],
         },
         {
           text: formatMeasurementValue(contributor.value),
@@ -96,9 +108,6 @@ export function kpiContributorTable(payload: KpiPayload): RenderTable {
           detail: null,
           status: null,
         },
-        { text: contributor.analysis_run_id, value: null, detail: null, status: null },
-        { text: contributor.analysis_result_id, value: null, detail: null, status: null },
-        { text: contributor.input_manifest_id, value: null, detail: null, status: null },
       ],
     })),
   };
