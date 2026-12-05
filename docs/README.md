@@ -43,8 +43,8 @@ that it makes wrong.
 ## The other directories
 
 - `contracts/` also holds `fixtures/`, the payloads that contract tests read, and
-  `workspace-route-permissions.json` and `workspace-read-scopes.json`. A test compares
-  these two files with the OpenAPI schema. `make mcp-guide` generates `mcp/`.
+  `workspace-route-permissions.json` and `workspace-read-scopes/`, one file per resource
+  area. A test compares them with the OpenAPI schema. `make mcp-guide` generates `mcp/`.
 - `performance/` holds the performance measurements made before `evidence/` existed. Do
   not restructure the data.
 - `design/` holds the design system: exported tokens, brand assets and the screen exports

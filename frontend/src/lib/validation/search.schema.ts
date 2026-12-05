@@ -59,6 +59,11 @@ export const RunSearchSchema = z.object({
   x: SearchValueSchema,
   layout: SearchValueSchema,
   log: SearchValueSchema,
+  point: SearchValueSchema,
+  invalidated: SearchValueSchema,
+  source: SearchValueSchema,
+  column: SearchValueSchema,
+  row: SearchValueSchema,
 });
 
 export const CompareSearchSchema = z.object({

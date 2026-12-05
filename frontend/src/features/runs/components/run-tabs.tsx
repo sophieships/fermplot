@@ -7,8 +7,10 @@ import { CurationPanel } from '@/features/runs/components/curation-panel';
 import { DataSourcesPanel } from '@/features/runs/components/data-sources-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { EventsTab } from '@/features/runs/components/events-tab';
+import { FlaggedPointsPanel } from '@/features/runs/components/flagged-points-panel';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
 import { OverviewTab } from '@/features/runs/components/overview-tab';
+import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import { useRunTabCounts } from '@/features/runs/hooks/use-run-tab-counts';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
 import type { RunDetail, RunEventSummary } from '@/lib/api/endpoints/runs';
@@ -29,6 +31,7 @@ function TabCount({ value }: { value: number | undefined }) {
 
 export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged }: RunTabsProps) {
   const counts = useRunTabCounts(run.id);
+  const { pointCell } = useRunPlotParams();
 
   return (
     <Tabs
@@ -70,7 +73,10 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
       <TabsContent value="overview" className="mt-4 min-w-0">
         <OverviewTab run={run} />
       </TabsContent>
-      <TabsContent value="data" className="mt-4 min-w-0">
+      <TabsContent value="data" className="mt-4 min-w-0 space-y-4">
+        {pointCell && (
+          <FlaggedPointsPanel runId={run.id} dataRevision={run.data_revision} cell={pointCell} />
+        )}
         <DataTab
           runId={run.id}
           dataRevision={run.data_revision}
@@ -91,7 +97,8 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
       <TabsContent value="assays" className="mt-4 min-w-0">
         <AssaysTab key={run.id} runId={run.id} onAssaysChanged={onRunDataChanged} />
       </TabsContent>
-      <TabsContent value="quality" className="mt-4 min-w-0">
+      <TabsContent value="quality" className="mt-4 min-w-0 space-y-6">
+        <FlaggedPointsPanel key={run.id} runId={run.id} dataRevision={run.data_revision} />
         <CurationPanel runId={run.id} onRunDataChanged={onRunDataChanged} />
       </TabsContent>
       <TabsContent value="mappings" className="mt-4 min-w-0 space-y-6">
