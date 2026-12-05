@@ -404,7 +404,7 @@ def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, 
 
     from app.core.response_job_status import ResponseFailureCode
     from app.schemas.prepared_study import PreparedJob
-    from app.services.prepared_study import current_value, prepared_cell
+    from app.services.prepared_study import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     stored = replace(
@@ -430,12 +430,12 @@ def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, 
     assert current.freshness == "current"
     assert current.scalar.outcome == outcome
     assert current.latest_job == job
-    assert current_value(current) == (13.5 if outcome == "value" else None)
+    assert current.current_value == (13.5 if outcome == "value" else None)
     stale = prepared_cell(response, spec, spec, 8, 4, None, None, stored, job)
     assert stale.freshness == "stale"
     assert stale.freshness_reasons == ["run_changed", "catalogue_changed", "plan_changed"]
     assert stale.scalar == current.scalar and stale.latest_job == job
-    assert current_value(stale) is None
+    assert stale.current_value is None
     assert stale.evidence.output_unit.symbol == "frozen g/L"
     assert stale.evidence.acquisition.instrument_label == "Recorded probe"
 

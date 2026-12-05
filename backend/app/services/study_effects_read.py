@@ -44,7 +44,7 @@ from app.schemas.study_effects import (
     StudyEffectsRead,
 )
 from app.services.experiment_refusals import ExperimentRefused
-from app.services.prepared_study import current_value, prepare_study
+from app.services.prepared_study import prepare_study
 from app.services.study_effects import (
     STUDY_MODEL_VERSION,
     Refusal,
@@ -320,7 +320,7 @@ def _response_effects(
     cells = [[_cell(run, response.id) for run in unit.runs] for unit in units]
     if any(cell.freshness != "current" for row in cells for cell in row):
         return entry(outcome="withheld", withheld="responses_not_current")
-    values = [[current_value(cell) for cell in row] for row in cells]
+    values = [[cell.current_value for cell in row] for row in cells]
     if all(value is None for row in values for value in row):
         return entry(outcome="withheld", withheld="no_current_values")
     names = [factor.name for factor in factors]

@@ -366,6 +366,17 @@ class PreparedCell(ClosedStrict, ResponseModel):
     evidence: PreparedEvidence | None = None
     latest_job: PreparedJob | None = None
 
+    @property
+    def current_value(self) -> float | None:
+        """Return only a current finite scalar for presentation ordering or eligibility."""
+        if (
+            self.freshness == "current"
+            and self.scalar is not None
+            and self.scalar.outcome == "value"
+        ):
+            return self.scalar.value
+        return None
+
     @model_serializer(mode="wrap")
     def preserve_retained_field_presence(
         self, handler: SerializerFunctionWrapHandler

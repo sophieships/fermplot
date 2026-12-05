@@ -545,17 +545,6 @@ def prepared_cell(
     )
 
 
-def current_value(cell: PreparedCell) -> float | None:
-    """Return only a current finite scalar for presentation ordering or eligibility."""
-    if (
-        cell.freshness == "current"
-        and cell.scalar is not None
-        and cell.scalar.outcome == Outcome.VALUE
-    ):
-        return cell.scalar.value
-    return None
-
-
 def _condition(
     row: PreparedRun,
     version_id: UUID,
@@ -589,7 +578,7 @@ def _column_value(
         )
     if selector.kind == "response":
         cell = next(item for item in row.cells if item.response_id == selector.response_id)
-        value = current_value(cell)
+        value = cell.current_value
         return Decimal(str(value)) if value is not None else None
     if selector.kind == "run_name":
         return row.name
