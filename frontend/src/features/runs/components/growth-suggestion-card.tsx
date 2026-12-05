@@ -85,6 +85,7 @@ function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactE
   }
   const { window, rate } = suggestion;
   const name = suggestion.metric?.name ?? '';
+  const rateLabel = rate.value === null ? 'Log-linear rate' : 'Exploratory log-linear rate';
   return (
     <div className="space-y-2">
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3" data-testid="growth-suggestion-result">
@@ -92,7 +93,7 @@ function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactE
         <Fact term="Window">
           {rounded(window.start_hours)} to {rounded(window.end_hours)} h
         </Fact>
-        <Fact term={`Log-linear rate of ${name}`}>
+        <Fact term={`${rateLabel} of ${name}`}>
           {rate.value === null
             ? `No rate: ${rate.reason ?? rate.outcome}`
             : `${rounded(rate.value)} 1/h`}
