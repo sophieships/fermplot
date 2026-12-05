@@ -3,12 +3,12 @@
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
 from sqlalchemy import ColumnElement, and_, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.core.digests import ASCII_SPACED, canonical_bytes
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     ConditionAssignment,
     ExperimentDesignUnit,
@@ -114,7 +114,7 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
         key = (str(row.unit_id), str(row.factor_id), row.kind)
         snapshot_bytes += len(canonical_bytes(_condition_snapshot(row), ASCII_SPACED))
         if snapshot_bytes > 8 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail={"code": "context_snapshot_too_large"})
+            raise Refusal(RefusalKind.TOO_LARGE, "context_snapshot_too_large")
         current[key] = row
     before, after, changes = {}, {}, []
     change_id = uuid4()
@@ -127,7 +127,7 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
                 _batch_error(
                     f"/assignments/{index}/unit_id",
                     "recorded_condition_requires_binding",
-                    status=409,
+                    kind=RefusalKind.CONFLICT,
                 )
         row = current.get(key)
         cell = ":".join(key)
@@ -146,7 +146,7 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
             continue
         unit, factor, version = units[key[0]], factors[key[1]], versions[key[1]]
         if unit.retired_at is not None or factor.retired_at is not None:
-            _batch_error(f"/assignments/{index}", "design_item_retired", status=409)
+            _batch_error(f"/assignments/{index}", "design_item_retired", kind=RefusalKind.CONFLICT)
         value_numeric = (
             Decimal(item["value_numeric"]) if item.get("value_numeric") is not None else None
         )

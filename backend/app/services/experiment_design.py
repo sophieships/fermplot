@@ -4,7 +4,6 @@ import json
 from typing import NoReturn, cast
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
 from pydantic import JsonValue
 from sqlalchemy import func, null
 from sqlalchemy.orm import Session
@@ -12,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.clock import utc_now
 from app.core.study_limits import PLANNING_LIMITS
+from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind
 from app.models.domain import (
     Experiment,
     ExperimentDesignUnit,
@@ -93,14 +93,9 @@ def check_design_visibility(
         )
 
 
-def _batch_error(pointer: str, code: str, *, status: int = 422) -> NoReturn:
-    raise HTTPException(
-        status_code=status,
-        detail={
-            "code": "design_validation_failed",
-            "errors": [{"pointer": pointer, "code": code}],
-            "error_total": 1,
-        },
+def _batch_error(pointer: str, code: str, *, kind: RefusalKind = RefusalKind.INVALID) -> NoReturn:
+    raise BatchRefusal(
+        "design_validation_failed", [{"pointer": pointer, "code": code}], error_total=1, kind=kind
     )
 
 
@@ -150,9 +145,7 @@ def _capacity(
     )
     resulting = current + added - retired
     if resulting > maximum and resulting > current:
-        raise HTTPException(
-            status_code=409, detail={"code": "experiment_capacity_exceeded", "limit": maximum}
-        )
+        raise Refusal(RefusalKind.CONFLICT, "experiment_capacity_exceeded", limit=maximum)
 
 
 def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
@@ -179,7 +172,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
                 retired += 1
             continue
         if row is not None and row.retired_at is not None:
-            _batch_error(f"/factors/{index}/id", "factor_retired", status=409)
+            _batch_error(f"/factors/{index}/id", "factor_retired", kind=RefusalKind.CONFLICT)
         previous = None
         content = {"unit_id": None, "dimensionless": False, "levels": None}
         if row is not None:
@@ -305,13 +298,13 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
             row = cast(ExperimentDesignUnit, row)
             if row.retired_at is None:
                 if row.current_run_id is not None:
-                    _batch_error(f"/units/{index}/id", "unit_bound", status=409)
+                    _batch_error(f"/units/{index}/id", "unit_bound", kind=RefusalKind.CONFLICT)
                 before[str(row.id)] = {"retired_at": None}
                 changes.append((row, None))
                 retired += 1
             continue
         if row is not None and row.retired_at is not None:
-            _batch_error(f"/units/{index}/id", "unit_retired", status=409)
+            _batch_error(f"/units/{index}/id", "unit_retired", kind=RefusalKind.CONFLICT)
         content = (
             {field: _json_value(getattr(row, field)) for field in UNIT_FIELDS}
             if row is not None
