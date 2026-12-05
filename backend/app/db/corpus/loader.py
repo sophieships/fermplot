@@ -44,8 +44,14 @@ from app.db.corpus.fingerprint import (
 from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
 )
+from app.db.corpus.load_ledger import (
+    PreviewRefreshBlocked,
+    expected_measurement_total,
+    prepare_load_ledger,
+)
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.organisms import validate_corpus_organisms
+from app.db.corpus.preview_purge import require_development_preview
 from app.db.corpus.workspace_lock import workspace_corpus_lock
 from app.models.domain import (
     CorpusLoad,
@@ -79,6 +85,20 @@ from app.services.upload_storage import (
 
 logger = logging.getLogger(__name__)
 
+__all__ = [
+    "SOURCE_IDENTITY_MARKER",
+    "CorpusLoadSummary",
+    "CorpusTimeline",
+    "FaultHook",
+    "MetricCatalogNotReadyError",
+    "PreviewRefreshBlocked",
+    "ProgressHook",
+    "corpus_timeline",
+    "load_corpus",
+    "read_manifest",
+    "refresh_development_preview",
+]
+
 
 @dataclass
 class CorpusLoadSummary:
@@ -95,6 +115,7 @@ class CorpusLoadSummary:
     failed: int = 0
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    previous_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -317,15 +338,72 @@ def load_corpus(
             has no active catalogue row.
         RuntimeError: If an existing ledger disagrees with the manifest.
     """
+    return _load_corpus(
+        db,
+        manifest_path,
+        workspace=workspace,
+        actor=actor,
+        timezone_name=timezone_name,
+        dry_run=dry_run,
+        limit=limit,
+        fault_hook=fault_hook,
+        progress_hook=progress_hook,
+        storage_root=storage_root,
+    )
+
+
+def refresh_development_preview(
+    db: Session,
+    manifest_path: Path,
+    *,
+    workspace: Workspace,
+    actor: str,
+    timezone_name: str = "America/Los_Angeles",
+    dry_run: bool = False,
+    storage_root: Path | None = None,
+) -> CorpusLoadSummary:
+    """Ensure the preview in its seeded development workspace.
+
+    Raises PreviewRefreshBlocked if existing dependencies require keeping the old load.
+    A dry run validates the manifest and target without writing data.
+    """
+    return _load_corpus(
+        db,
+        manifest_path,
+        workspace=workspace,
+        actor=actor,
+        timezone_name=timezone_name,
+        dry_run=dry_run,
+        storage_root=storage_root,
+        development_preview=True,
+    )
+
+
+def _load_corpus(
+    db: Session,
+    manifest_path: Path,
+    *,
+    workspace: Workspace,
+    actor: str,
+    timezone_name: str,
+    dry_run: bool,
+    storage_root: Path | None,
+    limit: int | None = None,
+    fault_hook: FaultHook | None = None,
+    progress_hook: ProgressHook | None = None,
+    development_preview: bool = False,
+) -> CorpusLoadSummary:
     if not actor.strip():
         raise ValueError("actor label must not be empty")
     entries = read_manifest(manifest_path)
     workspace = _validate_target_workspace(db, workspace)
+    first = entries[0]
+    if development_preview:
+        require_development_preview(workspace, first["corpus_name"])
     base_dir = manifest_path.parent
     metric_names = _validate_artifacts(base_dir, entries)
     _validate_metric_readiness(db, metric_names)
     validate_corpus_organisms(db, entries)
-    first = entries[0]
     summary = CorpusLoadSummary(
         corpus_name=first["corpus_name"],
         corpus_fingerprint=first["corpus_fingerprint"],
@@ -343,19 +421,26 @@ def load_corpus(
         retained_file_exclusion(resolved_storage_root),
         workspace_corpus_lock(db, workspace.id),
     ):
-        _remove_orphaned_retained_sources(
-            db,
-            workspace.id,
-            storage_root=resolved_storage_root,
-            warnings=summary.warnings,
-        )
+        if not development_preview:
+            _remove_orphaned_retained_sources(
+                db, workspace.id, storage_root=resolved_storage_root, warnings=summary.warnings
+            )
         ledger = _initialize_load_ledger(
             db,
             workspace=workspace,
             actor=actor,
             entries=entries,
-            warnings=summary.warnings,
+            summary=summary,
+            development_preview=development_preview,
+            storage_root=resolved_storage_root,
         )
+        if ledger is None:
+            summary.skipped = summary.expected
+            return summary
+        if development_preview:
+            _remove_orphaned_retained_sources(
+                db, workspace.id, storage_root=resolved_storage_root, warnings=summary.warnings
+            )
         timeline = corpus_timeline(entries, ledger.created_at)
         selected_entries = entries if limit is None else entries[:limit]
         for processed, entry in enumerate(selected_entries, start=1):
@@ -390,82 +475,28 @@ def _validate_target_workspace(db: Session, workspace: Workspace) -> Workspace:
     return persisted
 
 
-def expected_measurement_total(entries: list[dict[str, Any]]) -> int | None:
-    """Return the total when every manifest entry declares a measurement count."""
-    total = 0
-    for entry in entries:
-        count: int | None = entry.get("expected_measurement_count")
-        if count is None:
-            return None
-        total += count
-    return total
-
-
 def _initialize_load_ledger(
     db: Session,
     *,
     workspace: Workspace,
     actor: str,
     entries: list[dict[str, Any]],
-    warnings: list[str],
-) -> CorpusLoad:
-    """Find or create the ledger and mark it running under the caller's workspace lock.
-
-    The lock is session-scoped, so a ledger still ``running`` here was left by a loader
-    whose connection is gone, and this load takes it over.
-    """
-    first = entries[0]
-    ledger = (
-        db.query(CorpusLoad)
-        .filter(
-            CorpusLoad.workspace_id == workspace.id,
-            CorpusLoad.corpus_name == first["corpus_name"],
-        )
-        .with_for_update()
-        .one_or_none()
+    summary: CorpusLoadSummary,
+    development_preview: bool,
+    storage_root: Path,
+) -> CorpusLoad | None:
+    ledger, summary.previous_fingerprint = prepare_load_ledger(
+        db,
+        workspace=workspace,
+        actor=actor,
+        entries=entries,
+        expected_measurements=summary.expected_measurements,
+        warnings=summary.warnings,
+        development_preview=development_preview,
+        storage_root=storage_root,
     )
-    if ledger is None:
-        ledger = CorpusLoad(
-            workspace_id=workspace.id,
-            corpus_name=first["corpus_name"],
-            corpus_fingerprint=first["corpus_fingerprint"],
-            manifest_schema_version=first["manifest_schema_version"],
-            generator_revision=first["generator_revision"],
-            expected_run_count=first["expected_run_count"],
-            expected_measurement_count=expected_measurement_total(entries),
-            actor_label=actor,
-            status="running",
-        )
-        db.add(ledger)
-        db.flush()
-        db.add_all(
-            [
-                CorpusLoadItem(
-                    workspace_id=workspace.id,
-                    corpus_load_id=ledger.id,
-                    corpus_run_key=entry["corpus_run_key"],
-                    entry_fingerprint=entry["entry_fingerprint"],
-                    csv_sha256=entry["csv_sha256"],
-                    truth_sha256=entry.get("truth_sha256"),
-                )
-                for entry in entries
-            ]
-        )
-    elif ledger.corpus_fingerprint != first["corpus_fingerprint"]:
-        raise RuntimeError(
-            f"corpus {first['corpus_name']!r} already exists with a different fingerprint; "
-            "load_demo_corpus --replace loads it into a fresh workspace"
-        )
-    elif ledger.expected_run_count != first["expected_run_count"]:
-        raise RuntimeError("existing corpus ledger has a different expected run count")
-    elif ledger.expected_measurement_count != expected_measurement_total(entries):
-        raise RuntimeError("existing corpus ledger has a different measurement inventory")
-    elif ledger.status == "running":
-        warnings.append(f"took over corpus load {ledger.id} left running by {ledger.actor_label!r}")
-    ledger.actor_label = actor
-    ledger.status = "running"
-    ledger.completed_at = None
-    db.commit()
+    if ledger is not None:
+        db.commit()
     return ledger
 
 
@@ -1147,6 +1178,17 @@ def _remove_orphaned_retained_sources(
             with retained_file_exclusion(storage_root, (directory,)):
                 data_source_id = _marked_orphan_source(directory, workspace_id, warnings)
                 if data_source_id is None or db.get(DataSource, data_source_id) is not None:
+                    continue
+                if (
+                    db.scalar(
+                        select(UploadedFile.id)
+                        .where(
+                            UploadedFile.file_path.startswith(f"{data_source_id}/", autoescape=True)
+                        )
+                        .limit(1)
+                    )
+                    is not None
+                ):
                     continue
                 assert_retained_paths_unpinned(db, storage_root=storage_root, paths=(directory,))
                 shutil.rmtree(directory)

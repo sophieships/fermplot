@@ -10,7 +10,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.seeds.runner import seed_metrics
-from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    DEVELOPMENT_SANDBOX_ID,
+)
 from app.models.domain import (
     AuditAction,
     AuditLog,

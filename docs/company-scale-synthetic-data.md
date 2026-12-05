@@ -161,8 +161,10 @@ company-history subset built by `scripts.synth_data.select_demo_corpus`.
 ### Replacing a loaded corpus
 
 A workspace holds one ledger per corpus name, and a load whose manifest fingerprint differs
-from the ledger's refuses with `already exists with a different fingerprint`. A regenerated
-corpus is loaded with `--replace`:
+from the ledger's refuses with `already exists with a different fingerprint`. The development
+bootstrap is the one exception: with `ENV=development` it replaces the Fictional Company
+History preview in place, and it keeps the old preview when anything a person made depends on
+the preview's runs. Elsewhere a regenerated corpus is loaded with `--replace`:
 
 ```bash
 python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
