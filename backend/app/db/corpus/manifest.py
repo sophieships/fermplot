@@ -16,6 +16,13 @@ EventType = Literal[
     "inoculation", "feed_start", "induction", "temperature_shift", "production_start", "harvest"
 ]
 MANIFEST_SCHEMA_VERSION = 2
+SITE_TIMEZONES = {
+    "Redwood City PD": "America/Los_Angeles",
+    "Durham GMP": "America/New_York",
+    "Basel Pilot": "Europe/Zurich",
+    "Singapore MSAT": "Asia/Singapore",
+    "Cork Supply": "Europe/Dublin",
+}
 
 
 class Phase(BaseModel):

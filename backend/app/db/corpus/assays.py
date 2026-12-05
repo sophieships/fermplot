@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -30,6 +31,14 @@ ASSAY_CSV_COLUMNS = (
     "unit",
     "method",
 )
+
+
+@dataclass(frozen=True)
+class CorpusAssayUpload:
+    """Derived assay CSV and the original columns it carries."""
+
+    content: bytes
+    columns: frozenset[str]
 
 
 def write_retained_bytes(destination: Path, content: bytes) -> None:
@@ -64,18 +73,18 @@ def assay_csv_to_restore(
     )
     if retained.is_file() and sha256_hex(retained.read_bytes()) == assay_source.checksum:
         return None
-    assay_csv = derive_assay_csv(db, entry, csv_path, truth_path)
-    if assay_csv is None or sha256_hex(assay_csv) != assay_source.checksum:
+    upload = derive_assay_csv(db, entry, csv_path, truth_path)
+    if upload is None or sha256_hex(upload.content) != assay_source.checksum:
         raise RuntimeError(
             f"retained assays of {entry['corpus_run_key']} are damaged and no longer derive "
             "from the entry"
         )
-    return assay_csv
+    return upload.content
 
 
 def derive_assay_csv(
     db: Session, entry: dict[str, Any], csv_path: Path, truth_path: Path | None
-) -> bytes | None:
+) -> CorpusAssayUpload | None:
     """Write the corpus CSV's assay columns as the assay upload of the same samples.
 
     A column that reports no unit stays a time-series channel only, because an assay
@@ -101,10 +110,12 @@ def derive_assay_csv(
         analytes[column] = metric.code
     run_name = entry["run_name"]
     rows = []
+    columns = set()
     for record in parsed["raw_records"]:
         analyte = analytes.get(record["column_name"])
         if analyte is None or not record["unit_raw"] or unit_may_be_cut(record["unit_raw"]):
             continue
+        columns.add(record["column_name"])
         hours = float(record["time_hours"])
         rows.append(
             (
@@ -123,7 +134,7 @@ def derive_assay_csv(
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(ASSAY_CSV_COLUMNS)
     writer.writerows(rows)
-    return buffer.getvalue().encode()
+    return CorpusAssayUpload(buffer.getvalue().encode(), frozenset(columns))
 
 
 def assay_artifact_name(csv_path: Path) -> str:
@@ -164,6 +175,7 @@ def ingest_assay_upload(
         uploaded_file_id=uploaded.id,
         source_type="csv_upload",
         source_kind="assay",
+        interpretation_timezone=timezone_name,
         source_name=f"{entry['run_name']} assays",
         checksum=sha256_hex(assay_csv),
         ingested_at=utc_now(),

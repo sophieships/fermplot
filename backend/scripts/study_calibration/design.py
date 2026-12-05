@@ -40,7 +40,7 @@ from app.services.scientific_methods import (
 )
 from app.services.study_effects import StudyUnit
 from scripts.synth_data.models import CampaignRun, RunRecipe, SamplePoint
-from scripts.synth_data.observations import derive_observations, observation_contract
+from scripts.synth_data.observations import derive_observations, observation_aliases
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.pathologies import apply_pathologies
 from scripts.synth_data.simulator import _sample_series, _series_groups
@@ -295,7 +295,7 @@ def sampled_series(recipe: RunRecipe) -> dict[str, list[SamplePoint]]:
     clean = get_simulator(recipe.model_key)(recipe)
     series = _sample_series(clean, recipe, _series_groups(clean))
     apply_pathologies(series, recipe.pathologies)
-    derive_observations(series, observation_contract(recipe.model_key))
+    derive_observations(series, observation_aliases(recipe.model_key))
     return series
 
 

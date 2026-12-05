@@ -75,8 +75,6 @@ ASSAY_METRICS = [
     "Lactose (g/L)",
     "Ammonia (mM)",
     "Broth Viscosity (cP)",
-    "Productivity (g/L/h)",
-    "Yield (%)",
 ]
 
 DEFAULTS: dict[str, Any] = {
@@ -203,7 +201,6 @@ class PenicilliumFamily:
     dead_species: str = "lysate"
     hidden_species: frozenset[str] = frozenset({"lysate", "penicilloic_acid"})
     species_compounds: dict[str, str] = field(default_factory=lambda: {"lysate": "biomass"})
-    initial_carbon_g: float = 0.0
     hydrolysed_g_per_l: float = 0.0
 
     def temperature_factor(self, temp_c: float) -> float:
@@ -395,14 +392,8 @@ class PenicilliumFamily:
 
     def columns(self, state: State, rates: Rates, ctx: Context) -> dict[str, float]:
         """Return the Penicillium specific columns."""
-        time_h = state.time_h
         hyphal = state.custom.get("hyphal_index", 0.0)
         viscosity = broth_viscosity_cp(state.x, hyphal) * self.viscosity_factor
-        consumed_g = (
-            self.initial_carbon_g
-            + state.delivered_kg.get("glucose", 0.0) * 1000.0
-            - (state.species.get("glucose", 0.0) + state.species.get("lactose", 0.0)) * state.v
-        )
         return {
             "Dry Cell Weight (g/L)": state.x,
             "Product Concentration (g/L)": state.p,
@@ -412,8 +403,6 @@ class PenicilliumFamily:
             "Lactose (g/L)": state.species.get("lactose", 0.0),
             "Ammonia (mM)": max(state.custom.get("ammonia_mm", 0.0), 0.0),
             "Broth Viscosity (cP)": viscosity,
-            "Productivity (g/L/h)": state.p / time_h if time_h > 0 else 0.0,
-            "Yield (%)": 100.0 * state.p * state.v / max(consumed_g, 1e-9),
         }
 
 
@@ -510,7 +499,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         do_deadband_percent=2.0,
         do_probe_tau_h=0.6,
     )
-    family.initial_carbon_g = (glucose_0 + lactose_0) * config.initial_volume_l
     result = run_reactor(
         recipe,
         family,
@@ -628,7 +616,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "max_penicillin_g_per_L": round(peak_penicillin, 3),
         "hydrolysis_loss_g_per_L": round(hydrolysis_loss, 3),
         "final_lactose_g_per_L": round(final["Lactose (g/L)"], 3),
-        "productivity_g_per_L_per_h": round(final["Productivity (g/L/h)"], 4),
+        "productivity_g_per_L_per_h": round(
+            final["Product Concentration (g/L)"] / final["Time (h)"], 4
+        ),
         "peak_OUR_mmol_per_L_per_h": round(max(r["OUR (mmol/L*hr)"] for r in rows), 3),
         **biomass_yields(result.balance["species_ledger"], ("glucose", "lactose")),
     }
@@ -686,7 +676,5 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         assay_plan={
             "Product Concentration (g/L)": {"from_h": recipe.feed_start_h},
             "Penicillin (g/L)": {"from_h": recipe.feed_start_h},
-            "Productivity (g/L/h)": {"from_h": recipe.feed_start_h},
-            "Yield (%)": {"from_h": recipe.feed_start_h},
         },
     )

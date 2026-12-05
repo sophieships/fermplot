@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from app.db.corpus.manifest import SITE_TIMEZONES
 from scripts.synth_data.models import AnomalyProfile, CampaignRecipe, CampaignRun, PathologySpec
 
-SITES = ["Redwood City PD", "Durham GMP", "Basel Pilot", "Singapore MSAT", "Cork Supply"]
 SCALES_L = [2.0, 15.0, 250.0, 2000.0]
 PROGRAMS = [
     {
@@ -151,10 +151,11 @@ def generated_campaign_names() -> list[str]:
 
 def _build_company_history(name: str, run_count: int) -> CampaignRecipe:
     runs: list[CampaignRun] = []
+    sites = tuple(SITE_TIMEZONES)
     for idx in range(run_count):
         program = PROGRAMS[idx % len(PROGRAMS)]
-        site = SITES[(idx // len(PROGRAMS)) % len(SITES)]
-        scale_l = SCALES_L[(idx // (len(PROGRAMS) * len(SITES))) % len(SCALES_L)]
+        site = sites[(idx // len(PROGRAMS)) % len(sites)]
+        scale_l = SCALES_L[(idx // (len(PROGRAMS) * len(sites))) % len(SCALES_L)]
         anomaly_profile = _anomaly_profile(idx)
         seed = 300_000 + idx + 1
         run_number = idx + 1

@@ -30,6 +30,7 @@ from app.core.digests import (
 from app.core.run_status import RunStatus
 from app.db.bulk import insert_models_in_batches
 from app.db.corpus.assays import (
+    CorpusAssayUpload,
     assay_artifact_name,
     assay_csv_to_restore,
     assay_metrics,
@@ -44,7 +45,7 @@ from app.db.corpus.fingerprint import (
 from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
 )
-from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.corpus.manifest import SITE_TIMEZONES, SyntheticRunManifest
 from app.db.corpus.organisms import validate_corpus_organisms
 from app.db.corpus.workspace_lock import workspace_corpus_lock
 from app.models.domain import (
@@ -527,13 +528,13 @@ def _load_or_resume_entry(
         csv_path, truth_path = _entry_artifacts(base_dir, entry)
         existing_run = _find_corpus_run(db, workspace.id, key)
         if existing_run is None:
-            assay_csv = derive_assay_csv(db, entry, csv_path, truth_path)
+            assay_upload = derive_assay_csv(db, entry, csv_path, truth_path)
             write = _planned_source_write(
                 uuid4(),
                 workspace.id,
                 csv_path,
                 truth_path,
-                assay_csv=assay_csv,
+                assay_csv=assay_upload.content if assay_upload is not None else None,
                 storage_root=storage_root,
             )
             with retained_file_exclusion(storage_root, (write.directory,)):
@@ -548,11 +549,11 @@ def _load_or_resume_entry(
                         csv_path,
                         truth_path,
                         entry,
-                        timezone_name,
+                        SITE_TIMEZONES.get(entry["site"], timezone_name),
                         actor,
                         workspace,
                         run_start=timeline.run_start(entry),
-                        assay_csv=assay_csv,
+                        assay_upload=assay_upload,
                         write=write,
                         storage_root=storage_root,
                     )
@@ -868,7 +869,7 @@ def _load_entry(
     workspace: Workspace,
     *,
     run_start: datetime,
-    assay_csv: bytes | None,
+    assay_upload: CorpusAssayUpload | None,
     write: _SourceWrite,
     storage_root: Path,
 ) -> tuple[Run, DataSource, UploadedFile]:
@@ -895,6 +896,14 @@ def _load_entry(
         uploaded_file_id=uploaded.id,
         source_type="csv_upload",
         source_name=entry["run_name"],
+        interpretation_timezone=timezone_name,
+        interpretation_options=(
+            canonical_bytes(
+                {"excluded_columns": sorted(assay_upload.columns)}, ASCII_COMPACT
+            ).decode()
+            if assay_upload is not None
+            else None
+        ),
         checksum=entry["csv_sha256"],
         ingested_at=utc_now(),
         source_metadata={"synthetic": True, "manifest": entry},
@@ -935,12 +944,12 @@ def _load_entry(
     if job.status != "completed":
         raise RuntimeError(f"ingestion failed for {entry['corpus_run_key']}")
     _create_events_and_phases(db, run, entry, timezone_name, run_start, actor)
-    if assay_csv is not None:
+    if assay_upload is not None:
         ingest_assay_upload(
             db,
             run,
             entry,
-            assay_csv,
+            assay_upload.content,
             csv_path=csv_path,
             timezone_name=timezone_name,
             actor=actor,
