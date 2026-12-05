@@ -33,7 +33,7 @@ import {
 } from '@/features/comparison/lib/compare-summary';
 import { decimalsForColumn } from '@/features/runs/lib/metric-columns';
 import { formatDuration } from '@/features/runs/lib/run-utils';
-import type { RunSummary } from '@/lib/api/endpoints/runs';
+import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import { formatColumnValue } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
@@ -58,7 +58,10 @@ const features = tableFeatures({
 interface SummaryCell {
   value: number | null;
   note: string | null;
+  atTime?: AtTimeResult;
 }
+
+type AtTimeResult = NonNullable<RunComparisonResponse['at_time_results']>[number];
 
 interface SummaryRow {
   run: CohortRun;
@@ -98,6 +101,9 @@ interface CohortSummaryTableProps {
   panels: readonly CohortPanel[];
   metricOptions: readonly { code: string; name: string; unit: string | null }[];
   plottedMetrics: CohortSummaryTableProps['metricOptions'];
+  assayMetrics?: CohortSummaryTableProps['metricOptions'];
+  atTimeResults?: readonly AtTimeResult[];
+  loading?: boolean;
   columns: readonly CompareColumn[];
   onColumnsChange: (columns: readonly CompareColumn[]) => void;
   slotColor: (slot: number) => string;
@@ -111,6 +117,9 @@ export function CohortSummaryTable({
   panels,
   metricOptions,
   plottedMetrics,
+  assayMetrics,
+  atTimeResults,
+  loading,
   columns,
   onColumnsChange,
   slotColor,
@@ -123,12 +132,37 @@ export function CohortSummaryTable({
   const [overflowsEnd, measureOverflow] = useOverflowsEnd(scrollerRef);
 
   const panelByCode = useMemo(() => new Map(panels.map((panel) => [panel.code, panel])), [panels]);
+  const atTimeByCell = useMemo(
+    () =>
+      new Map(
+        atTimeResults?.map((result) => [
+          JSON.stringify([result.run_id, result.metric_code, result.requested_hours]),
+          result,
+        ])
+      ),
+    [atTimeResults]
+  );
 
   const data: SummaryRow[] = useMemo(
     () =>
       cohort.map((run) => {
         const cells: Record<string, SummaryCell> = {};
         for (const column of columns) {
+          if (column.aggregation === 'at_t') {
+            const canRead =
+              plottedMetrics.some((metric) => metric.code === column.metricCode) ||
+              assayMetrics?.some((metric) => metric.code === column.metricCode);
+            const cellKey = JSON.stringify([run.id, column.metricCode, column.atHours ?? 0]);
+            const atTime = canRead ? atTimeByCell.get(cellKey) : undefined;
+            const value = atTime?.value ?? null;
+            let note = canRead ? 'Unavailable' : 'not plotted';
+            if (canRead && atTime) {
+              if (atTime.series_count > 1) note = `${atTime.series_count} series · withheld`;
+              else if ((atTime.tie_count ?? 0) > 1) note = `${atTime.tie_count} tied`;
+            } else if (canRead && loading) note = 'Loading…';
+            cells[columnKey(column)] = { value, note, atTime };
+            continue;
+          }
           if (!plottedMetrics.some((metric) => metric.code === column.metricCode)) {
             cells[columnKey(column)] = { value: null, note: 'not plotted' };
             continue;
@@ -154,7 +188,7 @@ export function CohortSummaryTable({
           } else {
             const ties = columnTieCount(series.samples, column);
             cells[columnKey(column)] = {
-              value: aggregateSamples(series.samples, column),
+              value: aggregateSamples(series.samples, column.aggregation),
               note: ties > 1 ? `${ties} tied` : null,
             };
           }
@@ -175,7 +209,19 @@ export function CohortSummaryTable({
           cells,
         };
       }),
-    [cohort, runsById, columns, plottedMetrics, panelByCode, panels, failedRunIds, seriesCounts]
+    [
+      cohort,
+      runsById,
+      columns,
+      plottedMetrics,
+      assayMetrics,
+      atTimeByCell,
+      loading,
+      panelByCode,
+      panels,
+      failedRunIds,
+      seriesCounts,
+    ]
   );
 
   const tableColumns = useMemo(
@@ -238,9 +284,19 @@ export function CohortSummaryTable({
           const key = columnKey(column);
           const panel = panelByCode.get(column.metricCode);
           const option = metricOptions.find((entry) => entry.code === column.metricCode);
+          const cellUnits = new Set(
+            data.flatMap((row) => {
+              const result = row.cells[key]?.atTime;
+              return result?.value == null ? [] : [result.unit ?? null];
+            })
+          );
           const header = columnHeaderText(
             panel?.name ?? option?.name ?? column.metricCode,
-            panel?.unit ?? option?.unit ?? null,
+            cellUnits.size === 0
+              ? (panel?.unit ?? option?.unit ?? null)
+              : cellUnits.size === 1
+                ? (cellUnits.values().next().value ?? null)
+                : null,
             column
           );
           const decimals = decimalsForColumn(
@@ -259,10 +315,23 @@ export function CohortSummaryTable({
             header,
             cell: ({ row }) => {
               const cell = row.original.cells[key];
-              return cell && cell.value !== null ? (
-                formatColumnValue(cell.value, decimals)
-              ) : (
-                <span className="text-muted-foreground">{cell?.note ?? '—'}</span>
+              const result = cell?.atTime;
+              const value =
+                cell?.value != null
+                  ? `${formatColumnValue(cell.value, decimals)}${cellUnits.size > 1 && result?.unit ? ` ${formatUnitSymbol(result.unit)}` : ''}`
+                  : null;
+              return (
+                <>
+                  {value ?? <span className="text-muted-foreground">{cell?.note ?? '—'}</span>}
+                  {result?.distance_hours != null && (
+                    <span className="flex justify-end gap-2 text-xs text-muted-foreground">
+                      {(result.tie_count ?? 0) < 2 && result.observation_hours != null && (
+                        <span>Nearest {result.observation_hours} h</span>
+                      )}
+                      <span>Distance {result.distance_hours} h</span>
+                    </span>
+                  )}
+                </>
               );
             },
           });
@@ -306,7 +375,10 @@ export function CohortSummaryTable({
         </h2>
         <span className="flex-1" />
         <AddColumnPopover
-          metrics={plottedMetrics}
+          metrics={[
+            ...plottedMetrics,
+            ...(assayMetrics ?? []).map((metric) => ({ ...metric, atTimeOnly: true })),
+          ]}
           columns={columns}
           onAdd={(column) => onColumnsChange([...columns, column])}
         />

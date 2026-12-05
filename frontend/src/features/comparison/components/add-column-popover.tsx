@@ -15,7 +15,7 @@ import {
 import { formatUnitSymbol } from '@/lib/units';
 
 interface AddColumnPopoverProps {
-  metrics: readonly { code: string; name: string; unit: string | null }[];
+  metrics: readonly { code: string; name: string; unit: string | null; atTimeOnly?: boolean }[];
   columns: readonly CompareColumn[];
   onAdd: (column: CompareColumn) => void;
 }
@@ -85,7 +85,7 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
             <div className="max-h-[260px] overflow-y-auto py-1">
               {matches.length === 0 && (
                 <p className="px-3 py-4 text-sm text-muted-foreground">
-                  {needle ? `No plotted metrics match “${query}”.` : 'No metrics plotted.'}
+                  {needle ? `No metrics match “${query}”.` : 'No metrics available.'}
                 </p>
               )}
               {matches.map((entry) => (
@@ -112,22 +112,25 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
               )}{' '}
               — read as
             </p>
-            <div className="flex flex-wrap gap-1.5">
-              {COMPARE_AGGREGATIONS.filter((entry) => entry !== 'at_t').map((aggregation) => (
-                <Button
-                  key={aggregation}
-                  variant="outline"
-                  size="xs"
-                  onClick={() => add(aggregation)}
-                >
-                  <span className="capitalize">{AGGREGATION_LABEL[aggregation]}</span>
-                </Button>
-              ))}
-            </div>
+            {!metric.atTimeOnly && (
+              <div className="flex flex-wrap gap-1.5">
+                {COMPARE_AGGREGATIONS.filter((entry) => entry !== 'at_t').map((aggregation) => (
+                  <Button
+                    key={aggregation}
+                    variant="outline"
+                    size="xs"
+                    onClick={() => add(aggregation)}
+                  >
+                    <span className="capitalize">{AGGREGATION_LABEL[aggregation]}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
             <div className="mt-2.5 flex items-center gap-1.5 border-t pt-2.5">
               <span className="text-xs text-muted-foreground">At t</span>
               <Input
                 type="number"
+                step="any"
                 value={atHours}
                 onChange={(event) => setAtHours(event.target.value)}
                 className="h-[26px] w-20 font-mono tabular-nums"
@@ -135,7 +138,11 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
               />
               <span className="font-mono text-xs text-muted-foreground">h</span>
               <span className="flex-1" />
-              <Button size="xs" onClick={() => add('at_t')}>
+              <Button
+                size="xs"
+                disabled={!atHours || !Number.isFinite(Number(atHours))}
+                onClick={() => add('at_t')}
+              >
                 Add
               </Button>
             </div>

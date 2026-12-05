@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from math import nextafter
 from uuid import uuid4
 
 import pytest
@@ -143,6 +144,71 @@ def _compare(client: TestClient, run_ids: list[str], **overrides):
         **overrides,
     }
     return client.post("/api/runs/compare", json=body)
+
+
+@pytest.mark.integration
+def test_at_time_uses_full_resolution_and_inclusive_reading_tolerance(
+    guarded_database, compare_env
+):
+    run_id, _ = _seed_event_run(
+        guarded_database.database_url, [(ANCHOR, 2.0)], list(map(float, range(20)))
+    )
+    with TestClient(app) as client:
+        response = _compare(
+            client,
+            [run_id],
+            max_points_per_series=10,
+            at_times=[{"metric_code": METRIC_CODE, "requested_hours": 7.0}],
+        )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["series"][0]["downsampled"]
+    assert 7.0 not in body["series"][0]["times"]
+    [cell] = body["at_time_results"]
+    assert (cell["value"], cell["requested_hours"], cell["observation_hours"]) == (0.5, 7.0, 7.0)
+    assert cell["distance_hours"] == 0.0
+
+    cohort = _seed_cohort(guarded_database.database_url, timedelta(0))
+    with TestClient(app) as client:
+        response = _compare(
+            client,
+            [cohort.anchored],
+            at_times=[
+                {"metric_code": METRIC_CODE, "requested_hours": hours}
+                for hours in (3.0, nextafter(3.0, 4.0), 1.0)
+            ],
+        )
+
+    assert response.status_code == 200, response.text
+    boundary, outside, tied = response.json()["at_time_results"]
+    assert (boundary["value"], boundary["requested_hours"], boundary["observation_hours"]) == (
+        1.5,
+        3.0,
+        2.0,
+    )
+    assert boundary["distance_hours"] == 1.0
+    assert (outside["value"], outside["observation_hours"]) == (None, 2.0)
+    assert outside["distance_hours"] > 1.0
+    assert (tied["value"], tied["tie_count"], tied["distance_hours"]) == (None, 2, 1.0)
+
+
+@pytest.mark.integration
+def test_at_time_resolves_equal_rounded_distances_by_exact_distance(guarded_database, compare_env):
+    run_id, _ = _seed_event_run(guarded_database.database_url, [(ANCHOR, 2.0)], [1.0, 3.0])
+    requested = 2.0**-54
+    assert abs(-1.0 - requested) == abs(1.0 - requested)
+
+    with TestClient(app) as client:
+        response = _compare(
+            client,
+            [run_id],
+            at_times=[{"metric_code": METRIC_CODE, "requested_hours": requested}],
+        )
+
+    assert response.status_code == 200, response.text
+    [cell] = response.json()["at_time_results"]
+    assert (cell["value"], cell["observation_hours"], cell["tie_count"]) == (0.5, 1.0, 1)
 
 
 def _curves(payload: dict) -> str:

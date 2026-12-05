@@ -106,6 +106,7 @@ from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
 from app.services.command_receipts import command_body
+from app.services.comparison_at_time import ComparisonAtTimes, comparison_assay_metrics
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
     visible_run,
@@ -513,12 +514,15 @@ def compare_runs(
         "representation": "scientific-dataset-v2",
         "series_representation": SERIES_REPRESENTATION,
         "request": comparison.model_dump(
-            mode="json", exclude={"expected_revisions", "expected_catalog_fingerprint"}
+            mode="json", exclude={"expected_revisions", "expected_catalog_fingerprint", "at_times"}
         ),
         "input_revisions": [item.model_dump(mode="json") for item in input_revisions],
         "catalog_fingerprint": catalog_fingerprint,
     }
     fingerprint = canonical_digest(identity, ASCII_COMPACT)
+
+    columns = [column for column in comparison.at_times if "\x00" not in column.metric_code]
+    at_times = ComparisonAtTimes(columns) if columns else None
 
     with performance_phase("db_fetch") as phase:
         prepared = prepare_series(
@@ -537,6 +541,10 @@ def compare_runs(
                 phase_filter=comparison.phase_filter,
                 requested_unit=comparison.requested_unit,
             ),
+            at_times=at_times,
+        )
+        assay_metrics = (
+            comparison_assay_metrics(db, comparison.run_ids) if comparison.metrics is None else []
         )
         phase.annotate(measurement_row_count=prepared.hydrated_measurement_count)
 
@@ -634,6 +642,8 @@ def compare_runs(
             quality_filter=list(prepared.selection.qualities),
             quality_exclusions=list(prepared.quality_exclusions),
             eligibility_exclusions=list(prepared.eligibility_exclusions),
+            at_time_results=at_times.results(comparison.run_ids) if at_times else [],
+            assay_metrics=assay_metrics,
         )
         phase.annotate(warning_count=len(response.warnings))
         return response

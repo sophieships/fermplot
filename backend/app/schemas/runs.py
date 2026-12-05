@@ -37,6 +37,7 @@ from app.schemas.common import (
     ResponseModel,
     StrictNumber,
     TimestampText,
+    allow_omitted_response_fields,
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.organisms import OrganismCode
@@ -291,8 +292,17 @@ class ExpectedRunRevision(BaseModel):
         return parse_data_revision_wire(value)
 
 
+class RunComparisonTimeRequest(ResponseModel):
+    """One metric and requested hour for a cohort summary column."""
+
+    metric_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    requested_hours: FiniteFloat
+
+
 class RunComparisonRequest(ResponseModel):
     """Request body for comparing persisted run time series."""
+
+    model_config = ConfigDict(json_schema_extra=allow_omitted_response_fields("at_times"))
 
     series_representation: SeriesRepresentation
     run_ids: list[str] = Field(..., min_length=1, max_length=12)
@@ -306,6 +316,9 @@ class RunComparisonRequest(ResponseModel):
     phase_filter: Optional[str] = None
     requested_unit: Optional[str] = None
     compatibility_mode: RunComparisonCompatibilityMode = "warn"
+    at_times: list[RunComparisonTimeRequest] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
 
     @model_validator(mode="after")
     def _validate_expected_revisions(self) -> "RunComparisonRequest":
@@ -660,8 +673,25 @@ class RunComparisonWarning(ResponseModel):
     detail: dict[str, Any] = Field(default_factory=dict)
 
 
+class RunComparisonTimeResult(RunComparisonTimeRequest):
+    """The nearest full-resolution observation and the outcome of the tolerance check."""
+
+    run_id: str
+    series_count: int
+    acquisition_id: UUID | None = None
+    unit: str | None = None
+    value: FiniteFloat | None = None
+    observation_hours: FiniteFloat | None = None
+    distance_hours: FiniteFloat | str | None = None
+    tie_count: int = 0
+
+
 class RunComparisonResponse(ResponseModel):
     """Backend-backed comparison payload using persisted sparse measurements."""
+
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("at_time_results", "assay_metrics")
+    )
 
     series_representation: SeriesRepresentation
     request: RunComparisonRequest
@@ -679,6 +709,12 @@ class RunComparisonResponse(ResponseModel):
     quality_filter: list[MeasurementQuality]
     quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
     eligibility_exclusions: list[RunEligibilityExclusion] = Field(default_factory=list)
+    at_time_results: list[RunComparisonTimeResult] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    assay_metrics: list[RunComparisonMetric] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
 
     @model_validator(mode="after")
     def _validate_quality_filter(self) -> "RunComparisonResponse":

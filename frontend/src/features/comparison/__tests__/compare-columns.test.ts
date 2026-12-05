@@ -20,8 +20,8 @@ describe('columnHeaderText', () => {
 
   it('states the hour an `at t` column is read at', () => {
     expect(
-      columnHeaderText('Titer', 'g/L', { metricCode: 'titer', aggregation: 'at_t', atHours: 186 })
-    ).toBe('Titer at 186 h (g/L)');
+      columnHeaderText('Titer', 'g/L', { metricCode: 'titer', aggregation: 'at_t', atHours: 10.2 })
+    ).toBe('Titer at 10.2 h (g/L)');
   });
 });
 
@@ -29,9 +29,11 @@ describe('compare columns in the URL', () => {
   it('round-trips through `?cols=`', () => {
     const columns = [
       { metricCode: 'titer', aggregation: 'last' as const },
-      { metricCode: 'ph', aggregation: 'at_t' as const, atHours: 186 },
+      { metricCode: 'ph', aggregation: 'at_t' as const, atHours: 10 },
+      { metricCode: 'ph', aggregation: 'at_t' as const, atHours: 10.2 },
     ];
 
+    expect(serializeCompareColumns(columns)).toBe('titer:last,ph:at_t:10,ph:at_t:10.2');
     expect(parseCompareColumns(serializeCompareColumns(columns))).toEqual(columns);
   });
 

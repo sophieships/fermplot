@@ -5,6 +5,7 @@ import hashlib
 import io
 import zipfile
 from functools import partial
+from math import nextafter
 from uuid import uuid4
 
 import pytest
@@ -165,6 +166,39 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
         for row in science["assay_eligibility_exclusions"]
     ) == [("glucose", "result_censored", 1), ("od_600", "canonical_unit_missing", 1)]
     assert science["assay_quality_exclusions"] == []
+
+    compared = client.post(
+        "/api/runs/compare",
+        json={
+            "series_representation": "acquisition-v1",
+            "run_ids": [str(run_id)],
+            "at_times": [
+                {"metric_code": "glucose", "requested_hours": hours}
+                for hours in (4.0, nextafter(4.0, 0.0), 10.0)
+            ],
+        },
+        headers=headers,
+    )
+    assert compared.status_code == 200, compared.text
+    body = compared.json()
+    assert [metric["variable_name"] for metric in body["assay_metrics"]] == ["glucose"]
+    boundary, outside, censored = body["at_time_results"]
+    assert (boundary["value"], boundary["requested_hours"], boundary["observation_hours"]) == (
+        2.0,
+        4.0,
+        8.0,
+    )
+    assert boundary["distance_hours"] == 4.0
+    assert (outside["value"], outside["observation_hours"], outside["distance_hours"]) == (
+        None,
+        8.0,
+        4.0,
+    )
+    assert (censored["value"], censored["observation_hours"], censored["distance_hours"]) == (
+        2.0,
+        8.0,
+        2.0,
+    )
 
     exported = client.get(f"/api/runs/{run_id}/export?include=assays", headers=headers)
     assert exported.status_code == 200, exported.text

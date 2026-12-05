@@ -70,6 +70,9 @@ export const RunComparisonRequestSchema = z.object({
   phase_filter: z.string().trim().min(1).nullable().optional(),
   requested_unit: z.string().trim().min(1).nullable().optional(),
   compatibility_mode: RunComparisonCompatibilityModeSchema.optional().default('warn'),
+  at_times: z
+    .array(z.object({ metric_code: z.string().trim().min(1), requested_hours: z.number() }))
+    .optional(),
 });
 
 export type RunUpdate = z.input<typeof RunUpdateSchema>;

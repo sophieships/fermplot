@@ -3,6 +3,7 @@
 import math
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from fractions import Fraction
 
 from sqlalchemy import ColumnElement, Float, SQLColumnExpression, func, type_coerce
 
@@ -12,6 +13,11 @@ from app.kernel.refusals import Refusal, RefusalKind
 def elapsed_hours(instant: datetime, origin: datetime) -> float:
     """Return the hours from ``origin`` to ``instant``."""
     return (instant - origin).total_seconds() / 3600.0
+
+
+def exact_time_distance(hours: float, target: Fraction) -> Fraction:
+    """Measure the absolute distance between binary64 coordinates without rounding."""
+    return abs(Fraction(hours) - target)
 
 
 def elapsed_hours_sql(

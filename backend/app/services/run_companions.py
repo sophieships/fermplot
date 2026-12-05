@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from uuid import UUID
 
-from sqlalchemy import and_, false, func, or_
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -18,7 +18,12 @@ from app.models.domain import (
 )
 from app.schemas.samples import AssayResultRead
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
-from app.services.assay_reads import assay_result_query, assay_result_read, sample_read
+from app.services.assay_reads import (
+    assay_projection,
+    assay_result_query,
+    assay_result_read,
+    sample_read,
+)
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineligibility_reason
 from app.services.series_queries import read_cohort_events, read_cohort_phases
@@ -46,13 +51,7 @@ def read_run_companions(
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
     )
-    projection = or_(
-        AssayResult.measurement_id.isnot(None),
-        and_(
-            Acquisition.source_kind == "timeseries",
-            AssayResult.observation_origin["kind"].astext == "source_cell",
-        ),
-    )
+    projection = assay_projection()
     assays = (
         assay_result_query(db)
         .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
@@ -68,7 +67,7 @@ def read_run_companions(
     if end_hours is not None:
         assays = assays.filter(Sample.sample_time_hours <= end_hours)
     projected_count = assays.filter(projection).count()
-    independent = assays.filter(~func.coalesce(projection, false()))
+    independent = assays.filter(~projection)
     effective_unit = func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id)
     method = func.coalesce(AssayResult.method, MeasurementType.method)
     exclusion_columns = (

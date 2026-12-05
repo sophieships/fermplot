@@ -23259,6 +23259,13 @@
             "title": "Alignment",
             "type": "string"
           },
+          "at_times": {
+            "items": {
+              "$ref": "#/components/schemas/RunComparisonTimeRequest"
+            },
+            "title": "At Times",
+            "type": "array"
+          },
           "compatibility_mode": {
             "default": "warn",
             "enum": [
@@ -23400,6 +23407,13 @@
             ],
             "title": "Alignment",
             "type": "string"
+          },
+          "at_times": {
+            "items": {
+              "$ref": "#/components/schemas/RunComparisonTimeRequest"
+            },
+            "title": "At Times",
+            "type": "array"
           },
           "compatibility_mode": {
             "default": "warn",
@@ -23546,6 +23560,20 @@
         "properties": {
           "alignment": {
             "$ref": "#/components/schemas/RunComparisonAlignment"
+          },
+          "assay_metrics": {
+            "items": {
+              "$ref": "#/components/schemas/RunComparisonMetric"
+            },
+            "title": "Assay Metrics",
+            "type": "array"
+          },
+          "at_time_results": {
+            "items": {
+              "$ref": "#/components/schemas/RunComparisonTimeResult"
+            },
+            "title": "At Time Results",
+            "type": "array"
           },
           "catalog_fingerprint": {
             "title": "Catalog Fingerprint",
@@ -23858,6 +23886,126 @@
           "acquisition_id"
         ],
         "title": "RunComparisonSeries",
+        "type": "object"
+      },
+      "RunComparisonTimeRequest": {
+        "description": "One metric and requested hour for a cohort summary column.",
+        "properties": {
+          "metric_code": {
+            "minLength": 1,
+            "title": "Metric Code",
+            "type": "string"
+          },
+          "requested_hours": {
+            "title": "Requested Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "metric_code",
+          "requested_hours"
+        ],
+        "title": "RunComparisonTimeRequest",
+        "type": "object"
+      },
+      "RunComparisonTimeResult": {
+        "description": "The nearest full-resolution observation and the outcome of the tolerance check.",
+        "properties": {
+          "acquisition_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition Id"
+          },
+          "distance_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Hours"
+          },
+          "metric_code": {
+            "minLength": 1,
+            "title": "Metric Code",
+            "type": "string"
+          },
+          "observation_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Hours"
+          },
+          "requested_hours": {
+            "title": "Requested Hours",
+            "type": "number"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "series_count": {
+            "title": "Series Count",
+            "type": "integer"
+          },
+          "tie_count": {
+            "default": 0,
+            "title": "Tie Count",
+            "type": "integer"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "metric_code",
+          "requested_hours",
+          "run_id",
+          "series_count",
+          "acquisition_id",
+          "unit",
+          "value",
+          "observation_hours",
+          "distance_hours",
+          "tie_count"
+        ],
+        "title": "RunComparisonTimeResult",
         "type": "object"
       },
       "RunComparisonWarning": {
