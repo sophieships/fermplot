@@ -299,6 +299,20 @@ until the source is reprocessed or normalized evidence is restamped. Alpha needs
 a corpus reload. The catalog digest changes, so a registered pilot plan answers
 `catalogue_changed` until it is registered again.
 
+## Amount units (2026-12-04)
+
+`mg` converts to `kg` by 1/1000000. `mol` is a root for an amount and `mmol` converts
+to it by 1/1000. `ml` is an alias of `mL`. The migration reuses a row with the same
+symbol and meaning and refuses when a unit or alias claims the spelling with another
+meaning. `mol` pairs with no other root, so an `mmol` column on a metric held in `kg`
+is `incompatible` and is not converted.
+
+The new units change the unit-evidence fingerprint of every metric whose canonical
+unit is in the `kg` tree. Existing evidence reads `unit_evidence_unreviewed` until the
+source is reprocessed or normalized evidence is restamped. Alpha needs a corpus
+reload. The catalog digest changes, so a registered pilot plan answers
+`catalogue_changed` until it is registered again.
+
 ## Readiness reads stored channels (2026-11-16)
 
 The readiness inventory, its reviewed apply, the evidence restamp and the stale-evidence
