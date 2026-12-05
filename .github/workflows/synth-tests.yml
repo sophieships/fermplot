@@ -6,6 +6,7 @@ on:
       - .github/workflows/synth-tests.yml
   schedule:
     - cron: '41 9 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
