@@ -1,0 +1,15 @@
+[Unit]
+Description=FermPlot Cloudflare Tunnel
+Wants=network-online.target
+After=network-online.target nginx.service
+
+[Service]
+DynamicUser=yes
+LoadCredential=tunnel.json:/etc/cloudflared/fermplot/tunnel.json
+Environment=TUNNEL_TRANSPORT_PROTOCOL=quic
+ExecStart=/usr/bin/cloudflared tunnel --config /etc/cloudflared/fermplot/config.yml --no-autoupdate run --post-quantum
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
