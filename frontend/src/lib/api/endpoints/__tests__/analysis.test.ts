@@ -23,6 +23,8 @@ const analysisRunResponse: AnalysisRunListItem = {
   method_version: 'growth_rate.v2',
   input_query: null,
   parameters: null,
+  study_response: null,
+  older_execution_count: 0,
   quality_filter: ['good', 'suspect'],
   warnings: [{ code: 'sparse_data', message: 'Too few points.', detail: { points: 2 } }],
   status: 'completed',

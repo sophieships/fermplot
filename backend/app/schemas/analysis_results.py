@@ -27,6 +27,15 @@ class AnalysisResultRead(ResponseModel):
     created_at: datetime
 
 
+class AnalysisStudyResponseRead(ResponseModel):
+    """Study and response labels for a retained execution published by a response job."""
+
+    experiment_id: UUID
+    experiment_name: str
+    response_id: UUID
+    response_label: str
+
+
 class AnalysisRunRead(ResponseModel):
     """Persisted analysis execution with nested results."""
 
@@ -41,6 +50,8 @@ class AnalysisRunRead(ResponseModel):
     status: AnalysisRunStatus
     created_at: datetime
     created_by: Optional[str] = None
+    study_response: AnalysisStudyResponseRead | None = None
+    older_execution_count: int = Field(default=0, ge=0)
     results: list[AnalysisResultRead]
 
 

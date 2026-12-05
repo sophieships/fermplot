@@ -15,6 +15,7 @@ import ExperimentDetailView from '../experiment-detail-view';
 
 const auth = vi.hoisted(() => ({
   principal: null as { active_workspace: { role: string } } | null,
+  loadingCapabilities: false,
 }));
 
 vi.mock(
@@ -51,7 +52,8 @@ vi.mock(
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: () => true,
-    retains: () => true,
+    retains: () => !auth.loadingCapabilities,
+    isLoading: auth.loadingCapabilities,
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
@@ -138,6 +140,7 @@ function RefreshQueries() {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.principal = null;
+  auth.loadingCapabilities = false;
   getExperiment.mockResolvedValue(experiment());
   vi.mocked(experimentsAPI.activity).mockResolvedValue({
     changes: [],
@@ -202,6 +205,19 @@ describe('Experiment page', () => {
       'href',
       `/runs?experiment_id=${experimentId}`
     );
+  });
+
+  it('opens the Results tab from a study results link', async () => {
+    auth.loadingCapabilities = true;
+    const page = <ExperimentDetailView experimentId={experimentId} />;
+    const { rerender } = await renderWithProviders(page, {
+      url: `/experiments/${experimentId}?tab=results`,
+    });
+    expect(await screen.findByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+
+    auth.loadingCapabilities = false;
+    rerender(<ExperimentDetailView experimentId={experimentId} />);
+    expect(await screen.findByRole('tab', { name: 'Results', selected: true })).toBeVisible();
   });
 
   it('lists the linked runs with a way into each one and into Compare', async () => {

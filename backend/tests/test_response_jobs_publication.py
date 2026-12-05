@@ -117,6 +117,38 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     assert _published(study) == published
 
 
+def test_analysis_history_labels_and_groups_retained_response_executions(retained_study):
+    study = retained_study
+    assert _run(study, claim_response(study.engine)) is None
+    params = {"run_id": str(study.run_id), "limit": 1}
+    initial = study.client.get("/api/analysis-runs", params=params)
+    assert initial.status_code == 200, initial.text
+    [first] = initial.json()["analysis_runs"]
+    assert first["study_response"] == {
+        "experiment_id": str(study.experiment_id),
+        "experiment_name": "Retained study",
+        "response_id": study.response_id,
+        "response_label": "Mean",
+    }
+    [result] = first["results"]
+    assert result["variable_display_name"] == "Synthetic titer"
+    assert result["scalar_outputs"]["value"] == 2
+    assert result["scalar_outputs"]["unit"] == "g/L-synthetic"
+
+    publish_under_second_plan(study)
+    grouped = study.client.get("/api/analysis-runs", params={**params, "group_responses": True})
+    assert grouped.status_code == 200, grouped.text
+    assert grouped.json()["total"] == 1
+    [latest] = grouped.json()["analysis_runs"]
+    assert latest["id"] != first["id"]
+    assert latest["older_execution_count"] == 1
+
+    older = study.client.get("/api/analysis-runs", params={**params, "older_than": latest["id"]})
+    assert older.status_code == 200, older.text
+    assert older.json()["total"] == 1
+    assert [row["id"] for row in older.json()["analysis_runs"]] == [first["id"]]
+
+
 @pytest.fixture
 def legacy_airflow_resolver(monkeypatch):
     with monkeypatch.context() as before_gas_checks:

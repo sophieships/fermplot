@@ -1,9 +1,10 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type RenderResult, render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { jsonResponse } from '@/__tests__/json-response';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import { APIError } from '@/lib/api/errors';
@@ -42,6 +43,8 @@ function analysisRun(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunL
     method_version: 'growth_rate.v2',
     input_query: null,
     parameters: null,
+    study_response: null,
+    older_execution_count: 0,
     results: [],
     quality_filter: ['good', 'suspect'],
     warnings: null,
@@ -62,8 +65,9 @@ function runsResponse(analysisRuns: AnalysisRunListItem[]) {
   };
 }
 
-function renderTab(): RenderResult {
-  return render(
+function renderTab() {
+  return renderAt(
+    '/',
     <QueryClientProvider client={createTestQueryClient()}>
       <AnalysisTab runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} />
     </QueryClientProvider>
@@ -78,7 +82,7 @@ describe('AnalysisTab', () => {
   });
 
   it('shows the suggested growth window above the analysis runs', async () => {
-    renderTab();
+    await renderTab();
 
     expect(await screen.findByTestId('growth-suggestion-result')).toHaveTextContent(
       'Log-linear rate of Dry Cell Weight0.4167 1/h'
@@ -91,7 +95,7 @@ describe('AnalysisTab', () => {
   });
 
   it('reports a run with no analysis runs', async () => {
-    renderTab();
+    await renderTab();
 
     expect(await screen.findByText('No analysis runs recorded yet.')).toBeInTheDocument();
   });
@@ -101,34 +105,102 @@ describe('AnalysisTab', () => {
     Reflect.set(unfamiliar, 'status', 'partial');
     listRuns.mockResolvedValue(runsResponse([unfamiliar]));
 
-    renderTab();
+    await renderTab();
 
     expect(await screen.findByText('Unknown status')).toBeInTheDocument();
   });
 
-  it('lists each analysis run with its kind and quality filter', async () => {
+  it('shows the newest study response and discloses its earlier execution', async () => {
+    const experimentId = 'ffffffff-1111-4222-8333-444444444444';
+    const newest = {
+      ...analysisRun({
+        id: 'scalar-2',
+        analysis_type: 'scientific_scalar',
+        method_version: 'max:v1',
+        quality_filter: ['good'],
+        results: [
+          {
+            id: 'result-2',
+            analysis_run_id: 'scalar-2',
+            result_type: 'scientific_scalar',
+            created_at: '2026-08-10T09:00:00Z',
+            measurement_type_id: null,
+            variable_code: null,
+            variable_display_name: 'Product concentration',
+            scalar_outputs: { value: 2.86, unit: 'g/L' },
+            series_outputs: null,
+            window_outputs: null,
+            warnings: null,
+          },
+        ],
+      }),
+      study_response: {
+        experiment_id: experimentId,
+        experiment_name: 'FP-510 methanol setpoint optimization',
+        response_id: 'ffffffff-1111-4222-8333-444444444445',
+        response_label: 'Product at harvest',
+      },
+      older_execution_count: 1,
+    };
+    const older = {
+      ...newest,
+      id: 'scalar-1',
+      method_version: 'last:v1',
+      created_at: '2026-08-09T09:00:00Z',
+      results: [
+        {
+          ...newest.results[0],
+          id: 'result-1',
+          analysis_run_id: 'scalar-1',
+          scalar_outputs: { value: 2.4, unit: 'g/L' },
+        },
+      ],
+      older_execution_count: 0,
+    };
+    listRuns.mockImplementation(async (params) =>
+      runsResponse(params?.older_than === newest.id ? [older] : [newest])
+    );
+    await renderTab();
+
+    const history = await screen.findByTestId('analysis-run-history');
+    expect(history).toHaveTextContent('Product at harvest · Maximum · 2.86 g/L');
+    expect(history).toHaveTextContent('Product concentration');
+    expect(
+      within(history).getByRole('link', { name: 'FP-510 methanol setpoint optimization' })
+    ).toHaveAttribute('href', `/experiments/${experimentId}?tab=results`);
+    expect(history).toHaveTextContent('quality good');
+    expect(within(history).getAllByRole('listitem')).toHaveLength(1);
+    await userEvent.click(within(history).getByRole('button', { name: '1 older execution' }));
+    expect(await within(history).findByText(/Last observation · 2\.4 g\/L/)).toBeVisible();
+  });
+
+  it('shows the metric and scalar value for a growth-rate analysis', async () => {
     listRuns.mockResolvedValue(
       runsResponse([
         analysisRun({
-          id: 'scalar-1',
-          analysis_type: 'scientific_scalar',
-          method_version: 'max:v1',
-          quality_filter: ['good'],
-        }),
-        analysisRun({
-          id: 'scalar-2',
-          analysis_type: 'scientific_scalar',
-          method_version: 'last:v1',
+          results: [
+            {
+              id: 'growth-result',
+              analysis_run_id: 'analysis-1',
+              result_type: 'growth_rate',
+              created_at: '2026-08-10T09:00:00Z',
+              measurement_type_id: null,
+              variable_code: null,
+              variable_display_name: 'Dry Cell Weight',
+              scalar_outputs: { value: 0, unit: '1/h' },
+              series_outputs: null,
+              window_outputs: null,
+              warnings: null,
+            },
+          ],
         }),
       ])
     );
-    renderTab();
+    await renderTab();
 
     const history = await screen.findByTestId('analysis-run-history');
-    expect(within(history).getByText('Study response: Maximum')).toBeInTheDocument();
-    expect(within(history).getByText('Study response: Last observation')).toBeInTheDocument();
-    expect(within(history).getByText('quality good')).toBeInTheDocument();
-    expect(within(history).getByText('quality good, suspect')).toBeInTheDocument();
+    expect(history).toHaveTextContent('Dry Cell Weight · Growth rate · 0 1/h');
+    expect(history).toHaveTextContent('quality good, suspect');
   });
 
   it('shows quality filters that the client does not recognize', async () => {
@@ -146,7 +218,7 @@ describe('AnalysisTab', () => {
       vi.unstubAllGlobals();
     });
 
-    renderTab();
+    await renderTab();
 
     expect(await screen.findByText('quality good, great')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -163,7 +235,7 @@ describe('AnalysisTab', () => {
         }),
       ])
     );
-    renderTab();
+    await renderTab();
 
     const trigger = await screen.findByRole('button', { name: '2 warnings' });
     expect(screen.queryByText('Biomass units differ.')).not.toBeInTheDocument();
@@ -174,7 +246,7 @@ describe('AnalysisTab', () => {
 
   it('reports a failed history read instead of claiming the run has no analysis runs', async () => {
     listRuns.mockRejectedValueOnce(new APIError(500, 'Server Error'));
-    renderTab();
+    await renderTab();
 
     expect(
       await screen.findByText('The server could not complete that. Try again shortly.')
@@ -191,7 +263,7 @@ describe('AnalysisTab', () => {
     listRuns.mockRejectedValue(
       new APIError(403, 'Forbidden', { detail: { code: 'workspace_permission_denied' } })
     );
-    renderTab();
+    await renderTab();
 
     expect(
       await screen.findByText("You no longer have access to this run's analysis in this workspace.")
@@ -206,7 +278,7 @@ describe('AnalysisTab', () => {
       if (params?.offset === 20) throw new APIError(500, 'Server Error');
       return { ...runsResponse(firstPage), total: 21, has_more: true };
     });
-    renderTab();
+    await renderTab();
 
     const pages = await screen.findByRole('navigation', { name: 'Analysis run pages' });
     await userEvent.click(within(pages).getByRole('button', { name: 'Next' }));
@@ -228,7 +300,7 @@ describe('AnalysisTab', () => {
         ? { ...runsResponse([analysisRun({ id: 'analysis-21' })]), total: 21, offset: 20 }
         : { ...runsResponse(firstPage), total: 21, has_more: true }
     );
-    renderTab();
+    await renderTab();
 
     const pages = await screen.findByRole('navigation', { name: 'Analysis run pages' });
     expect(within(pages).getByText('Page 1 of 2')).toBeInTheDocument();
@@ -238,7 +310,12 @@ describe('AnalysisTab', () => {
     await userEvent.click(within(pages).getByRole('button', { name: 'Next' }));
 
     expect(await within(pages).findByText('Page 2 of 2')).toBeInTheDocument();
-    expect(listRuns).toHaveBeenLastCalledWith({ run_id: runId, limit: 20, offset: 20 });
+    expect(listRuns).toHaveBeenLastCalledWith({
+      run_id: runId,
+      limit: 20,
+      offset: 20,
+      group_responses: true,
+    });
     expect(
       within(screen.getByTestId('analysis-run-history')).getAllByRole('listitem')
     ).toHaveLength(1);
