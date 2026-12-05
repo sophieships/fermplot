@@ -5,6 +5,7 @@ import type { ChartWindow } from '@/components/charts/chart-window';
 import type { YAxisScale } from '@/components/charts/metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
 import { runTimeSeriesLogOmissions } from '@/components/charts/run-time-series-options';
+import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { buildRunMetricPanels, runPanelGroups } from '@/features/runs/lib/run-panel-data';
@@ -224,14 +225,9 @@ export function RunOverlayChart({
               {axes.flatMap((axis, index) =>
                 axis.map((panel) => (
                   <li key={panel.code} className="flex items-center gap-1.5">
-                    <span
-                      aria-hidden="true"
-                      className={
-                        panel.chartPoints.length > 0
-                          ? 'h-[3px] w-3 rounded-sm'
-                          : 'size-2 rounded-full'
-                      }
-                      style={{ backgroundColor: slotColor(seriesSlots.get(panel.code) ?? 0) }}
+                    <SeriesSwatch
+                      shape={panel.chartPoints.length > 0 ? 'line' : 'dot'}
+                      color={slotColor(seriesSlots.get(panel.code) ?? 0)}
                     />
                     {panel.name}
                     {axes.length > 1 && (

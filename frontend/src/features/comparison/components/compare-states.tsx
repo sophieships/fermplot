@@ -2,6 +2,7 @@
 
 import { IconChartLine, IconChevronRight, IconPlus } from '@tabler/icons-react';
 import { useId } from 'react';
+import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { COHORT_GRID_CLASS } from '@/features/comparison/components/cohort-panel-grid';
@@ -93,12 +94,7 @@ export function CompareEmptyState({
               >
                 <span className="flex shrink-0 items-center gap-0.75">
                   {cohort.runIds.slice(0, 6).map((runId, slot) => (
-                    <span
-                      key={runId}
-                      aria-hidden="true"
-                      className="size-2 rounded-xs"
-                      style={{ backgroundColor: slotColor(slot) }}
-                    />
+                    <SeriesSwatch key={runId} shape="square" color={slotColor(slot)} />
                   ))}
                 </span>
                 <span className="truncate" title={cohort.runNames?.join(', ')}>
