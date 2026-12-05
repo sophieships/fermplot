@@ -258,6 +258,7 @@ class PreparedCondition(ClosedStrict):
     id: UUID
     factor_id: UUID
     factor_version_id: UUID
+    binding_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     factor_name: str
     kind: ConditionKindInput
     value_numeric: str | None

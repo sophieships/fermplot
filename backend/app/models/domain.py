@@ -363,10 +363,13 @@ from app.models.delegation import (
 from app.models.delegation import (
     DelegatedScope as DelegatedScope,
 )
-from app.models.experiments import (
+from app.models.experiment_conditions import (
     ConditionAssignment as ConditionAssignment,
 )
-from app.models.experiments import (
+from app.models.experiment_conditions import (
+    ConditionAssignmentQuarantine as ConditionAssignmentQuarantine,
+)
+from app.models.experiment_conditions import (
     ConditionKind as ConditionKind,
 )
 from app.models.experiments import (

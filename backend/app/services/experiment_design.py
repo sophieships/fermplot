@@ -1,20 +1,18 @@
 """Atomic study design edits with stable identities and retained scientific context."""
 
 import json
-from decimal import Decimal
 from typing import NoReturn, cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import JsonValue
-from sqlalchemy import func, null, tuple_
+from sqlalchemy import func, null
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.clock import utc_now
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
-    ConditionAssignment,
     Experiment,
     ExperimentDesignUnit,
     ExperimentResponseDefinition,
@@ -379,140 +377,4 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
             after[str(row.id)] = content
     return publish_experiment_change(
         db, context, experiment, {"units": before}, {"units": after} if after else {}
-    )
-
-
-def _condition_snapshot(row: ConditionAssignment) -> dict:
-    return {
-        field: _json_value(getattr(row, field))
-        for field in (
-            "id",
-            "unit_id",
-            "factor_id",
-            "factor_version_id",
-            "kind",
-            "value_numeric",
-            "value_categorical",
-            "provenance",
-            "reason",
-        )
-    }
-
-
-def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
-    """Supersede planned or recorded assignments, retaining pinned versions and provenance."""
-    experiment = _locked_experiment(db, context, experiment_id)
-    items = context.request.body["assignments"]
-    keys = [(item["unit_id"], item["factor_id"], item["kind"]) for item in items]
-    if len(keys) != len(set(keys)):
-        _batch_error("/assignments", "duplicate_cell")
-    units = _visible_rows(
-        db,
-        ExperimentDesignUnit,
-        context.workspace_id,
-        experiment_id,
-        {item["unit_id"] for item in items},
-    )
-    factors = _visible_rows(
-        db,
-        FactorDefinition,
-        context.workspace_id,
-        experiment_id,
-        {item["factor_id"] for item in items},
-    )
-    versions = {identifier: _latest_version(db, row.id) for identifier, row in factors.items()}
-    requested = dict(zip(keys, items, strict=True))
-    current = {}
-    snapshot_bytes = 0
-    selected = (
-        db.query(ConditionAssignment)
-        .filter(
-            ConditionAssignment.workspace_id == context.workspace_id,
-            ConditionAssignment.experiment_id == experiment_id,
-            tuple_(
-                ConditionAssignment.unit_id, ConditionAssignment.factor_id, ConditionAssignment.kind
-            ).in_(keys),
-            ConditionAssignment.superseded_at.is_(None),
-        )
-        .limit(10000)
-    )
-    for row in selected:
-        key = (str(row.unit_id), str(row.factor_id), row.kind)
-        if key in requested:
-            snapshot_bytes += len(json.dumps(_condition_snapshot(row)).encode())
-            if snapshot_bytes > 8 * 1024 * 1024:
-                raise HTTPException(status_code=413, detail={"code": "context_snapshot_too_large"})
-            current[key] = row
-    before, after, changes = {}, {}, []
-    change_id = uuid4()
-    now = utc_now()
-    for index, (key, item) in enumerate(zip(keys, items, strict=True)):
-        row = current.get(key)
-        cell = ":".join(key)
-        if item.get("clear"):
-            if row is not None:
-                before[cell] = _condition_snapshot(row)
-                changes.append((row, None))
-                after[cell] = {
-                    "unit_id": key[0],
-                    "factor_id": key[1],
-                    "kind": key[2],
-                    "clear": True,
-                    "reason": item.get("reason"),
-                }
-            continue
-        unit, factor, version = units[key[0]], factors[key[1]], versions[key[1]]
-        if unit.retired_at is not None or factor.retired_at is not None:
-            _batch_error(f"/assignments/{index}", "design_item_retired", status=409)
-        value_numeric = (
-            Decimal(item["value_numeric"]) if item.get("value_numeric") is not None else None
-        )
-        value_categorical = item.get("value_categorical")
-        if version.kind == "numeric" and value_numeric is None:
-            _batch_error(f"/assignments/{index}/value_numeric", "numeric_value_required")
-        if version.kind == "categorical" and value_categorical not in (version.levels or ()):
-            _batch_error(f"/assignments/{index}/value_categorical", "undeclared_level")
-        content = dict(
-            factor_version_id=version.id,
-            value_numeric=value_numeric,
-            value_categorical=value_categorical,
-            provenance=item.get("provenance"),
-            reason=item.get("reason"),
-        )
-        if row is not None and all(
-            getattr(row, field) == value for field, value in content.items()
-        ):
-            continue
-        if row is not None and row.kind == "recorded" and item.get("reason") is None:
-            _batch_error(f"/assignments/{index}/reason", "correction_reason_required")
-        before[cell] = _condition_snapshot(row) if row is not None else None
-        replacement = ConditionAssignment(
-            id=uuid4(),
-            workspace_id=context.workspace_id,
-            experiment_id=experiment_id,
-            unit_id=unit.id,
-            factor_id=factor.id,
-            kind=key[2],
-            actor_name=context.audit.actor_name,
-            actor_principal_id=context.actor.id,
-            change_id=change_id,
-            **content,
-        )
-        changes.append((row, replacement))
-        after[cell] = _condition_snapshot(replacement)
-    for row, _ in changes:
-        if row is not None:
-            row.superseded_at = now
-            row.superseded_by_change_id = change_id
-    db.flush()
-    for _, replacement in changes:
-        if replacement is not None:
-            db.add(replacement)
-    return publish_experiment_change(
-        db,
-        context,
-        experiment,
-        {"assignments": before},
-        {"assignments": after} if after else {},
-        change_id=change_id,
     )

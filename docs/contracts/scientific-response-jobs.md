@@ -381,6 +381,8 @@ before filtering or paging. The factor source is `planned` or `recorded`
 missing recorded factor value stays missing and never takes the planned value. Rows keep
 all their factor values, also those of hidden columns and of the other source. Reference
 and unplanned rows keep their own state and never take factor values from the home experiment.
+Each recorded value in a live row carries the open binding's `binding_id`. New matrix
+exports, saved response tables and completion matrices retain it with the value.
 
 One sort names the run name, sample role, block, one selected factor-version column or
 one selected response column, ascending or descending. A column that the request does

@@ -1406,6 +1406,11 @@ def test_duplicate_selected_planned_values_pin_fresh_versions_without_execution_
 
     client, engine, _ = planning
     source, factors, units = _design_seed(client)
+    run_id = _execution_rows(engine)[0]
+    bound = _binding_command(
+        client, source, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]}
+    )
+    assert bound.status_code == 200, bound.text
     assigned = _design_edit(
         client,
         source,
@@ -1436,11 +1441,6 @@ def test_duplicate_selected_planned_values_pin_fresh_versions_without_execution_
         {"factors": [{"id": factors[0]["id"], "name": "Current pH name"}]},
     )
     assert renamed.status_code == 200, renamed.text
-    run_id = _execution_rows(engine)[0]
-    bound = _binding_command(
-        client, source, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]}
-    )
-    assert bound.status_code == 200, bound.text
     body = {"name": "Follow-up", "unit_ids": [units[0]["id"]]}
     etag = client.get(f"/api/experiments/{source}").headers["ETag"]
     created = _duplicate_command(client, source, body, key="duplicate-selected", etag=etag)

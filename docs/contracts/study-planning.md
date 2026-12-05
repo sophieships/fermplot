@@ -65,6 +65,14 @@ Factor versions pin immutable content and must match their stable parent's kind.
 Condition NUMERIC storage has explicit finite, 38-digit/18-fractional limits, avoiding
 typemod rounding and permitting 21–38 digit integers. Condition reads return the stored
 numeric values as plain decimal strings.
+Planned factor values belong to the unit. Recorded values belong to the unit's execution
+binding, including their correction and clear history. A recorded edit requires an open
+binding and refuses an unbound unit with `recorded_condition_requires_binding`. Live design,
+Compare, Results and exports project recorded values from the open binding. New exports and
+completion snapshots carry `binding_id` with the recorded value. Existing frozen evidence
+keeps its original payload. Legacy assignments whose authored revision falls within one
+provable binding are attached to it. Assignments without that evidence are retained with
+their experiment in `condition_assignments_quarantine` and omitted from live reads.
 Existing home runs receive one unclassified unit in created-at/UUID order, including
 archived runs. Backfilled binding time and authored change are null; migration does
 not invent role, condition, replication, ownership or scientific time.

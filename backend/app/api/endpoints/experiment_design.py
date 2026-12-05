@@ -41,9 +41,9 @@ from app.schemas.experiment_design import (
 )
 from app.schemas.experiments import CommandReceiptRead
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
+from app.services.experiment_conditions import current_condition_assignment, edit_conditions
 from app.services.experiment_design import (
     check_design_visibility,
-    edit_conditions,
     edit_factors,
     edit_units,
 )
@@ -373,7 +373,7 @@ def get_conditions(
         .filter(
             ConditionAssignment.workspace_id == workspace_id,
             ConditionAssignment.experiment_id == experiment_id,
-            ConditionAssignment.superseded_at.is_(None),
+            current_condition_assignment(),
         )
     )
     if kind is not None:
@@ -396,6 +396,7 @@ def get_conditions(
             ConditionRead(
                 id=row.id,
                 unit_id=row.unit_id,
+                binding_id=row.binding_id,
                 factor_id=row.factor_id,
                 kind=row.kind,
                 value_numeric=(
