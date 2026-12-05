@@ -37,7 +37,7 @@ export function ArchivedRunBanner({ run, workspaceRole }: ArchivedRunBannerProps
       className="flex-wrap justify-between"
       data-testid="run-archived-banner"
     >
-      <AlertDescription className="flex items-center gap-2">
+      <AlertDescription layout="inline">
         <IconArchive className="h-4 w-4 shrink-0" />
         This run is archived. It is hidden from the run list until it is restored.
       </AlertDescription>

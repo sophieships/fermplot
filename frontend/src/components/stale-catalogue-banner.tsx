@@ -31,7 +31,7 @@ export function StaleCatalogueBanner(): React.ReactElement | null {
         size="sm"
         className="flex-wrap justify-between"
       >
-        <AlertTitle id={titleId} className="flex items-center gap-2">
+        <AlertTitle id={titleId} layout="inline">
           <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
           Observations withheld: metric catalog changed
         </AlertTitle>

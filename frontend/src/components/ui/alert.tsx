@@ -52,11 +52,24 @@ function Alert({
   );
 }
 
-function AlertTitle({ className, ...props }: React.ComponentProps<'div'>) {
+const alertTitleVariants = cva('col-start-2 min-h-4 font-medium tracking-tight', {
+  variants: {
+    layout: {
+      default: '',
+      inline: 'flex items-center gap-2',
+    },
+  },
+});
+
+function AlertTitle({
+  className,
+  layout,
+  ...props
+}: React.ComponentProps<'div'> & VariantProps<typeof alertTitleVariants>) {
   return (
     <div
       data-slot="alert-title"
-      className={cn('col-start-2 min-h-4 font-medium tracking-tight', className)}
+      className={cn(alertTitleVariants({ layout }), className)}
       {...props}
     />
   );
@@ -68,6 +81,7 @@ const alertDescriptionVariants = cva(
     variants: {
       layout: {
         default: '',
+        inline: 'flex items-center gap-2',
         row: 'flex flex-wrap items-center gap-3',
         stack: 'block space-y-2',
       },

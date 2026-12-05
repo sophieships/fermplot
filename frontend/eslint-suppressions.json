@@ -39,11 +39,6 @@
       "count": 6
     }
   },
-  "src/components/stale-catalogue-banner.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
   "src/components/theme-toggle.tsx": {
     "shadcn/no-restyle": {
       "count": 6
@@ -184,11 +179,6 @@
       "count": 1
     }
   },
-  "src/features/runs/components/archived-run-banner.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
   "src/features/runs/components/assay-entry-form.tsx": {
     "shadcn/no-restyle": {
       "count": 2
@@ -197,9 +187,6 @@
   "src/features/runs/components/data-tab.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2
-    },
-    "shadcn/no-restyle": {
-      "count": 1
     }
   },
   "src/features/runs/components/filter-chip-bar.tsx": {

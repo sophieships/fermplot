@@ -368,7 +368,7 @@ export function DataTab({
       <div className="min-w-0 space-y-3">
         {error && data && (
           <Alert variant="error" size="compact">
-            <AlertDescription className="flex items-center gap-2">
+            <AlertDescription layout="inline">
               <span>
                 The requested chart window could not be refreshed. The last data is still shown.
               </span>
