@@ -4,6 +4,8 @@ import { IconAlertTriangle, IconPlus, IconX } from '@tabler/icons-react';
 import { useId } from 'react';
 import { LineSample } from '@/components/charts/line-sample';
 import { pluralize } from '@/lib/count-label';
+import type { ComparisonViewMode } from '../hooks/use-comparison-params';
+import { overlayRunLineWidth } from '../lib/run-color-slots';
 
 export interface CohortRun {
   id: string;
@@ -29,6 +31,7 @@ export function cohortConditionGroups(
 interface CohortStripProps {
   runs: readonly CohortRun[];
   cap: number;
+  viewMode: ComparisonViewMode;
   slotColor: (slot: number) => string;
   /** The run the charts single out: the hovered or focused chip, else the pinned one. */
   highlightRunId: string | null;
@@ -43,6 +46,7 @@ interface CohortStripProps {
 export function CohortStrip({
   runs,
   cap,
+  viewMode,
   slotColor,
   highlightRunId,
   pinnedRunId,
@@ -62,6 +66,7 @@ export function CohortStrip({
             key={run.id}
             run={run}
             color={slotColor(run.slot)}
+            viewMode={viewMode}
             highlighted={highlightRunId === run.id}
             faded={highlightRunId !== null && highlightRunId !== run.id}
             pinned={pinnedRunId === run.id}
@@ -132,6 +137,7 @@ function AddRunsButton({
 function CohortChip({
   run,
   color,
+  viewMode,
   highlighted,
   faded,
   pinned,
@@ -142,6 +148,7 @@ function CohortChip({
 }: {
   run: CohortRun;
   color: string;
+  viewMode: ComparisonViewMode;
   highlighted: boolean;
   faded: boolean;
   pinned: boolean;
@@ -176,7 +183,11 @@ function CohortChip({
         onBlur={() => onFocus(false)}
         className="inline-flex h-full min-w-0 items-center gap-1.75 rounded-l-sm pl-2 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <LineSample color={color} dash={run.dash} />
+        {viewMode === 'overlay' ? (
+          <LineSample color={color} strokeWidth={overlayRunLineWidth(run.dash)} />
+        ) : (
+          <LineSample color={color} dash={run.dash} />
+        )}
         <span className="max-w-56 truncate">{run.name}</span>
       </button>
       {run.failed && (
