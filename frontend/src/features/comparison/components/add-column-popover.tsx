@@ -85,7 +85,7 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
             <div className="max-h-[260px] overflow-y-auto py-1">
               {matches.length === 0 && (
                 <p className="px-3 py-4 text-sm text-muted-foreground">
-                  No metric in this cohort matches “{query}”.
+                  {needle ? `No plotted metrics match “${query}”.` : 'No metrics plotted.'}
                 </p>
               )}
               {matches.map((entry) => (

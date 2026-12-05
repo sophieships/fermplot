@@ -27,12 +27,14 @@ function panel(samples: CohortSample[]): CohortPanel {
 }
 
 function summaryCell(samples: CohortSample[], column: CompareColumn, header: string): HTMLElement {
+  const metrics = [{ code: 'titer', name: 'Titer', unit: 'g/L' }];
   render(
     <CohortSummaryTable
       cohort={[{ id: 'run-a', name: 'Run A', slot: 0, dash: 0, condition: null }]}
       runsById={new Map()}
       panels={[panel(samples)]}
-      metricOptions={[{ code: 'titer', name: 'Titer', unit: 'g/L' }]}
+      metricOptions={metrics}
+      plottedMetrics={metrics}
       columns={[column]}
       onColumnsChange={vi.fn()}
       slotColor={() => '#000'}

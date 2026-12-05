@@ -403,6 +403,92 @@ describe('CompareView', () => {
     await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h'));
   });
 
+  describe('summary columns and plotted metrics', () => {
+    beforeEach(() => {
+      const base = comparison([
+        series(RUN_A),
+        series(RUN_B, { values: [1, 5] }),
+        ...[RUN_A, RUN_B].map((runId) =>
+          series(runId, {
+            series_id: 'co2_percent',
+            variable_name: 'co2_percent',
+            variable_display_name: 'Carbon dioxide (%)',
+            unit: '%',
+            descriptor: fixtureDescriptor(runId, { unit_symbol: '%' }),
+          })
+        ),
+      ]);
+      const metrics: typeof base.metrics = [
+        ...base.metrics,
+        {
+          variable_name: 'co2_percent',
+          variable_display_name: 'Carbon dioxide (%)',
+          units: ['%'],
+          measurement_category: 'process_variable',
+          run_ids: [RUN_A, RUN_B],
+        },
+      ];
+      vi.mocked(runsAPI.compare).mockImplementation(async (request) => ({
+        ...base,
+        metrics: metrics.filter(
+          (metric) => request.metrics?.includes(metric.variable_name) ?? true
+        ),
+        series: base.series.filter(
+          (entry) => request.metrics?.includes(entry.variable_name) ?? true
+        ),
+      }));
+    });
+
+    it('offers only the metrics plotted by the current preset', async () => {
+      const user = userEvent.setup();
+      await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&preset=gases`);
+      const summary = await screen.findByRole('region', { name: 'Cohort summary' });
+      await user.click(within(summary).getByRole('button', { name: 'Add column' }));
+      const picker = screen.getByRole('dialog');
+
+      expect(within(picker).getByRole('button', { name: /Carbon dioxide/ })).toBeInTheDocument();
+      expect(within(picker).queryByRole('button', { name: /Product Concentration/ })).toBeNull();
+    });
+
+    it('keeps an unplotted column and restores its values when replotted', async () => {
+      const user = userEvent.setup();
+      await renderView(<CompareView />);
+      const summary = await screen.findByRole('region', { name: 'Cohort summary' });
+      await user.click(within(summary).getByRole('button', { name: 'Add column' }));
+      const picker = within(screen.getByRole('dialog'));
+      await user.click(picker.getByRole('button', { name: /Product Concentration/ }));
+      await user.click(picker.getByRole('button', { name: /^max$/i }));
+
+      await user.click(screen.getByRole('radio', { name: 'Gases' }));
+      const unplotted = await screen.findAllByRole(
+        'cell',
+        { name: 'not plotted' },
+        { timeout: 2500 }
+      );
+      expect(unplotted).toHaveLength(4);
+      expect(screen.getByRole('columnheader', { name: /Max Product Concentration/ })).toBeVisible();
+
+      await user.click(screen.getByRole('radio', { name: 'Growth' }));
+      const values = await screen.findAllByRole(
+        'cell',
+        { name: /^4(?:\.0+)?$/ },
+        { timeout: 2500 }
+      );
+      expect(values).toHaveLength(2);
+      expect(screen.getAllByRole('cell', { name: /^5(?:\.0+)?$/ })).toHaveLength(2);
+    });
+
+    it('shows saved columns when the selected metric is unavailable in the cohort', async () => {
+      await renderView(
+        <CompareView />,
+        `runs=${RUN_A},${RUN_B}&metrics=ph&cols=product_concentration:max`
+      );
+
+      expect(await screen.findByText('No metrics selected.')).toBeVisible();
+      expect(screen.getAllByRole('cell', { name: 'not plotted' })).toHaveLength(2);
+    });
+  });
+
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.compare).mockResolvedValue(
