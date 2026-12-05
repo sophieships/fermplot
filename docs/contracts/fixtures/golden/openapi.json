@@ -6354,6 +6354,29 @@
         "title": "ConversionExpectation",
         "type": "object"
       },
+      "CorrectionHistoryRead": {
+        "description": "Correction evidence for one recorded observation.",
+        "properties": {
+          "corrections": {
+            "items": {
+              "$ref": "#/components/schemas/CorrectionRead"
+            },
+            "title": "Corrections",
+            "type": "array"
+          },
+          "observation_id": {
+            "format": "uuid",
+            "title": "Observation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "observation_id",
+          "corrections"
+        ],
+        "title": "CorrectionHistoryRead",
+        "type": "object"
+      },
       "CorrectionRead": {
         "description": "Evidence of one correction, in the order it was applied to the observation.",
         "properties": {
@@ -38690,11 +38713,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CorrectionRead"
-                  },
-                  "title": "Response List Assay Corrections Api Assay Results  Result Id  Corrections Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/CorrectionHistoryRead"
                 }
               }
             },
@@ -65007,11 +65026,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CorrectionRead"
-                  },
-                  "title": "Response List Sample Corrections Api Samples  Sample Id  Corrections Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/CorrectionHistoryRead"
                 }
               }
             },
@@ -65254,7 +65269,8 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "elapsed_hours_disagree"
+                                      "elapsed_hours_disagree",
+                                      "sample_time_out_of_range"
                                     ]
                                   }
                                 }
@@ -65291,6 +65307,34 @@
                             "field",
                             "supplied_hours",
                             "derived_hours"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "sample_time_out_of_range",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
                           ],
                           "type": "object"
                         }

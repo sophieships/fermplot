@@ -27,6 +27,7 @@ export function useSampleCommand(runId: string, permissionDenied = ENTRY_DENIED)
       runKeys.samples(scopeKey, runId),
       runKeys.assayResults(scopeKey, runId),
       runKeys.assayCount(scopeKey, runId),
+      runKeys.correctionHistoryAll(scopeKey, runId),
     ],
     refusal: commandRefusal(permissionDenied),
   });
