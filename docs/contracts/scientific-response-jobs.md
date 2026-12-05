@@ -449,9 +449,10 @@ columns. The GET routes take a JSON UUID array in `factor_version_ids`, up to 65
 characters. They take JSON objects in `sort` and `value_filter`, up to 512 characters
 each. Native scientific queries take the arrays and objects directly.
 
-The Results view, `TableQuery`, saved response tables and matrix exports use the same
-projection. Saved tables and matrix exports include the selected page of matches and
-the full filter coverage. Matrix CSV puts the counts on the selection row and emits
+Route validation, frontend validation, the request state, `TableQuery`, and both matrix
+exports keep the same controls, resolved identities, counts, and grouping. Saved tables
+and matrix exports include the selected page of matches and the full filter coverage.
+Matrix CSV puts the counts on the selection row and emits
 one `filter_exclusion` row per not-evaluable run. Summary requests omit the table's
 factor columns, factor source, filter, grouping and sort. The summary keeps its own
 factor selection and eligibility.

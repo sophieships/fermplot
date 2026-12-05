@@ -640,6 +640,8 @@ def _treatment_id(
 
 def project_matrix(study: PreparedStudy) -> PreparedStudy:
     """Filter, sort and group the complete original cohort without changing its totals."""
+    if study.filter_coverage is not None:
+        study = study.model_copy(update={"filter_coverage": None})
     _budget(study)
     selection = study.selection.model_copy(
         update={field: getattr(study.selection, field) for field in MATRIX_CONTROL_FIELDS}

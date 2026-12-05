@@ -4,6 +4,7 @@ import operator
 from decimal import Decimal
 from uuid import UUID
 
+from app.core.response_job_status import ResponseJobState
 from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.prepared_study import (
     FilterCoverage,
@@ -83,14 +84,15 @@ def _filter_reason(
     if predicate.kind == "factor":
         return FilterFactorReason(kind="factor", factor_version_id=predicate.factor_version_id)
     cell = _response_cell(row, predicate.response_id)
+    latest_job = cell.latest_job
     return FilterResponseReason(
         kind="response",
         freshness=cell.freshness,
         freshness_reasons=cell.freshness_reasons,
         unavailable_reason=cell.unavailable_reason,
         outcome_reason=cell.scalar.reason if cell.scalar else None,
-        failure_code=cell.latest_job.failure_code
-        if cell.freshness == "uncomputed" and cell.latest_job is not None
+        failure_code=latest_job.failure_code
+        if latest_job is not None and latest_job.state == ResponseJobState.FAILED
         else None,
     )
 

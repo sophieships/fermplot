@@ -472,6 +472,12 @@ class FilterCoverage(ClosedStrict):
     not_evaluable_runs: int = Field(ge=0)
     exclusions: list[FilterExclusion]
 
+    @model_validator(mode="after")
+    def _check_exclusion_count(self) -> Self:
+        if self.not_evaluable_runs != len(self.exclusions):
+            raise ValueError("Not-evaluable run count must match the exclusions")
+        return self
+
 
 _OPTIONAL_PROJECTION_FIELDS = (
     "factor_columns",

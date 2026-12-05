@@ -157,6 +157,7 @@ export function freshnessDetail(
 }
 
 type FilterCoverage = components['schemas']['FilterCoverage'];
+type PreparedFactorColumn = components['schemas']['PreparedFactorColumn'];
 type FilterMatrix = Pick<
   components['schemas']['PreparedStudy'],
   'factor_columns' | 'filter_coverage' | 'filtered_runs' | 'selection' | 'totals'
@@ -177,23 +178,32 @@ export function matrixEmptyMessage(matrix: FilterMatrix): string {
   return 'No runs on this page.';
 }
 
+export function factorColumnLabel(
+  column: PreparedFactorColumn,
+  columns: readonly PreparedFactorColumn[]
+): string {
+  return columns.filter((entry) => entry.factor_name === column.factor_name).length > 1
+    ? `${column.factor_name} · ${column.factor_version_id}`
+    : column.factor_name;
+}
+
 export function matrixFilterExclusionReason(
   reason: components['schemas']['FilterExclusion']['reason'],
   matrix: Pick<FilterMatrix, 'factor_columns' | 'selection'>
 ): string {
   if (reason.kind === 'factor') {
-    const column = matrix.factor_columns?.find(
-      (entry) => entry.factor_version_id === reason.factor_version_id
-    );
-    const name = column ? `${column.factor_name} version` : 'factor version';
+    const columns = matrix.factor_columns ?? [];
+    const column = columns.find((entry) => entry.factor_version_id === reason.factor_version_id);
+    const label = column ? factorColumnLabel(column, columns) : 'the selected factor';
     const source = matrix.selection.condition_kind ? `${matrix.selection.condition_kind} ` : '';
-    return `Missing ${source}value for ${name} ${reason.factor_version_id}`;
+    return `Missing ${source}value for ${label}`;
   }
   const details = [];
   if (reason.freshness !== 'current') details.push(freshnessDetail(reason));
   if (reason.unavailable_reason) details.push('the retained result can no longer be read');
   if (reason.outcome_reason) details.push(reasonLabel(reason.outcome_reason));
-  if (reason.failure_code) details.push(jobFailureText(reason.failure_code));
+  if (reason.failure_code)
+    details.push(`Latest job failed: ${jobFailureText(reason.failure_code)}`);
   return details.join(' · ') || 'No current numeric value';
 }
 
