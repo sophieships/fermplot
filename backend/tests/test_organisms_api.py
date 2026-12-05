@@ -142,7 +142,9 @@ def test_published_factors_use_the_catalog_not_found_refusal(client):
     )
 
 
-def test_published_factors_require_catalog_authentication(requires_postgres, api_client, monkeypatch):
+def test_published_factors_require_catalog_authentication(
+    requires_postgres, api_client, monkeypatch
+):
     monkeypatch.setenv("AUTH_MODE", "api_key")
     client = api_client()
 
