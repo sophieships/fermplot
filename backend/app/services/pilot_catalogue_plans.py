@@ -11,11 +11,11 @@ import json
 from dataclasses import dataclass
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
-from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
+from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest, signed_lock_key
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AuditAction,
@@ -32,8 +32,6 @@ from app.services.catalogue_readiness import (
     load_bounded_catalogue,
     validate_pilot_catalogue,
 )
-from app.services.command_receipts import advisory_lock_key
-from app.services.platform_commands import lock_catalog
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_rate_units import load_rate_units
 
@@ -92,7 +90,8 @@ def register_pilot_plan(
     if not report["ready"]:
         raise PlanRegistrationError(report)
     payload, digest = canonical_plan(plan)
-    lock_catalog(db, advisory_lock_key("pilot-catalogue-registration", digest, epoch))
+    registration_key = signed_lock_key(f"pilot-catalogue-registration:{digest}:{epoch}".encode())
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": registration_key})
     fence_catalog_epoch(db, epoch)
     ctx = AuditContext(actor_name=operator, source="system")
     registration = db.execute(
