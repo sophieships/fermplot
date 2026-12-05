@@ -12,6 +12,8 @@ import type { CapabilityName } from '@/lib/validation/capabilities.schema';
 
 const RECORD_RESULT_LIMIT = 5;
 
+const requests = async () => (await import('./search-record-requests')).recordRequests;
+
 interface SearchHit {
   id: string;
   label: string;
@@ -47,8 +49,7 @@ export const SEARCH_SOURCES: readonly SearchSource[] = [
     title: 'Experiments',
     icon: IconFlask,
     list: async (search, signal) => {
-      const { experimentsAPI } = await import('@/lib/api/endpoints/experiments');
-      const { experiments } = await experimentsAPI.list(
+      const { experiments } = await (await requests()).experiments(
         { search, limit: RECORD_RESULT_LIMIT },
         { signal }
       );
@@ -60,8 +61,10 @@ export const SEARCH_SOURCES: readonly SearchSource[] = [
     title: 'Metrics',
     icon: IconRulerMeasure,
     list: async (search, signal) => {
-      const { metricsAPI } = await import('@/lib/api/endpoints/metrics');
-      const { metrics } = await metricsAPI.list({ search, limit: RECORD_RESULT_LIMIT }, { signal });
+      const { metrics } = await (await requests()).metrics(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
       return metrics.map(({ code, display_name }) => ({
         id: code,
         label: display_name,
@@ -75,8 +78,10 @@ export const SEARCH_SOURCES: readonly SearchSource[] = [
     icon: IconLayoutBoard,
     capability: 'artifacts',
     list: async (search, signal) => {
-      const { boardsAPI } = await import('@/lib/api/endpoints/boards');
-      const { items } = await boardsAPI.list({ search, limit: RECORD_RESULT_LIMIT }, { signal });
+      const { items } = await (await requests()).boards(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
       return items.map(({ id, title }) => ({ id, label: title, href: `/boards/${id}` }));
     },
   },
@@ -86,8 +91,10 @@ export const SEARCH_SOURCES: readonly SearchSource[] = [
     icon: IconChartHistogram,
     capability: 'artifacts',
     list: async (search, signal) => {
-      const { artifactsAPI } = await import('@/lib/api/endpoints/artifacts');
-      const { items } = await artifactsAPI.list({ search, limit: RECORD_RESULT_LIMIT }, { signal });
+      const { items } = await (await requests()).artifacts(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
       return items.map(({ id, title }) => ({ id, label: title, href: `/artifacts/${id}` }));
     },
   },
@@ -97,8 +104,10 @@ export const SEARCH_SOURCES: readonly SearchSource[] = [
     icon: IconReport,
     capability: 'reports',
     list: async (search, signal) => {
-      const { reportsAPI } = await import('@/lib/api/endpoints/reports');
-      const { items } = await reportsAPI.list({ search, limit: RECORD_RESULT_LIMIT }, { signal });
+      const { items } = await (await requests()).reports(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
       return items.map(({ id, title }) => ({ id, label: title, href: `/reports/${id}` }));
     },
   },
