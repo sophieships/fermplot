@@ -71,7 +71,7 @@ export function ExperimentRunsTable({
                   scope="col"
                   className={cn(
                     'bg-card text-muted-foreground sticky top-0 z-2 h-[46px] px-2.5 pt-0 pb-2 align-bottom text-xs font-medium',
-                    'shadow-[inset_0_-1px_0_var(--border)]',
+                    'shadow-hairline-bottom',
                     column.align === 'right' ? 'text-right' : 'text-left'
                   )}
                 >
@@ -111,13 +111,13 @@ export function ExperimentRunsTable({
                     </td>
                     <td className={CELL_CLASS}>
                       <span
-                        className="font-mono text-[13px] tabular-nums"
+                        className="font-mono text-mono tabular-nums"
                         title={timestampTitle(run.run_start_ts_utc)}
                       >
                         {formatDate(run.run_start_ts_utc)}
                       </span>
                     </td>
-                    <td className={cn(CELL_CLASS, 'text-right font-mono text-[13px] tabular-nums')}>
+                    <td className={cn(CELL_CLASS, 'text-right font-mono text-mono tabular-nums')}>
                       {formatDuration(run.duration_hours ?? undefined)}
                     </td>
                     <td className={cn(CELL_CLASS, 'text-right')}>

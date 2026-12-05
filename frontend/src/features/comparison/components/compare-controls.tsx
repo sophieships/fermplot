@@ -82,7 +82,7 @@ export function CompareControls({
         onValueChange={(value) => onAlignmentChange(value as CompareAlignment)}
       >
         <SelectTrigger
-          className="h-[30px] gap-[7px] px-2 text-xs font-medium data-[size=default]:h-[30px]"
+          className="h-[30px] gap-1.75 px-2 text-xs font-medium data-[size=default]:h-[30px]"
           aria-label="Time alignment"
           data-testid="alignment-select"
         >

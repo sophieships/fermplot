@@ -231,6 +231,7 @@ function InlineNodes({
         }
         if (node.type === 'code') {
           return (
+            // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
             <code key={key} className="bg-muted rounded px-1 font-mono text-[0.9em]">
               {node.value}
             </code>

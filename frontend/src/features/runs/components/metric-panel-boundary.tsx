@@ -135,7 +135,7 @@ function FailedPanel({
       <header className="flex h-6 items-center gap-1.5">
         <span
           aria-hidden="true"
-          className="h-[3px] w-3 shrink-0 rounded-[2px]"
+          className="h-[3px] w-3 shrink-0 rounded-xs"
           style={{ backgroundColor: slotColor }}
         />
         <span className="truncate text-sm font-medium">{metricName}</span>

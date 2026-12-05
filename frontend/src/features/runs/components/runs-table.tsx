@@ -142,7 +142,7 @@ function buildOwnColumns(density: RunsDensity, onCompareRun: (run: RunView) => v
       cell: ({ row }) => {
         const startTime = row.original.data?.startTime;
         return (
-          <span className="font-mono text-[13px] tabular-nums" title={timestampTitle(startTime)}>
+          <span className="font-mono text-mono tabular-nums" title={timestampTitle(startTime)}>
             {formatDate(startTime)}
           </span>
         );
@@ -154,7 +154,7 @@ function buildOwnColumns(density: RunsDensity, onCompareRun: (run: RunView) => v
       size: 88,
       meta: { width: 88 },
       cell: ({ row }) => (
-        <span className="font-mono text-[13px] tabular-nums">
+        <span className="font-mono text-mono tabular-nums">
           {formatDuration(row.original.data?.durationHours)}
         </span>
       ),
@@ -407,7 +407,8 @@ export function RunsTable({
       'truncate border-b px-2.5 py-0 align-middle',
       selected
         ? 'bg-accent'
-        : 'bg-card group-hover/row:bg-[color-mix(in_srgb,var(--accent)_55%,var(--card))]',
+        : // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
+          'bg-card group-hover/row:bg-[color-mix(in_srgb,var(--accent)_55%,var(--card))]',
       meta?.align === 'right' && NUMERIC_CELL,
       meta?.pinned === 'select' && 'sticky left-0 z-1',
       meta?.pinned === 'name' && 'sticky left-9 z-1'
@@ -488,7 +489,7 @@ export function RunsTable({
                       className={cn(
                         'bg-card group/th sticky top-0 z-2 h-[46px] px-2.5 pt-0 pb-2 align-bottom text-xs font-medium',
                         // A collapsed border is lost under a sticky cell, so the header draws its own rule.
-                        'shadow-[inset_0_-1px_0_var(--border)]',
+                        'shadow-hairline-bottom',
                         sorted ? 'text-foreground' : 'text-muted-foreground',
                         meta?.align === 'right' ? 'text-right' : 'text-left',
                         meta?.pinned === 'select' && 'sticky left-0 z-3',
@@ -540,6 +541,7 @@ export function RunsTable({
                           onClick={meta.onRemove}
                           aria-label={`Remove the ${meta.fullLabel ?? 'metric'} column`}
                           title="Remove column"
+                          // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
                           className="bg-card hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring absolute top-1.5 right-1 flex size-4 items-center justify-center rounded-[3px] opacity-0 outline-none group-hover/th:opacity-100 group-focus-within/th:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
                         >
                           <IconX aria-hidden="true" className="size-3" />

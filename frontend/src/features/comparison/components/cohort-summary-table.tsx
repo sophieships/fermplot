@@ -323,7 +323,7 @@ export function CohortSummaryTable({
                       }
                       className={`group/th h-[30px] border-b bg-card px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground ${
                         meta?.align === 'right' ? 'text-right' : 'text-left'
-                      } ${pinned ? 'sticky left-0 z-20 shadow-[1px_0_0_var(--border)]' : ''}`}
+                      } ${pinned ? 'sticky left-0 z-20 shadow-hairline-right' : ''}`}
                     >
                       <span
                         className={`flex items-center gap-1 ${
@@ -360,6 +360,7 @@ export function CohortSummaryTable({
                             type="button"
                             onClick={meta.onRemove}
                             aria-label="Remove column"
+                            // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
                             className="inline-flex size-4 items-center justify-center rounded-[3px] hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                           >
                             <IconX aria-hidden="true" className="size-3" />
@@ -383,10 +384,10 @@ export function CohortSummaryTable({
                     <td
                       key={cell.id}
                       className={`h-[33px] border-b px-2.5 whitespace-nowrap group-hover:bg-accent ${
-                        numeric ? 'text-right font-mono text-[13px] tabular-nums' : 'text-sm'
+                        numeric ? 'text-right font-mono text-mono tabular-nums' : 'text-sm'
                       } ${
                         pinned
-                          ? 'sticky left-0 z-10 bg-card shadow-[1px_0_0_var(--border)] group-hover:bg-accent'
+                          ? 'sticky left-0 z-10 bg-card shadow-hairline-right group-hover:bg-accent'
                           : ''
                       }`}
                     >

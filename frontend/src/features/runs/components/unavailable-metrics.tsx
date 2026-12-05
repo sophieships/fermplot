@@ -70,6 +70,7 @@ export function UnavailableMetricChip({
         type="button"
         aria-label={`Remove ${metric.name}`}
         onClick={onRemove}
+        // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
         className="inline-flex size-[18px] items-center justify-center rounded-[3px] transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <IconX className="size-3" />

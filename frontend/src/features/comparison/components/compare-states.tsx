@@ -91,12 +91,12 @@ export function CompareEmptyState({
                 className="flex h-[38px] items-center gap-2.5 border-t px-3 text-left text-sm transition-colors first:border-t-0 hover:bg-accent"
                 data-testid="recent-cohort"
               >
-                <span className="flex shrink-0 items-center gap-[3px]">
+                <span className="flex shrink-0 items-center gap-0.75">
                   {cohort.runIds.slice(0, 6).map((runId, slot) => (
                     <span
                       key={runId}
                       aria-hidden="true"
-                      className="size-2 rounded-[2px]"
+                      className="size-2 rounded-xs"
                       style={{ backgroundColor: slotColor(slot) }}
                     />
                   ))}
