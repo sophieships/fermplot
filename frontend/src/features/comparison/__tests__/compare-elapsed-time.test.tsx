@@ -218,7 +218,7 @@ describe('runs with elapsed hours only', () => {
     expect(new URLSearchParams(view.router.state.location.searchStr).get('cols')).toBe(
       'glucose:at_t:10.2'
     );
-    expect(screen.getByText('Nearest 14.2 h')).toBeVisible();
+    expect(screen.getByText('Nearest 14.20 h')).toBeVisible();
     expect(screen.getByRole('columnheader', { name: /Glucose at 10\.2 h/ })).toBeVisible();
     expect(runsAPI.compare).toHaveBeenLastCalledWith(
       expect.objectContaining({ at_times: [{ metric_code: 'glucose', requested_hours: 10.2 }] }),

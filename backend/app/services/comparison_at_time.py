@@ -55,14 +55,13 @@ class _TimedSeries:
         observation_hours, value = winners[0]
         result.observation_hours = observation_hours
         result.distance_hours = float(distance)
-        if distance <= self.tolerance_hours:
-            result.tie_count = sum(
-                bisect_right(self.readings, hours, key=time_of)
-                - bisect_left(self.readings, hours, key=time_of)
-                for hours, _ in winners
-            )
-            if result.tie_count == 1:
-                result.value = value
+        result.tie_count = sum(
+            bisect_right(self.readings, hours, key=time_of)
+            - bisect_left(self.readings, hours, key=time_of)
+            for hours, _ in winners
+        )
+        if distance <= self.tolerance_hours and result.tie_count == 1:
+            result.value = value
 
 
 class ComparisonAtTimes:

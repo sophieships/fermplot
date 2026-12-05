@@ -24,7 +24,6 @@ export interface CompareColumn {
 
 export interface CompareSample {
   hours: number;
-  /** The reading's own `times` entry, including under clock alignment. */
   timeHours: number;
   value: number | null;
   quality: Quality;
@@ -54,7 +53,6 @@ export function columnTieCount(samples: readonly CompareSample[], column: Compar
   return 1;
 }
 
-/** Reduce chart readings with usable values. */
 export function aggregateSamples(
   samples: readonly CompareSample[],
   aggregation: ChartAggregation

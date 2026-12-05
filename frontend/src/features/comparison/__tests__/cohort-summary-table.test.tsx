@@ -108,10 +108,31 @@ describe('cohort summary final value', () => {
 const AT_5: CompareColumn = { metricCode: 'titer', aggregation: 'at_t', atHours: 5 };
 describe('cohort summary value at t', () => {
   it.each([
-    { value: 3, observation_hours: 4, distance_hours: 1, tie_count: 1, label: /^3(\.0+)?$/ },
-    { value: null, observation_hours: 1, distance_hours: 4, tie_count: 0, label: 'Unavailable' },
-    { value: null, observation_hours: 4, distance_hours: 1, tie_count: 2, label: '2 tied' },
-  ])('shows $label with the nearest time or tie distance', ({ label, ...result }) => {
+    {
+      value: 3,
+      observation_hours: 4.123611111,
+      distance_hours: 0.876388889,
+      tie_count: 1,
+      label: /^3(\.0+)?$/,
+      details: ['Nearest 4.12 h', 'Distance 0.88 h'],
+    },
+    {
+      value: null,
+      observation_hours: 1,
+      distance_hours: 4,
+      tie_count: 1,
+      label: 'Unavailable',
+      details: ['Nearest 1.00 h', 'Distance 4.00 h'],
+    },
+    {
+      value: null,
+      observation_hours: 2,
+      distance_hours: 3,
+      tie_count: 2,
+      label: '2 tied',
+      details: ['Distance 3.00 h'],
+    },
+  ])('shows $label with the nearest time or tie distance', ({ label, details, ...result }) => {
     const cell = summaryCell([sample(5, 99, 0)], AT_5, 'Titer at 5 h', [
       {
         run_id: 'run-a',
@@ -125,9 +146,7 @@ describe('cohort summary value at t', () => {
     ]);
 
     expect(within(cell).getByText(label, { exact: true })).toBeVisible();
-    expect(within(cell).getByText(`Distance ${result.distance_hours} h`)).toBeVisible();
-    if (result.tie_count < 2) {
-      expect(within(cell).getByText(`Nearest ${result.observation_hours} h`)).toBeVisible();
-    }
+    for (const detail of details) expect(within(cell).getByText(detail)).toBeVisible();
+    if (result.tie_count > 1) expect(within(cell).queryByText(/Nearest/)).toBeNull();
   });
 });

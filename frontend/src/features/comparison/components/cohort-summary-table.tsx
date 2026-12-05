@@ -34,7 +34,7 @@ import {
 import { decimalsForColumn } from '@/features/runs/lib/metric-columns';
 import { formatDuration } from '@/features/runs/lib/run-utils';
 import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
-import { formatColumnValue } from '@/lib/format-measurement';
+import { formatColumnValue, formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 import { AddColumnPopover } from './add-column-popover';
@@ -326,9 +326,9 @@ export function CohortSummaryTable({
                   {result?.distance_hours != null && (
                     <span className="flex justify-end gap-2 text-xs text-muted-foreground">
                       {(result.tie_count ?? 0) < 2 && result.observation_hours != null && (
-                        <span>Nearest {result.observation_hours} h</span>
+                        <span>Nearest {formatElapsedHours(result.observation_hours, 2)}</span>
                       )}
-                      <span>Distance {result.distance_hours} h</span>
+                      <span>Distance {formatElapsedHours(result.distance_hours, 2)}</span>
                     </span>
                   )}
                 </>

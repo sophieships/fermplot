@@ -370,15 +370,15 @@ The chart's metric filter leaves the column's observations and series identities
 Compare and [`event_value:v1`](scientific-specifications.md#methods) use the same nearest rule.
 Both compare exact distances between binary64 times and include observations exactly on the
 tolerance boundary. Compare allows up to 1 h for measurement readings and 4 h for independent
-assays. A titer definition that selects a value near a time uses these same limits for its
-observation source.
+assays.
 
 The column header and URL retain the fractional requested hour. The cell shows the nearest
-observation hour and its distance. If the distance exceeds the limit, the cell reads
-"Unavailable" and retains both details. Equal winning distances within tolerance yield
-"N tied" and show the shared distance. Compare never interpolates.
+observation hour and its distance to two decimals. A unique observation beyond the limit yields
+"Unavailable" and retains both details. Equal nearest distances yield "N tied" and show the shared
+distance, including outside tolerance. Compare never interpolates.
 
-`at_times` requests the metric and hour for each column. `at_time_results` returns one cell
+`at_times` accepts up to 32 columns with finite requested hours from −1,000,000 to 1,000,000.
+Metric codes cannot contain control characters. `at_time_results` returns one cell
 per requested hour, metric, and run. The columns share the chart's input revisions, catalog,
 and alignment. They leave the chart fingerprint unchanged. Unfiltered requests also list
 eligible timed assay metrics without a channel series identity in `assay_metrics` for the picker.
