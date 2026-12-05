@@ -28,7 +28,11 @@ that never decrease. A record holds:
 - a sort for a species with no concentration: `flow_only` or `unassayed`.
 
 Species are the caller's keys. Unit conversion and the choice of which metric is which
-species belong to the caller.
+species belong to the caller. The pure balance uses concentrations and any liquid
+fractions that the caller supplies. In supported methods, the
+[v2 evaluator](scientific-specifications.md#biomass-from-optical-density-2026-12-02)
+uses a run calibration to convert admitted optical density readings to broth-basis
+biomass concentrations before calling the balance.
 
 **Working volume.** The form is the source, and there is no default:
 
@@ -58,8 +62,10 @@ measures what is left. A missing concentration is never read as zero.
 
 An observation of a concentration takes `V`, `Vs`, `F` and `R` at its own time: the
 reading at that time, or linear interpolation between the two online readings around it.
-For weight over density, the broth mass is the online series. A time with no reading at
-or before it, or none at or after it, is `no_online_bracket`.
+A time with no reading at or before it, or none at or after it, is `no_online_bracket`.
+For a weight-over-density point lookup, fermPlot reads the scale and the density
+independently at the requested time, interpolating each series as needed. It divides the
+broth mass by the density at that time.
 
 A density series and a liquid fraction are read like a concentration: linear between
 their readings, and never capped. A time with no reading at or before it, or none at or
@@ -69,11 +75,6 @@ the time that is at or below 0, or a liquid fraction above 1, is `out_of_range`.
 A list is read as a step: what counts at a time is the sum of the pairs at or before it,
 so the interval from `t0` to `t1` takes the pairs with `t0 < time ≤ t1`. No interpolation
 and no gap cap apply to a list.
-
-Nothing else is interpolated, except that the integrals below treat concentration and
-liquid fraction as linear between their readings, and both volumes as linear between
-online readings. For weight over density, the volume is linear between the merged readings
-of the scale and of a density series.
 
 **Gap cap.** A segment is the span between two consecutive readings of one online series.
 The cap is the caller's `max_bracket_gap_hours`, which has no default. The cap applies to
@@ -143,7 +144,11 @@ positive is refused.
     ln n(t) + ∫ dVs / V
 
 with the integral running from the first fitted observation; over a list it is the sum of
-`v / V(τ)` over the samples since then. The module returns this series;
+`v / V(τ)` over the samples since then. Over a sampled-volume channel, the integral uses
+the fitted observation times and the merged reading times of the sampled-volume and
+working-volume inputs. For weight over density, this includes the scale and any density
+series. The integral evaluates both volumes at these times and treats them as linear
+between those times. The module returns this series.
 `growth_rate_on_amounts:v1` fits it with `rate:v1`'s least squares. This is the amount the
 culture would hold had nothing been withdrawn: from `dn/dt = μ·n − (n/V)·dVs/dt`,
 `μ = d/dt [ln n + ∫ dVs/V]`. Feed dilution does not hide growth and sampling does not
@@ -196,8 +201,6 @@ Not read by any quantity:
   evaporating with the off-gas;
 - carbon monoxide, taken up or released;
 - a continuous liquid outflow (`reactor-closure.md`, "Five streams");
-- a liquid fraction: every concentration is read per litre of broth;
-- biomass from optical density;
 - values censored at a quantification limit;
 - the uncertainty of net formation, yields and closures. The growth rate's interval
   covers only the scatter about its fit.

@@ -80,8 +80,9 @@ and `p` beside the intervals.
 
 **Cell means.** Every combination of the factors' levels, with the number of units used
 in it: the model's estimate averaged with equal weight over the blocks, and its 95%
-interval, estimate ± `t(0.975, n − p)` × standard error. With three factors a combination
-with no unit is still estimated, from the two-factor terms, and shows zero units.
+interval, estimate ± `t(0.975, n − p)` × standard error. With three or more factors,
+the fit can estimate a full combination from its main effects and two-factor terms
+even when that combination has zero units used.
 
 **Margins.** For each level of the block and of each factor, its estimated marginal mean:
 the model's estimate averaged over a grid of every block and every level of every other
@@ -208,11 +209,15 @@ those runs the same replicate group.
   the first such run.
 
 The block is the design unit's block label. A unit missing a planned level of an active
-factor is left out, its runs counted as `levels_missing`. A unit whose design units are all
-centre points is an ordinary cell when each of its levels occurs among the units that are
-not; otherwise it is left out, counted as `centre_point_off_grid`. Any other unit off the
-grid stays in, and the model refuses it as `empty_cell`. Each response reports these
-counts under `exclusions`.
+factor is left out, its runs counted as `levels_missing`. A unit made up entirely of center
+points stays in when each of its levels occurs in a unit that includes a non-center
+design point. Otherwise the read counts its runs as `centre_point_off_grid`. The read
+supplies every other eligible unit with complete planned levels to the model. Each
+response reports the counts of left-out runs under `exclusions`.
+
+The model derives its levels from every unit the read supplies, including units without a
+response. It requires at least one used unit in each block, at each factor level and at
+each combination of levels for every pair of factors.
 
 **Values.** A unit's values are its runs' retained values of the response. When any of
 them is stale, not yet computed or unreadable the response is withheld as
@@ -220,8 +225,9 @@ them is stale, not yet computed or unreadable the response is withheld as
 A current outcome without a value is a missing value, so a unit with no value is
 `missing_response`.
 
-**Order.** For each response: `no_factors` when the experiment has no active factor,
-`replicate_group_inconsistent`, `undeclared_replicates`, then the withheld reasons, then
+**Order.** The read checks `replicate_group_inconsistent` first. It then checks for active
+factors (`no_factors`) and declared replicate kinds (`undeclared_replicates`). For each
+response it then checks `responses_not_current` and `no_current_values` before applying
 the model's refusals.
 
 **Inputs digest.** Each response carries the canonical digest (`ARTIFACT_V1`) of the

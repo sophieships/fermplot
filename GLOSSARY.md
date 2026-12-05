@@ -340,15 +340,18 @@ empty. Each filled replicate has its own run.
 _Avoid_: biological replicate
 
 **Replicate kind**:
-A scientist's declaration of how to count a planned unit in factor effects.
+When authoring a design, a scientist declares how to count a planned unit in factor effects.
 
-- `biological`: the scientist declares an independent fermentation. The fit counts it once.
-- `technical`: runs share a preparation, such as a seed culture. The scientist names their
+- `independent` declares an independent fermentation. The fit counts it once.
+- `grouped` declares a shared preparation, such as a seed culture. The scientist names the
   replicate group. Eligible members must share a block and planned factor values. The fit
-  averages available responses in the group on the declared raw or log scale and uses
-  that mean once.
-- `unspecified`: no declaration. An eligible unit with this kind prevents a fit, as
-  does an eligible `technical` unit without a group.
+  averages available responses in the group on the declared raw or log scale and uses that
+  mean once.
+- `unspecified` leaves the replicate kind undeclared. An eligible unit with this kind
+  prevents a fit, as does an eligible `grouped` unit without a group.
+
+Frozen prepared payloads can carry `biological` or `technical`. The reader interprets
+them as `independent` and `grouped`, respectively.
 
 **Binding**:
 The link between one run and one planned unit. A scientist makes it when the scientist
@@ -387,15 +390,18 @@ maximum titer. A change to the method makes a new response version. An experimen
 responses has exactly one active primary response.
 
 **Response result**:
-The value of one response for one run. Example: maximum titer 4.1 g/L for run R-12. If
-no value exists, the response result is one of three reasons:
+A response's evaluation outcome for one run.
 
-- `missing`: the run has no value that the method can use.
-- `incompatible`: the method cannot use the values of the run or the window it needs.
-  Examples: fermPlot cannot convert their unit to the unit of the response, or the event
-  that bounds the window has no time.
-- `ambiguous`: the method cannot choose an input, such as an acquisition, a repeated
-  observation, or which occurrence of a phase or event to use.
+- `value` carries a number, such as maximum titer of 4.1 g/L for run R-12.
+- `missing` means the run has no value that the method can use.
+- `incompatible` means the method cannot use the run's values or the window it needs.
+- `ambiguous` means the method cannot choose an input, such as an acquisition or an
+  occurrence of a repeated event.
+
+A non-value outcome carries a separate `reason` code. For example,
+`no_candidate_within_tolerance` explains `missing`, and `event_untimed` explains
+`incompatible`. A prepared cell has a separate `freshness` field. A stale cell can
+still carry a retained value.
 
 **Response job**:
 The background work that calculates one response result.

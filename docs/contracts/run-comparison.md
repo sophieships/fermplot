@@ -337,21 +337,20 @@ anchor trimmed and lower-cased: the rule a `unique_event_type:v1` spec event win
 anchor-type event was stored as `" Inoculation "` was previously `missing_anchor` and is
 now anchored at that event. The earliest timed match per run remains the anchor.
 
-## Amendment — 2026-11-08: the cohort summary's "at t" column
+## Cohort summary readings
 
-The compare page's cohort summary table reduces each returned series in the browser. Its
-"at t" column takes the `good` or `suspect` reading with a value nearest `t` hours on the
-series' own `times`: hours from the anchor event under an event-anchored alignment, and hours
-from the persisted run origin under `alignment=absolute`. It never measures `t` on the
-`timestamps` clock axis, and it never interpolates. Two or more readings equally near `t`
-are a tie, decided the way `event_value:v1` decides a nearest tie
-(`docs/contracts/scientific-specifications.md`): the cell shows no value and reads
-"N tied", as the final-value column does for a final-time tie.
+The Compare page's cohort summary table reduces each returned series in the browser.
+Every column (final, max, min, mean and "at t") uses only returned `good` and `suspect`
+readings with finite values, whatever quality filter the comparison uses. The chart
+series draw every reading the filter returns.
 
-## Amendment — 2026-11-22: every cohort summary column skips bad readings
+The "at t" column finds the nearest eligible reading on the series' own `times`, without
+interpolation. These are hours from the anchor event under an event-anchored alignment,
+and hours from the persisted run origin under `alignment=absolute`.
 
-Every column of the cohort summary table (final, max, min, mean and "at t") reads only
-the `good` and `suspect` readings with a value, on every quality filter. A `bad`
-reading the filter returned is never the final, extreme or nearest reading, never
-enters a mean and never makes a tie. The chart series still draw every reading the
-filter returns, and the tie rules above are unchanged.
+The browser subtracts `t` from each eligible reading's time in binary64 and compares the
+absolute distances. When two or more readings share the smallest rounded distance, the
+cell reads "N tied" and shows no value. The
+[`event_value:v1` evaluator](scientific-specifications.md#methods) compares exact
+distances between the supplied binary64 times. It can select a reading where the summary
+shows a tie. The final column shows "N tied" when eligible readings share the latest time.
