@@ -90,11 +90,16 @@ def get_report_publications(
     board_id: UUID | None = Query(None),
     limit: int = Query(25, ge=1, le=PUBLICATION_PAGE_MAX),
     cursor: str | None = Query(None, max_length=512),
+    search: str | None = Query(
+        None, min_length=1, max_length=255, description="Case-insensitive literal title substring."
+    ),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> ReportPublicationPage:
     """List this workspace's editions newest first behind a stable scoped cursor."""
-    return service.read_publications(db, actor, limit=limit, cursor=cursor, board_id=board_id)
+    return service.read_publications(
+        db, actor, limit=limit, cursor=cursor, board_id=board_id, search=search
+    )
 
 
 @router.get(

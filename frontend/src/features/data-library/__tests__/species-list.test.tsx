@@ -81,7 +81,7 @@ function page(rows: Species[], total = rows.length, offset = 0) {
 async function openSpeciesTab() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   await renderAt(
-    '/',
+    '/data-library/metrics',
     <QueryClientProvider client={client}>
       <MetricsPage />
     </QueryClientProvider>

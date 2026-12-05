@@ -129,7 +129,8 @@ and renderer upgrades leave the stored edition and its hashes unchanged.
 
 `GET /api/report-publications` and `GET /api/report-publications/{publication_id}` are
 viewer reads, `private, no-store`, default 25 and at most 100 per page behind a stable
-cursor scoped to workspace and optional `board_id`. A hidden, foreign or absent edition
+cursor scoped to workspace, optional `board_id`, and search. The `search` parameter matches
+a literal, case-insensitive substring of the frozen edition title. A hidden, foreign or absent edition
 is a generic `404 not_found`. The detail returns the stored manifest and an `ETag` of
 `"report_publication:<id>:1"`; an edition has exactly one revision. Frozen response tables
 accept `biological` and `technical` in their stored payloads. The renderer reads them as
@@ -149,7 +150,7 @@ has moved past the edition; it never changes what the edition shows.
 | Route | Role | Notes |
 | --- | --- | --- |
 | `POST /api/boards/{board_id}/publish` | scientist, human session only | `Idempotency-Key` and `If-Match` required; 201 with `Location` |
-| `GET /api/report-publications` | viewer | `board_id`, `limit`, `cursor` |
+| `GET /api/report-publications` | viewer | `board_id`, `limit`, `cursor`, `search` |
 | `GET /api/report-publications/{publication_id}` | viewer | Stored manifest plus separate source status |
 
 The command is gated by the `reports` capability, which is default-off. The reads are available without it. `reports.read` and, for

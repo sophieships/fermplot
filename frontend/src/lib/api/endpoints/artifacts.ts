@@ -52,6 +52,7 @@ type ArtifactListParams = ArtifactPageParams & {
   state?: ArtifactState;
   kind?: ArtifactKindName;
   freshness?: DataState;
+  search?: string;
 };
 
 type ArtifactRequestListParams = {

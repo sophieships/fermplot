@@ -141,14 +141,17 @@ def get_artifacts(
     state: str | None = Query(None, pattern="^(active|archived)$"),
     kind: ArtifactKindName | None = Query(None),
     freshness: DataState | None = Query(None),
+    search: str | None = Query(
+        None, min_length=1, max_length=255, description="Case-insensitive literal title substring."
+    ),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> ArtifactPage:
     """List this workspace's artifacts newest first behind a stable scoped cursor.
 
-    ``state`` and ``kind`` narrow the query itself. ``freshness`` narrows on the computed
-    data state, so it examines a bounded number of artifacts per request and answers with
-    the cursor to continue from. A cursor belongs to the exact selection that minted it.
+    ``state``, ``kind`` and ``search`` narrow the query itself. ``freshness`` evaluates the
+    computed data state for a bounded number of artifacts per request and returns the
+    cursor to continue from. A cursor belongs to the exact selection that minted it.
     """
     return service.read_artifacts(
         db,
@@ -158,6 +161,7 @@ def get_artifacts(
         state=state,
         kind=kind,
         data_state=freshness,
+        search=search,
     )
 
 
