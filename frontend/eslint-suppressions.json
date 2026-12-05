@@ -59,11 +59,6 @@
       "count": 2
     }
   },
-  "src/features/experiments/components/response-history.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
   "src/features/experiments/hooks/use-response-refresh.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1

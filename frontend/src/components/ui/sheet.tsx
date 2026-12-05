@@ -86,11 +86,15 @@ function SheetContent({
   );
 }
 
-function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
+function SheetHeader({
+  className,
+  reserveCloseSpace,
+  ...props
+}: React.ComponentProps<'div'> & { reserveCloseSpace?: boolean }) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn('flex flex-col gap-1.5 p-4', className)}
+      className={cn('flex flex-col gap-1.5 p-4', reserveCloseSpace && 'pr-12', className)}
       {...props}
     />
   );
