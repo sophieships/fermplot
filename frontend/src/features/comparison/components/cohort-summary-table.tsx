@@ -190,7 +190,7 @@ export function CohortSummaryTable({
               />
               <span className="font-medium">{row.original.run.name}</span>
               {row.original.summary && row.original.summary.status !== 'completed' && (
-                <StatusBadge status={row.original.summary.status} className="text-xs" />
+                <StatusBadge status={row.original.summary.status} />
               )}
             </span>
           ),

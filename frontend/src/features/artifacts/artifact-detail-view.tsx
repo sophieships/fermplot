@@ -257,7 +257,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
             {hasJobs ? <TabsTrigger value="jobs">Jobs</TabsTrigger> : null}
           </TabsList>
 
-          <TabsContent value="results" className="pt-4">
+          <TabsContent value="results" className="mt-4">
             {materialization === null ? (
               <Alert variant="warning">
                 <AlertDescription>
@@ -271,7 +271,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
             )}
           </TabsContent>
 
-          <TabsContent value="history" className="pt-4">
+          <TabsContent value="history" className="mt-4">
             <ArtifactHistory
               artifactId={artifactId}
               active={tab === 'history'}
@@ -280,7 +280,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
           </TabsContent>
 
           {hasJobs ? (
-            <TabsContent value="jobs" className="pt-4">
+            <TabsContent value="jobs" className="mt-4">
               <ArtifactJobs
                 artifactId={artifactId}
                 query={requests}

@@ -72,16 +72,8 @@ export function MetricsList({ groups, selectedMetricCode, onSelectMetric }: Metr
                   <div className="truncate">{metric.display_name}</div>
                   <div className="truncate text-xs text-muted-foreground">{metric.code}</div>
                 </div>
-                {!metric.is_active && (
-                  <Badge variant="outline" className="text-xs">
-                    Inactive
-                  </Badge>
-                )}
-                {!metric.is_reviewed && (
-                  <Badge variant="outline" className="text-xs">
-                    Unreviewed
-                  </Badge>
-                )}
+                {!metric.is_active && <Badge variant="outline">Inactive</Badge>}
+                {!metric.is_reviewed && <Badge variant="outline">Unreviewed</Badge>}
               </button>
             ))}
           </CollapsibleContent>

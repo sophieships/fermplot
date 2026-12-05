@@ -117,7 +117,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
           'data-testid': 'experiment-detail-title',
           className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]',
         }}
-        titleAside={<ExperimentStatusBadge status={experiment.status} className="text-xs" />}
+        titleAside={<ExperimentStatusBadge status={experiment.status} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ExperimentAuthoring experiment={experiment} />

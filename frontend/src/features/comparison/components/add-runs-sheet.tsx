@@ -420,7 +420,7 @@ function ResultRow({
           {duration !== '--' && <span className="shrink-0 tabular-nums">· {duration}</span>}
         </span>
       </span>
-      <StatusBadge status={run.status} className="shrink-0 text-xs" />
+      <StatusBadge status={run.status} className="shrink-0" />
     </label>
   );
 }
