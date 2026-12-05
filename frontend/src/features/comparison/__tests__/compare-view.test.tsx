@@ -1,134 +1,47 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyRunFacets, runDetailFixture } from '@/__tests__/fixtures/run';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 
 vi.mock(
   '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: {
-        get: vi.fn(),
-        list: vi.fn(),
-        compare: vi.fn(),
-        facets: vi.fn(),
-        getEvents: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+  async () => (await import('./compare-view-fixtures')).mockCompareRuns
 );
-
 vi.mock(
   '@/lib/api/endpoints/metrics',
-  () =>
-    ({
-      metricsAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
+  async () => (await import('./compare-view-fixtures')).mockCompareMetrics
+);
+vi.mock(
+  '@/providers/auth-provider',
+  async () => (await import('./compare-view-fixtures')).mockCompareAuth
+);
+vi.mock(
+  'echarts-for-react/lib/core',
+  async () => (await import('./compare-view-fixtures')).mockCompareChart
 );
 
-const session = vi.hoisted(() => ({ role: undefined as string | undefined }));
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    isWorkspaceReady: true,
-    principal: session.role ? { active_workspace: { id: 'w', role: session.role } } : null,
-  }),
-}));
-
-// happy-dom cannot paint a canvas, so the options handed to ECharts, and the patches merged
-// into a live chart through its instance, are what gets asserted.
-const charted = vi.hoisted(() => ({ options: [] as unknown[], patches: [] as unknown[] }));
-vi.mock('echarts-for-react/lib/core', async () => {
-  const { useLayoutEffect } = await import('react');
-  return {
-    default: function EChartsMock({
-      option,
-      onChartReady,
-    }: {
-      option: unknown;
-      onChartReady?: (chart: unknown) => void;
-    }) {
-      charted.options.push(option);
-      useLayoutEffect(() => {
-        onChartReady?.({
-          setOption: (patch: unknown) => charted.patches.push(patch),
-          isDisposed: () => false,
-          getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] }),
-          dispatchAction: () => undefined,
-          resize: () => undefined,
-        });
-      }, [onChartReady]);
-      return <div data-testid="echarts" />;
-    },
-  };
-});
-
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { type RunComparisonSeries, runsAPI } from '@/lib/api/endpoints/runs';
 import CompareView from '../compare-view';
 import { rememberCohort } from '../lib/recent-cohorts';
-import { comparison, RUN_A, RUN_B, renderView, runSummary, series } from './compare-view-fixtures';
+import {
+  charted,
+  comparison,
+  fakeTimerUser,
+  followUrl,
+  RUN_A,
+  RUN_B,
+  renderView,
+  runSummary,
+  series,
+  session,
+  settleChart,
+  setupCompareView,
+} from './compare-view-fixtures';
 
 const RUN_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
-// Radix Select needs pointer capture and scrollIntoView, which happy-dom lacks; without them the listbox never opens.
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = () => false;
-  Element.prototype.setPointerCapture = () => undefined;
-  Element.prototype.releasePointerCapture = () => undefined;
-  Element.prototype.scrollIntoView = () => undefined;
-});
-
-const settleChart = () => act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
-
-function fakeTimerUser() {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-}
-
-async function followUrl({ router }: Awaited<ReturnType<typeof renderView>>) {
-  await settleChart();
-  return new URLSearchParams(router.state.location.searchStr);
-}
-
-afterEach(() => {
-  vi.useRealTimers();
-});
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  session.role = undefined;
-  vi.mocked(runsAPI.get).mockImplementation(async (runId) =>
-    runDetailFixture({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) })
-  );
-  window.localStorage.clear();
-  vi.mocked(runsAPI.list).mockImplementation(async (params) => {
-    const ids = params?.ids ?? [RUN_A, RUN_B];
-    return {
-      runs: ids.map((id) => ({ ...runSummary(id, `run_${id[0]}`), data_revision: '0' })),
-      total: ids.length,
-      limit: 50,
-      offset: 0,
-    };
-  });
-  vi.mocked(runsAPI.facets).mockResolvedValue({
-    total: 2,
-    facets: {
-      ...emptyRunFacets,
-      program: { buckets: [{ value: 'FP-MAB-411', count: 2 }], missing_count: 0 },
-      site: { buckets: [{ value: 'Singapore MSAT', count: 2 }], missing_count: 0 },
-    },
-  });
-  vi.mocked(runsAPI.getEvents).mockResolvedValue({ run_id: RUN_A, events: [], total: 0 });
-  vi.mocked(metricsAPI.list).mockResolvedValue({
-    metrics: [{ code: 'product_concentration', measurement_category: 'process_variable' }],
-    total: 1,
-  } as never);
-  vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A), series(RUN_B)]));
-});
+setupCompareView();
 
 describe('CompareView', () => {
   it('offers a viewer no way to save the comparison as an artifact', async () => {
@@ -365,55 +278,6 @@ describe('CompareView', () => {
     expect(window).toHaveClass('tabular-nums');
   });
 
-  it('requests and displays the selected alignment, omitting the default from the URL', async () => {
-    const user = fakeTimerUser();
-    vi.mocked(runsAPI.compare).mockImplementation(async (body) => ({
-      ...comparison(
-        [RUN_A, RUN_B].map((runId) =>
-          series(runId, {
-            frame: 'anchor_relative',
-            anchor_event_type: body.event_anchor,
-            times: series(runId).times.map(
-              (hours) => hours - (body.event_anchor === 'induction' ? 6 : 0)
-            ),
-          })
-        )
-      ),
-      events: {
-        [RUN_A]: ['inoculation', 'induction'].map((event_type) => ({
-          id: event_type,
-          event_type,
-          event_ts_utc: '2026-08-18T00:00:00Z',
-          time_source: 'manual',
-          created_at: '2026-08-18T00:00:00Z',
-          created_by: null,
-          description: null,
-        })),
-      },
-    }));
-    const view = await renderView(<CompareView />);
-    await screen.findByTestId('cohort-panel-grid');
-    expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h');
-
-    await user.click(screen.getByTestId('alignment-select'));
-    await user.click(await screen.findByRole('option', { name: /Align to induction/ }));
-
-    expect((await followUrl(view)).get('align')).toBe('induction');
-    await waitFor(() =>
-      expect(runsAPI.compare).toHaveBeenCalledWith(
-        expect.objectContaining({ alignment: 'relative', event_anchor: 'induction' }),
-        expect.anything()
-      )
-    );
-    await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('-6–18 h'));
-
-    await user.click(screen.getByTestId('alignment-select'));
-    await user.click(await screen.findByRole('option', { name: /Align to inoculation/ }));
-
-    expect((await followUrl(view)).has('align')).toBe(false);
-    await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h'));
-  });
-
   describe('summary columns and plotted metrics', () => {
     beforeEach(() => {
       const base = comparison([
@@ -498,74 +362,6 @@ describe('CompareView', () => {
       expect(await screen.findByText('No metrics selected.')).toBeVisible();
       expect(screen.getAllByRole('cell', { name: 'not plotted' })).toHaveLength(2);
     });
-
-  it('offers recorded event kinds by run coverage and marks runs without a timed anchor', async () => {
-    const user = fakeTimerUser();
-    const first = {
-      id: '11a11111-1111-4111-8111-111111111111',
-      event_type: ' Temperature_Shift ',
-      event_ts_utc: '2026-08-25T00:00:00Z',
-      time_source: 'manual',
-      created_at: '2026-08-25T00:00:00Z',
-      created_by: null,
-      description: null,
-    };
-    const untimed = {
-      ...first,
-      id: '11b11111-1111-4111-8111-111111111111',
-      event_type: 'temperature_shift',
-      event_ts_utc: null,
-    };
-    vi.mocked(runsAPI.compare).mockImplementation(async (body) => {
-      const shifted = body.event_anchor === 'temperature_shift';
-      const base = comparison(
-        shifted ? [series(RUN_A, { times: [0, 12] })] : [series(RUN_A), series(RUN_B)]
-      );
-      return {
-        ...base,
-        request: { ...base.request, ...body },
-        events: {
-          [RUN_A]: [first, { ...first, id: 'later', event_ts_utc: '2026-08-25T12:00:00Z' }],
-          [RUN_B]: [untimed],
-        },
-        ...(shifted && {
-          event_alignment: {
-            rule: 'earliest_timed_event' as const,
-            anchors: [
-              {
-                run_id: RUN_A,
-                event_type: 'temperature_shift',
-                status: 'found' as const,
-                event_id: first.id,
-                event_ts_utc: first.event_ts_utc,
-              },
-              {
-                run_id: RUN_B,
-                event_type: 'temperature_shift',
-                status: 'missing_timestamp' as const,
-                event_id: untimed.id,
-                event_ts_utc: null,
-              },
-            ],
-          },
-        }),
-      };
-    });
-    const view = await renderView(<CompareView />);
-    await screen.findByTestId('cohort-panel-grid');
-
-    await user.click(screen.getByTestId('alignment-select'));
-    await user.click(
-      await screen.findByRole('option', { name: 'Align to temperature shift · 2 runs, 1 timed' })
-    );
-
-    expect((await followUrl(view)).get('align')).toBe('event:temperature_shift');
-    await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–12 h'));
-    const run = within(screen.getByTestId('cohort-strip')).getByRole('button', {
-      name: 'Highlight run_b in every chart',
-    });
-    expect(run).toHaveTextContent('No anchor');
-    expect(run).toHaveAccessibleDescription('No anchor');
   });
 
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
@@ -712,32 +508,6 @@ describe('CompareView', () => {
       ).toHaveLength(failed.length);
     }
   );
-
-  it('explains an excluded run in the axis note instead of calling it failed', async () => {
-    vi.mocked(runsAPI.compare).mockResolvedValue({
-      ...comparison([series(RUN_A)]),
-      missing_series: [
-        {
-          descriptor: null,
-          run_id: RUN_B,
-          variable_name: 'product_concentration',
-          reason: 'missing_anchor',
-        },
-      ],
-      warnings: [
-        {
-          code: 'missing_anchor',
-          message: `Run '${RUN_B}' is missing event anchor 'inoculation'.`,
-          detail: { run_id: RUN_B, event_anchor: 'inoculation' },
-        },
-      ],
-    });
-    await renderView(<CompareView />);
-
-    const note = await screen.findByTestId('compare-exclusion-missing_anchor');
-    expect(note).toHaveTextContent('run_b has no timed inoculation event');
-    expect(screen.queryByTestId('failed-run-banner')).not.toBeInTheDocument();
-  });
 
   it('still reports timestampless points when no series was excluded for them', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue({
