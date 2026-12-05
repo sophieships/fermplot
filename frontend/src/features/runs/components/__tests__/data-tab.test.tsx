@@ -444,6 +444,12 @@ describe('DataTab default view', () => {
     expect(panelMetrics()).toEqual(['Optical Density (600nm)']);
   });
 
+  it('opens an unavailable preset link with an empty plot selection', async () => {
+    await renderTab({ search: 'preset=metabolites' });
+
+    expect(await screen.findByText('No metrics selected')).toBeInTheDocument();
+  });
+
   it.each([
     ['a cap note, since the cap did not bite', 'metric-cap-note'],
     ['the overlay chart, which is the exception', 'run-overlay-chart'],
@@ -940,6 +946,7 @@ describe('DataTab controls', () => {
       'Process',
       'Gases',
     ]);
+    expect(presets.getByRole('radio', { name: 'Metabolites' })).toBeDisabled();
   });
 
   it('shows Custom selected, and inert, once the chips are hand-picked', async () => {
