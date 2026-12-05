@@ -3,136 +3,25 @@
 from __future__ import annotations
 
 import os
-import shutil
-import subprocess
-from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
 
 from tests.ops_host_fixtures import (
     OLD_COPY,
-    OPS,
     STACK,
+    Releases,
     add_copy,
     calls,
+    commit_release,
     current,
     databases,
     hold_lock,
     image_tag,
     registry_digest,
-    run_script,
     running,
     set_revisions,
-    stub_host,
 )
-
-
-@pytest.fixture
-def host(tmp_path: Path) -> Path:
-    """A stub box whose state starts with the whole stack running."""
-    return stub_host(tmp_path)
-
-
-@dataclass(frozen=True)
-class Releases:
-    """A checkout on the Mac with two published commits, and the box they deploy to."""
-
-    host: Path
-    repo: Path
-    live: str
-    new: str
-
-    def deploy(self, *args: str, **environment: str) -> subprocess.CompletedProcess[str]:
-        """Run alpha-deploy.sh from the checkout against the stub box."""
-        return run_script(
-            self.host,
-            self.repo / "scripts" / "ops" / "alpha-deploy.sh",
-            *args,
-            FERMPLOT_ALPHA_DEPLOY_DIR=str(self.host / "deploy"),
-            FERMPLOT_ALPHA_DEPLOY_LOG=str(self.host / "log" / "alpha-deploys.log"),
-            FERMPLOT_ALPHA_URL="http://alpha.test",
-            **environment,
-        )
-
-    def log(self) -> list[str]:
-        """Return the deploy log's lines without their timestamps."""
-        log = self.host / "log" / "alpha-deploys.log"
-        if not log.exists():
-            return []
-        return [line.split(" ", 1)[1] for line in log.read_text().splitlines()]
-
-    def entry(
-        self, kind: str, smoke: str, rolled_back: str, *, to: str = "", to_images: str = ""
-    ) -> str:
-        """The log line of a deploy from the live tag to ``to``, the new tag by default."""
-        to = to or self.new
-        return (
-            f"from={self.live} from_images={registry_digest(self.live)} "
-            f"to={to} to_images={to_images or registry_digest(to)} "
-            f"kind={kind} smoke={smoke} rolled_back={rolled_back}"
-        )
-
-    def box_compose(self) -> str:
-        """Return the release named by the compose file on the box."""
-        return (self.host / "deploy" / "docker-compose.prod.yml").read_text().strip()
-
-
-def _git(repo: Path, *args: str) -> str:
-    completed = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo),
-            "-c",
-            "user.name=test",
-            "-c",
-            "user.email=test@example.com",
-            *args,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return completed.stdout.strip()
-
-
-def _commit(repo: Path, release: str) -> str:
-    (repo / "docker-compose.prod.yml").write_text(f"{release}\n")
-    (repo / "docker" / "nginx" / "nginx.conf.template").write_text(f"{release}\n")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", release)
-    return "sha-" + _git(repo, "rev-parse", "--short=9", "HEAD")
-
-
-@pytest.fixture
-def releases(host: Path) -> Releases:
-    """Two commits of the deploy files, the first one live on the box."""
-    repo = host / "mac"
-    (repo / "scripts" / "ops").mkdir(parents=True)
-    (repo / "docker" / "nginx").mkdir(parents=True)
-    (repo / "backend").mkdir()
-    (repo / "backend" / "pyproject.toml").write_text("")
-    (repo / "docker-compose.base.yml").write_text("")
-    for name in (
-        "alpha-deploy.sh",
-        "deploy.sh",
-        "deploy-lock.sh",
-        "detached.sh",
-        "undo-migration.sh",
-    ):
-        shutil.copy(OPS / name, repo / "scripts" / "ops" / name)
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    live = _commit(repo, "live")
-    shutil.copytree(repo / "scripts", host / "deploy" / "scripts")
-    shutil.copytree(repo / "docker", host / "deploy" / "docker")
-    shutil.copy(repo / "docker-compose.prod.yml", host / "deploy")
-    new = _commit(repo, "new")
-    set_revisions(host, head="rev_01", current="rev_01")
-    (host / "state" / "running-image").write_text(f"ghcr.io/sophieships/fermplot-backend:{live}\n")
-    with (host / "deploy" / ".env.prod").open("a") as env_file:
-        env_file.write(f"IMAGE_TAG={live}\n")
-    return Releases(host=host, repo=repo, live=live, new=new)
+from tests.ops_host_fixtures import releases as releases
 
 
 def test_a_code_only_release_deploys_the_files_of_its_commit_and_logs_the_deploy(
@@ -159,9 +48,7 @@ def test_a_failed_smoke_check_puts_the_previous_tag_and_its_files_back(releases:
     assert releases.box_compose() == "live"
     assert calls(releases.host).count("smoke") == 2
     back = calls(releases.host)[calls(releases.host).index("smoke") :]
-    pin = (
-        f"tag {registry_digest(releases.live)} ghcr.io/sophieships/fermplot-backend:{releases.live}"
-    )
+    pin = f"tag {registry_digest(releases.live)} ghcr.io/sophieships/fermplot/backend:{releases.live}"
     assert back.index(pin) < back.index("up -d --remove-orphans")
     assert not any(call.startswith("pull") for call in back)
     assert running(releases.host) == STACK
@@ -269,7 +156,7 @@ def test_a_live_image_without_a_registry_digest_is_refused_before_anything_chang
     releases: Releases,
 ):
     (releases.host / "state" / "pruned").write_text(
-        f"ghcr.io/sophieships/fermplot-backend:{releases.live}\n"
+        f"ghcr.io/sophieships/fermplot/backend:{releases.live}\n"
     )
 
     completed = releases.deploy(releases.new)
@@ -296,7 +183,7 @@ def test_the_box_runs_the_deploy_script_of_this_checkout_and_not_the_one_of_the_
     script = releases.repo / "scripts" / "ops" / "deploy.sh"
     this_checkout = script.read_text()
     script.write_text('#!/usr/bin/env bash\necho "old-deploy $#" >> "$STUB_STATE/calls"\n')
-    old = _commit(releases.repo, "old")
+    old = commit_release(releases.repo, "old")
     script.write_text(this_checkout)
 
     completed = releases.deploy(old)
@@ -362,7 +249,7 @@ def test_a_rerun_after_a_deploy_left_running_goes_back_to_the_tag_from_before_it
     assert releases.deploy(releases.new, FERMPLOT_ALPHA_DEPLOY_WAIT="0").returncode == 1
     (releases.host / "state" / "ssh-drops").unlink()
     (releases.host / "state" / "running-image").write_text(
-        f"ghcr.io/sophieships/fermplot-backend:{releases.new}\n"
+        f"ghcr.io/sophieships/fermplot/backend:{releases.new}\n"
     )
     (releases.host / "state" / "smoke").write_text("fail\npass\n")
 
@@ -384,7 +271,7 @@ def test_a_rerun_after_a_migration_left_running_names_the_undo(releases: Release
     env_file = releases.host / "deploy" / ".env.prod"
     env_file.write_text(env_file.read_text().replace(releases.live, releases.new))
     (releases.host / "state" / "running-image").write_text(
-        f"ghcr.io/sophieships/fermplot-backend:{releases.new}\n"
+        f"ghcr.io/sophieships/fermplot/backend:{releases.new}\n"
     )
     (releases.host / "state" / "current").write_text("rev_02")
     (releases.host / "state" / "head").write_text("rev_02")
@@ -403,7 +290,7 @@ def test_a_rerun_after_a_migration_left_running_names_the_undo(releases: Release
 def test_a_third_tag_is_refused_while_the_container_and_the_env_file_name_two_tags(
     releases: Releases,
 ):
-    third = _commit(releases.repo, "third")
+    third = commit_release(releases.repo, "third")
     env_file = releases.host / "deploy" / ".env.prod"
     env_file.write_text(env_file.read_text().replace(releases.live, releases.new))
 

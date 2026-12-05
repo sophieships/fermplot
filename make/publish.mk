@@ -9,8 +9,10 @@ IMAGE_TAG = sha-$(GIT_SHA)
 # `default` builder cannot build multi-platform.
 BUILDX_BUILDER := fermplot-multiarch
 REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot
-BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
-FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
+BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot/backend
+FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot/frontend
+BACKEND_CACHE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend:buildcache
+FRONTEND_CACHE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend:buildcache
 
 publish-images:
 	@if [ -z "$(GIT_REVISION)" ] || [ -z "$(GIT_SHA)" ]; then \
@@ -88,7 +90,7 @@ publish-images:
 	fi
 	@PUBLISH_TAG="$(IMAGE_TAG)" PUBLISH_REVISION="$(GIT_REVISION)" \
 		PUBLISH_BUILDER="$(BUILDX_BUILDER)" PUBLISH_SOURCE="$(REPO_URL)" \
-		scripts/ops/publish-images.sh $(BACKEND_IMAGE) $(FRONTEND_IMAGE)
+		scripts/ops/publish-images.sh "$(BACKEND_IMAGE)" "$(BACKEND_CACHE)" "$(FRONTEND_IMAGE)" "$(FRONTEND_CACHE)"
 	@# :latest moves only after every image exists: pushing it per build left the host pulling
 	@# a new backend against the previous frontend when the frontend build failed. :latest is
 	@# what production pulls, so nothing that skipped a guard may claim it.

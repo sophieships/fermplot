@@ -27,6 +27,8 @@ LOCK="$(dirname "$LOG")/alpha-deploy.lock"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 COMPOSE="docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml"
 TOOLS=.alpha-deploy
+FORWARD_COMPOSE="$TOOLS/forward"
+BACK_COMPOSE="$TOOLS/back"
 STILL_RUNNING=75
 STALE_PLAN=3
 REACTIVATE='the active pilot plan is behind the catalogue, so refresh jobs and previews refuse. Register and activate the plan again with the steps in docs/ops/empty-database-bootstrap.md, "Pilot plan and rate results", run on the live stack (docs/ops/alpha-release.md, "Stale pilot plan").'
@@ -35,9 +37,12 @@ NGINX_FILES=(
     docker/nginx/entrypoint.sh
     docker/nginx/maintenance.html
 )
-DEPLOY_FILES=(
+COMPOSE_FILES=(
     docker-compose.base.yml
     docker-compose.prod.yml
+)
+DEPLOY_FILES=(
+    "${COMPOSE_FILES[@]}"
     "${NGINX_FILES[@]}"
     scripts/ops/pg-backup-to-s3.sh
     scripts/ops/stuck-states-to-cloudwatch.sh
@@ -105,19 +110,34 @@ sync_files() {
     git -C "$REPO" archive "$commit" "${files[@]}" | ssh "$HOST" "tar -xf - -C $REMOTE_DIR"
 }
 
+stage_compose() {
+    git -C "$REPO" archive "$1" "${COMPOSE_FILES[@]}" | remote "mkdir -p $2 && tar -xf - -C $2"
+}
+
 set_tag() {
     remote "umask 077 && draft=\$(mktemp .env.prod.XXXXXX) && sed 's/^IMAGE_TAG=.*/IMAGE_TAG=$1/' .env.prod > \"\$draft\" && mv -f \"\$draft\" .env.prod"
 }
 
 classify() {
-    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} $TOOLS/deploy.sh --classify $1" | tail -n 1
+    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR FERMPLOT_COMPOSE_DIR=$2 ${3:-} $TOOLS/deploy.sh --classify $1" | tail -n 1
 }
 
 images_of() {
     local images
-    images="$(remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR $TOOLS/deploy.sh --image-digests $1" | tail -n 1)" || return 1
+    images="$(remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR FERMPLOT_COMPOSE_DIR=${2:-.} $TOOLS/deploy.sh --image-digests $1" | tail -n 1)" || return 1
     [[ "$images" =~ ^[A-Za-z0-9._/:@,-]+$ ]] || return 1
     echo "$images"
+}
+
+recorded_images() {
+    local images
+    images="$(awk -v tag="$1" '
+        $2 == "from=" tag && $3 ~ /^from_images=.+/ { images = substr($3, 13) }
+        $4 == "to=" tag && $5 ~ /^to_images=.+@sha256:/ { images = substr($5, 11) }
+        END { print images }
+    ' "$LOG")" || return 1
+    [[ "$images" =~ ^[A-Za-z0-9._/:@,-]+$ ]] || return 1
+    printf '%s\n' "$images"
 }
 
 # deploy.sh runs detached on the box, so a dropped session leaves it running; this side
@@ -257,7 +277,12 @@ trap 'rmdir "${LOCK:?}"' EXIT
 
 echo "Live: $previous. Deploying: $tag."
 push_tools || refuse "The deploy tools did not reach $HOST."
-kind="$(classify "$tag")" || refuse "deploy.sh --classify failed for $tag."
+stage_compose "$commit" "$FORWARD_COMPOSE" || refuse "The Compose files for $tag did not reach $HOST."
+forward_env=""
+if [ "$previous" != "$tag" ] && [ -f "$LOG" ] && forward_images="$(recorded_images "$tag")"; then
+    forward_env="FERMPLOT_IMAGE_DIGESTS=$forward_images"
+fi
+kind="$(classify "$tag" "$FORWARD_COMPOSE" "$forward_env")" || refuse "deploy.sh --classify failed for $tag."
 case "$kind" in
     code-only) ;;
     migration)
@@ -271,15 +296,18 @@ case "$kind" in
         ;;
     *) refuse "deploy.sh --classify printed '$kind' for $tag." ;;
 esac
-previous_images="$(images_of "$previous")" \
-    || refuse "the box has no registry digest for the images of $previous, so a failed deploy could not start that exact build again."
+stage_compose "$previous_commit" "$BACK_COMPOSE" || refuse "The Compose files for $previous did not reach $HOST."
 if [ -n "$resumed_kind" ]; then
+    previous_images="$(recorded_images "$previous")" || refuse "the log has no registry digests for $previous."
     kind="$resumed_kind"
+else
+    previous_images="$(images_of "$previous" "$BACK_COMPOSE")" \
+        || refuse "the box has no registry digest for the images of $previous, so a failed deploy could not start that exact build again."
 fi
 echo "$tag is a $kind release."
 
 status=0
-release "$previous_commit" "$commit" "$tag" forward || status=$?
+release "$previous_commit" "$commit" "$tag" forward "$forward_env" || status=$?
 to_images=none
 if [ "$status" -eq "$STILL_RUNNING" ]; then
     record still-running no
@@ -310,7 +338,8 @@ if [ "$previous" = "$tag" ]; then
     record "$result" no
     die "$problem, and it was already the live tag, so there is no tag to go back to."
 fi
-back="$(classify "$previous" FERMPLOT_SKIP_PULL=1)" || back=unknown
+back_env="FERMPLOT_SKIP_PULL=1 FERMPLOT_IMAGE_DIGESTS=$previous_images"
+back="$(classify "$previous" "$BACK_COMPOSE" "$back_env")" || back=unknown
 if [ "$back" != code-only ]; then
     record "$result" no
     echo "alpha-deploy: $problem. Nothing was put back." >&2
@@ -332,8 +361,7 @@ fi
 echo "alpha-deploy: $problem; going back to $previous." >&2
 rolled_back=failed
 status=0
-release "$commit" "$previous_commit" "$previous" back \
-    "FERMPLOT_SKIP_PULL=1 FERMPLOT_IMAGE_DIGESTS=$previous_images" || status=$?
+release "$commit" "$previous_commit" "$previous" back "$back_env" || status=$?
 if [ "$status" -eq "$STILL_RUNNING" ]; then
     rolled_back=still-running
 elif [ "$status" -eq 0 ]; then

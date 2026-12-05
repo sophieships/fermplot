@@ -21,9 +21,11 @@ scripts/ops/alpha-deploy.sh sha-<short>
    `.alpha-deploy/` in the deploy directory. The box classifies, deploys and goes back
    with these files, not with the files of the tag. Thus an old tag cannot bring an old
    `deploy.sh`.
-3. It asks the box for the kind of the release. It stops here, with the stack, the tag
-   and the deploy files on the box unchanged, when the kind is `rebuild` or `behind`, or
-   when the kind is `migration` and `--allow-migration` is not given. Then it asks the
+3. It stages the Compose files of the target commit in `.alpha-deploy/` and asks
+   the box for the kind of the release. When deploying a different tag recorded
+   in the log, it classifies and deploys the recorded digests. It stops here, with the
+   stack, the tag and the deploy files on the box unchanged, when the kind is `rebuild`
+   or `behind`, or when the kind is `migration` and `--allow-migration` is not given. Then it asks the
    box for the registry digests (`repo@sha256:...`) of the previous tag's images. It
    stops here when an image of the previous tag is not on the box or was not pulled from
    a registry.
@@ -58,7 +60,7 @@ stale plan.
 ### After a failure
 
 When one of the steps 4 to 7 fails, `alpha-deploy.sh` asks the box for the kind of the
-previous tag against the database as it is at that moment.
+previous tag using the recorded digests and the database as it is at that moment.
 
 - If the kind is `code-only`, it copies the previous commit's deploy files back, sets the
   previous tag, points that tag at the digests from step 3, deploys it without a pull and
@@ -71,6 +73,9 @@ previous tag against the database as it is at that moment.
 - In all other cases nothing goes back, and `alpha-deploy.sh` prints the command that
   goes back when the box answers again. It does not print the undo commands. Do not run
   `undo-migration.sh` after a failed `code-only` release.
+
+With no registry login, a rollback to a private package digest from the deploy log
+requires that exact image to be on the host.
 
 A way back to the previous tag puts the previous code back, not the data. When the
 backend of the new image started, it wrote its metric catalog to the database (the
@@ -87,8 +92,8 @@ If the ssh session drops, `deploy.sh` continues on the box, and `alpha-deploy.sh
 `alpha-deploy.sh` does not go back: the old writers must not start while a migration
 runs. It logs `smoke=still-running`, prints the command that follows the log on the box
 and exits with an error. When `deploy.sh` ends, run the same `alpha-deploy.sh` command
-again. It finds the tag deployed and runs the smoke check. It reads the previous tag and
-the kind from the `smoke=still-running` line, the last line of the log. Thus a failure
+again. It finds the tag deployed and runs the smoke check. It reads the previous tag,
+its digests and the kind from the `smoke=still-running` line, the last line of the log. Thus a failure
 of the smoke check takes the same way back as in "After a failure".
 
 ### Two tags on the box

@@ -117,7 +117,7 @@ def test_launcher_does_not_accept_non_pg16_images(tmp_path):
         )
 
 
-DIGEST = f"ghcr.io/sophieships/fermplot-backend@sha256:{'b' * 64}"
+DIGEST = f"ghcr.io/sophieships/fermplot/backend@sha256:{'b' * 64}"
 
 
 @pytest.mark.parametrize("digest", [DIGEST, None], ids=["registry-image", "local-build"])
@@ -227,10 +227,10 @@ def test_a_failed_invocation_terminates_the_coordinator_it_started(
     ("reference", "repo_digests", "expected"),
     [
         ("owned-backend:sha-1", [DIGEST], DIGEST),
-        (DIGEST, [f"mirror.example/fermplot-backend@sha256:{'c' * 64}", DIGEST], DIGEST),
+        (DIGEST, [f"mirror.example/fermplot/backend@sha256:{'c' * 64}", DIGEST], DIGEST),
         (
             "owned-backend:sha-1",
-            [DIGEST, f"mirror.example/fermplot-backend@sha256:{'c' * 64}"],
+            [DIGEST, f"mirror.example/fermplot/backend@sha256:{'c' * 64}"],
             None,
         ),
         ("fermplot-retained-rehearsal:abc", [], None),

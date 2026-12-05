@@ -9,7 +9,7 @@ services:
   backend:
     # No build target: docker-compose.base.yml's build stanzas build the last Dockerfile
     # stage (`runner` today), so reordering a Dockerfile changes what `up --build` produces.
-    image: ghcr.io/sophieships/fermplot-backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/sophieships/fermplot/backend:${IMAGE_TAG:-latest}
     depends_on:
       db:
         condition: service_healthy
@@ -63,7 +63,7 @@ services:
     logging: *logging
 
   worker:
-    image: ghcr.io/sophieships/fermplot-backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/sophieships/fermplot/backend:${IMAGE_TAG:-latest}
     depends_on:
       backend:
         condition: service_healthy
@@ -114,7 +114,7 @@ services:
     logging: *logging
 
   frontend:
-    image: ghcr.io/sophieships/fermplot-frontend:${IMAGE_TAG:-latest}
+    image: ghcr.io/sophieships/fermplot/frontend:${IMAGE_TAG:-latest}
     restart: unless-stopped
     cpu_shares: ${CPU_SHARES:-1024}
     oom_score_adj: ${OOM_SCORE_ADJ:-0}

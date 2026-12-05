@@ -166,7 +166,7 @@ def test_a_run_that_stopped_after_its_migration_does_not_lend_its_copy_to_the_ne
 
     note.write_text(f"{stopped_after_the_migration}\n")
     (host / "state" / "head").write_text("rev_03")
-    (host / "state" / "running-image").write_text("ghcr.io/sophieships/fermplot-backend:sha-r1\n")
+    (host / "state" / "running-image").write_text("ghcr.io/sophieships/fermplot/backend:sha-r1\n")
 
     next_migration = deploy(host)
 
@@ -363,7 +363,7 @@ def test_pinned_digests_point_the_tag_at_each_build_and_pull_nothing(host: Path)
 
     assert completed.returncode == 0, completed.stderr
     assert calls(host) == [
-        f"tag {pinned} ghcr.io/sophieships/fermplot-backend:sha-old",
+        f"tag {pinned} ghcr.io/sophieships/fermplot/backend:sha-old",
         GENERATION,
         "run alembic heads",
         "run alembic current",
@@ -376,9 +376,9 @@ def test_pinned_digests_point_the_tag_at_each_build_and_pull_nothing(host: Path)
     [
         (registry_digest("sha-old"), registry_digest("sha-old"), "is not on the box"),
         (
-            "ghcr.io/sophieships/fermplot-frontend@sha256:" + "a" * 64,
+            "ghcr.io/sophieships/fermplot/frontend@sha256:" + "a" * 64,
             "",
-            "names no digest of ghcr.io/sophieships/fermplot-backend:sha-old",
+            "names no digest of ghcr.io/sophieships/fermplot/backend:sha-old",
         ),
     ],
     ids=["pruned", "other-image"],
@@ -405,7 +405,7 @@ def test_image_digests_prints_the_registry_digest_of_each_image_of_the_tag(host:
 
     named = deploy(host, "--image-digests", "sha-new")
     live = deploy(host, "--image-digests")
-    (host / "state" / "pruned").write_text("ghcr.io/sophieships/fermplot-backend:sha-old\n")
+    (host / "state" / "pruned").write_text("ghcr.io/sophieships/fermplot/backend:sha-old\n")
     pruned = deploy(host, "--image-digests")
 
     assert named.stdout == f"{registry_digest('sha-new')}\n"
