@@ -81,7 +81,7 @@ describe('AnalysisTab', () => {
     renderTab();
 
     expect(await screen.findByTestId('growth-suggestion-result')).toHaveTextContent(
-      'Log-linear rate of Dry Cell Weight0.4167 1/h'
+      'Exploratory log-linear rate of Dry Cell Weight0.4167 1/h'
     );
     const headings = screen.getAllByText(/^(Suggested growth window|Analysis runs)$/);
     expect(headings.map((heading) => heading.textContent)).toEqual([
