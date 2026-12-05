@@ -97,8 +97,10 @@ export function RecentActivity(): React.ReactElement {
       <CardHeader>
         <CardTitle>Recent activity</CardTitle>
         {events.length > 0 ? (
-          <CardAction className="text-sm text-muted-foreground">
-            Local time ({localZoneName()})
+          <CardAction>
+            <span className="block text-sm text-muted-foreground">
+              Local time ({localZoneName()})
+            </span>
           </CardAction>
         ) : null}
       </CardHeader>

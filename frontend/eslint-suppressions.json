@@ -54,16 +54,6 @@
       "count": 1
     }
   },
-  "src/features/dashboard/components/recent-activity.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
-  "src/features/dashboard/components/stats-cards.tsx": {
-    "shadcn/no-restyle": {
-      "count": 6
-    }
-  },
   "src/features/data-library/components/metric-detail-panel.tsx": {
     "shadcn/no-restyle": {
       "count": 6
