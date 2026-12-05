@@ -138,9 +138,10 @@ function SplitTable({ split, stem }: { split: LayoutSplit; stem: string }) {
       </div>
       <Table
         aria-label="Series"
-        containerClassName="max-h-[36rem] overflow-y-auto rounded-md border"
+        variant="bordered"
+        containerClassName="max-h-[36rem] overflow-y-auto"
       >
-        <TableHeader className="bg-background sticky top-0">
+        <TableHeader className="sticky top-0">
           <TableRow>
             <TableHead>Series</TableHead>
             <TableHead className="text-right">Rows</TableHead>

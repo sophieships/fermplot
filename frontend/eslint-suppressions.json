@@ -129,19 +129,9 @@
       "count": 1
     }
   },
-  "src/features/upload-batch/components/batch-table.tsx": {
-    "shadcn/no-restyle": {
-      "count": 4
-    }
-  },
   "src/features/upload-batch/hooks/use-batch-ingest.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "src/features/upload/components/layout-review-split.tsx": {
-    "shadcn/no-restyle": {
-      "count": 3
     }
   },
   "src/features/upload/hooks/use-destination-upload-section.ts": {
