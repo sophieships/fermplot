@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
@@ -16,7 +16,24 @@ import { SearchModal } from '../search-modal';
 
 const mocks = vi.hoisted(() => ({
   closeModal: vi.fn(),
+  enabled: vi.fn(),
+  listExperiments: vi.fn(),
+  listMetrics: vi.fn(),
+  listBoards: vi.fn(),
+  listArtifacts: vi.fn(),
+  listReports: vi.fn(),
 }));
+
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({ enabled: mocks.enabled, isLoading: false, error: null }),
+}));
+vi.mock('@/lib/api/endpoints/experiments', () => ({
+  experimentsAPI: { list: mocks.listExperiments },
+}));
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: mocks.listMetrics } }));
+vi.mock('@/lib/api/endpoints/boards', () => ({ boardsAPI: { list: mocks.listBoards } }));
+vi.mock('@/lib/api/endpoints/artifacts', () => ({ artifactsAPI: { list: mocks.listArtifacts } }));
+vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { list: mocks.listReports } }));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
@@ -123,6 +140,12 @@ beforeEach(() => {
   vi.mocked(window.localStorage.getItem).mockReturnValue(null);
   getFacets.mockResolvedValue(facetsResponse());
   listRuns.mockResolvedValue(runList([]));
+  mocks.enabled.mockReturnValue(true);
+  mocks.listExperiments.mockResolvedValue({ experiments: [] });
+  mocks.listMetrics.mockResolvedValue({ metrics: [] });
+  mocks.listBoards.mockResolvedValue({ items: [] });
+  mocks.listArtifacts.mockResolvedValue({ items: [] });
+  mocks.listReports.mockResolvedValue({ items: [] });
 });
 
 describe('SearchModal command palette', () => {
@@ -140,6 +163,94 @@ describe('SearchModal command palette', () => {
       { search: 'Fermen', limit: 8 },
       expect.objectContaining({ signal: expect.anything() })
     );
+  });
+
+  it('groups methanol matches by kind, keeps runs first, and opens each record', async () => {
+    const study = 'FP-510 methanol setpoint optimization';
+    const review = `${study}: process review`;
+    listRuns.mockResolvedValue(runList([run('run-1', 'Methanol trial')]));
+    mocks.listExperiments.mockResolvedValue({
+      experiments: [{ id: 'experiment-1', name: study }],
+    });
+    mocks.listMetrics.mockResolvedValue({
+      metrics: [
+        { code: 'methanol_conc', display_name: 'Methanol concentration' },
+        { code: 'methanol_delivered', display_name: 'Methanol delivered' },
+      ],
+    });
+    mocks.listBoards.mockResolvedValue({ items: [{ id: 'board-1', title: review }] });
+    mocks.listArtifacts.mockResolvedValue({
+      items: [{ id: 'artifact-1', title: 'FP-510 methanol overlay' }],
+    });
+    mocks.listReports.mockResolvedValue({ items: [{ id: 'report-1', title: review }] });
+    const { input, router } = await renderPalette();
+
+    type(input, ' methanol ');
+    await waitFor(() =>
+      expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(
+        ['Runs', 'Experiments', 'Metrics', 'Boards', 'Artifacts', 'Reports']
+      )
+    );
+    for (const [group, label, href] of [
+      ['Runs', 'Methanol trial completed', '/runs/run-1'],
+      ['Experiments', study, '/experiments/experiment-1'],
+      ['Metrics', 'Methanol concentration', '/data-library/metrics?metric=methanol_conc'],
+      ['Metrics', 'Methanol delivered', '/data-library/metrics?metric=methanol_delivered'],
+      ['Boards', review, '/boards/board-1'],
+      ['Artifacts', 'FP-510 methanol overlay', '/artifacts/artifact-1'],
+      ['Reports', review, '/reports/report-1'],
+    ]) {
+      fireEvent.click(
+        within(screen.getByRole('group', { name: group })).getByRole('option', { name: label })
+      );
+      await waitFor(() => expect(router.state.location.href).toBe(href));
+    }
+    for (const list of [
+      mocks.listExperiments,
+      mocks.listMetrics,
+      mocks.listBoards,
+      mocks.listArtifacts,
+      mocks.listReports,
+    ]) {
+      expect(list).toHaveBeenCalledOnce();
+      expect(list).toHaveBeenCalledWith(
+        { search: 'methanol', limit: 5 },
+        expect.objectContaining({ signal: expect.anything() })
+      );
+    }
+  });
+
+  it('omits results whose destination capability is disabled', async () => {
+    mocks.enabled.mockReturnValue(false);
+    mocks.listMetrics.mockResolvedValue({
+      metrics: [{ code: 'methanol_conc', display_name: 'Methanol concentration' }],
+    });
+    const { input } = await renderPalette();
+
+    type(input, 'methanol');
+    expect(await screen.findByRole('option', { name: 'Methanol concentration' })).toBeVisible();
+    expect(mocks.listBoards).not.toHaveBeenCalled();
+    expect(mocks.listArtifacts).not.toHaveBeenCalled();
+    expect(mocks.listReports).not.toHaveBeenCalled();
+  });
+
+  it('keeps matches from other kinds visible and retries a failed search', async () => {
+    mocks.listMetrics.mockRejectedValue(new Error('Metric search unavailable'));
+    mocks.listExperiments.mockResolvedValue({
+      experiments: [{ id: 'experiment-1', name: 'Methanol study' }],
+    });
+    const { input } = await renderPalette();
+
+    type(input, 'methanol');
+    expect(await screen.findByText('Metric search unavailable')).toBeVisible();
+    expect(await screen.findByRole('option', { name: 'Methanol study' })).toBeVisible();
+
+    mocks.listMetrics.mockResolvedValue({
+      metrics: [{ code: 'methanol_conc', display_name: 'Methanol concentration' }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('option', { name: 'Methanol concentration' })).toBeVisible();
+    expect(mocks.listExperiments).toHaveBeenCalledOnce();
   });
 
   it('navigates to the highlighted run on Enter after arrow keys', async () => {

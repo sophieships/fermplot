@@ -43,10 +43,10 @@ function deferred<T>() {
   return Promise.withResolvers<T>();
 }
 
-function renderPage() {
+function renderPage(url = '/data-library/metrics') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return renderAt(
-    '/',
+    url,
     <QueryClientProvider client={client}>
       <MetricsPage />
     </QueryClientProvider>
@@ -58,6 +58,18 @@ beforeEach(() => {
   mocks.get.mockReset();
   mocks.create.mockReset();
   mocks.isAdmin = false;
+});
+
+it('opens the requested metric from a link while the metrics page is already open', async () => {
+  mocks.list.mockResolvedValue(listing([metric('ph', 'pH')]));
+  mocks.get.mockResolvedValue(metric('methanol_conc', 'Methanol concentration'));
+  const { router } = await renderPage('/data-library/metrics');
+  await userEvent.click(await screen.findByRole('tab', { name: 'Species' }));
+
+  await act(() => router.navigate({ href: '/data-library/metrics?metric=methanol_conc' }));
+
+  expect(await screen.findByRole('heading', { name: 'Methanol concentration' })).toBeVisible();
+  expect(mocks.get).toHaveBeenCalledWith('methanol_conc');
 });
 
 it('keeps a metric visible under Uncategorized for a new measurement category', async () => {
