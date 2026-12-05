@@ -14,8 +14,9 @@ from pydantic import BaseModel
 from app.core.ambr.options import channel_token, manifest_digest
 from app.core.source_interpretation import SourceInterpretation
 from app.db.corpus.fingerprint import entry_fingerprint
-from app.db.corpus.loader import _source_identity, _validate_manifest_identity
+from app.db.corpus.loader import _validate_manifest_identity
 from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.corpus.retained_sources import source_identity
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.study_api import Journal
 from app.mcp.journal import command_identity
@@ -391,7 +392,7 @@ def test_an_mcp_draft_command_identity_is_unchanged():
 
 
 def test_a_corpus_source_identity_marker_is_unchanged():
-    assert _source_identity(IDENTITY, UUID("00000000-0000-4000-8000-000000000001")) == (
+    assert source_identity(IDENTITY, UUID("00000000-0000-4000-8000-000000000001")) == (
         b'{"data_source_id": "3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51", '
         b'"workspace_id": "00000000-0000-4000-8000-000000000001"}\n'
     )
