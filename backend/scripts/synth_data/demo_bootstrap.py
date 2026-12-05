@@ -7,6 +7,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.db.corpus.loader import refresh_development_preview
 from app.models.domain import Workspace
 from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.demo_recipes import SANDBOX_MANIFEST
@@ -53,7 +54,8 @@ def bootstrap_profile(
             RunRecipe(),
             FULL_CORPUS_DIR,
         )
-    return load_corpus(
+    load = refresh_development_preview if profile == "company-preview" else load_corpus
+    return load(
         db,
         manifest_path,
         workspace=workspace,

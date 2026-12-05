@@ -6,6 +6,7 @@ import argparse
 import os
 import sys
 
+from app.db.corpus.loader import PreviewRefreshBlocked
 from app.db.corpus.workspace import resolve_workspace
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -89,6 +90,12 @@ def main() -> None:
                 dry_run=args.dry_run,
             )
             if summary is not None:
+                if summary.previous_fingerprint is not None:
+                    print(
+                        f"Refreshed {summary.corpus_name} in {workspace.slug} "
+                        f"from fingerprint {summary.previous_fingerprint} "
+                        f"to {summary.corpus_fingerprint}"
+                    )
                 verb = "validated" if args.dry_run else "loaded"
                 print(
                     f"{verb} {summary.corpus_name}: created={summary.created} "
@@ -118,6 +125,9 @@ def main() -> None:
                 for error in inventory.cleanup_errors:
                     print(f"  cleanup error: {error}")
                 raise SystemExit(1)
+    except PreviewRefreshBlocked as exc:
+        db.rollback()
+        print(exc, file=sys.stderr)
     except RetainedStorageError as exc:
         db.rollback()
         print(f"Refusing {args.command}: retained scientific evidence ({exc})", file=sys.stderr)
