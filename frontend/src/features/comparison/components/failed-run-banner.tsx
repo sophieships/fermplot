@@ -19,6 +19,7 @@ export function FailedRunBanner({ failed, plotted, total, onRetry }: FailedRunBa
     >
       <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
       <span className="text-balance">
+        {/* eslint-disable-next-line no-restricted-syntax -- names the runs that failed while the rest stay plotted. */}
         <b className="font-medium">{failed.join(', ')} did not load.</b>{' '}
         <span className="font-mono tabular-nums">{plotted}</span> of{' '}
         <span className="font-mono tabular-nums">{total}</span> runs are plotted; the rest read “not

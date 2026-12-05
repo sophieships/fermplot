@@ -139,7 +139,8 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
               title={
                 entry
                   ? `No ${resolved?.name ?? humanizeCode(column.code)} recorded for this run.`
-                  : 'The run summary could not be read.'
+                  : // eslint-disable-next-line no-restricted-syntax -- a per-cell tooltip; the runs page shows the summary LoadError.
+                    'The run summary could not be read.'
               }
             >
               {NO_SUMMARY}

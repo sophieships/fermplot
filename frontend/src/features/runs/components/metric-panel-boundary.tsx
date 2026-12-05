@@ -127,6 +127,7 @@ function FailedPanel({
   const unitSymbol = formatUnitSymbol(unit);
   return (
     <section
+      // eslint-disable-next-line no-restricted-syntax -- a render error boundary for one chart panel, not a query.
       aria-label={`${metricName} — did not load`}
       className="rounded-lg border bg-card px-3 py-2.5"
       data-testid="metric-panel-failed"
@@ -148,6 +149,7 @@ function FailedPanel({
         style={{ height: PANEL_CHART_HEIGHT_PX }}
       >
         <IconAlertTriangle aria-hidden="true" className="size-5 text-error" />
+        {/* eslint-disable-next-line no-restricted-syntax -- a render error boundary for one chart panel, not a query. */}
         <p className="text-sm font-medium">{metricName} did not load</p>
         <p className="text-xs text-muted-foreground" title={error.message}>
           The chart could not be drawn. Retry, or reload the page.

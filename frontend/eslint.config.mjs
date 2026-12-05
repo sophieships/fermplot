@@ -23,12 +23,11 @@ const restrictedSyntax = [
       "CallExpression[callee.property.name='replaceAll'][arguments.0.value='_'][arguments.1.value=' ']",
     message: "Label a code with humanizeCode from '@/lib/status' (#1400).",
   },
-  ...[
-    'JSXText[value=/(Could not|Failed to|Unable to) (load|read|refresh)/]',
-    'JSXElement Literal[value=/^(Could not|Failed to|Unable to) (load|read|refresh)/]',
-    'JSXElement TemplateElement[value.raw=/^(Could not|Failed to|Unable to) (load|read|refresh)/]',
-  ].map((selector) => ({
-    selector,
+  ...['JSXText[value=', 'Literal[value=', 'TemplateElement[value.raw='].map((attribute) => ({
+    // A refusal fallback, an Error constructor and an unparseable response are not load failures.
+    selector:
+      `${attribute}/(?<!answer )\\b(could not|couldn't|failed to|unable to|did not|didn't) (be )?(load|loaded|read|refresh|refreshed)\\b/i]` +
+      ":not(CallExpression[callee.name='refusalMessage'] > Literal):not(NewExpression > Literal)",
     message: "Render a failed query with LoadError from '@/components/load-error' (#165).",
   })),
 ];

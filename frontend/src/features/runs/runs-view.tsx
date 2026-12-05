@@ -259,6 +259,7 @@ function RunsViewContent() {
       .catch((error) => {
         if (controller.signal.aborted) return;
         logError(error, { context: 'RunsView.workspaceTotal' });
+        // eslint-disable-next-line no-restricted-syntax -- a background count beside the list, not the list's own state.
         toast.error('The number of runs in this workspace could not be read.');
       });
     return () => controller.abort();

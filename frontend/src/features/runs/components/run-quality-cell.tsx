@@ -19,6 +19,7 @@ export function RunQualityCell({ summary, loading, running }: RunQualityCellProp
   }
   if (!summary) {
     return (
+      // eslint-disable-next-line no-restricted-syntax -- a per-cell tooltip; the runs page shows the summary LoadError.
       <span className="text-muted-foreground" title="The run summary could not be read.">
         {NO_SUMMARY}
       </span>

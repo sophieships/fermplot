@@ -23,6 +23,7 @@ const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
 export function SaveLinkFailedAlert() {
   return (
     <Alert variant="warning">
+      {/* eslint-disable-next-line no-restricted-syntax -- the save succeeded; this reports its follow-up link, not a query state. */}
       <AlertDescription>
         Saved, but the link could not be loaded.{' '}
         <Link className="underline" to="/artifacts">
