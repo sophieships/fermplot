@@ -360,6 +360,7 @@ export function buildRunTimeSeriesOption(
     position: placement.positions[placedIds[index]].position,
     offset: placement.positions[placedIds[index]].offset,
     axisLine: {
+      onZero: false,
       lineStyle: {
         color: multiAxis ? (colorByVariable.get(axis.variables[0]) ?? axisColor) : axisColor,
       },
@@ -430,7 +431,7 @@ export function buildRunTimeSeriesOption(
       name: 'Time (h)',
       nameLocation: 'middle',
       nameGap: 30,
-      axisLine: { lineStyle: { color: axisColor } },
+      axisLine: { onZero: false, lineStyle: { color: axisColor } },
       splitLine: { lineStyle: { color: gridColor } },
       // A centred fractional endpoint (`48.123455`) is wider than the 16 px margin a left-only
       // chart has.

@@ -550,7 +550,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       splitNumber: 5,
       splitLine: { show: false },
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: theme.border } },
+      axisLine: { onZero: false, lineStyle: { color: theme.border } },
       name: panelXAxisName(input.xMode, input.clockOriginMs, input.xAxisName),
       nameLocation: 'middle',
       nameGap: X_AXIS_NAME_GAP_PX,
@@ -592,7 +592,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       splitNumber: 3,
       splitLine: { lineStyle: { color: theme.grid } },
       axisTick: { show: false },
-      axisLine: { show: false },
+      axisLine: { onZero: false, show: false },
       // The panel heading names the metric; a dimensionless one has no axis title.
       name: formatUnitSymbol(input.unit) ?? undefined,
       nameLocation: 'end',
