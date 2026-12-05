@@ -1,10 +1,37 @@
 'use client';
 
 import * as ToggleGroupPrimitive from '@radix-ui/react-toggle-group';
-import type { VariantProps } from 'class-variance-authority';
+import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 import { toggleVariants } from '@/components/ui/toggle';
 import { cn } from '@/lib/utils';
+
+const toggleGroupVariants = cva(
+  'group/toggle-group flex w-fit items-center rounded-md data-[variant=outline]:shadow-xs',
+  {
+    variants: {
+      variant: {
+        default: '',
+        outline: '',
+        segmented: 'gap-0.5 border bg-card p-0.5',
+      },
+    },
+  }
+);
+
+const toggleGroupItemVariants = cva(
+  'min-w-0 flex-1 shrink-0 rounded-none shadow-none first:rounded-l-md last:rounded-r-md focus:z-10 focus-visible:z-10 data-[variant=outline]:border-l-0 data-[variant=outline]:first:border-l',
+  {
+    variants: {
+      variant: {
+        default: '',
+        outline: '',
+        segmented:
+          'h-6 flex-none gap-1.25 rounded-sm px-2 text-xs text-muted-foreground first:rounded-l-sm last:rounded-r-sm hover:text-foreground',
+      },
+    },
+  }
+);
 
 const ToggleGroupContext = React.createContext<VariantProps<typeof toggleVariants>>({
   size: 'default',
@@ -23,10 +50,7 @@ function ToggleGroup({
       data-slot="toggle-group"
       data-variant={variant}
       data-size={size}
-      className={cn(
-        'group/toggle-group flex w-fit items-center rounded-md data-[variant=outline]:shadow-xs',
-        className
-      )}
+      className={cn(toggleGroupVariants({ variant }), className)}
       {...props}
     >
       <ToggleGroupContext.Provider value={{ variant, size }}>
@@ -44,18 +68,19 @@ function ToggleGroupItem({
   ...props
 }: React.ComponentProps<typeof ToggleGroupPrimitive.Item> & VariantProps<typeof toggleVariants>) {
   const context = React.useContext(ToggleGroupContext);
+  const itemVariant = context.variant || variant;
 
   return (
     <ToggleGroupPrimitive.Item
       data-slot="toggle-group-item"
-      data-variant={context.variant || variant}
+      data-variant={itemVariant}
       data-size={context.size || size}
       className={cn(
         toggleVariants({
-          variant: context.variant || variant,
+          variant: itemVariant,
           size: context.size || size,
         }),
-        'min-w-0 flex-1 shrink-0 rounded-none shadow-none first:rounded-l-md last:rounded-r-md focus:z-10 focus-visible:z-10 data-[variant=outline]:border-l-0 data-[variant=outline]:first:border-l',
+        toggleGroupItemVariants({ variant: itemVariant }),
         className
       )}
       {...props}

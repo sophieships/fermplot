@@ -15,10 +15,6 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from '
 import { EChart } from '@/components/charts/echart';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import {
-  SEGMENTED_CLASS,
-  SEGMENTED_ITEM_CLASS,
-} from '@/features/comparison/components/compare-controls';
 import { type CohortPanel, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
 import {
   buildCompareOverlayOption,
@@ -299,7 +295,8 @@ function OverlayMetricPicker({ choices, onChange }: OverlayMetricPickerProps) {
         aria-describedby={note ? noteId : undefined}
         value={choices.filter((choice) => choice.chosen).map((choice) => choice.panel.code)}
         onValueChange={onChange}
-        className={`${SEGMENTED_CLASS} h-auto flex-wrap`}
+        variant="segmented"
+        className="flex-wrap"
       >
         {choices.map((choice, index) => (
           <ToggleGroupItem
@@ -307,7 +304,6 @@ function OverlayMetricPicker({ choices, onChange }: OverlayMetricPickerProps) {
             value={choice.panel.code}
             disabled={choice.locked !== null}
             title={overlayLockedReason(choice) ?? undefined}
-            className={SEGMENTED_ITEM_CLASS}
           >
             {labels[index]}
           </ToggleGroupItem>

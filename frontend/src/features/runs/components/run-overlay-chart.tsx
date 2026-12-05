@@ -7,10 +7,6 @@ import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
 import { runTimeSeriesLogOmissions } from '@/components/charts/run-time-series-options';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import {
-  SEGMENTED_CLASS,
-  SEGMENTED_ITEM_CLASS,
-} from '@/features/runs/components/data-tab-controls';
 import { buildRunMetricPanels, runPanelGroups } from '@/features/runs/lib/run-panel-data';
 import type {
   RunAssayResult,
@@ -199,7 +195,7 @@ export function RunOverlayChart({
                           value === 'log' ? 'log' : 'linear'
                         )
                       }
-                      className={SEGMENTED_CLASS}
+                      variant="segmented"
                       aria-label={`${axisInfo[index].names} y axis scale`}
                       title={
                         axisInfo[index].mixed
@@ -207,12 +203,8 @@ export function RunOverlayChart({
                           : undefined
                       }
                     >
-                      <ToggleGroupItem value="linear" className={SEGMENTED_ITEM_CLASS}>
-                        Linear
-                      </ToggleGroupItem>
-                      <ToggleGroupItem value="log" className={SEGMENTED_ITEM_CLASS}>
-                        Log
-                      </ToggleGroupItem>
+                      <ToggleGroupItem value="linear">Linear</ToggleGroupItem>
+                      <ToggleGroupItem value="log">Log</ToggleGroupItem>
                     </ToggleGroup>
                   )}
                 </div>
