@@ -6,7 +6,7 @@ import {
 } from '@/features/experiments/lib/summary-plot-option';
 import type { Condition } from '@/lib/api/endpoints/experiment-design';
 import type { SummaryPlotCondition } from '@/lib/api/endpoints/study-results';
-import type { RunCondition } from './run-color-slots';
+import type { RunCondition } from '@/lib/run-styles';
 
 export interface RunUnitAssignments {
   runId: string;
@@ -36,7 +36,11 @@ export function runConditions(
         unit_id: assignment.factor_version.unit_id,
         dimensionless: assignment.factor_version.dimensionless,
       }))
-      .sort((left, right) => left.factor_name.localeCompare(right.factor_name));
+      .sort(
+        (left, right) =>
+          Number(left.factor_name > right.factor_name) -
+          Number(left.factor_name < right.factor_name)
+      );
     if (levels.length === 0) continue;
     conditions.set(runId, {
       key: JSON.stringify(levels.map(levelKey)),

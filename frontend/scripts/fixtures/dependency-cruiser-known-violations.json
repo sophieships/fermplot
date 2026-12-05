@@ -658,15 +658,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/features/comparison/lib/run-color-slots.ts",
-    "to": "src/features/experiments/lib/summary-plot-option.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/features/comparison/lib/run-conditions.ts",
     "to": "src/features/experiments/lib/factor-unit-label.ts",
     "rule": {

@@ -8,6 +8,12 @@ import type {
 import { gapAwareSeries } from '@/lib/chart-rules';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestampIn } from '@/lib/format-timestamp';
+import {
+  assignRunColorSlots,
+  assignRunStyles,
+  type RunCondition,
+  type RunStyle,
+} from '@/lib/run-styles';
 import { frameAxisName } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { formatMetricLabel, formatUnitSymbol } from '@/lib/units';
@@ -56,7 +62,7 @@ function seriesName(series: SeriesEvidence, members: readonly SeriesEvidence[]):
 
 function chartSeries(
   series: SeriesEvidence,
-  slot: number,
+  style: RunStyle,
   members: readonly SeriesEvidence[]
 ): RenderChartSeries {
   const stored = series.times.map(
@@ -67,7 +73,8 @@ function chartSeries(
     seriesId: series.series_id,
     runId: series.run_id,
     name: seriesName(series, members),
-    slot,
+    slot: style.slot,
+    dash: style.dash,
     points,
     gapSpans,
     flaggedPoints: flaggedPoints(series),
@@ -183,15 +190,26 @@ function phaseBands(
 
 export function seriesCharts(payload: SeriesPayload): RenderChart[] {
   const groups = new Map<string, SeriesEvidence[]>();
+  const conditions = new Map<string, RunCondition>();
+  const plottedRuns = new Set<string>();
   for (const series of payload.series) {
+    plottedRuns.add(series.run_id);
+    if (series.run_condition) conditions.set(series.run_id, series.run_condition);
     const key = chartKey(series);
     const known = groups.get(key);
     if (known) known.push(series);
     else groups.set(key, [series]);
   }
+  const cohort = [...plottedRuns];
+  const cohortStyles = conditions.size
+    ? assignRunStyles(cohort, assignRunColorSlots(new Map(), cohort), conditions)
+    : null;
   return [...groups.entries()].map(([key, members]) => {
     const first = members[0];
     const absolute = first.frame === 'absolute';
+    const runIds = [...new Set(members.map((series) => series.run_id))];
+    const styles =
+      cohortStyles ?? assignRunStyles(runIds, assignRunColorSlots(new Map(), runIds), conditions);
     return {
       key,
       metricName: first.variable_display_name,
@@ -203,7 +221,7 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
       xDomain: domain(members),
       xMode: absolute ? ('clock' as const) : ('relative' as const),
       clockOriginMs: absolute ? 0 : null,
-      series: members.map((series, slot) => chartSeries(series, slot, members)),
+      series: members.map((series) => chartSeries(series, styles.get(series.run_id)!, members)),
       eventBands: eventBands(payload, members),
       phaseBands: phaseBands(payload, members),
     };

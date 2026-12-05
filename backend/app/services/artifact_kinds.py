@@ -70,6 +70,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.scientific_queries import PAYLOAD_BYTES, SeriesQueryResult
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
+from app.services.artifact_series import read_series_runs
 from app.services.cohort import resolve_cohort
 from app.services.scientific_queries import (
     build_prepared_study_and_cohort,
@@ -235,15 +236,8 @@ def _prepare_timeseries(
     workspace_id = active_workspace(actor).id
     result = build_series_result(db, actor, spec.query)
     edges, sources = _series_edges(db, workspace_id, result)
-    labels = {
-        run_id: name
-        for run_id, name in db.execute(
-            select(Run.id, Run.name).where(
-                Run.id.in_({item.run_id for item in result.series}),
-                Run.workspace_id == workspace_id,
-            )
-        )
-    }
+    labels, conditions, context_edges = read_series_runs(db, workspace_id, result)
+    edges.extend(context_edges)
     payload = SeriesPayload(
         kind="timeseries:v1",
         sources=[SourceEvidence(**source) for source in sources],
@@ -264,6 +258,7 @@ def _prepare_timeseries(
                 series_id=item.series_id,
                 run_label=labels[item.run_id],
                 **item.model_dump(exclude={"series_id"}),
+                **({"run_condition": conditions[item.run_id]} if item.run_id in conditions else {}),
             )
             for item in result.series
         ],

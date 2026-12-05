@@ -20,6 +20,7 @@ export function artifactChartOption(chart: RenderChart, options: RenderOptions):
       key: series.seriesId,
       name: series.name,
       slot: series.slot,
+      dash: series.dash,
       points: series.points,
       gapSpans: series.gapSpans,
       flaggedPoints: series.flaggedPoints,

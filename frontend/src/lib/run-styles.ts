@@ -1,13 +1,6 @@
 import { SERIES_LINE_DASHES } from '@/components/charts/metric-panel-option';
-import { compareLevelOrder, type LevelOrder } from '@/features/experiments/lib/summary-plot-option';
-import { CHART_SLOT_COUNT } from '@/lib/chart-theme';
-
-// A run's slot holds still across the overlay, the panels, the legend and the table:
-// colouring by position in the filtered series array repainted every run when the metric
-// filter changed.
-
-/** More runs than slots wraps onto the next dash; the comparison cap is above the slot count. */
-export const RUN_COLOR_SLOT_COUNT = CHART_SLOT_COUNT;
+import { CHART_SLOT_COUNT } from './chart-theme';
+import { compareLevelOrder, type LevelOrder } from './level-order';
 
 /** Slots for `runIds`: a still-selected run keeps its slot; gaps take the lowest free slot. */
 export function assignRunColorSlots(
@@ -101,7 +94,7 @@ export function assignRunStyles(
   const grouped =
     conditions.size > 0 &&
     ordered.length >= 2 &&
-    ordered.length <= RUN_COLOR_SLOT_COUNT &&
+    ordered.length <= CHART_SLOT_COUNT &&
     ordered.every((group) => group.runIds.length <= dashCount);
 
   const styles = new Map<string, RunStyle>();
@@ -116,8 +109,8 @@ export function assignRunStyles(
   for (const runId of runIds) {
     const slot = slots.get(runId) ?? 0;
     styles.set(runId, {
-      slot: slot % RUN_COLOR_SLOT_COUNT,
-      dash: Math.floor(slot / RUN_COLOR_SLOT_COUNT) % dashCount,
+      slot: slot % CHART_SLOT_COUNT,
+      dash: Math.floor(slot / CHART_SLOT_COUNT) % dashCount,
       condition: null,
     });
   }

@@ -86,6 +86,7 @@ export interface RenderChartSeries {
   runId: string;
   name: string;
   slot: number;
+  dash: number;
   points: [number, number | null][];
   gapSpans: ChartGapSpan[];
   flaggedPoints: FlaggedPoint[];

@@ -90,7 +90,7 @@ downgrade removes every table, trigger and function it added.
 
 | Kind | Definition | Saved evidence |
 | --- | --- | --- |
-| `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch |
+| `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and condition and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch |
 | `response_table:v1` | A `TableQuery` over the prepared experiment matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
 | `kpi:v1` | One approved summary statistic of one response, scoped by declared block and role | The named value, its unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
@@ -157,6 +157,13 @@ build, is reported as `render_state=unsupported` and is still returned exactly a
 A `kpi:v1` payload frozen before its contributors carried a run label, sample role and
 block has none of the three. It stays supported under `artifact-payload-1`, re-serializes
 to its stored hash, and the renderer names each such contributor by its run ID.
+
+Time series capture the condition key, label and level order of a bound run. Compare and
+capture order factors by name in UTF-16 code unit order. Each factor uses its planned value
+when present and its recorded value otherwise. A capture pins the study context for each
+condition it includes. The board and report use Compare's condition
+colors and replicate dashes. Earlier time series keep their exact stored hash under
+`artifact-payload-1` and render with a palette slot per run and a new dash when the palette wraps.
 
 Shared fixtures live in `docs/contracts/fixtures/artifact-payloads/`, with a supported
 example per kind, a supported series carrying every reason a discovered series can be

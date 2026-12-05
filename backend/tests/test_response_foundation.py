@@ -1821,16 +1821,17 @@ def test_table_numeric_identity_is_context_independent_and_predicates_keep_sourc
     from decimal import localcontext
     from uuid import UUID
 
+    from app.core.digests import decimal_identity
     from app.schemas.prepared_study import PreparedSelection
-    from app.services.prepared_study import _decimal_identity, project_matrix
+    from app.services.prepared_study import project_matrix
 
     with localcontext() as context:
         context.prec = 3
-        assert _decimal_identity("100000000000000000000000000001") != _decimal_identity(
+        assert decimal_identity("100000000000000000000000000001") != decimal_identity(
             "100000000000000000000000000002"
         )
-        assert _decimal_identity("1.00") == _decimal_identity("1")
-        assert _decimal_identity("-0.00") == _decimal_identity("0")
+        assert decimal_identity("1.00") == decimal_identity("1")
+        assert decimal_identity("-0.00") == decimal_identity("0")
     study = _table_study(3)
     version = UUID(int=101)
     rows = study.rows
