@@ -131,7 +131,7 @@ export function RunSolutionsDialog({
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden sm:max-w-2xl">
-        <DialogHeader className="px-6 sm:pl-0">
+        <DialogHeader reserveCloseSpace>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">
             View or change the declared solutions for this run.

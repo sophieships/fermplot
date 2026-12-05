@@ -120,8 +120,8 @@ function SpeciesField({
             <Button
               {...props}
               type="button"
-              variant="outline"
-              className="w-full min-w-0 justify-between font-normal"
+              variant="picker"
+              className="w-full min-w-0 justify-between"
             >
               <span className="truncate">{name || 'Choose species or ingredient'}</span>
               <IconChevronDown className="size-4 opacity-50" aria-hidden="true" />

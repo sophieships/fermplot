@@ -58,7 +58,7 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
       <dt className="min-w-0 max-w-full break-words text-muted-foreground">Latest analysis</dt>
       <dd className="mt-0.5 flex min-w-0 max-w-full flex-wrap items-center gap-2 break-words text-sm font-medium">
         {summary}
-        <Button asChild variant="link" size="sm" className="h-auto p-0">
+        <Button asChild variant="link" size="sm" className="h-auto">
           <Link
             to="/runs/$id"
             params={{ id: runId }}

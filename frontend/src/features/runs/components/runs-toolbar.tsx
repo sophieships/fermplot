@@ -72,7 +72,7 @@ export function RunsToolbar({
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className="font-normal">
+          <Button variant="picker" size="sm">
             <IconLayoutRows aria-hidden="true" className="size-4" />
             {grouping.label}
             <IconChevronDown aria-hidden="true" className="text-muted-foreground size-3.5" />

@@ -77,11 +77,19 @@ function DialogContent({
   );
 }
 
-function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
+function DialogHeader({
+  className,
+  reserveCloseSpace,
+  ...props
+}: React.ComponentProps<'div'> & { reserveCloseSpace?: boolean }) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn('flex flex-col gap-2 text-center sm:text-left', className)}
+      className={cn(
+        'flex flex-col gap-2 text-center sm:text-left',
+        reserveCloseSpace && 'px-6 sm:pl-0',
+        className
+      )}
       {...props}
     />
   );

@@ -134,10 +134,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
       >
         <DropdownMenuTrigger asChild>
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             aria-label="More run actions"
-            className="size-8 border p-0"
+            className="size-8"
             data-testid="run-actions-menu"
           >
             <IconDots className="h-4 w-4" />
@@ -146,7 +146,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
         {archiving ? (
           <DropdownMenuContent
             align="end"
-            className="w-[312px] p-0"
+            className="w-[312px]"
             // Radix gives menu content `role="menu"`, wrong once it holds a form; both attributes are
             // declared before the caller's props, so these replace them.
             role="dialog"
@@ -165,10 +165,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <p className="mt-1 text-xs text-muted-foreground">
                 It stays in Compare and exports until it is restored. Reason is required.
               </p>
-              <Label
-                htmlFor="run-archive-reason"
-                className="mt-2.5 mb-1 text-xs font-normal text-muted-foreground"
-              >
+              <Label htmlFor="run-archive-reason" size="sm" className="mt-2.5 mb-1">
                 Reason
               </Label>
               <Input

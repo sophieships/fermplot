@@ -139,66 +139,13 @@
       "count": 1
     }
   },
-  "src/features/runs/components/assay-entry-form.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
   "src/features/runs/components/data-tab.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2
     }
   },
-  "src/features/runs/components/filter-chip-bar.tsx": {
-    "shadcn/no-restyle": {
-      "count": 5
-    }
-  },
   "src/features/runs/components/mapping-review-panel.tsx": {
     "react-hooks/set-state-in-effect": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "src/features/runs/components/metric-panel-boundary.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "src/features/runs/components/overview-tab.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "src/features/runs/components/run-actions-menu.tsx": {
-    "shadcn/no-restyle": {
-      "count": 6
-    }
-  },
-  "src/features/runs/components/run-calibrations-dialog.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
-  "src/features/runs/components/run-solutions-dialog.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
-  "src/features/runs/components/runs-toolbar.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "src/features/runs/components/solution-additions.tsx": {
-    "shadcn/no-restyle": {
-      "count": 3
-    }
-  },
-  "src/features/runs/components/solution-line-fields.tsx": {
-    "shadcn/no-restyle": {
       "count": 1
     }
   },

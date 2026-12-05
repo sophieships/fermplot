@@ -113,10 +113,7 @@ export function SolutionAdditions({
       )}
       <fieldset className="grid min-w-0 gap-3" disabled={command.busy}>
         {additions.length > 0 && (
-          <Table
-            aria-labelledby="solution-additions"
-            className="max-sm:[&_td]:px-1 max-sm:[&_th]:px-1"
-          >
+          <Table aria-labelledby="solution-additions">
             <TableHeader>
               <TableRow>
                 <TableHead>Elapsed h</TableHead>
@@ -140,7 +137,7 @@ export function SolutionAdditions({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="max-sm:w-8 max-sm:px-0"
+                      className="max-sm:w-8"
                       aria-label={`Remove ${amount} ${unit} at ${time_hours} h`}
                       onClick={() => void remove(id)}
                     >
