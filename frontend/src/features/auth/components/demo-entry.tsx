@@ -118,11 +118,11 @@ export function DemoEntry(): React.ReactElement {
         </CardTitle>
       </CardHeader>
       {failure && (
-        <CardFooter className="flex flex-col gap-3 text-sm">
-          <Link to="/login" className="underline underline-offset-4">
+        <CardFooter className="flex flex-col gap-3">
+          <Link to="/login" className="text-sm underline underline-offset-4">
             Sign in
           </Link>
-          <Link to="/request-access" className="underline underline-offset-4">
+          <Link to="/request-access" className="text-sm underline underline-offset-4">
             Request access
           </Link>
         </CardFooter>
