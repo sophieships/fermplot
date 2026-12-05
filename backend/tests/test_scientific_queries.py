@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
@@ -756,8 +756,8 @@ def test_query_admission_slot_is_released_after_success_refusal_and_failure(quer
 def _snapshot_dependency_scopes(operation):
     routes = {
         f"{method} {route.path_format}": route
-        for route in app.routes
-        if isinstance(route, APIRoute)
+        for route in iter_route_contexts(app.routes)
+        if isinstance(route.original_route, APIRoute) and route.methods
         for method in route.methods
     }
     found, pending = [], list(routes[operation].dependant.dependencies)

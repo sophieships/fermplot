@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 
 from app.api.endpoints.api_tokens import require_holder_access, require_minting_access
 from app.core.delegated_inventory import (
@@ -50,13 +50,21 @@ def test_every_openapi_operation_has_a_delegation_classification():
 
 
 def test_only_the_documentation_routes_escape_the_openapi_inventory():
-    unguarded = {route.path for route in app.routes if not isinstance(route, APIRoute)}
+    unguarded = {
+        route.path
+        for route in iter_route_contexts(app.routes)
+        if not isinstance(route.original_route, APIRoute)
+    }
 
     assert unguarded == UNGUARDED_PATHS
 
 
 def test_every_api_route_runs_the_delegated_guard():
-    routes = [route for route in app.routes if isinstance(route, APIRoute)]
+    routes = [
+        route
+        for route in iter_route_contexts(app.routes)
+        if isinstance(route.original_route, APIRoute)
+    ]
 
     assert len(routes) == len(CLASSIFIED_OPERATIONS)
     for route in routes:
@@ -66,8 +74,8 @@ def test_every_api_route_runs_the_delegated_guard():
 def test_every_credential_management_route_runs_the_agent_access_gate():
     routes = {
         f"{method} {route.path_format}": route
-        for route in app.routes
-        if isinstance(route, APIRoute)
+        for route in iter_route_contexts(app.routes)
+        if isinstance(route.original_route, APIRoute) and route.methods
         for method in route.methods
     }
 

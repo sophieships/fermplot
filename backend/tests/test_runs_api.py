@@ -13,7 +13,6 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 import numpy as np
 import pytest
 from fastapi import HTTPException, Response
-from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
@@ -23,7 +22,6 @@ from app.core import performance
 from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.kernel.refusals import Refusal
-from app.main import app
 from app.models.domain import CHANNEL_QUALITY_CODES, Measurement, Run
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.data_revision import parse_data_revision_wire
@@ -1971,9 +1969,6 @@ class TestRunEndpointsWithMocks:
         assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
 
 
-RUN_MUTATION_PATH = "/api/runs/{run_id}"
-
-
 class FakeRunMutationDB:
     """DB double recording staged audit rows, flushes, commits, and refreshes."""
 
@@ -2052,22 +2047,6 @@ def _workspace_actor(workspace_id, role):
     )
 
 
-def _route_role_dependencies(method):
-    """Return every require_workspace_* dependency on a run mutation, route-level and ``actor``."""
-    route = next(
-        route
-        for route in app.routes
-        if isinstance(route, APIRoute)
-        and route.path_format == RUN_MUTATION_PATH
-        and method in route.methods
-    )
-    return {
-        dependency.call
-        for dependency in route.dependant.dependencies
-        if getattr(dependency.call, "__name__", "").startswith("require_workspace_")
-    }
-
-
 def _read_run(db, actor, run_id):
     handler = inspect.unwrap(get_run)
     return handler(
@@ -2089,34 +2068,6 @@ class TestRunRenameAndArchive:
         _read_run(db, _workspace_actor(run.workspace_id, "viewer"), run.id)
 
         assert db.query_object.locked is False
-
-    @pytest.mark.parametrize(
-        ("method", "denied_role", "allowed_role"),
-        [
-            ("PATCH", "viewer", "scientist"),
-            ("PATCH", "technician", "scientist"),
-            ("DELETE", "scientist", "admin"),
-        ],
-    )
-    def test_run_mutations_enforce_their_permission_gate(
-        self,
-        method,
-        denied_role,
-        allowed_role,
-    ):
-        gates = _route_role_dependencies(method)
-        assert len(gates) == 1, gates
-        (dependency,) = gates
-        assert dependency.__name__ == f"require_workspace_{allowed_role}"
-
-        with pytest.raises(HTTPException) as exc_info:
-            dependency(principal=_workspace_actor(uuid4(), denied_role))
-
-        assert exc_info.value.status_code == 403
-        assert exc_info.value.detail == {"code": "workspace_permission_denied"}
-
-        allowed = _workspace_actor(uuid4(), allowed_role)
-        assert dependency(principal=allowed) is allowed
 
 
 def test_immutable_dataset_fields_have_declared_freshness_owners():

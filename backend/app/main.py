@@ -12,6 +12,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.routing import iter_route_contexts
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -153,6 +154,7 @@ app = _AuditedAPI(
 
 
 MULTIPART_PARSE_ERRORS = (
+    r"Invalid multipart data\.",
     r"Missing boundary in multipart\.",
     r'The Content-Disposition header field "name" must be provided\.',
     r"Too many (fields|files)\. Maximum number of (fields|files) is \d+\.",
@@ -198,8 +200,9 @@ def _openapi() -> dict:
     if document is None:
         document = FastAPI.openapi(app)
         _declare_body_parse_refusal(document)
-        declare_idempotency_keys(app.routes, document)
-        declare_shared_refusals(app.routes, document)
+        routes = tuple(iter_route_contexts(app.routes))
+        declare_idempotency_keys(routes, document)
+        declare_shared_refusals(routes, document)
     return document
 
 

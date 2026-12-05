@@ -152,7 +152,7 @@ a JSON document, such as an upload's inline layout profile, holds an escaped `\u
 only as text, so its parser refuses the NUL (`layout_profile_invalid` for a layout
 profile).
 
-## Request bodies that do not parse (2026-11-19)
+## Request bodies that do not parse
 
 A request body FastAPI's parser cannot read, such as JSON bytes that are not valid UTF-8,
 answers `400 {"detail": "There was an error parsing the body"}`. Bytes that decode but
@@ -167,8 +167,9 @@ adds it; a route never declares it itself. When a route declares its own `400`,
 multipart body it cannot split with a `400` whose detail names the problem: no boundary,
 a part without a name, too many fields or files, or a part over its size limit. A
 multipart operation declares `MultipartParseError`, whose `detail` is FastAPI's text or
-one of Starlette's. A multipart body cut off inside a part is not this `400`; the route
-answers it as a missing or invalid field.
+one of Starlette's. Starlette returns `400 {"detail": "Invalid multipart data."}` when
+the multipart parser rejects the body syntax. A multipart body cut off inside a part
+reaches validation as a missing or invalid field.
 
 ## Idempotency keys (2026-11-22)
 
