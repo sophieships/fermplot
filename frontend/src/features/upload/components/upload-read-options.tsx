@@ -18,6 +18,10 @@ const READ_AS: { value: ReadAs; label: string; always?: true }[] = [
   { value: 'layout', label: 'Another layout, reviewed', always: true },
 ];
 
+export function readAsLabel(value: string): string {
+  return READ_AS.find((kind) => kind.value === value)?.label ?? value;
+}
+
 export const COMMON_TIMEZONES = [
   { value: 'UTC', label: 'UTC' },
   { value: 'America/New_York', label: 'Eastern Time (US)' },

@@ -23,6 +23,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { JobOutput } from './components/job-output';
 import { OpenUploads } from './components/open-uploads';
 import type { DestinationSelection } from './components/upload-destination-picker';
+import { readAsLabel } from './components/upload-read-options';
 import { useIngestionJobs } from './hooks/use-ingestion-jobs';
 
 const uploadRoute = getRouteApi('/_dashboard/upload');
@@ -39,12 +40,20 @@ function AcceptedFormats(): React.ReactElement | null {
   });
 
   if (!data) return null;
-  return (
-    <p className="text-muted-foreground text-sm">
-      {[...data.accepted_extensions, ...data.station_extensions].join(', ')} up to{' '}
-      {formatFileSize(data.max_file_size_bytes)}.
-    </p>
+  const formats = [...data.accepted_extensions];
+  const layoutExtensions = data.layout_profile_extensions.filter(
+    (extension) => !data.accepted_extensions.includes(extension)
   );
+  if (layoutExtensions.length) formats.push(`${layoutExtensions.join(', ')} (reviewed layout)`);
+  if (data.station_extensions.length) {
+    formats.push(`${data.station_extensions.join(', ')} (${readAsLabel('ambr250_station')})`);
+  }
+  for (const { reader, extensions } of data.assay_readers) {
+    if (extensions.length) formats.push(`${readAsLabel(reader)} (${extensions.join(', ')})`);
+  }
+  formats.push(`up to ${formatFileSize(data.max_file_size_bytes)}`);
+
+  return <p className="text-muted-foreground text-sm text-pretty">{formats.join(', ')}.</p>;
 }
 
 function RecentUploads({

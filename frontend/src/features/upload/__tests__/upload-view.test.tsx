@@ -10,6 +10,7 @@ import {
   ingestionResult,
 } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { UploadQueuedAlert } from '../components/upload-ingestion-outcome';
 import UploadView from '../upload-view';
 
@@ -116,6 +117,30 @@ describe('upload page by workspace role', () => {
 afterEach(() => {
   vi.useRealTimers();
   state.jobsError = null;
+});
+
+it('lists the upload extensions and size limit from the server', async () => {
+  vi.mocked(uploadAPI.limits).mockResolvedValueOnce({
+    accepted_extensions: ['.csv'],
+    accepted_media_types: ['text/csv'],
+    layout_profile_extensions: ['.csv', '.tsv', '.txt', '.xlsx'],
+    layout_profile_media_types: ['text/tab-separated-values'],
+    layout_profile_max_bytes: 512 * 1024,
+    station_extensions: ['.zip'],
+    assay_readers: [
+      { reader: 'cedex_bio_ht', extensions: ['.txt'] },
+      { reader: 'vi_cell_xr', extensions: ['.txt'] },
+      { reader: 'nucleoview', extensions: ['.csv', '.dat'] },
+    ],
+    max_file_size_bytes: 32 * 1024 * 1024,
+  });
+  await renderView();
+
+  expect(await screen.findByText(/up to 32 MiB\./)).toHaveTextContent(
+    '.csv, .tsv, .txt, .xlsx (reviewed layout), .zip (ambr 250 station), ' +
+      'Cedex Bio HT export (.txt), Vi-CELL XR report (.txt), ' +
+      'NucleoView NC-200 report (.csv, .dat), up to 32 MiB.'
+  );
 });
 
 it('shows why recent uploads failed to load and retries them', async () => {
