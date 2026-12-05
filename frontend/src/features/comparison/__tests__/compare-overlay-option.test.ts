@@ -235,6 +235,37 @@ describe('overlayPickerNote (#895)', () => {
 });
 
 describe('buildCompareOverlayOption', () => {
+  it('keeps the time axis and both unit axes at the plot edges when the range crosses zero', () => {
+    const option = buildCompareOverlayOption({
+      panels: [
+        panel({
+          yDomain: [-2, 4],
+          series: [
+            runSeries({
+              points: [
+                [-40, -2],
+                [80, 4],
+              ],
+            }),
+          ],
+        }),
+        panel({ code: 'ph', name: 'Acidity', unit: null }),
+      ],
+      xDomain: [-40, 80],
+      xMode: 'relative',
+      clockOriginMs: null,
+      eventBands: [],
+      theme: TEST_CHART_THEME,
+      plotWidthPx: 900,
+    });
+
+    expect(option.xAxis).toMatchObject({ min: -40, max: 80, axisLine: { onZero: false } });
+    expect(option.yAxis).toMatchObject([
+      { axisLine: { onZero: false } },
+      { axisLine: { onZero: false } },
+    ]);
+  });
+
   it('colours by the run, never by the metric', () => {
     const option = optionFor([
       panel({

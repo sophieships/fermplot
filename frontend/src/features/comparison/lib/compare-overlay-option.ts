@@ -392,7 +392,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       splitNumber: 6,
       splitLine: { show: false },
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: theme.border } },
+      axisLine: { onZero: false, lineStyle: { color: theme.border } },
       name: panelXAxisName(input.xMode, input.clockOriginMs, cohortPanelXAxisName(plotted[0])),
       nameLocation: 'middle',
       nameGap: 22,
@@ -433,7 +433,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         // One set of gridlines: the second axis is fitted to the first one's ticks.
         splitLine: { show: !right, lineStyle: { color: theme.grid } },
         axisTick: { show: false },
-        axisLine: { show: false },
+        axisLine: { onZero: false, show: false },
         name: formatUnitSymbol(group[0].unit) ?? undefined,
         nameLocation: 'end' as const,
         nameGap: 8,
