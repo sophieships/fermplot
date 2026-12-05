@@ -26,7 +26,7 @@
   },
   "src/components/nav-user.tsx": {
     "shadcn/no-restyle": {
-      "count": 23
+      "count": 13
     }
   },
   "src/components/option-select.tsx": {
