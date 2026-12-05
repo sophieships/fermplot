@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { freshness } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -104,6 +105,24 @@ async function open() {
 }
 
 describe('board editor states', () => {
+  it('keys the chart runs by their frozen condition in the board legend', async () => {
+    const payload = artifactFixture('timeseries-v1-conditions') as Record<string, unknown>;
+    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
+      id === boardIds.narrative ? narrativeMaterialization() : chartMaterialization({ payload })
+    );
+    await open();
+
+    const condition = await screen.findByRole('group', {
+      name: 'Temperature: 25 dimensionless · pH: 8 dimensionless',
+    });
+    expect(within(condition).getByRole('button', { name: 'Artifact run 0' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'No condition' })).getByRole('button', {
+        name: 'Artifact run 2',
+      })
+    ).toBeInTheDocument();
+  });
+
   it('holds a skeleton while the board is in flight', async () => {
     get.mockReturnValue(new Promise(() => undefined));
     const { container } = await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);

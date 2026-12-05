@@ -398,7 +398,9 @@ def get_conditions(
                 unit_id=row.unit_id,
                 factor_id=row.factor_id,
                 kind=row.kind,
-                value_numeric=str(row.value_numeric) if row.value_numeric is not None else None,
+                value_numeric=(
+                    format(row.value_numeric, "f") if row.value_numeric is not None else None
+                ),
                 value_categorical=row.value_categorical,
                 provenance=row.provenance,
                 reason=row.reason,

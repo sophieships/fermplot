@@ -36,10 +36,10 @@ import {
   niceExtent,
   numericExtent,
 } from '@/lib/numeric-extent';
+import { overlayRunLineWidth } from '@/lib/run-styles';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CohortPanel, cohortPanelXAxisName, cohortXDomain } from './compare-cohort';
 import { bandsNarrowerThanHalf } from './compare-events';
-import { overlayRunLineWidth } from './run-color-slots';
 
 export type CompareOverlayOption = ComposeOption<
   | DataZoomComponentOption

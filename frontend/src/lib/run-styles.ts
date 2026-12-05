@@ -1,13 +1,6 @@
 import { SERIES_LINE_DASHES, SERIES_LINE_WIDTH_PX } from '@/components/charts/metric-panel-option';
-import { compareLevelOrder, type LevelOrder } from '@/features/experiments/lib/summary-plot-option';
-import { CHART_SLOT_COUNT } from '@/lib/chart-theme';
-
-// A run's slot holds still across the overlay, the panels, the legend and the table:
-// colouring by position in the filtered series array repainted every run when the metric
-// filter changed.
-
-/** More runs than slots wraps onto the next dash; the comparison cap is above the slot count. */
-export const RUN_COLOR_SLOT_COUNT = CHART_SLOT_COUNT;
+import { CHART_SLOT_COUNT } from './chart-theme';
+import { compareLevelOrder, type LevelOrder } from './level-order';
 
 /** Slots for `runIds`: a still-selected run keeps its slot; gaps take the lowest free slot. */
 export function assignRunColorSlots(
@@ -65,7 +58,33 @@ export function overlayRunLineWidth(dash: number): number {
   return SERIES_LINE_WIDTH_PX + dash;
 }
 
-const NO_CONDITION_LABEL = 'No condition';
+export const NO_CONDITION_LABEL = 'No condition';
+
+export function paletteRunStyle(position: number): Pick<RunStyle, 'slot' | 'dash'> {
+  return {
+    slot: position % CHART_SLOT_COUNT,
+    dash: Math.floor(position / CHART_SLOT_COUNT) % SERIES_LINE_DASHES.length,
+  };
+}
+
+export function cohortConditionGroups<T extends RunStyle & { conditionKey?: string }>(
+  runs: readonly T[]
+): { key: string | null; condition: string | null; runs: T[] }[] {
+  const ordered = runs.some((run) => run.condition !== null)
+    ? [...runs].sort((left, right) => left.slot - right.slot || left.dash - right.dash)
+    : runs;
+  const groups = new Map<
+    string | null,
+    { key: string | null; condition: string | null; runs: T[] }
+  >();
+  for (const run of ordered) {
+    const key = run.conditionKey ?? run.condition;
+    const group = groups.get(key) ?? { key, condition: run.condition, runs: [] };
+    group.runs.push(run);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
 
 function compareOrder(left: RunCondition, right: RunCondition): number {
   for (let index = 0; index < Math.max(left.order.length, right.order.length); index += 1) {
@@ -106,7 +125,7 @@ export function assignRunStyles(
   const grouped =
     conditions.size > 0 &&
     ordered.length >= 2 &&
-    ordered.length <= RUN_COLOR_SLOT_COUNT &&
+    ordered.length <= CHART_SLOT_COUNT &&
     ordered.every((group) => group.runIds.length <= dashCount);
 
   const styles = new Map<string, RunStyle>();
@@ -119,10 +138,8 @@ export function assignRunStyles(
     return styles;
   }
   for (const runId of runIds) {
-    const slot = slots.get(runId) ?? 0;
     styles.set(runId, {
-      slot: slot % RUN_COLOR_SLOT_COUNT,
-      dash: Math.floor(slot / RUN_COLOR_SLOT_COUNT) % dashCount,
+      ...paletteRunStyle(slots.get(runId) ?? 0),
       condition: null,
     });
   }

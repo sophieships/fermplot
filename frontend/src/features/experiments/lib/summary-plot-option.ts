@@ -12,6 +12,7 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import { compareLevelOrder, type LevelOrder } from '@/lib/level-order';
 import { type NiceAxisExtent, niceExtent, numericExtent } from '@/lib/numeric-extent';
 import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { type FactorUnitLabels, factorUnitLabel } from './factor-unit-label';
@@ -50,17 +51,10 @@ export function levelKey(condition: SummaryPlotCondition | null): string {
     : MISSING;
 }
 
-export type LevelOrder = number | string;
-
 export function levelOrder(condition: SummaryPlotCondition): LevelOrder {
   return condition.value_numeric === null
     ? (condition.value_categorical ?? '')
     : Number(condition.value_numeric);
-}
-
-export function compareLevelOrder(left: LevelOrder, right: LevelOrder): number {
-  if (typeof left === 'number' && typeof right === 'number') return left - right;
-  return String(left).localeCompare(String(right), undefined, { numeric: true });
 }
 
 function compareLevels(

@@ -8,6 +8,14 @@ import type {
 import { gapAwareSeries } from '@/lib/chart-rules';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestampIn } from '@/lib/format-timestamp';
+import {
+  assignRunColorSlots,
+  assignRunStyles,
+  NO_CONDITION_LABEL,
+  paletteRunStyle,
+  type RunCondition,
+  type RunStyle,
+} from '@/lib/run-styles';
 import { frameAxisName } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { formatMetricLabel, formatUnitSymbol } from '@/lib/units';
@@ -56,7 +64,9 @@ function seriesName(series: SeriesEvidence, members: readonly SeriesEvidence[]):
 
 function chartSeries(
   series: SeriesEvidence,
-  slot: number,
+  style: Pick<RunStyle, 'slot' | 'dash'>,
+  condition: string | null,
+  conditionKey: string | undefined,
   members: readonly SeriesEvidence[]
 ): RenderChartSeries {
   const stored = series.times.map(
@@ -67,11 +77,41 @@ function chartSeries(
     seriesId: series.series_id,
     runId: series.run_id,
     name: seriesName(series, members),
-    slot,
+    slot: style.slot,
+    dash: style.dash,
+    condition,
+    conditionKey,
     points,
     gapSpans,
     flaggedPoints: flaggedPoints(series),
   };
+}
+
+function conditionDashes(
+  members: readonly SeriesEvidence[],
+  styles: ReadonlyMap<string, RunStyle>
+): Pick<RunStyle, 'slot' | 'dash'>[] {
+  const usedBySlot = new Map<number, Set<number>>();
+  for (const { run_id } of members) {
+    const { slot, dash } = styles.get(run_id)!;
+    const used = usedBySlot.get(slot) ?? new Set<number>();
+    used.add(dash);
+    usedBySlot.set(slot, used);
+  }
+
+  const seen = new Set<string>();
+  return members.map(({ run_id }) => {
+    const { slot, dash } = styles.get(run_id)!;
+    if (!seen.has(run_id)) {
+      seen.add(run_id);
+      return { slot, dash };
+    }
+    const used = usedBySlot.get(slot)!;
+    let next = dash + 1;
+    while (used.has(next)) next += 1;
+    used.add(next);
+    return { slot, dash: next };
+  });
 }
 
 function domain(members: readonly SeriesEvidence[]): [number, number] {
@@ -183,15 +223,32 @@ function phaseBands(
 
 export function seriesCharts(payload: SeriesPayload): RenderChart[] {
   const groups = new Map<string, SeriesEvidence[]>();
+  const conditions = new Map<string, RunCondition>();
+  const labels = new Map<string, string>();
+  const plottedRuns = new Set<string>();
   for (const series of payload.series) {
+    plottedRuns.add(series.run_id);
+    if (series.run_condition) {
+      const { key, label, order } = series.run_condition;
+      const groupLabel = labels.get(key) ?? label;
+      labels.set(key, groupLabel);
+      conditions.set(series.run_id, { key, label: groupLabel, order });
+    }
     const key = chartKey(series);
     const known = groups.get(key);
     if (known) known.push(series);
     else groups.set(key, [series]);
   }
+  const cohort = [...plottedRuns];
+  const cohortStyles = conditions.size
+    ? assignRunStyles(cohort, assignRunColorSlots(new Map(), cohort), conditions)
+    : null;
   return [...groups.entries()].map(([key, members]) => {
     const first = members[0];
     const absolute = first.frame === 'absolute';
+    const styles = cohortStyles
+      ? conditionDashes(members, cohortStyles)
+      : members.map((_, index) => paletteRunStyle(index));
     return {
       key,
       metricName: first.variable_display_name,
@@ -203,7 +260,16 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
       xDomain: domain(members),
       xMode: absolute ? ('clock' as const) : ('relative' as const),
       clockOriginMs: absolute ? 0 : null,
-      series: members.map((series, slot) => chartSeries(series, slot, members)),
+      series: members.map((series, index) => {
+        const condition = conditions.get(series.run_id);
+        return chartSeries(
+          series,
+          styles[index],
+          condition?.label ?? (cohortStyles ? NO_CONDITION_LABEL : null),
+          condition?.key ?? (cohortStyles ? '' : undefined),
+          members
+        );
+      }),
       eventBands: eventBands(payload, members),
       phaseBands: phaseBands(payload, members),
     };

@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.sql.functions import Function
 
-from app.core.digests import ARTIFACT_V1, canonical_digest
+from app.core.digests import ARTIFACT_V1, canonical_digest, decimal_identity
 from app.core.response_job_status import ResponseFailureCode
 from app.core.response_objective import ResponseObjective
 from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES, RESPONSE_DEFINITIONS
@@ -216,12 +216,14 @@ def _totals[Columns: tuple[object, ...]](
     )
 
 
-def _conditions(
+def read_unit_conditions(
     db: Session,
     workspace_id: UUID,
-    experiment_id: UUID,
     unit_ids: Sequence[UUID],
 ) -> dict[UUID, list[PreparedCondition]]:
+    """Read active assignments and pinned factor versions for visible planned units."""
+    if not unit_ids:
+        return {}
     assignment, version = ConditionAssignment, FactorDefinitionVersion
     query = (
         select(
@@ -241,7 +243,6 @@ def _conditions(
         .join(version, version.id == assignment.factor_version_id)
         .where(
             assignment.workspace_id == workspace_id,
-            assignment.experiment_id == experiment_id,
             assignment.unit_id.in_(unit_ids),
             assignment.superseded_at.is_(None),
         )
@@ -589,16 +590,6 @@ def _validate_columns(
         raise ExperimentRefused("matrix_sort_response_not_selected")
 
 
-def _decimal_identity(value: str) -> list[int | str]:
-    number = Decimal(value)
-    if number.is_zero():
-        return [0, "0", 0]
-    sign, digits, exponent = number.as_tuple()
-    coefficient = "".join(str(digit) for digit in digits)
-    shortened = coefficient.rstrip("0")
-    return [sign, shortened, type_cast(int, exponent) + len(coefficient) - len(shortened)]
-
-
 def _treatment_id(
     row: PreparedRun,
     source: ConditionKindInput | None,
@@ -622,7 +613,7 @@ def _treatment_id(
                     "factor_id": str(item.factor_id),
                     "factor_version_id": str(item.factor_version_id),
                     "value_numeric": (
-                        _decimal_identity(item.value_numeric)
+                        decimal_identity(item.value_numeric)
                         if item.value_numeric is not None
                         else None
                     ),
@@ -802,10 +793,9 @@ def prepare_cohort(
         )
     run_rows = db.execute(query).mappings().all()
     run_ids = [row["id"] for row in run_rows]
-    conditions = _conditions(
+    conditions = read_unit_conditions(
         db,
         workspace_id,
-        experiment_id,
         [row["unit_id"] for row in run_rows if row["unit_id"] is not None],
     )
     retained = _retained(db, workspace_id, experiment_id, run_ids, response_ids)

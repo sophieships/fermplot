@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
@@ -69,6 +70,34 @@ describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) 
     expect(artifactsAPI.materialization).not.toHaveBeenCalled();
   });
 });
+
+it('names each frozen condition and groups together runs without a condition', async () => {
+  const manifest = manifestFixture();
+  const [item, ...rest] = manifest.items;
+  const edition = PublicationManifestSchema.parse({
+    ...manifest,
+    items: [{ ...item, payload: artifactFixture('timeseries-v1-conditions') }, ...rest],
+  });
+  await renderWithProviders(<FrozenEdition manifest={edition} />);
+  const chart = within(screen.getByRole('region', { name: 'timeseries-v1 1' }));
+
+  expect(
+    within(
+      chart.getByRole('group', { name: 'Temperature: 25 dimensionless · pH: 8 dimensionless' })
+    ).getByRole('button', { name: 'Artifact run 0' })
+  ).toBeInTheDocument();
+  expect(
+    within(
+      chart.getByRole('group', { name: 'Temperature: 30 dimensionless · pH: 6 dimensionless' })
+    ).getByRole('button', { name: 'Artifact run 1' })
+  ).toBeInTheDocument();
+  expect(
+    within(chart.getByRole('group', { name: 'No condition' })).getByRole('button', {
+      name: 'Artifact run 2',
+    })
+  ).toBeInTheDocument();
+});
+
 it.each([
   ['biological', 'independent'],
   ['technical', 'grouped'],

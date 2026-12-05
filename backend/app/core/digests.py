@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 _COMPACT = (",", ":")
@@ -151,6 +151,17 @@ def canonical_bytes(value: Any, profile: Profile) -> bytes:
         separators=profile.separators,
         default=profile.fallback,
     ).encode("utf-8")
+
+
+def decimal_identity(value: str) -> list[int | str]:
+    """Return an exact decimal identity shared by equivalent spellings."""
+    number = Decimal(value)
+    if number.is_zero():
+        return [0, "0", 0]
+    sign, digits, exponent = number.as_tuple()
+    coefficient = "".join(str(digit) for digit in digits)
+    shortened = coefficient.rstrip("0")
+    return [sign, shortened, cast(int, exponent) + len(coefficient) - len(shortened)]
 
 
 def canonical_digest(value: Any, profile: Profile) -> str:

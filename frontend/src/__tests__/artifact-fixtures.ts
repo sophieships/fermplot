@@ -27,6 +27,7 @@ export const artifactRenderOptions: RenderOptions = {
 
 export const SUPPORTED_FIXTURES = [
   'timeseries-v1',
+  'timeseries-v1-conditions',
   'timeseries-missing-series',
   'response-table-v1',
   'kpi-v1',

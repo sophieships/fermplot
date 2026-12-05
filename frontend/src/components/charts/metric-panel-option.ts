@@ -107,7 +107,7 @@ export interface MetricPanelSeriesInput {
   key: string;
   name: string;
   slot: number;
-  /** Index into `SERIES_LINE_DASHES`: tells apart series that share a color. Absent is solid. */
+  /** Stroke pattern index for series that share a color. Absent is solid. */
   dash?: number;
   /** Faded behind a highlighted run. */
   dimmed?: boolean;
@@ -393,7 +393,9 @@ export const SERIES_LINE_DASHES: readonly (readonly number[] | null)[] = [
 ];
 
 export function seriesLineDash(dash: number | undefined): number[] | null {
-  const pattern = SERIES_LINE_DASHES[(dash ?? 0) % SERIES_LINE_DASHES.length];
+  const index = dash ?? 0;
+  const pattern = SERIES_LINE_DASHES[index];
+  if (pattern === undefined) return [2 + (index % 6) * 1.5, 3, 2 + Math.floor(index / 6) * 1.5, 3];
   return pattern ? [...pattern] : null;
 }
 

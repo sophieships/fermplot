@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { assignRunColorSlots, sameRunColorSlots } from '../lib/run-color-slots';
+import { assignRunColorSlots, sameRunColorSlots } from '@/lib/run-styles';
 
 // State, not a derivation: each assignment depends on the one before it. Keyed off the
 // joined ids so a selection array rebuilt on every render reassigns nothing.

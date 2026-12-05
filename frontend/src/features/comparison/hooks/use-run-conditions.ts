@@ -7,8 +7,8 @@ import type { Condition } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { ValidationError } from '@/lib/api/errors';
+import type { RunCondition } from '@/lib/run-styles';
 import { useCurrentUser } from '@/providers/auth-provider';
-import type { RunCondition } from '../lib/run-color-slots';
 import { type RunUnitAssignments, runConditions } from '../lib/run-conditions';
 
 const NO_CONDITIONS: ReadonlyMap<string, RunCondition> = new Map();

@@ -7,6 +7,7 @@ import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpo
 import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
 import { formatCount } from '@/lib/format-number';
 import { numericExtent } from '@/lib/numeric-extent';
+import type { RunStyle } from '@/lib/run-styles';
 import {
   acquisitionDetailLabel,
   frameAxisName,
@@ -20,7 +21,6 @@ import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
-import type { RunStyle } from './run-color-slots';
 
 const MS_PER_HOUR = 3_600_000;
 

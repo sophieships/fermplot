@@ -250,13 +250,20 @@ def seed_series_catalogue(engine) -> dict:
 
 
 @pytest.fixture
-def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory):
+def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory, request):
     series_environment(monkeypatch)
     engine = create_engine(guarded_database.database_url)
     catalogue = seed_series_catalogue(engine)
     actor = series_actor(principal_factory)
     try:
-        yield build_study(api_client(principal=actor), engine, actor, catalogue, tmp_path)
+        yield build_study(
+            api_client(principal=actor),
+            engine,
+            actor,
+            catalogue,
+            tmp_path,
+            run_values=getattr(request, "param", RUN_VALUES),
+        )
     finally:
         engine.dispose()
 
