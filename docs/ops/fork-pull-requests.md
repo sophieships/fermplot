@@ -26,6 +26,8 @@ anyone read the code.
 ## What changes when the commits move
 
 The carrier's CI and the train's batch run with the workflow's token and secrets.
+Registering a self-hosted runner to this repository would run carried code on it, so
+that is Sophie's decision.
 
 - `Detect changed areas` has `actions: write` and runs `scripts/ci_changed.py` and
   `scripts/test_changed.py` from the checkout;
