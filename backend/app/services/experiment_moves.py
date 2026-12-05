@@ -26,6 +26,7 @@ from app.services.command_receipts import (
     ExperimentResultReference,
     PreconditionRequiredError,
 )
+from app.services.experiment_conditions import carry_recorded_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _json_value
 from app.services.experiment_lifecycle import apply_transition, transition_allowed
 from app.services.experiment_membership import _binding_conflict, _visible_runs
@@ -257,6 +258,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     for run, _, destination, _ in changes:
         run.experiment_id = destination.experiment_id
     db.flush()
+    new_bindings = []
     for run, previous, destination, _ in changes:
         destination_id = str(destination.experiment_id)
         source_id = (
@@ -279,6 +281,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
         )
         destination.current_run_id = run.id
         db.add_all([destination, interval])
+        new_bindings.append(interval)
         value = {
             "experiment_id": destination_id,
             "unit_id": str(destination.id),
@@ -291,6 +294,14 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
             started_before, started_after = apply_transition(db, parent, {"action": "start"})
             before[destination_id].update(started_before)
             after[destination_id].update(started_after)
+    for (experiment_id, run_id), carried in carry_recorded_conditions(
+        db, context.workspace_id, new_bindings
+    ).items():
+        destination_bindings = after[str(experiment_id)]["bindings"]
+        destination_bindings[str(run_id)] = {
+            **destination_bindings[str(run_id)],
+            "carried_assignments": carried,
+        }
     for unit in new_units:
         parent_id = str(unit.experiment_id)
         before[parent_id].setdefault("units", {})[str(unit.id)] = None

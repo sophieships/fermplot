@@ -125,6 +125,12 @@ pointer, and retains the planned unit, roles, conditions, placement and all scie
 execution data. Run.data_revision never changes. Rebinding creates a new interval
 without rewriting previous evidence. Existing unclassified roles are not inferred.
 
+When a run gets a new binding, the command copies its unsuperseded recorded values from
+its latest closed binding in the same experiment. The new rows keep the original author,
+provenance and factor version. The binding change links each new assignment to its source
+row. This applies to reassignments, moves and swaps. A cleared value stays missing, and
+the earlier assignments stay with their original binding.
+
 At transaction commit every current unit pointer and open binding interval must name
 the same unit/run/experiment/workspace, and the Run home must agree. Existing data is
 validated before enforcement; migration never invents binding timestamps or evidence.
