@@ -17,6 +17,7 @@ from app.models.domain import (
     Run,
 )
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.experiment_conditions import carry_recorded_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _capacity, _json_value
 from app.services.experiment_lifecycle import apply_transition, transition_allowed
 from app.services.experiments import (
@@ -197,6 +198,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         }
         run.experiment_id = experiment_id
     db.flush()
+    new_bindings = []
     for run, unit in changes:
         interval = ExperimentUnitBinding(
             id=uuid4(),
@@ -214,6 +216,11 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         }
         unit.current_run_id = run.id
         db.add_all([unit, interval])
+        new_bindings.append(interval)
+    for (_, run_id), carried in carry_recorded_conditions(
+        db, context.workspace_id, new_bindings
+    ).items():
+        after[str(run_id)]["carried_assignments"] = carried
     before_snapshot = {"bindings": before}
     after_snapshot = {"bindings": after} if after else {}
     if new_units:

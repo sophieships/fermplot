@@ -1,5 +1,6 @@
 """Read and edit planned and binding-scoped recorded factor assignments."""
 
+from collections.abc import Sequence
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -11,6 +12,7 @@ from app.core.digests import ASCII_SPACED, canonical_bytes
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     ConditionAssignment,
+    ExperimentChange,
     ExperimentDesignUnit,
     ExperimentUnitBinding,
     FactorDefinition,
@@ -58,6 +60,64 @@ def current_condition_assignment() -> ColumnElement[bool]:
             .exists(),
         ),
     )
+
+
+def carry_recorded_conditions(
+    db: Session, workspace_id: UUID, new_bindings: Sequence[ExperimentUnitBinding]
+) -> dict[tuple[UUID, UUID], dict[str, str]]:
+    """Copy a run's current recorded values from its latest closed binding in the experiment."""
+    if not new_bindings:
+        return {}
+    destinations = {(binding.experiment_id, binding.run_id): binding for binding in new_bindings}
+    binding = ExperimentUnitBinding
+    latest = (
+        select(binding.id, binding.experiment_id, binding.run_id)
+        .outerjoin(ExperimentChange, ExperimentChange.id == binding.unbound_change_id)
+        .where(
+            binding.workspace_id == workspace_id,
+            binding.unbound_at.is_not(None),
+            tuple_(binding.experiment_id, binding.run_id).in_(destinations),
+        )
+        .distinct(binding.experiment_id, binding.run_id)
+        # A move's pending close change is newer than any published revision.
+        .order_by(
+            binding.experiment_id,
+            binding.run_id,
+            ExperimentChange.record_revision.desc().nulls_first(),
+        )
+        .subquery()
+    )
+    sources = db.execute(
+        select(ConditionAssignment, latest.c.run_id)
+        .join(latest, latest.c.id == ConditionAssignment.binding_id)
+        .where(ConditionAssignment.superseded_at.is_(None))
+    )
+    carried = {}
+    for source, run_id in sources:
+        destination = destinations[source.experiment_id, run_id]
+        assert destination.bound_change_id is not None
+        assignment = ConditionAssignment(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            experiment_id=source.experiment_id,
+            unit_id=destination.unit_id,
+            binding_id=destination.id,
+            factor_id=source.factor_id,
+            factor_version_id=source.factor_version_id,
+            kind=source.kind,
+            value_numeric=source.value_numeric,
+            value_categorical=source.value_categorical,
+            provenance=source.provenance,
+            reason=source.reason,
+            actor_name=source.actor_name,
+            actor_principal_id=source.actor_principal_id,
+            change_id=destination.bound_change_id,
+        )
+        db.add(assignment)
+        carried.setdefault((destination.experiment_id, run_id), {})[str(assignment.id)] = str(
+            source.id
+        )
+    return carried
 
 
 def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
