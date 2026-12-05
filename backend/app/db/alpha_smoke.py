@@ -5,6 +5,10 @@
 It signs in as the demo account through ``POST /api/auth/demo``, so the deployment
 needs ``DEMO_USER_EMAIL``, the demo account, and the studies and lead overlay that the
 demo opens (docs/ops/empty-database-bootstrap.md).
+
+It exits 1 when a check fails, and 3 when the only failure is a stale pilot plan: the
+deployment serves its screens, but refresh jobs and previews refuse until the plan is
+registered and activated again.
 """
 
 from __future__ import annotations
@@ -24,6 +28,14 @@ USER_AGENT = "fermplot-alpha-smoke/1"
 ARTIFACT_PAGE = 100
 METRIC_PAGE = 200
 SERIES_REPRESENTATION = "acquisition-v1"
+PILOT_PLAN_CHECK = "pilot plan current"
+STALE_PLAN_EXIT = 3
+STALE_PLAN = (
+    "the active pilot registration is behind the catalogue epoch or the plan schema; refresh"
+    " jobs and previews refuse until a plan is registered and activated again"
+    ' (docs/ops/empty-database-bootstrap.md, "Pilot plan and rate results")'
+)
+PLAN_STATES = {"current": "", "none": "no active plan", None: "not reported by this deployment"}
 
 
 class Response(Protocol):
@@ -158,7 +170,8 @@ class Smoke:
         if not workspace.get("id"):
             self.refuse("demo workspace", "the demo principal has no active workspace")
         self.headers = {"X-Workspace-ID": workspace["id"]}
-        self.call("GET /api/catalogue-status", "GET", "/api/catalogue-status")
+        status = self.call("GET /api/catalogue-status", "GET", "/api/catalogue-status").json()
+        self._pilot_plan(status.get("pilot_plan"))
         lead = self._lead_overlay()
         query = lead["query"]
         codes = self._metric_codes(query.get("metric_ids") or [])
@@ -188,6 +201,14 @@ class Smoke:
             f"/api/experiments/{study_id}/summary",
             params={"limit": 50, "offset": 0},
         )
+
+    def _pilot_plan(self, state: str | None) -> None:
+        if state == "stale":
+            self.results.append(CheckResult(PILOT_PLAN_CHECK, 0.0, False, STALE_PLAN))
+        elif state in PLAN_STATES:
+            self.results.append(CheckResult(PILOT_PLAN_CHECK, 0.0, True, PLAN_STATES[state]))
+        else:
+            self.refuse("pilot plan state", f"answered pilot_plan={state!r}")
 
     def _lead_overlay(self) -> dict:
         oldest: dict | None = None
@@ -245,12 +266,20 @@ class Smoke:
 
 
 def report(results: list[CheckResult], base_url: str) -> int:
-    """Print one line per check and return the exit status: 1 when any check failed."""
+    """Print one line per check and return the exit status.
+
+    It is 0 when every check passed, ``STALE_PLAN_EXIT`` when the pilot plan check alone
+    failed, and 1 otherwise.
+    """
     for result in results:
         print(result.line())
     failed = [result for result in results if not result.ok]
     print(f"{len(results) - len(failed)} of {len(results)} checks passed against {base_url}")
-    return 1 if failed else 0
+    if not failed:
+        return 0
+    if all(result.name == PILOT_PLAN_CHECK for result in failed):
+        return STALE_PLAN_EXIT
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:

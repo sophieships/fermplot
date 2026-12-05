@@ -32,7 +32,7 @@ def _deployment() -> dict[tuple[str, str], _Response]:
         ("POST", "/api/auth/demo"): _Response(
             200, {"id": "demo", "active_workspace": {"id": WORKSPACE}}
         ),
-        ("GET", "/api/catalogue-status"): _Response(200, {"stale": False}),
+        ("GET", "/api/catalogue-status"): _Response(200, {"stale": False, "pilot_plan": "current"}),
         ("GET", "/api/artifacts"): _Response(
             200,
             {
@@ -102,7 +102,39 @@ def test_a_healthy_deployment_passes_every_check_as_the_demo(capsys):
     assert compare["json"]["run_ids"] == RUNS
     assert compare["json"]["metrics"] == ["titer"]
     assert compare["headers"] == {"X-Workspace-ID": WORKSPACE}
-    assert "11 of 11 checks passed" in capsys.readouterr().out
+    assert "12 of 12 checks passed" in capsys.readouterr().out
+
+
+def test_a_stale_pilot_plan_runs_every_check_and_exits_with_its_own_status(capsys):
+    routes = _deployment()
+    routes["GET", "/api/catalogue-status"] = _Response(200, {"stale": False, "pilot_plan": "stale"})
+
+    results = _run(_FakeTransport(routes))
+
+    assert [result.name for result in results if not result.ok] == ["pilot plan current"]
+    assert results[-1].name == "GET /api/experiments/{id}/summary"
+    assert report(results, BASE) == 3
+    assert "Pilot plan and rate results" in capsys.readouterr().out
+
+
+def test_a_stale_pilot_plan_with_another_failure_is_an_ordinary_failure(capsys):
+    routes = _deployment()
+    routes["GET", "/api/catalogue-status"] = _Response(200, {"stale": False, "pilot_plan": "stale"})
+
+    results = _run(_FakeTransport(routes, seconds={"/api/runs/compare": 6.5}))
+
+    assert report(results, BASE) == 1
+
+
+@pytest.mark.parametrize("status", [{"stale": False, "pilot_plan": "none"}, {"stale": False}])
+def test_no_active_plan_or_an_older_deployment_passes_the_plan_check(capsys, status):
+    routes = _deployment()
+    routes["GET", "/api/catalogue-status"] = _Response(200, status)
+
+    results = _run(_FakeTransport(routes))
+
+    assert all(result.ok for result in results)
+    assert report(results, BASE) == 0
 
 
 def test_a_slow_request_fails_the_run_but_the_later_checks_still_run(capsys):

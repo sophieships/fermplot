@@ -147,6 +147,15 @@ fn exec backend python -m app.db.rate_activation --actor "Sophie" --reviewer "So
 Alpha's plan approves the metrics with a canonical unit, with pH and OD600 at
 `absent_unit: adopt_canonical`.
 
+Every catalogue write moves `scientific_catalog_epoch.revision`, and a migration that
+writes catalogue rows does too. The active registration keeps the epoch it was
+registered at, so it is stale from then on. A stale plan blocks refresh jobs and
+previews: they refuse until a plan is registered and activated again with the commands
+above. Screens still show observations; they withhold observations only for stale unit
+evidence on stored channels, which `stale` in `/api/catalogue-status` reports. An
+identical plan reuses its old registration and stays stale, so set `reviewed_at` (and
+`expected_catalogue_digest`, when the snapshot gives a new one) before registering.
+
 ## 6. Corpus
 
 Generate on the Mac from the commit of the slot's image, and copy it into the slot's
@@ -216,9 +225,7 @@ ssh fermplot-alpha "docker exec -i -e PGOPTIONS='-c default_transaction_read_onl
 ```
 
 Every count must be 0 except AU7, which counts gaps in the audit id sequence: a
-rolled-back insert leaves one. The active pilot registration's `catalogue_epoch` must
-equal `scientific_catalog_epoch.revision`; otherwise every screen withholds observations
-as `metric catalogue changed`.
+rolled-back insert leaves one.
 
 Then the smoke check, which signs in as the demo visitor and times the first screens:
 
@@ -228,7 +235,12 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
   uv run python -m app.db.alpha_smoke --base-url http://127.0.0.1:8081
 ```
 
-It exits 1 when a check fails or takes over 5 s (`--max-seconds`). Open
+It exits 1 when a check fails or takes over 5 s (`--max-seconds`). It exits 3 when the
+only failure is `pilot plan current`: `/api/catalogue-status` answers `pilot_plan: stale`
+because the active registration's `catalogue_epoch` is not
+`scientific_catalog_epoch.revision`, or its plan schema is older than the release's.
+Register and activate the plan again ("Pilot plan and rate results" in section 5). With
+no active plan (`pilot_plan: none`) the check passes. Open
 `http://127.0.0.1:8081` in a browser for anything else worth a look.
 
 ## 10. Swap

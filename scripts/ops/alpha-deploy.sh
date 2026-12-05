@@ -28,6 +28,8 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 COMPOSE="docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml"
 TOOLS=.alpha-deploy
 STILL_RUNNING=75
+STALE_PLAN=3
+REACTIVATE='the active pilot plan is behind the catalogue, so refresh jobs and previews refuse. Register and activate the plan again with the steps in docs/ops/empty-database-bootstrap.md, "Pilot plan and rate results", run on the live stack (docs/ops/alpha-release.md, "Stale pilot plan").'
 NGINX_FILES=(
     docker/nginx/nginx.conf.template
     docker/nginx/entrypoint.sh
@@ -181,6 +183,19 @@ smoke() {
         uv run python -m app.db.alpha_smoke --base-url "$URL")
 }
 
+# Sets checked to pass, stale-plan or fail. A stale pilot plan is a state of the data, not
+# of the release: going back to the previous tag would leave the plan as stale as before.
+check() {
+    local status=0
+    checked=fail
+    healthy || return 0
+    smoke || status=$?
+    case "$status" in
+        0) checked=pass ;;
+        "$STALE_PLAN") checked=stale-plan ;;
+    esac
+}
+
 record() {
     printf '%s from=%s from_images=%s to=%s to_images=%s kind=%s smoke=%s rolled_back=%s\n' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$previous" "$previous_images" "$tag" "$to_images" \
@@ -273,16 +288,17 @@ fi
 to_images="$(images_of "$tag")" || to_images=none
 result=not-run
 if [ "$status" -eq 0 ]; then
-    if healthy && smoke; then
-        result=pass
-    else
-        result=fail
-    fi
+    check
+    result="$checked"
 fi
 if [ "$result" = pass ]; then
     record pass no
     echo "Deployed $tag."
     exit 0
+fi
+if [ "$result" = stale-plan ]; then
+    record stale-plan no
+    die "Deployed $tag, but $REACTIVATE"
 fi
 
 if [ "$result" = fail ]; then
@@ -320,10 +336,14 @@ release "$commit" "$previous_commit" "$previous" back \
     "FERMPLOT_SKIP_PULL=1 FERMPLOT_IMAGE_DIGESTS=$previous_images" || status=$?
 if [ "$status" -eq "$STILL_RUNNING" ]; then
     rolled_back=still-running
-elif [ "$status" -eq 0 ] && healthy && smoke; then
-    rolled_back=yes
+elif [ "$status" -eq 0 ]; then
+    check
+    [ "$checked" = fail ] || rolled_back=yes
 fi
 record "$result" "$rolled_back"
+if [ "$rolled_back" = yes ] && [ "$checked" = stale-plan ]; then
+    die "$problem. $previous is live again and passes the smoke check, but $REACTIVATE"
+fi
 case "$rolled_back" in
     yes) die "$problem. $previous is live again and passes the smoke check." ;;
     still-running) die "$problem, and the deploy that goes back to $previous is still running on the box. When it ends, run: scripts/ops/alpha-deploy.sh $previous" ;;

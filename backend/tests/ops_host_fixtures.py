@@ -174,7 +174,7 @@ STUBS = {
     'result="$(head -n 1 "$STUB_STATE/smoke")"\n'
     'tail -n +2 "$STUB_STATE/smoke" > "$STUB_STATE/smoke.next"\n'
     'mv "$STUB_STATE/smoke.next" "$STUB_STATE/smoke"\n'
-    '[ "$result" != fail ]\n',
+    'case "$result" in fail) exit 1 ;; stale-plan) exit 3 ;; esac\n',
 }
 
 

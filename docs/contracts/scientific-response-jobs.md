@@ -66,6 +66,12 @@ Each job pins the registration id and the plan digest. A job refuses
 to publish under a different active registration. A catalog change makes every
 registration stale until an operator registers and activates a new review.
 
+`GET /api/catalogue-status` reports the active plan as `pilot_plan`. It is `none` when
+no registration is active. It is `stale` when the active registration's epoch is not the
+current catalog epoch, or when its plan schema is older than the release admits. It is
+`current` otherwise. The value is global; `stale` in the same response is the workspace's
+withheld unit evidence and does not depend on the plan.
+
 A retained manifest records the consumed approval in plan identity schema version 2.
 Manifests from version 1, with `dimensionless`, stay readable in history and diffs. A
 changed `absent_unit` changes the plan digest, so retained results report `plan_changed`
