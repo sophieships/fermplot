@@ -1,10 +1,13 @@
 """Time what a demo visitor's first screens ask a deployment for, and fail on a slow one.
 
-    python -m app.db.alpha_smoke --base-url http://127.0.0.1:8081 [--max-seconds 5]
+    python -m app.db.alpha_smoke --base-url http://127.0.0.1:8081 [--demo-readiness]
 
 It signs in as the demo account through ``POST /api/auth/demo``, so the deployment
 needs ``DEMO_USER_EMAIL``, the demo account, and the studies and lead overlay that the
 demo opens (docs/ops/empty-database-bootstrap.md).
+
+From a checkout, ``--demo-readiness`` also checks the lead board's evidence, its latest
+report edition and the featured responses' eligible counts.
 
 It exits 1 when a check fails, and 3 when the only failure is a stale pilot plan: the
 deployment serves its screens, but refresh jobs and previews refuse until the plan is
@@ -17,6 +20,7 @@ import argparse
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, NoReturn, Protocol
 
@@ -27,6 +31,7 @@ from app.db.operator_session import operator_session
 USER_AGENT = "fermplot-alpha-smoke/1"
 ARTIFACT_PAGE = 100
 METRIC_PAGE = 200
+STUDY_PAGE = 200
 SERIES_REPRESENTATION = "acquisition-v1"
 PILOT_PLAN_CHECK = "pilot plan current"
 STALE_PLAN_EXIT = 3
@@ -67,7 +72,7 @@ class Transport(Protocol):
 
 @dataclass(frozen=True)
 class CheckResult:
-    """One timed request and whether it met its status and time bound."""
+    """One smoke check's verdict, elapsed time and optional diagnostic."""
 
     name: str
     seconds: float
@@ -151,10 +156,12 @@ class Smoke:
         self.results.append(CheckResult(name, 0.0, False, detail))
         raise SmokeFailed(name)
 
-    def run(self) -> list[CheckResult]:
+    def run(self, *, demo_readiness: bool = False) -> list[CheckResult]:
         """Run every check, stopping at the first that leaves the rest without input."""
         try:
             self._run()
+            if demo_readiness:
+                self._demo_readiness()
         except SmokeFailed:
             pass
         return self.results
@@ -189,18 +196,125 @@ class Smoke:
                 **({"metrics": codes} if codes else {}),
             },
         )
-        studies = self.call(
-            "GET /api/experiments", "GET", "/api/experiments", params={"limit": 1, "offset": 0}
-        ).json()
+        studies = self._studies_page(limit=1, offset=0)
         if not studies["experiments"]:
             self.refuse("study summary", "the demo workspace has no study")
-        study_id = studies["experiments"][0]["id"]
-        self.call(
+        self._study_summary(studies["experiments"][0]["id"])
+
+    def _studies_page(self, *, limit: int, offset: int) -> dict:
+        return self.call(
+            "GET /api/experiments",
+            "GET",
+            "/api/experiments",
+            params={"limit": limit, "offset": offset},
+        ).json()
+
+    def _study_summary(self, study_id: str) -> Response:
+        return self.call(
             "GET /api/experiments/{id}/summary",
             "GET",
             f"/api/experiments/{study_id}/summary",
             params={"limit": 50, "offset": 0},
         )
+
+    def _demo_readiness(self) -> None:
+        board_title, expected = _demo_expectations()
+        with suppress(SmokeFailed):
+            self._check_demo_board(board_title)
+        studies = self._featured_study_ids(set(expected))
+        for study, (expected_count, labels) in expected.items():
+            with suppress(SmokeFailed):
+                counts = self._eligible_counts(studies.get(study))
+                for label in labels:
+                    count = counts.get(label, 0)
+                    self.results.append(
+                        CheckResult(
+                            f"response {study} / {label}",
+                            0.0,
+                            count >= expected_count,
+                            f"{count} eligible runs, expected {expected_count}",
+                        )
+                    )
+
+    def _demo_board_id(self, title: str) -> str:
+        params: dict[str, Any] = {"state": "active", "limit": 100}
+        while True:
+            page = self.call("GET /api/boards", "GET", "/api/boards", params=params).json()
+            for board in page["items"]:
+                if board["title"] == title:
+                    return board["id"]
+            cursor = page["next_cursor"]
+            if cursor is None:
+                self.refuse(f"board {title}", "no active lead board")
+            params = {**params, "cursor": cursor}
+
+    def _check_demo_board(self, title: str) -> None:
+        board_id = self._demo_board_id(title)
+        detail = self.call("GET /api/boards/{id}", "GET", f"/api/boards/{board_id}").json()
+        for item in detail["items"]:
+            older_citations = [
+                f"older citation: {citation['evidence_item_key']}"
+                for citation in item["citations"]
+                if citation["state"] != "current"
+            ]
+            self._check_current(
+                f"artifact {item['title']}",
+                item["freshness"],
+                {"data_state": "fresh", "definition_state": "current", "render_state": "supported"},
+                older_citations,
+            )
+        editions = self.call(
+            "GET /api/report-publications",
+            "GET",
+            "/api/report-publications",
+            params={"board_id": board_id, "limit": 1},
+        ).json()["items"]
+        if not editions:
+            self.refuse(f"report {title}", "no published edition")
+        edition = editions[0]
+        self._check_current(
+            f"report {edition['title']} (edition {edition['edition_number']})",
+            edition["source_status"],
+            dict.fromkeys(("source_state", "definition_state", "evidence_state"), "current"),
+        )
+
+    def _check_current(
+        self,
+        name: str,
+        status: dict,
+        expected: dict[str, str],
+        other_problems: list[str] | None = None,
+    ) -> None:
+        problems = [
+            f"{field}={status[field]}"
+            for field, value in expected.items()
+            if status[field] != value
+        ]
+        detail = ", ".join(problems)
+        if problems and status["reasons"]:
+            detail += f" ({', '.join(status['reasons'])})"
+        details = ([detail] if detail else []) + (other_problems or [])
+        self.results.append(CheckResult(name, 0.0, not details, ", ".join(details)))
+
+    def _featured_study_ids(self, wanted: set[str]) -> dict[str, str]:
+        studies: dict[str, str] = {}
+        offset = 0
+        while True:
+            page = self._studies_page(limit=STUDY_PAGE, offset=offset)
+            for row in page["experiments"]:
+                if row["status"] != "archived" and row["name"] in wanted:
+                    studies.setdefault(row["name"], row["id"])
+            offset += len(page["experiments"])
+            if studies.keys() == wanted or offset >= page["total"] or not page["experiments"]:
+                return studies
+
+    def _eligible_counts(self, study_id: str | None) -> dict[str, int]:
+        if study_id is None:
+            return {}
+        return {
+            entry["response"]["label"]: entry["eligible_count"]
+            for entry in self._study_summary(study_id).json()["responses"]
+        }
 
     def _pilot_plan(self, state: str | None) -> None:
         if state == "stale":
@@ -265,6 +379,35 @@ class Smoke:
         return [codes[metric_id] for metric_id in metric_ids if metric_id in codes]
 
 
+def _demo_expectations() -> tuple[str, dict[str, tuple[int, list[str]]]]:
+    from app.db.demo_board_plan import lead_board_title, select_board_studies
+    from scripts.synth_data.studies.definitions import CHO_CAMPAIGN, STUDIES
+
+    executed = [(study, study.executed_units()) for study in STUDIES if study.responses]
+    lead, review, comparison = select_board_studies(
+        [
+            {
+                "name": study.name,
+                "run_ids": [study.run_key(unit) for unit in units],
+                "treatments": len({tuple(sorted(unit.planned.items())) for unit in units}),
+                "blocked": any(unit.block_label is not None for unit in units),
+            }
+            for study, units in executed
+            if units
+        ]
+    )
+    full_studies = {lead["name"], review["name"], CHO_CAMPAIGN.name}
+    comparison_name = comparison["name"] if comparison is not None else None
+    return lead_board_title(lead["name"]), {
+        study.name: (
+            sum(unit.sample_role in {"treatment", "control"} for unit in units),
+            [r.label for r in study.responses if study.name in full_studies or r.is_primary],
+        )
+        for study, units in executed
+        if study.name in full_studies or study.name == comparison_name
+    }
+
+
 def report(results: list[CheckResult], base_url: str) -> int:
     """Print one line per check and return the exit status.
 
@@ -287,9 +430,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--max-seconds", type=float, default=5.0)
+    parser.add_argument(
+        "--demo-readiness",
+        action="store_true",
+        help="Also check the lead board, latest report edition and featured response counts.",
+    )
     args = parser.parse_args(argv)
     session = operator_session(args.base_url, USER_AGENT)
-    return report(Smoke(session, args.base_url, args.max_seconds).run(), args.base_url)
+    results = Smoke(session, args.base_url, args.max_seconds).run(
+        demo_readiness=args.demo_readiness
+    )
+    return report(results, args.base_url)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import requests
 
+from app.db import alpha_smoke
 from app.db.alpha_smoke import Smoke, report
 
 BASE = "http://127.0.0.1:8081"
@@ -200,3 +201,138 @@ def test_an_unreachable_deployment_is_a_failure_not_a_traceback(capsys):
         ("GET /", False, "connection refused")
     ]
     assert report(results, BASE) == 1
+
+
+def _demo_deployment() -> dict[tuple[str, str], _Response]:
+    routes = _deployment()
+    studies = {
+        "setpoint": (
+            "FP-510 methanol setpoint optimization",
+            12,
+            ["Product at harvest", "Max methanol", "Max DCW"],
+        ),
+        "induction": (
+            "FP-101 induction temperature × IPTG DoE",
+            28,
+            ["Titer at harvest", "Max acetate", "Max DCW"],
+        ),
+        "feed": ("FP-310 bolus feed × temperature-shift DoE", 11, ["Titer at day 14"]),
+        "campaign": (
+            "FP-411 2,000 L manufacturing campaign 2026",
+            24,
+            ["Titer at harvest", "Final viability", "Peak VCD"],
+        ),
+    }
+    routes["GET", "/api/experiments"] = _Response(
+        200,
+        {
+            "experiments": [
+                {"id": key, "name": name, "status": "completed"}
+                for key, (name, _, _) in studies.items()
+            ],
+            "total": 4,
+        },
+    )
+    for key, (_, count, labels) in studies.items():
+        routes["GET", f"/api/experiments/{key}/summary"] = _Response(
+            200,
+            {
+                "responses": [
+                    {"response": {"label": label}, "eligible_count": count, "members": []}
+                    for label in labels
+                ]
+            },
+        )
+    title = "FP-510 methanol setpoint optimization: process review"
+    routes["GET", "/api/boards"] = _Response(
+        200,
+        {
+            "items": [{"id": "other", "title": "Another board"}, {"id": "board", "title": title}],
+            "next_cursor": None,
+        },
+    )
+    routes["GET", "/api/boards/board"] = _Response(
+        200,
+        {
+            "items": [
+                {
+                    "title": title,
+                    "freshness": {
+                        "data_state": "fresh",
+                        "definition_state": "current",
+                        "render_state": "supported",
+                        "reasons": [],
+                    },
+                    "citations": [],
+                }
+                for title in ("Responses by treatment", "Harvest indicator", "Review notes")
+            ]
+        },
+    )
+    routes["GET", "/api/report-publications"] = _Response(
+        200,
+        {
+            "items": [
+                {
+                    "title": title,
+                    "edition_number": 2,
+                    "source_status": {
+                        "source_state": "current",
+                        "definition_state": "current",
+                        "evidence_state": "current",
+                        "reasons": [],
+                    },
+                }
+            ],
+            "next_cursor": "older-editions",
+        },
+    )
+    return routes
+
+
+def test_demo_readiness_reports_all_stale_content_and_shortfalls(capsys, monkeypatch):
+    routes = _demo_deployment()
+    table, indicator, notes = routes["GET", "/api/boards/board"].body["items"]
+    table["freshness"].update(data_state="stale", reasons=["result_changed"])
+    indicator["freshness"]["definition_state"] = "older_version"
+    notes["citations"] = [{"evidence_item_key": "responses", "state": "older"}]
+    edition = routes["GET", "/api/report-publications"].body["items"][0]
+    edition["source_status"]["source_state"] = "newer"
+    responses = routes["GET", "/api/experiments/campaign/summary"].body["responses"]
+    responses[0].update(eligible_count=0, candidate_count=24)
+    responses[1].update(eligible_count=23, candidate_count=23)
+    responses.pop()
+    routes["GET", "/api/experiments/setpoint/summary"].body["responses"][1]["eligible_count"] = 11
+    transport = _FakeTransport(routes)
+    monkeypatch.setattr(alpha_smoke, "operator_session", lambda *_: transport)
+
+    assert alpha_smoke.main(["--base-url", BASE]) == 0
+    assert "12 of 12 checks passed" in capsys.readouterr().out
+    assert alpha_smoke.main(["--base-url", BASE, "--demo-readiness"]) == 1
+
+    failures = [line for line in capsys.readouterr().out.splitlines() if line.startswith("FAIL")]
+    assert len(failures) == 8
+    for expected in (
+        "artifact Responses by treatment  data_state=stale (result_changed)",
+        "artifact Harvest indicator  definition_state=older_version",
+        "artifact Review notes  older citation: responses",
+        "report FP-510 methanol setpoint optimization: process review (edition 2)  source_state=newer",
+        "FP-510 methanol setpoint optimization / Max methanol  11 eligible runs, expected 12",
+        "FP-411 2,000 L manufacturing campaign 2026 / Titer at harvest  0 eligible runs, expected 24",
+        "FP-411 2,000 L manufacturing campaign 2026 / Final viability  23 eligible runs, expected 24",
+        "FP-411 2,000 L manufacturing campaign 2026 / Peak VCD  0 eligible runs, expected 24",
+    ):
+        assert any(expected in failure for failure in failures)
+
+
+def test_demo_readiness_passes_with_current_artifacts_latest_edition_and_counts(
+    capsys, monkeypatch
+):
+    transport = _FakeTransport(_demo_deployment())
+    monkeypatch.setattr(alpha_smoke, "operator_session", lambda *_: transport)
+
+    assert alpha_smoke.main(["--base-url", BASE, "--demo-readiness"]) == 0
+
+    assert "FAIL" not in capsys.readouterr().out
+    editions = [sent for sent in transport.sent if sent["path"] == "/api/report-publications"]
+    assert [sent["params"] for sent in editions] == [{"board_id": "board", "limit": 1}]

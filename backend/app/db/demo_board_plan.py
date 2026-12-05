@@ -50,13 +50,7 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
         for study in [_read_study(api, row)]
         if study["run_ids"] and study["responses"]
     ]
-    candidates = _lead_candidates(studies, lead_bounds)
-    if not candidates:
-        raise ValueError(
-            f"No study has {lead_bounds[0]} to {lead_bounds[1]} bound runs for the lead overlay"
-        )
-    lead = candidates[0]
-    review = min(studies, key=_most_runs)
+    lead, review, comparison = select_board_studies(studies, lead_bounds)
     lead_metrics = _response_metrics(lead, metrics)[
         : min(LEAD_METRICS, SERIES_CEILING // len(lead["run_ids"]))
     ]
@@ -66,8 +60,8 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
     if review is not lead:
         artifacts.insert(-1, _table_artifact("review-responses", review))
     templates = [_review_template(api, review)]
-    if len(candidates) > 1:
-        templates.append(_comparison_template(api, candidates[1], metrics))
+    if comparison is not None:
+        templates.append(_comparison_template(api, comparison, metrics))
     return {
         "lead": {
             "study": lead["name"],
@@ -81,6 +75,28 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
         "templates": templates,
         "boards": [_lead_board(lead, alignment)],
     }
+
+
+def select_board_studies(
+    studies: list[dict], lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
+) -> tuple[dict, dict, dict | None]:
+    """Select the lead, response review and optional comparison studies for the demo.
+
+    Raises:
+        ValueError: No study can supply the lead overlay.
+    """
+    candidates = _lead_candidates(studies, lead_bounds)
+    if not candidates:
+        raise ValueError(
+            f"No study has {lead_bounds[0]} to {lead_bounds[1]} bound runs for the lead overlay"
+        )
+    comparison = candidates[1] if len(candidates) > 1 else None
+    return candidates[0], min(studies, key=_most_runs), comparison
+
+
+def lead_board_title(study_name: str) -> str:
+    """Return the document board title shared by authoring and smoke checks."""
+    return f"{study_name}: process review"
 
 
 def _read_study(api: StudyApi, row: dict) -> dict:
@@ -340,7 +356,7 @@ def _lead_board(lead: dict, alignment: dict | None) -> dict:
     items.append(item("responses", "lead-responses", 12, 2))
     return {
         "slug": "lead-review",
-        "title": f"{lead['name']}: process review",
+        "title": lead_board_title(lead["name"]),
         "mode": "document",
         "publish": True,
         "items": items,
