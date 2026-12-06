@@ -21,14 +21,28 @@ import pytest
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.xlsx_grid import read_grid
 from tests.layout_profile_fixtures import HOURS, value
-from tests.workbook_fixtures import PERCENT, Cell, Sheet, one_sheet, sheet_profile, workbook
+from tests.workbook_fixtures import (
+    PERCENT,
+    SKELETON_MIDNIGHTS,
+    Cell,
+    Sheet,
+    one_sheet,
+    part,
+    sheet_profile,
+    skeleton_date_headers,
+    skeleton_profile_cases,
+    skeleton_stamps,
+    skeleton_value_storage,
+    with_part,
+    workbook,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BACKEND = REPO_ROOT / "backend"
 SCRIPT_DIR = REPO_ROOT / "scripts/layout_skeleton"
 sys.path.insert(0, str(SCRIPT_DIR))
 import skeleton_cli  # noqa: E402
 import skeleton_workbook  # noqa: E402
+import skeleton_xlsx_archive  # noqa: E402
 from skeleton_reading import SkeletonRefused  # noqa: E402
 from skeleton_sheet import as_span  # noqa: E402
 from skeleton_workbook import skeletonize_workbook  # noqa: E402
@@ -41,6 +55,7 @@ HEADER = ["Time (h)", "Stamp", "pH", "DO", "Air", "Sample", "Clock", "Run time",
 STRUCTURE = (3, 4, 5)
 KEY = (1, 0)
 FIND = ["Time (h)", "Stamp", "Culture / pH", "Culture / DO", "Gas / Air", *HEADER[5:]]
+WORKSHEET = "xl/worksheets/sheet1.xml"
 
 
 def _reading(hour: float, sample: Any = "", valve: bool = False, ph: Any = None) -> list[Any]:
@@ -154,14 +169,26 @@ def test_a_skeleton_keeps_each_cell_kind_and_no_value(seed):
     assert read_grid(skeleton.data, SHEET)[1].merges == read_grid(source, SHEET)[1].merges
 
 
-def test_a_profile_reads_the_skeleton_as_it_reads_the_source():
-    source = _workbook()
+@pytest.mark.parametrize(
+    ("source", "profile", "counts"),
+    [
+        pytest.param(_workbook(), _profile(), (6, 0, 0, 4), id="grouped"),
+        *(
+            pytest.param(source, profile, counts, id=label)
+            for label, source, profile, counts in skeleton_profile_cases()
+        ),
+    ],
+)
+def test_a_profile_reads_the_skeleton_as_it_reads_the_source(source, profile, counts):
     skeleton = skeletonize_workbook(source, sheet=SHEET, seed=3)
 
-    before, after = (execute(data, _profile(), timezone="UTC") for data in (source, skeleton.data))
+    before, after = (execute(data, profile, timezone="UTC") for data in (source, skeleton.data))
 
-    assert before["success"] and after["success"]
-    assert after["metadata"]["accounting"] == before["metadata"]["accounting"]
+    assert before["success"], before.get("error")
+    assert after["success"], after.get("error")
+    fields = ("rows_read", "rows_excluded", "rows_unread", "blank_rows")
+    assert tuple(before["metadata"]["accounting"][key] for key in fields) == counts
+    assert tuple(after["metadata"]["accounting"][key] for key in fields) == counts
     assert [_shape(r) for r in after["raw_records"]] == [_shape(r) for r in before["raw_records"]]
     assert {r["value_numeric"] for r in after["raw_records"]}.isdisjoint(
         {r["value_numeric"] for r in before["raw_records"]}
@@ -188,6 +215,23 @@ def test_a_profile_reads_the_skeleton_with_a_declared_missing_marker():
 
     cropped = skeletonize_workbook(source, rows=2, seed=0)
     assert _cells(cropped.data)[1][(2, 1)] == "BAD"
+
+
+@pytest.mark.parametrize(
+    ("source", "row"),
+    [
+        pytest.param(_workbook(), 4, id="grouped"),
+        pytest.param(_workbook(_rows(ph=Cell("#DIV/0!", error=True))), 4, id="error-reading"),
+        pytest.param(_workbook(_rows(sample=Cell(None, formula="C7*2"))), 4, id="uncached-formula"),
+        pytest.param(skeleton_date_headers(), 0, id="date-shaped-names"),
+    ],
+)
+def test_the_skeleton_keeps_the_header_at_its_source_row(source, row):
+    skeleton = skeletonize_workbook(source, sheet=SHEET, seed=0)
+
+    _, cells = _cells(skeleton.data)
+    assert cells[row, 0] == "Time (h)"
+    assert ("header", "Time (h)") in skeleton.report.kept
 
 
 @pytest.mark.parametrize(
@@ -237,8 +281,7 @@ def test_sorted_time_columns_stay_sorted(seed):
 
 
 def test_the_date_system_is_kept_and_a_hidden_sheet_is_written_visible():
-    rows = [["Stamp", "pH"], [START, 7.0], [START + timedelta(days=400), 7.2]]
-    source = one_sheet(rows, date1904=True, state="veryHidden")
+    source = skeleton_stamps(True, hidden=True)
 
     skeleton = skeletonize_workbook(source, seed=0)
 
@@ -275,8 +318,7 @@ def test_a_masked_header_never_takes_another_header_text(seed):
 
 
 def test_masked_date_shaped_headers_are_replaced_as_text():
-    header = ["Time (h)", "pH", "DO", "Air", "Feed", "Base", "0001-01-01", "9999-12-31"]
-    source = one_sheet([header, [float(n) for n in range(8)], [float(n + 1) for n in range(8)]])
+    source = skeleton_date_headers()
 
     skeleton = skeletonize_workbook(source, mask_headers=True, seed=0)
 
@@ -295,8 +337,9 @@ def test_a_kept_boolean_header_cell_is_reported():
 
 @pytest.mark.parametrize("seed", range(400, 440))
 def test_a_shifted_date_keeps_no_month_and_day(seed):
-    days = [datetime.fromisoformat("2024-04-17T00:00"), datetime.fromisoformat("2024-04-18T00:00")]
-    source = one_sheet([["Stamp", "pH"], [days[0], 7.0], [days[1], 7.1]])
+    source = one_sheet(
+        [["Stamp", "pH"], [SKELETON_MIDNIGHTS[0], 7.0], [SKELETON_MIDNIGHTS[1], 7.1]]
+    )
 
     skeleton = skeletonize_workbook(source, seed=seed)
 
@@ -439,6 +482,42 @@ def test_command_refuses_a_workbook_over_the_bound_before_reading_it(tmp_path, c
     assert not (tmp_path / "export.skeleton.xlsx").exists()
 
 
+@pytest.mark.parametrize(
+    ("bound", "limit"),
+    [
+        ("members", 1),
+        ("member_bytes", 100),
+        ("read_bytes", 800),
+        ("compression_ratio", 1),
+        ("cells", 4),
+        ("columns", 2),
+    ],
+)
+def test_a_workbook_bound_refuses_before_decoding_any_cell(bound, limit, monkeypatch):
+    source = one_sheet([["Time (h)", "pH"], [float("nan"), 7.0], [1.0, 7.1, 4.0]])
+    monkeypatch.setitem(skeleton_xlsx_archive.LIMITS, bound, limit)
+
+    with pytest.raises(SkeletonRefused, match=rf"workbook {bound} bound exceeded"):
+        skeletonize_workbook(source, sheet=SHEET)
+
+
+def test_a_worksheet_dtd_is_refused():
+    source = one_sheet([["Time (h)", "pH"], [0.0, 7.0]])
+    xml = part(source, WORKSHEET).replace(b"<worksheet", b"<!DOCTYPE worksheet><worksheet")
+
+    with pytest.raises(SkeletonRefused, match="declares a DTD"):
+        skeletonize_workbook(with_part(source, WORKSHEET, xml))
+
+
+def test_a_formula_result_is_replaced_and_the_hidden_row_and_column_are_kept():
+    skeleton = skeletonize_workbook(skeleton_value_storage("cached-formula"), seed=0)
+
+    parts, cells = _cells(skeleton.data)
+    assert isinstance(cells[1, 1], float) and cells[1, 1] != 7.0
+    assert parts.facts.hidden_rows == {2}
+    assert parts.facts.column_hidden(1)
+
+
 def test_command_names_the_worksheets_when_a_workbook_holds_several(tmp_path, capsys):
     source = tmp_path / "export.xlsx"
     source.write_bytes(_workbook())
@@ -470,11 +549,12 @@ def _run(script: Path, source: Path, *flags: str, env: dict[str, str] | None = N
     )
 
 
-def test_the_directory_reads_a_workbook_where_the_backend_is_importable(tmp_path):
+def test_the_directory_reads_a_workbook_in_isolation(tmp_path):
     source = tmp_path / "export.xlsx"
     source.write_bytes(one_sheet([["Time (h)", "pH"], [0.0, 7.0], [1.0, 7.1]]))
 
-    result = _run(SCRIPT_DIR, source, env={**os.environ, "PYTHONPATH": str(BACKEND)})
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    result = _run(SCRIPT_DIR, source, "-I", env=env)
 
     assert result.returncode == 0, result.stderr
     assert "header: Time (h) | pH" in result.stdout
@@ -494,7 +574,6 @@ def test_the_archive_never_imports_a_backend_found_beside_it(tmp_path):
 
     result = _run(script, source, "-I")
 
-    assert result.returncode == 2
-    assert "needs fermPlot's backend environment" in result.stderr
-    assert "planted" not in result.stderr
-    assert not (site / "export.skeleton.xlsx").exists()
+    assert result.returncode == 0, result.stderr
+    assert "header: Time (h) | pH" in result.stdout
+    assert (site / "export.skeleton.xlsx").is_file()

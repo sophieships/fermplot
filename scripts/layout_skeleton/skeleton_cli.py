@@ -7,20 +7,13 @@ import random
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from skeleton_reading import SkeletonRefused
 from skeleton_rewrite import DelimitedExport, Report, plan
 from skeleton_set import SetPlan
-
-if TYPE_CHECKING:
-    from skeleton_workbook import WorkbookExport
+from skeleton_workbook import WorkbookExport, read_workbook
 
 WORKBOOK_SUFFIX = ".xlsx"
-NEEDS_BACKEND = (
-    "reading a workbook needs fermPlot's backend environment ({error}); from a checkout, "
-    "run: cd backend && PYTHONPATH=. uv run python ../scripts/layout_skeleton EXPORT.xlsx"
-)
 
 
 def shown(text: str) -> str:
@@ -74,17 +67,13 @@ def _print_file_report(output: Path, report: Report) -> None:
 def open_export(
     source: Path, sheet: str | None, rows: int | None
 ) -> DelimitedExport | WorkbookExport:
-    """Read an export for planning, loading the workbook reader only for a workbook.
+    """Read an export for planning.
 
     Raises:
-        SkeletonRefused: When the backend cannot be imported or the sheet is refused.
+        SkeletonRefused: When the workbook or sheet cannot be skeletonized.
     """
     if source.suffix.lower() != WORKBOOK_SUFFIX:
         return DelimitedExport.read(source.read_bytes())
-    try:
-        from skeleton_workbook import WorkbookExport, read_workbook
-    except ImportError as error:
-        raise SkeletonRefused(NEEDS_BACKEND.format(error=error)) from error
     return WorkbookExport(read_workbook(source), sheet, rows)
 
 

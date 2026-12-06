@@ -7,19 +7,17 @@ import math
 import random
 import zipfile
 from collections.abc import Sequence
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from xml.sax.saxutils import escape, quoteattr
 
-from app.core.layout_profile.grammar import MAX_COLUMNS
-from app.core.layout_profile.xlsx_grid import Merge
-from app.core.layout_profile.xlsx_sheet import INHERITED, SheetFacts, column_letters, reference
 from skeleton_reading import SPACED_RE, SkeletonRefused
 from skeleton_rewrite import Report
 from skeleton_sheet import Sheet, as_moment, parse_span
+from skeleton_xlsx_archive import MAX_COLUMNS
+from skeleton_xlsx_read import Merge, SheetFacts, column_letters, reference
+from skeleton_xlsx_values import DAY, EPOCH, INHERITED
 
-DAY = timedelta(days=1)
 FIRST_SERIAL_DAY = {False: date(1900, 3, 1), True: date(1904, 1, 1)}
-EPOCH = {False: date(1899, 12, 30), True: date(1904, 1, 1)}
 STYLES = {"general": 0, "date": 1, "datetime": 2, "time": 3, "duration": 4}
 BASE_FORMATS = (
     (0, None),
