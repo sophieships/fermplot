@@ -719,8 +719,12 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
   ci-success:
-    # A draft's run reports under its own name, so it never stands in for the ready head's.
-    name: ${{ github.event.pull_request.draft && 'CI success (draft)' || 'CI success' }}
+    # A draft's or a dispatched branch's run reports under its own name, so it never stands
+    # in for the ready head's check, which the train reads by name.
+    name: >-
+      ${{ github.event.pull_request.draft && 'CI success (draft)'
+      || github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'train/') && 'CI success (branch run)'
+      || 'CI success' }}
     # The sole required status check (ruleset protect_main): the per-area jobs are
     # path-gated and cannot resolve on a diff that skips them. EVERY job in this file
     # must be listed in needs; one missing here can fail while this stays green.

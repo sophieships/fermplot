@@ -53,7 +53,8 @@ needs fixing.
 - Keep a PR draft while iterating: push, then read `gh pr checks` and the failure table
   in the run's summary instead of running tests on the laptop. A draft runs the same gate
   under the check `CI success (draft)`, and a new push cancels its older run.
-  `gh workflow run ci.yml --ref <branch>` runs every lane on the branch head. Mark the PR
+  `gh workflow run ci.yml --ref <branch>` runs every lane on the branch head and reports
+  `CI success (branch run)`, which the train ignores. Mark the PR
   ready once the draft is green; that runs the gate again as `CI success`, the pre-merge
   gate. Run `make ci-pr` locally when diagnosing a gate failure.
   Once only CI stands before the merge, add the `queue` label
