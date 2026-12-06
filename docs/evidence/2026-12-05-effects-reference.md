@@ -21,6 +21,7 @@ a confidence interval for the mean and a prediction interval for one new run.
 For a log fit it exponentiates the estimate and both interval endpoints.
 
 Each categorical combination has a hull of its fitted numeric coordinates.
+The run label also recognizes supplied runs with missing responses.
 The facet tests use a signed-distance tolerance of 1e-9 coded units. The independent
 linear program allows a 1e-9 discrepancy per coded coordinate in the convex combination.
 Cube, octagon, and cuboctahedron cases use explicit face inequalities.

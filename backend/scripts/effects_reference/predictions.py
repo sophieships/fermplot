@@ -106,7 +106,7 @@ def evaluate(inputs, model, design, predict, *, coefficients=None, values=None, 
         optimum = solver(region, linear, quadratic, maximize=inputs["objective"] == "maximize")
         numeric = np.asarray(optimum["coded"])
         point = point_at(numeric[None, :])[0]
-        observed = (abs(region.points - numeric) <= TOLERANCE).all(axis=1).any()
+        observed = (abs(design.run_points - point) <= TOLERANCE).all(axis=1).any()
         results["optima"][name] = optimum | {
             "coded": point.tolist(),
             "label": "run design point" if observed else "predicted, not run",

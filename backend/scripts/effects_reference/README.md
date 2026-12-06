@@ -32,6 +32,7 @@ Residual sums of squares come from fitted residuals. A residual RMS at or below
 1e-12 of the response RMS counts as zero.
 
 The hull uses fitted numeric coordinates within each categorical combination.
+An optimum can match a supplied run whose response is missing.
 The optimum search uses coded units and supports up to five numeric factors. A
 singular stationary system has no unique canonical point. The H2 square columns
 coincide, so its full quadratic refuses and its two-factor model supplies the
