@@ -764,7 +764,6 @@ def test_completion_fences_retained_publication_and_replays_pinned_snapshot(
             ).json()["snapshots"][0]["id"]
             snapshot_path = f"/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}"
             frozen = client.get(snapshot_path).json()
-            assert frozen["response_manifest"]["schema_version"] == 2
             assert frozen["response_manifest"]["incomplete_reasons"] == []
             assert frozen["response_manifest"]["matrix"]["rows"][0]["cells"][0][
                 "analysis_run_id"

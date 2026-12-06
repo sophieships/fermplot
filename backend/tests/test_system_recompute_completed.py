@@ -14,7 +14,12 @@ from app.services import retained_execution
 from app.services.scientific_methods import version_digest
 from app.workers import job_queue, response_control
 from tests.migration_fixtures import _alembic
-from tests.planning_fixtures import _planning_role, _transition, complete_retained_study
+from tests.planning_fixtures import (
+    _planning_role,
+    _transition,
+    complete_retained_study,
+    use_v2_completions_for_historical_fixture,
+)
 from tests.response_fixtures import (
     _etag,
     _put_responses,
@@ -171,6 +176,7 @@ def test_pointer_guard_round_trip_preserves_completed_evidence(retained_study, g
     admitted = _recompute(study.client, study.experiment_id, study.selection)
     assert admitted.status_code == 202, admitted.text
     snapshot_path = complete_retained_study(study)
+    use_v2_completions_for_historical_fixture(guarded_database)
     frozen = study.client.get(snapshot_path).json()
     late = publish_next_response(study)
     assert _pointer(study).job_id == original.job_id

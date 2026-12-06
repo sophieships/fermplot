@@ -153,6 +153,7 @@ const snapshot: CompletionSnapshotDetail = {
   digest: 'a'.repeat(64),
   created_at: experiment.created_at,
   response_manifest: { schema_version: 1, availability: 'responses_unavailable', responses: [] },
+  effects_captures: [],
   scalar_pins: { pins: [], total: 0, limit: 50, offset: 0 },
   context: {
     schema_version: 1,

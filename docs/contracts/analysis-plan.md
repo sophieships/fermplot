@@ -95,6 +95,13 @@ response had results at declaration. Later revisions that carry the same declara
 forward preserve that timing. Changes to the pin or experiment-wide declarations still
 use the experiment-wide evidence rule.
 
+Before applying a revision that changes the Effects model, factor coding, convention
+pin, or an equivalence target, the command retains the old Effects outcome for each
+affected active response with published results. Factor coding affects all responses
+that use the experiment's design. A target affects only its response. The history
+entry links each response to its [Effects capture](study-planning.md#effects-captures).
+Those links commit with the new revision.
+
 New experiment-wide fields can be optional document keys. Unset keys stay out of
 canonical JSON so adding a field preserves existing document digests. Fields that
 reference runs, responses, or levels belong in child tables keyed by analysis plan

@@ -341,9 +341,8 @@ cell's retained result ID, freshness and sorted freshness reasons from the resul
 version or replicate declaration, a cell that goes stale, or a new model, plan or
 convention version changes it. Run order and unit labels are outside the digest. The digest
 is null when the plan is missing, a replicate group forms no unit, or planned units conflict.
-Including the plan and convention versions changes digests from earlier reads. Artifacts, boards and
-completion manifests store no Effects digest. The frontend caches the live read by
-experiment revision.
+[Effects captures](study-planning.md#effects-captures) retain the digest and payload.
+The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
 unit of its first eligible value, null when the output has no unit or no value is eligible.

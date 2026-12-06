@@ -1,6 +1,5 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
@@ -12,11 +11,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
-import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { formatFieldValue } from '@/lib/format-field';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { useCompletionSnapshot, useCompletionSnapshots } from '../hooks/use-completion-snapshots';
 import { CompletionResponseEvidence } from './completion-evidence';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 import { ExperimentDesignExport } from './experiment-design-export';
@@ -179,17 +178,8 @@ function SnapshotDialog({
   snapshotId: string;
   onClose: () => void;
 }) {
-  const { scopeKey } = useCurrentUser();
   const [pinOffset, setPinOffset] = useState(0);
-  const query = useQuery({
-    queryKey: ['experiment', scopeKey, experimentId, 'completion-snapshot', snapshotId, pinOffset],
-    queryFn: ({ signal }) =>
-      experimentActionsAPI.snapshot(experimentId, snapshotId, pinOffset, { signal }),
-    // The frozen matrix stays up while the next pin page loads; only the pins change.
-    placeholderData: (previousData, previousQuery) =>
-      previousQuery?.state.error ? undefined : previousData,
-    retry: false,
-  });
+  const query = useCompletionSnapshot(experimentId, snapshotId, pinOffset);
   return (
     <Dialog
       open
@@ -223,14 +213,9 @@ function SnapshotDialog({
   );
 }
 function CompletionSession({ experimentId }: { experimentId: string }) {
-  const { scopeKey } = useCurrentUser();
   const [offset, setOffset] = useState(0),
     [selected, setSelected] = useState<string | null>(null);
-  const query = useQuery({
-    queryKey: ['experiment', scopeKey, experimentId, 'completion-snapshots', offset],
-    queryFn: ({ signal }) => experimentActionsAPI.snapshots(experimentId, offset, { signal }),
-    retry: false,
-  });
+  const query = useCompletionSnapshots(experimentId, offset);
   if (isAccessRefusal(query.error)) return <DesignUnavailable />;
   return (
     <section aria-label="Completion milestones" className="space-y-3 border-t pt-5">

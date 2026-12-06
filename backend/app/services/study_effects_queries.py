@@ -33,7 +33,7 @@ from app.schemas.analysis_plans import (
     EffectsModel,
     EffectsModelSuggestion,
 )
-from app.schemas.prepared_study import PreparedRun, PreparedSelection
+from app.schemas.prepared_study import PreparedRun, PreparedSelection, PreparedStudy
 from app.schemas.study_effects import StudyEffectsRead
 from app.services.analysis_plans import current_analysis_plan
 from app.services.cohort import resolve_cohort
@@ -220,7 +220,12 @@ def _factor_coding_origins(
 
 
 def read_study_effects(
-    db: Session, workspace_id: UUID, experiment_id: UUID, selection: PreparedSelection
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: PreparedSelection,
+    *,
+    prepared: PreparedStudy | None = None,
 ) -> StudyEffectsRead:
     """Read a complete study and fit its selected responses, every active one by default."""
     response = ExperimentResponseDefinition
@@ -260,7 +265,11 @@ def read_study_effects(
         scales[identity] = EffectsScale(Scale(scale), origin)
     if selection.response_ids is None:
         selection = selection.model_copy(update={"response_ids": list(scales) or None})
-    study = prepare_study(db, workspace_id, experiment_id, selection)
+    study = (
+        prepared
+        if prepared is not None
+        else prepare_study(db, workspace_id, experiment_id, selection)
+    )
     experiment = visible_experiment(db, workspace_id, experiment_id)
     revision = current_analysis_plan(db, experiment)
     plan = None

@@ -108,6 +108,16 @@ export const studyResultsAPI = {
       { cache: 'no-store', params: { path: { experiment_id: experimentId } } },
       { ...config, schema: undefined }
     ),
+  effectsCapture: (experimentId: string, captureId: string, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/effects/captures/{capture_id}',
+      {
+        cache: 'no-store',
+        params: { path: { experiment_id: experimentId, capture_id: captureId } },
+      },
+      { ...config, schema: undefined }
+    ),
   exportMatrix: (experimentId: string, params: MatrixExportParams, config: RequestConfig = {}) =>
     apiClient.getBlob(`/experiments/${encodeURIComponent(experimentId)}/export`, {
       ...config,

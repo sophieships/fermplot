@@ -63,9 +63,11 @@ function DescriptionSection({ experiment }: { experiment: Experiment }) {
 function ExperimentDetailContent({
   experimentId,
   initialTab,
+  captureId,
 }: {
   experimentId: string;
   initialTab: 'results' | 'overview';
+  captureId?: string;
 }) {
   // A malformed id is a 422 server-side; it can name nothing, so it reads as not found
   // without a request.
@@ -245,7 +247,11 @@ function ExperimentDetailContent({
             className="min-w-0 space-y-6"
           >
             <ExperimentResponses experiment={experiment} active={tab === 'results'} />
-            <StudyResults experiment={experiment} active={tab === 'results'} />
+            <StudyResults
+              experiment={experiment}
+              active={tab === 'results'}
+              captureId={captureId}
+            />
           </TabsContent>
         )}
         <TabsContent value="activity" className="min-w-0">
@@ -257,17 +263,16 @@ function ExperimentDetailContent({
 }
 
 export default function ExperimentDetailView({ experimentId }: { experimentId: string }) {
-  const requestedTab = experimentRoute.useSearch({
-    shouldThrow: false,
-    select: (search) => search.tab,
-  });
-  const initialTab = requestedTab === 'results' ? 'results' : 'overview';
+  const search = experimentRoute.useSearch({ shouldThrow: false });
+  const captureId = UuidSchema.safeParse(search?.effectsCapture).data;
+  const initialTab = search?.tab === 'results' ? 'results' : 'overview';
   return (
     <PageContainer className="min-w-0">
       <ExperimentDetailContent
-        key={initialTab}
+        key={`${initialTab}:${captureId ?? ''}`}
         experimentId={experimentId}
         initialTab={initialTab}
+        captureId={captureId}
       />
     </PageContainer>
   );

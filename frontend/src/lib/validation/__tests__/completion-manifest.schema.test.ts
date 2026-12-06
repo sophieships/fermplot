@@ -45,6 +45,7 @@ const detail: Omit<CompletionSnapshotDetail, 'response_manifest'> = {
     catalogue_units: [],
     runs: [],
   },
+  effects_captures: [],
   scalar_pins: { pins: [], total: 0, limit: 50, offset: 0 },
 };
 

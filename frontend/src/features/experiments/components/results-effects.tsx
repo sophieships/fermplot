@@ -453,11 +453,10 @@ function ResponsePanel({
   );
 }
 
-export function EffectsView({ effects }: { effects: StudyEffectsRead }) {
-  const register = useAnalysisChoices(
-    effects.responses.some((response) => response.choices.length > 0)
-  );
-  if (!effects.responses.length)
+export function EffectsView({ effects }: { effects: Pick<StudyEffectsRead, 'responses'> }) {
+  const { responses } = effects;
+  const register = useAnalysisChoices(responses.some((response) => response.choices.length > 0));
+  if (!responses.length)
     return (
       <p className="text-muted-foreground rounded-md border p-6 text-sm">No active response.</p>
     );
@@ -466,12 +465,12 @@ export function EffectsView({ effects }: { effects: StudyEffectsRead }) {
       {Boolean(register.error) && (
         <LoadError error={register.error} onRetry={() => void register.refetch()} />
       )}
-      {effects.responses.map((response) => (
+      {responses.map((response) => (
         <ResponsePanel
           key={response.response_id}
           response={response}
           register={register.data}
-          plotsOpen={effects.responses.length <= 3}
+          plotsOpen={responses.length <= 3}
         />
       ))}
     </div>
