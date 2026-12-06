@@ -20,6 +20,7 @@ export const EventSelectionSchema = z.enum(['exact', 'prior', 'next', 'nearest']
 const SelectableQualitySchema = z.enum(['good', 'suspect']);
 const FiniteHours = z.number().finite();
 const Label = z.string().trim().min(1);
+const CatalogCode = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
 function uniqueRuns<T extends { run_id: string }>(bindings: T[], context: z.RefinementCtx) {
   if (new Set(bindings.map((binding) => binding.run_id)).size !== bindings.length)
@@ -30,7 +31,9 @@ const RunAcquisitionBindingSchema = z
   .object({ run_id: UuidSchema, acquisition_id: UuidSchema })
   .strict();
 const RunPhaseBindingSchema = z.object({ run_id: UuidSchema, phase_id: UuidSchema }).strict();
-const RunEventBindingSchema = z.object({ run_id: UuidSchema, event_id: UuidSchema }).strict();
+const RunEventBindingSchema = z
+  .object({ run_id: UuidSchema, event_id: UuidSchema, event_kind: CatalogCode.nullish() })
+  .strict();
 
 const AcquisitionSelectionSchema = z.discriminatedUnion('policy', [
   z.object({ policy: z.literal('unique_eligible_acquisition:v1') }).strict(),
@@ -52,6 +55,7 @@ const PhaseSelectorSchema = z.discriminatedUnion('policy', [
 ]);
 const EventSelectorSchema = z.discriminatedUnion('policy', [
   z.object({ policy: z.literal('unique_event_type:v1'), event_type: Label }).strict(),
+  z.object({ policy: z.literal('unique_event_kind:v1'), event_kind: CatalogCode }).strict(),
   z
     .object({
       policy: z.literal('explicit_per_run:v1'),

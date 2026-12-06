@@ -97,6 +97,7 @@ export function useResponseInputInstances(
                 choices: page.events.map((row, position) => ({
                   id: row.id,
                   label: labels[position],
+                  event_kind: row.event_kind,
                 })),
               };
             }

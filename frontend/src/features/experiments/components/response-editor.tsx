@@ -11,12 +11,12 @@ import {
 import { useResponsePreview } from '../hooks/use-response-preview';
 import { designSelectClass } from '../lib/design-utils';
 import {
-  type MetricChoice,
   moveDraft,
   OBJECTIVE_LABELS,
   type ResponseDraft,
   SCALE_LABELS,
 } from '../lib/response-drafts';
+import type { MetricChoice } from '../lib/response-spec-drafts';
 import { ResponsePreviewControl } from './response-preview';
 import { ResponseSpecFields } from './response-spec-fields';
 

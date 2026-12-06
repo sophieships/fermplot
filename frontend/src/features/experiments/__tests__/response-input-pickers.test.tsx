@@ -13,7 +13,7 @@ import {
   ResponseBindingsEditor,
   ResponseSavedBindings,
 } from '../components/response-bindings-editor';
-import type { SpecDraft } from '../lib/response-drafts';
+import type { SpecDraft } from '../lib/response-spec-drafts';
 
 vi.mock(
   '@/lib/api/endpoints/response-input-discovery',
@@ -249,7 +249,13 @@ describe('Response binding discovery', () => {
     vi.mocked(responseInputAPI.events).mockResolvedValue({
       context: { study, run: reference },
       events: [
-        { id: acquisition.id, event_type: 'Feed', event_ts_utc: null, time_source: 'unknown' },
+        {
+          id: acquisition.id,
+          event_type: 'Feed',
+          event_kind: 'feed_start',
+          event_ts_utc: null,
+          time_source: 'unknown',
+        },
       ],
       total: 500,
       limit: 1,
@@ -288,9 +294,27 @@ describe('Event and phase choices', () => {
     vi.mocked(responseInputAPI.events).mockResolvedValue({
       ...pageOf,
       events: [
-        { id: eventId(1), event_type: 'Feed', event_ts_utc: null, time_source: 'unknown' },
-        { id: eventId(2), event_type: 'Feed', event_ts_utc: null, time_source: 'unknown' },
-        { id: eventId(3), event_type: 'Harvest', event_ts_utc: null, time_source: 'unknown' },
+        {
+          id: eventId(1),
+          event_type: 'Feed',
+          event_kind: 'feed_start',
+          event_ts_utc: null,
+          time_source: 'unknown',
+        },
+        {
+          id: eventId(2),
+          event_type: 'Feed',
+          event_kind: 'feed_start',
+          event_ts_utc: null,
+          time_source: 'unknown',
+        },
+        {
+          id: eventId(3),
+          event_type: 'Harvest',
+          event_kind: 'final_harvest',
+          event_ts_utc: null,
+          time_source: 'unknown',
+        },
       ],
     });
     await renderWithProviders(<ResponseBindingsEditor {...props} kind="event" />);
@@ -300,6 +324,11 @@ describe('Event and phase choices', () => {
     expect(
       screen.getAllByRole('option', { name: /^Feed/ }).map((option) => option.textContent)
     ).toEqual(['Feed · Untimed · Event 51', 'Feed · Untimed · Event 52']);
+    await user.selectOptions(screen.getByLabelText('Event in that run'), eventId(3));
+    await user.click(screen.getByRole('button', { name: 'Bind run to event' }));
+    expect(props.onChange).toHaveBeenCalledWith([
+      { run_id: run.id, instance_id: eventId(3), event_kind: 'final_harvest' },
+    ]);
   });
 
   it('names an event-bounded phase without the event id', async () => {

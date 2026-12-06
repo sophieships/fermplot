@@ -47,6 +47,7 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   event_repeated: 'the named event was recorded more than once',
   event_untimed: 'the recorded event has no timestamp',
   event_binding_missing: 'this run has no bound event',
+  event_kind_mismatch: 'the bound event has a different kind',
   native_time_frame_incompatible: 'the observations and the window use different time frames',
   no_eligible_observations: 'no observation passed the selection',
   no_candidate_within_tolerance: 'no observation fell within the event tolerance',
