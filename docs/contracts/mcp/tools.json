@@ -5452,6 +5452,68 @@
             "title": "EmptyParameters",
             "type": "object"
           },
+          "EventSpanWindow": {
+            "additionalProperties": false,
+            "description": "The inclusive interval between the two selected events on a run.",
+            "properties": {
+              "end": {
+                "discriminator": {
+                  "mapping": {
+                    "explicit_per_run:v1": "#/$defs/ExplicitEvents",
+                    "unique_event_kind:v1": "#/$defs/UniqueEventKind",
+                    "unique_event_type:v1": "#/$defs/UniqueEventType"
+                  },
+                  "propertyName": "policy"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/UniqueEventType"
+                  },
+                  {
+                    "$ref": "#/$defs/UniqueEventKind"
+                  },
+                  {
+                    "$ref": "#/$defs/ExplicitEvents"
+                  }
+                ],
+                "title": "End"
+              },
+              "kind": {
+                "const": "event_span",
+                "title": "Kind",
+                "type": "string"
+              },
+              "start": {
+                "discriminator": {
+                  "mapping": {
+                    "explicit_per_run:v1": "#/$defs/ExplicitEvents",
+                    "unique_event_kind:v1": "#/$defs/UniqueEventKind",
+                    "unique_event_type:v1": "#/$defs/UniqueEventType"
+                  },
+                  "propertyName": "policy"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/UniqueEventType"
+                  },
+                  {
+                    "$ref": "#/$defs/UniqueEventKind"
+                  },
+                  {
+                    "$ref": "#/$defs/ExplicitEvents"
+                  }
+                ],
+                "title": "Start"
+              }
+            },
+            "required": [
+              "kind",
+              "start",
+              "end"
+            ],
+            "title": "EventSpanWindow",
+            "type": "object"
+          },
           "EventValueCalculation": {
             "additionalProperties": false,
             "description": "``event_value:v1`` with its matching parameters.",
@@ -6185,6 +6247,7 @@
                   "mapping": {
                     "all": "#/$defs/AllWindow",
                     "event": "#/$defs/EventWindow",
+                    "event_span": "#/$defs/EventSpanWindow",
                     "interval": "#/$defs/IntervalWindow",
                     "phase": "#/$defs/PhaseWindow"
                   },
@@ -6202,6 +6265,9 @@
                   },
                   {
                     "$ref": "#/$defs/EventWindow"
+                  },
+                  {
+                    "$ref": "#/$defs/EventSpanWindow"
                   }
                 ],
                 "title": "Window"

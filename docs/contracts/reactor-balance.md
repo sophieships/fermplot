@@ -252,6 +252,30 @@ Observations that are not positive are left out, as `rate:v1` does
 Delivered mass is not subtracted, so a feed that carries the species (cell recycle, a seed
 transfer) reads as growth.
 
+### Specific rates
+
+The first and last usable points of each concentration within the requested window bound
+its coverage. An evidenced opening can supply the first species point. The calculation
+uses the overlap, interpolates concentrations on that span and reads volume, delivered
+mass and sampling with the usual balance brackets.
+
+The exposure clock includes the covered window's endpoints and every working-volume and
+biomass observation time in it. At each time the biomass amount is the interpolated
+concentration multiplied by the working volume read from its declared source. The
+cumulative trapezoid sum gives exposure in g biomass·h from the start of the window.
+An observation between clock times uses the partial trapezoid of the linearly interpolated
+amount. Cumulative species formation counts inventory change minus delivery plus
+withdrawals and removals.
+The `consumption` direction reverses the sign and refuses non-positive consumption.
+
+`specific_rate:v1` fits cumulative species change against cumulative exposure at the
+species observation times. It uses equal-weight least squares with an intercept and
+requires at least three species observations. `mean_specific_rate:v1` divides the net
+change over the window by exposure at its end. Both return g species/(g biomass·h),
+equivalent to 1/h on a common mass basis.
+The input resolver withholds censored assays as it does for yield. A substrate with too
+few usable observations gives `insufficient_observations`.
+
 ## Refusals
 
 Every way of not answering is a closed code with the channel, species and time that

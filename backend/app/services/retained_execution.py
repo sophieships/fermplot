@@ -263,7 +263,7 @@ def _stream_scalar_snapshot(
     acquisition, acq_reason, acq_count = select_acquisition(
         db, workspace_id, run_id, spec, *inputs.eligible_acquisitions()
     )
-    window = resolve_window(db, run, acquisition, spec)
+    window = resolve_window(db, run, acquisition, spec.selection.window)
     unresolved = bool(acq_reason or unit_reason or window.kind == "unresolved")
     counts = Counter()
     selected_count = 0

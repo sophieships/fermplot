@@ -254,13 +254,14 @@ def _input(
             evaluator_input_basis(spec).dimensionless and output_unit_reason is None
         ),
         observations=observations,
-        window_instance=_window_instance(window),
+        window_instance=resolved_window_instance(window),
     )
 
 
-def _window_instance(
+def resolved_window_instance(
     window: RetainedWindow,
 ) -> ResolvedInterval | ResolvedEventInstant | Unresolved | None:
+    """Give the evaluator the retained coordinates and bound identities."""
     match window:
         case RetainedWindow(kind="all" | "interval"):
             return None
@@ -277,6 +278,16 @@ def _window_instance(
             kind="event", instance_id=UUID() as event_id, event_hours=float() as hours
         ):
             return ResolvedEventInstant(event_id, hours)
+        case RetainedWindow(
+            kind="event_span",
+            start_hours=float() as start,
+            end_hours=float() as end,
+            evidence={
+                "start": {"instance_id": str() as start_id},
+                "end": {"instance_id": str() as end_id},
+            },
+        ):
+            return ResolvedInterval(None, start, end, (UUID(start_id), UUID(end_id)))
     raise ValueError(f"a {window.kind} window lacks its resolved coordinates")
 
 

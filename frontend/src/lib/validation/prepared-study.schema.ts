@@ -40,6 +40,7 @@ const ReasonCodeSchema = z.enum([
   'event_repeated',
   'event_untimed',
   'event_binding_missing',
+  'event_span_reversed',
   'event_kind_mismatch',
   'native_time_frame_incompatible',
   'no_eligible_observations',
@@ -187,7 +188,7 @@ const RetainedUnitSchema = z.object({
 });
 
 const RetainedWindowSchema = z.object({
-  kind: z.enum(['all', 'interval', 'phase', 'event', 'unresolved']),
+  kind: z.enum(['all', 'interval', 'phase', 'event', 'event_span', 'unresolved']),
   instance_id: UuidSchema.nullable(),
   start_hours: z.number().finite().nullable(),
   end_hours: z.number().finite().nullable(),

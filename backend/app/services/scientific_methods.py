@@ -1,10 +1,4 @@
-"""Evaluate the six scalar methods over resolved inputs without HTTP or database access.
-
-The caller resolves acquisition, time frame and output-unit conversion before evaluation.
-Unresolved context produces a non-value outcome. Reducers consume observations once and
-retain bounded origin samples; ``rate:v1`` also keeps its included (time, value) pairs
-(docs/contracts/scientific-specifications.md).
-"""
+"""Evaluate the scalar methods on resolved inputs (docs/contracts/scientific-specifications.md)."""
 
 from __future__ import annotations
 
@@ -120,14 +114,15 @@ class ResolvedAcquisition:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedInterval:
-    """A closed phase interval in the run's native hours."""
+    """A closed interval from a phase or two events in the run's native hours."""
 
-    phase_id: UUID
+    phase_id: UUID | None
     start_hours: float
     end_hours: float
+    event_ids: tuple[UUID, UUID] | None = None
 
     def __post_init__(self) -> None:
-        """Reject nonnumeric, non-finite or reversed phase bounds."""
+        """Reject nonnumeric, non-finite or reversed bounds."""
         _require_number(self.start_hours, "start_hours")
         _require_number(self.end_hours, "end_hours")
         if not (math.isfinite(self.start_hours) and math.isfinite(self.end_hours)):
@@ -675,11 +670,33 @@ def _input_context(
         return _slot_reason(acquisition, ACQUISITION_REASONS, "acquisition")
 
     window_kind = window.kind
-    instance = run_input.window_instance
     if window.kind == "all" or window.kind == "interval":
         if instance is not None:
             raise ValueError(f"a window of kind {window_kind!r} takes no window_instance")
         return acquisition.acquisition_id, None
+    if window.kind == "event_span":
+        bound_ids = []
+        for selector in (window.start, window.end):
+            event_id = None
+            if isinstance(selector, ExplicitEvents):
+                binding = next(
+                    (item for item in selector.bindings if item.run_id == run_input.run_id), None
+                )
+                if binding is None:
+                    return ReasonCode.EVENT_BINDING_MISSING
+                event_id = binding.event_id
+            bound_ids.append(event_id)
+        if isinstance(instance, Unresolved):
+            return _slot_reason(
+                instance, EVENT_REASONS | {ReasonCode.EVENT_SPAN_REVERSED}, "window_instance"
+            )
+        if not isinstance(instance, ResolvedInterval) or instance.event_ids is None:
+            raise ValueError("an event_span needs a resolved interval with both event IDs")
+        if any(
+            a is not None and a != b for a, b in zip(bound_ids, instance.event_ids, strict=True)
+        ):
+            raise ValueError("resolved event_span contradicts the explicit binding")
+        return acquisition.acquisition_id, instance
     selector = window.phase if window.kind == "phase" else window.event
     bound_id = None
     if isinstance(selector, (ExplicitPhases, ExplicitEvents)):

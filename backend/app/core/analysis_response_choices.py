@@ -190,6 +190,20 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
             f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].policy",
             f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].bindings.event_id",
             f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].bindings.event_kind",
+            f"{_SPEC}.selection.window[event_span].kind",
+            *(
+                f"{_SPEC}.selection.window[event_span].{edge}{path}"
+                for edge in ("start", "end")
+                for path in (
+                    "[unique_event_kind:v1].policy",
+                    "[unique_event_kind:v1].event_kind",
+                    "[unique_event_type:v1].policy",
+                    "[unique_event_type:v1].event_type",
+                    "[explicit_per_run:v1].policy",
+                    "[explicit_per_run:v1].bindings.event_id",
+                    "[explicit_per_run:v1].bindings.event_kind",
+                )
+            ),
         ),
     ),
     "result_method_and_version": ChoiceEntry(

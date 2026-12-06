@@ -35,7 +35,7 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
+from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer, event_selectors
 from app.services.experiment_responses import canonical_spec_digest, event_window_authoring_issue
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel
@@ -131,10 +131,11 @@ def check_preview_visibility(
         for binding in window.phase.bindings:
             _visible_run(db, workspace_id, experiment_id, binding.run_id)
             _visible_instance(db, ProcessPhase, binding.phase_id, binding.run_id)
-    if window.kind == "event" and window.event.policy == "explicit_per_run:v1":
-        for binding in window.event.bindings:
-            _visible_run(db, workspace_id, experiment_id, binding.run_id)
-            _visible_instance(db, RunEvent, binding.event_id, binding.run_id)
+    for _, selector in event_selectors(window):
+        if selector.policy == "explicit_per_run:v1":
+            for binding in selector.bindings:
+                _visible_run(db, workspace_id, experiment_id, binding.run_id)
+                _visible_instance(db, RunEvent, binding.event_id, binding.run_id)
 
 
 def request_digest(request: ResponsePreviewRequest) -> str:

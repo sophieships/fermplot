@@ -37,6 +37,8 @@ BalanceChoiceKey = Literal[
     "sample_share_warning",
     "solution_density",
     "withdrawal_kind",
+    "specific_rate_direction",
+    "specific_rate_knots",
 ]
 
 _FIXED: frozenset[ChoiceLevel] = frozenset()
@@ -57,6 +59,25 @@ _GAS_INPUT_FIELDS = (
 )
 
 BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
+    "specific_rate_direction": ChoiceEntry(
+        "declaration",
+        "Formation or consumption for fitted and mean specific rates",
+        frozenset({"response"}),
+        frozenset({"response_results"}),
+    ),
+    "specific_rate_knots": ChoiceEntry(
+        "guarantee",
+        "Specific rates integrate in-vessel biomass by trapezoid at volume and biomass readings. "
+        "The mean uses the net amount and total exposure. The fit uses equal weights, "
+        "an intercept and at least three species observations.",
+        _FIXED,
+        frozenset({"response_results"}),
+        enforced_by=(
+            "tests/test_scientific_specific_rates.py::test_fitted_specific_rate_reads_exposure_at_species_observations",
+            "tests/test_scientific_specific_rates.py::test_two_species_observations_have_a_mean_specific_rate_only",
+            "tests/test_scientific_specific_rates.py::test_specific_rate_exposure_follows_the_lower_volume_after_a_sample",
+        ),
+    ),
     "addition_kind": ChoiceEntry(
         "declaration",
         "Solution addition kind",

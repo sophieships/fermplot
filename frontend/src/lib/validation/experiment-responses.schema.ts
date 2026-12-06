@@ -64,6 +64,8 @@ const EventSelectorSchema = z.discriminatedUnion('policy', [
     .strict(),
 ]);
 
+export type EventSelector = z.infer<typeof EventSelectorSchema>;
+
 const WindowSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('all') }).strict(),
   z
@@ -71,6 +73,9 @@ const WindowSchema = z.discriminatedUnion('kind', [
     .strict(),
   z.object({ kind: z.literal('phase'), phase: PhaseSelectorSchema }).strict(),
   z.object({ kind: z.literal('event'), event: EventSelectorSchema }).strict(),
+  z
+    .object({ kind: z.literal('event_span'), start: EventSelectorSchema, end: EventSelectorSchema })
+    .strict(),
 ]);
 
 export const TiterBasisSchema = z.enum([

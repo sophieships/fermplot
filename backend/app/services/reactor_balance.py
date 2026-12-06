@@ -293,29 +293,34 @@ def _formation_balance(
         times = observations(reader.concentration.times_hours, start, end)
         if not times or times[-1] <= start:
             return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=species)
-        if opening.source != "measured":
-            anchor = opening.first_supply_hours
-            zeros = [(start, 0.0)]
-            if anchor is not None and start < anchor < times[0]:
-                zeros.append((anchor, 0.0))
-            reader.concentration = Series.from_points(
-                [
-                    *zeros,
-                    *(
-                        (time, value)
-                        for time, value in zip(
-                            reader.concentration.times_hours,
-                            reader.concentration.values,
-                            strict=True,
-                        )
-                        if time > start
-                    ),
-                ]
-            )
+        _apply_opening(reader, opening, times[0])
         end = times[-1]
         return reader.balance(start, end, vessel.sample_share_warnings(start, end), opening)
     except BalanceRefused as refused:
         return refused.refusal
+
+
+def _apply_opening(
+    reader: _Species, opening: OpeningAmountEvidence, first_observation: float
+) -> None:
+    if opening.source == "measured":
+        return
+    start, anchor = opening.time_hours, opening.first_supply_hours
+    zeros = [(start, 0.0)]
+    if anchor is not None and start < anchor < first_observation:
+        zeros.append((anchor, 0.0))
+    reader.concentration = Series.from_points(
+        [
+            *zeros,
+            *(
+                (time, value)
+                for time, value in zip(
+                    reader.concentration.times_hours, reader.concentration.values, strict=True
+                )
+                if time > start
+            ),
+        ]
+    )
 
 
 def species_balance(

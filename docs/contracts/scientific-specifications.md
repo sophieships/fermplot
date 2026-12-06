@@ -20,7 +20,7 @@ Acquisition, phase and event selectors use explicit unique per-run bindings or a
 unique selection policy. An explicit selector with no binding for the current
 run returns its binding-missing reason. A resolved identity that contradicts an
 explicit binding is a caller error, detected before reading observations. Resolved
-phase intervals retain the phase ID. Discovery and physical alignment belong to
+phase intervals retain the phase ID and event spans retain both event IDs. Discovery and physical alignment belong to
 input resolution; the pure evaluator does not infer them.
 
 ## Input and unit boundary
@@ -44,8 +44,8 @@ and retained input manifests, are outside the delivered pure evaluator.
 ## Methods
 
 Every method requires at least one eligible observation. Windows are all, inclusive
-finite interval, resolved closed phase, or resolved event. Event windows are valid
-only for `event_value:v1`. Time comparisons use the supplied binary64 coordinates
+finite interval, resolved closed phase, resolved closed event span, or resolved event
+instant. Event instants are valid only for `event_value:v1`. Time comparisons use the supplied binary64 coordinates
 as exact rationals; no interpolation, resampling or display rounding is applied.
 
 | Method | Rule |
@@ -58,7 +58,7 @@ as exact rationals; no interpolation, resampling or display rounding is applied.
 
 NULL/NaN values are missing markers. A selected infinity returns incompatible.
 Time coordinates must be finite; observations and resolved times reject booleans.
-Untimed observations cannot enter interval/phase/event windows; all-window extrema
+Untimed observations cannot enter time-bounded windows. All-window extrema
 and mean can use untimed observations. Text/censoring interpretation is not a method.
 The input resolver withholds a censored assay result (`metric-identity.md`) as the
 resolver exclusion `result_censored`, after acquisition selection and only when no
@@ -148,6 +148,15 @@ The window evidence carries `clock_alignment` beside `run_origin_ts_utc` and
 the alignment's `id`, `data_source_id`, `kind`, `principal_id`, `actor_name` and
 `declared_at`. An unaligned refusal carries no `clock_alignment` key.
 
+### Event spans
+
+An `event_span` takes two event selectors, `start` and `end`. Each resolves on the
+run's clock under the same rules as an event instant. A missing, ambiguous, incompatible
+or untimed boundary gives its event reason for that run. An end before the start gives
+`event_span_reversed` with outcome `incompatible`. Equal times form a closed interval at
+one instant. The retained window records both boundary proofs. Every method that accepts
+a phase accepts this interval, with both endpoints included.
+
 ## Windowed rates and separate input basis (2026-09-19)
 
 `rate:v1` is ordinary least squares with an intercept over full-resolution native-hour
@@ -169,7 +178,7 @@ resolver partition, before acquisition selection. Other approved safe sources re
 eligible; unused affine source approvals do not invalidate the whole plan. No safe
 source retains the existing explicit acquisition non-value outcome.
 
-Rate permits all, inclusive interval and resolved closed-phase windows. Event windows
+Rate permits all, inclusive interval, resolved closed-phase and event-span windows. Event instants
 remain exclusive to `event_value:v1`. At least three observations and two distinct
 finite native times are required; repeated timestamps are independent equal-weight
 observations. There is no resampling, averaging duplicate times, smoothing, interpolation,
@@ -366,6 +375,8 @@ Only `closure:v1` also reads a species list ("Closures" below).
 | `net_formation:v1` | `volume`, `concentration` | `sampled_volume`, `delivered` | g |
 | `yield:v1` | `volume`, `formed_concentration` (or `formed_optical_density`), `consumed_concentration` | `sampled_volume`, `formed_optical_density`, `formed_delivered`, `consumed_delivered` | g/g |
 | `growth_rate_on_amounts:v1` | `volume`, `concentration` | `sampled_volume` | 1/h |
+| `specific_rate:v1` | `volume`, `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
+| `mean_specific_rate:v1` | `volume`, `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
 | `closure:v1` | `volume` | `sampled_volume` | mol/mol |
 
 A role names its metric; nothing is chosen by name or sort order. `balance_role_problems`
@@ -387,9 +398,9 @@ in a molar unit fits only when its species has a formula, and the caller convert
 grams with `mass_from_amount` (`core/composition.py`). The role check names a molar
 metric whose species has no formula.
 
-The window is `all`, `interval` or `phase`, as for `rate:v1`; an event window fails
-validation. `selection.quality` applies to every input. The calculation is one of the
-four methods with the required parameter `max_bracket_gap_hours`, a finite non-negative
+The window is `all`, `interval`, `phase` or `event_span`, as for `rate:v1`.
+`selection.quality` applies to every input. All balance methods require
+`max_bracket_gap_hours`, a finite non-negative
 number with no default: the widest online segment, two consecutive readings of one
 input, that a value or an integral may interpolate across (`contracts/reactor-balance.md`,
 "Clocks").
@@ -413,7 +424,7 @@ sampled volume, delivered mass) also keeps the latest reading at or before the w
 earliest at or after its end, because observations at the window's edges are interpolated
 between them; every other reading outside the window is `outside_window`.
 `growth_rate_on_amounts:v1` counts concentrations that are not positive as `nonpositive`,
-as `rate:v1` does. An input whose unit, acquisition or phase did not resolve refuses the
+as `rate:v1` does. An input whose unit, acquisition or window did not resolve refuses the
 result with its reason and role, and no input's observations are read.
 
 A non-finite reading in any input is `non_finite_value` with its role. A balance refusal
@@ -437,10 +448,15 @@ and reports the same fit evidence: R², the slope's standard error and degrees o
 and the residual autocorrelation check that withholds the standard error. Its 95% interval
 is derived on read (`slope_interval` in `schemas/rate_interval.py`) and covers only the
 scatter of the corrected log amounts about the fit (`interval_covers`), not volume or
-assay error. `net_formation:v1` and `yield:v1` report no interval and say why
+assay error. Net formation, yield and both specific rate methods report no interval and say why
 (`interval_withheld`: `not_propagated_through_balance`); propagation through the balance
 is a later step of #2066. Adding the methods moved no baseline: `EVALUATOR_VERSION` and
 the version 1 methods are unchanged.
+
+The two specific rate methods require `direction`, either `formation` or `consumption`.
+They use concentration metrics for `species` and `biomass` and the numerator species'
+delivered mass for `delivered`. See the [specific rates balance](reactor-balance.md#specific-rates)
+for the shared observation span, exposure and fit.
 
 ### Biomass from optical density (2026-12-02)
 
@@ -509,8 +525,8 @@ history that establishes opening inventory.
 A zero-weight species supplies observation buckets for each resolved acquisition. Its
 unresolved context or non-finite readings do not refuse the closure, except for a gas
 term required for coverage. Explicit binding contradictions still raise, even when a
-unit is unresolved. Inputs, including zero-weight species, must share the phase
-instance when a phase window is selected. The alternate biomass input described above
+unit is unresolved. Inputs, including zero-weight species, must share the resolved
+window instance when a phase or event span is selected. The alternate biomass input described above
 is skipped before these checks. The arithmetic is `element_closure`'s.
 
 A closure that lacks a term its element needs is `missing` with `partial_coverage`. It

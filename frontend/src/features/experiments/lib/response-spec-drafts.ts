@@ -1,6 +1,7 @@
 import { sortedJson } from '@/lib/sorted-json';
 import {
   type EventSelection,
+  type EventSelector,
   type MethodName,
   type RateChoice,
   RateFitSchema,
@@ -53,7 +54,14 @@ export function rateFitLabel(fit: string): string {
 }
 
 export type BindingDraft = { run_id: string; instance_id: string; event_kind?: string };
-export type WindowKind = 'all' | 'interval' | 'phase' | 'event';
+export type WindowKind = ScientificSpecV1['selection']['window']['kind'];
+
+export type EventSelectorDraft = {
+  policy: EventSelector['policy'];
+  kind: string;
+  legacyType?: string;
+  bindings: BindingDraft[];
+};
 
 export type SpecDraft = {
   method: MethodName;
@@ -68,10 +76,9 @@ export type SpecDraft = {
   phasePolicy: 'unique_type' | 'explicit';
   phaseType: string;
   phaseBindings: BindingDraft[];
-  eventPolicy: 'unique_kind' | 'explicit' | 'legacy_type';
-  eventKind: string;
-  legacyEventType?: string;
-  eventBindings: BindingDraft[];
+  event: EventSelectorDraft;
+  startEvent: EventSelectorDraft;
+  endEvent: EventSelectorDraft;
   includeSuspect: boolean;
   eventSelection: EventSelection;
   toleranceHours: string;
@@ -82,6 +89,45 @@ export type SpecDraft = {
   rateFit: string;
   inputBasisChoice: string;
 };
+
+function eventSelectorDraft(selector?: EventSelector): EventSelectorDraft {
+  return {
+    policy: selector?.policy ?? 'unique_event_kind:v1',
+    kind: selector?.policy === 'unique_event_kind:v1' ? selector.event_kind : '',
+    legacyType: selector?.policy === 'unique_event_type:v1' ? selector.event_type : undefined,
+    bindings:
+      selector?.policy === 'explicit_per_run:v1'
+        ? selector.bindings.map((row) => ({
+            run_id: row.run_id,
+            instance_id: row.event_id,
+            event_kind: row.event_kind ?? undefined,
+          }))
+        : [],
+  };
+}
+
+function buildEventSelector(
+  draft: EventSelectorDraft,
+  label: string,
+  errors: string[]
+): EventSelector {
+  if (draft.policy === 'unique_event_kind:v1') {
+    if (!draft.kind) errors.push(`Choose a kind for the ${label}.`);
+    return { policy: draft.policy, event_kind: draft.kind };
+  }
+  if (draft.policy === 'unique_event_type:v1' && draft.legacyType) {
+    return { policy: draft.policy, event_type: draft.legacyType };
+  }
+  if (!draft.bindings.length) errors.push(`Bind at least one run to the ${label}.`);
+  return {
+    policy: 'explicit_per_run:v1',
+    bindings: draft.bindings.map((row) => ({
+      run_id: row.run_id,
+      event_id: row.instance_id,
+      ...(row.event_kind ? { event_kind: row.event_kind } : {}),
+    })),
+  };
+}
 
 const numberText = (value: number | undefined) => (value === undefined ? '' : String(value));
 
@@ -121,22 +167,9 @@ export function specDraft(spec?: ScientificSpecV1): SpecDraft {
       phase?.policy === 'explicit_per_run:v1'
         ? phase.bindings.map((row) => ({ run_id: row.run_id, instance_id: row.phase_id }))
         : [],
-    eventPolicy:
-      event?.policy === 'explicit_per_run:v1'
-        ? 'explicit'
-        : event?.policy === 'unique_event_type:v1'
-          ? 'legacy_type'
-          : 'unique_kind',
-    eventKind: event?.policy === 'unique_event_kind:v1' ? event.event_kind : '',
-    legacyEventType: event?.policy === 'unique_event_type:v1' ? event.event_type : undefined,
-    eventBindings:
-      event?.policy === 'explicit_per_run:v1'
-        ? event.bindings.map((row) => ({
-            run_id: row.run_id,
-            instance_id: row.event_id,
-            event_kind: row.event_kind ?? undefined,
-          }))
-        : [],
+    event: eventSelectorDraft(event),
+    startEvent: eventSelectorDraft(window?.kind === 'event_span' ? window.start : undefined),
+    endEvent: eventSelectorDraft(window?.kind === 'event_span' ? window.end : undefined),
     includeSuspect: spec?.selection.quality.includes('suspect') ?? false,
     eventSelection: parameters?.selection ?? 'nearest',
     defaultTolerance: parameters?.tolerance_rule != null,
@@ -203,31 +236,13 @@ export function buildSpec(
       };
     }
   } else if (draft.windowKind === 'event') {
-    if (draft.eventPolicy === 'unique_kind') {
-      if (!draft.eventKind) errors.push('Choose an event kind.');
-      window = {
-        kind: 'event',
-        event: { policy: 'unique_event_kind:v1', event_kind: draft.eventKind },
-      };
-    } else if (draft.eventPolicy === 'legacy_type' && draft.legacyEventType) {
-      window = {
-        kind: 'event',
-        event: { policy: 'unique_event_type:v1', event_type: draft.legacyEventType },
-      };
-    } else {
-      if (!draft.eventBindings.length) errors.push('Bind at least one run to an event.');
-      window = {
-        kind: 'event',
-        event: {
-          policy: 'explicit_per_run:v1',
-          bindings: draft.eventBindings.map((row) => ({
-            run_id: row.run_id,
-            event_id: row.instance_id,
-            ...(row.event_kind ? { event_kind: row.event_kind } : {}),
-          })),
-        },
-      };
-    }
+    window = { kind: 'event', event: buildEventSelector(draft.event, 'event', errors) };
+  } else if (draft.windowKind === 'event_span') {
+    window = {
+      kind: 'event_span',
+      start: buildEventSelector(draft.startEvent, 'start event', errors),
+      end: buildEventSelector(draft.endEvent, 'end event', errors),
+    };
   }
   const density =
     draft.titerBasis === 'mass_fraction' && draft.densityKgPerL.trim()

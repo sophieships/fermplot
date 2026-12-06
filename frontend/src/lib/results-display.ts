@@ -49,6 +49,7 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   titer_partner_ambiguous: 'multiple same-sample assays can be used to calculate titer',
   event_repeated: 'the named event was recorded more than once',
   event_untimed: 'the recorded event has no timestamp',
+  event_span_reversed: 'the end event precedes the start event',
   event_binding_missing: 'this run has no bound event',
   event_kind_mismatch: 'the bound event has a different kind',
   native_time_frame_incompatible: 'the observations and the window use different time frames',

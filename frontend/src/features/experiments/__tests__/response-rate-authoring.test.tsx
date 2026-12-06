@@ -7,9 +7,10 @@ import { selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 import { ResponseSpecFields } from '../components/response-spec-fields';
 import { harvestTiterDraft } from '../lib/response-drafts';
-import { type SpecDraft, specDraft } from '../lib/response-spec-drafts';
+import { buildSpec, type SpecDraft, specDraft } from '../lib/response-spec-drafts';
 import { ids } from './study-results-fixtures';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
@@ -25,6 +26,14 @@ vi.mock(
   () =>
     ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
       typeof import('@/lib/api/endpoints/metrics')
+    >
+);
+
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({ runsAPI: { eventKinds: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/runs')
     >
 );
 
@@ -64,7 +73,13 @@ const rateChoices = [
     relation: { output_unit_id: inverseId, numerator_unit_id: null },
   },
 ];
-function RateFields({ initial = specDraft() }: { initial?: SpecDraft }) {
+function RateFields({
+  initial = specDraft(),
+  onChange,
+}: {
+  initial?: SpecDraft;
+  onChange?: (draft: SpecDraft) => void;
+}) {
   const [value, setValue] = useState({ ...initial, metricId: selectedMetric.id });
   return (
     <ResponseSpecFields
@@ -96,10 +111,45 @@ function RateFields({ initial = specDraft() }: { initial?: SpecDraft }) {
         },
       ]}
       disabled={false}
-      onChange={setValue}
+      onChange={(draft) => {
+        setValue(draft);
+        onChange?.(draft);
+      }}
     />
   );
 }
+
+it('authors a window with separate start and end event kinds', async () => {
+  vi.mocked(runsAPI.eventKinds).mockResolvedValue([
+    { code: 'inoculation', label: 'Inoculation', position: 1, aliases: [], retired_at: null },
+    { code: 'feed_start', label: 'Feed start', position: 2, aliases: [], retired_at: null },
+  ]);
+  const user = userEvent.setup();
+  const onChange = vi.fn<(draft: SpecDraft) => void>();
+  await renderWithProviders(
+    <RateFields initial={{ ...specDraft(), outputChoice: basisId }} onChange={onChange} />
+  );
+  await user.selectOptions(screen.getByLabelText('Window'), 'Between events');
+  const start = screen.getByLabelText('Start event kind');
+  const end = screen.getByLabelText('End event kind');
+  await waitFor(() => expect(start).toBeEnabled());
+  await user.selectOptions(start, 'Inoculation');
+  await user.selectOptions(end, 'Feed start');
+  expect(start).toHaveValue('inoculation');
+  expect(end).toHaveValue('feed_start');
+  expect(buildSpec(onChange.mock.lastCall![0])).toMatchObject({
+    ok: true,
+    spec: {
+      selection: {
+        window: {
+          kind: 'event_span',
+          start: { policy: 'unique_event_kind:v1', event_kind: 'inoculation' },
+          end: { policy: 'unique_event_kind:v1', event_kind: 'feed_start' },
+        },
+      },
+    },
+  });
+});
 
 describe('Reviewed rate authoring', () => {
   it('keeps an unknown fit selected until the user chooses a supported fit', async () => {

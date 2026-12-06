@@ -11447,6 +11447,130 @@
         "title": "EventKindRuleOrigin",
         "type": "object"
       },
+      "EventSpanWindow-Input": {
+        "additionalProperties": false,
+        "description": "The inclusive interval between the two selected events on a run.",
+        "properties": {
+          "end": {
+            "discriminator": {
+              "mapping": {
+                "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
+                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+              },
+              "propertyName": "policy"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UniqueEventType"
+              },
+              {
+                "$ref": "#/components/schemas/UniqueEventKind"
+              },
+              {
+                "$ref": "#/components/schemas/ExplicitEvents"
+              }
+            ],
+            "title": "End"
+          },
+          "kind": {
+            "const": "event_span",
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "discriminator": {
+              "mapping": {
+                "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
+                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+              },
+              "propertyName": "policy"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UniqueEventType"
+              },
+              {
+                "$ref": "#/components/schemas/UniqueEventKind"
+              },
+              {
+                "$ref": "#/components/schemas/ExplicitEvents"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "required": [
+          "kind",
+          "start",
+          "end"
+        ],
+        "title": "EventSpanWindow",
+        "type": "object"
+      },
+      "EventSpanWindow-Output": {
+        "additionalProperties": false,
+        "description": "The inclusive interval between the two selected events on a run.",
+        "properties": {
+          "end": {
+            "discriminator": {
+              "mapping": {
+                "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
+                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+              },
+              "propertyName": "policy"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UniqueEventType"
+              },
+              {
+                "$ref": "#/components/schemas/UniqueEventKind"
+              },
+              {
+                "$ref": "#/components/schemas/ExplicitEvents"
+              }
+            ],
+            "title": "End"
+          },
+          "kind": {
+            "const": "event_span",
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "discriminator": {
+              "mapping": {
+                "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
+                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+              },
+              "propertyName": "policy"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UniqueEventType"
+              },
+              {
+                "$ref": "#/components/schemas/UniqueEventKind"
+              },
+              {
+                "$ref": "#/components/schemas/ExplicitEvents"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "required": [
+          "kind",
+          "start",
+          "end"
+        ],
+        "title": "EventSpanWindow",
+        "type": "object"
+      },
       "EventValueCalculation": {
         "additionalProperties": false,
         "description": "``event_value:v1`` with its matching parameters.",
@@ -22998,6 +23122,7 @@
           "event_untimed",
           "event_binding_missing",
           "event_kind_mismatch",
+          "event_span_reversed",
           "native_time_frame_incompatible",
           "no_eligible_observations",
           "no_candidate_within_tolerance",
@@ -26960,6 +27085,7 @@
               "interval",
               "phase",
               "event",
+              "event_span",
               "unresolved"
             ],
             "title": "Kind",
@@ -36416,6 +36542,7 @@
               "mapping": {
                 "all": "#/components/schemas/AllWindow-Input",
                 "event": "#/components/schemas/EventWindow-Input",
+                "event_span": "#/components/schemas/EventSpanWindow-Input",
                 "interval": "#/components/schemas/IntervalWindow",
                 "phase": "#/components/schemas/PhaseWindow-Input"
               },
@@ -36433,6 +36560,9 @@
               },
               {
                 "$ref": "#/components/schemas/EventWindow-Input"
+              },
+              {
+                "$ref": "#/components/schemas/EventSpanWindow-Input"
               }
             ],
             "title": "Window"
@@ -36470,6 +36600,7 @@
               "mapping": {
                 "all": "#/components/schemas/AllWindow-Output",
                 "event": "#/components/schemas/EventWindow-Output",
+                "event_span": "#/components/schemas/EventSpanWindow-Output",
                 "interval": "#/components/schemas/IntervalWindow",
                 "phase": "#/components/schemas/PhaseWindow-Output"
               },
@@ -36487,6 +36618,9 @@
               },
               {
                 "$ref": "#/components/schemas/EventWindow-Output"
+              },
+              {
+                "$ref": "#/components/schemas/EventSpanWindow-Output"
               }
             ],
             "title": "Window"

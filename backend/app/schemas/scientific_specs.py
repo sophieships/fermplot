@@ -18,7 +18,7 @@ EventSelection = Literal["exact", "prior", "next", "nearest"]
 TiterBasis = Literal["concentration", "cell_content", "mass_fraction", "active_titer"]
 EventToleranceRule = Literal["event_value_tolerance_by_source:v1"]
 
-WindowKind = Literal["all", "interval", "phase", "event"]
+WindowKind = Literal["all", "interval", "phase", "event", "event_span"]
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -165,9 +165,27 @@ class EventWindow(Closed):
     event: EventSelector
 
 
+class EventSpanWindow(Closed):
+    """The inclusive interval between the two selected events on a run."""
+
+    kind: Literal["event_span"]
+    start: EventSelector
+    end: EventSelector
+
+
 Window = Annotated[
-    AllWindow | IntervalWindow | PhaseWindow | EventWindow, Field(discriminator="kind")
+    AllWindow | IntervalWindow | PhaseWindow | EventWindow | EventSpanWindow,
+    Field(discriminator="kind"),
 ]
+
+
+def event_selectors(window: Window) -> tuple[tuple[str, EventSelector], ...]:
+    """Return the named selectors for every event a window reads."""
+    if window.kind == "event":
+        return (("event", window.event),)
+    if window.kind == "event_span":
+        return (("start", window.start), ("end", window.end))
+    return ()
 
 
 class TiterPartner(Closed):

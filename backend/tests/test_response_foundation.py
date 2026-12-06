@@ -1422,7 +1422,8 @@ def test_the_snapshot_records_the_window_the_evaluation_actually_applied():
 
     def _resolved(window):
         payload = {**SPEC, "selection": {"window": window}}
-        return resolve_window(None, None, None, ScientificSpecV1.model_validate(payload))
+        spec = ScientificSpecV1.model_validate(payload)
+        return resolve_window(None, None, None, spec.selection.window)
 
     assert _resolved({"kind": "all"}).model_dump() == {
         "kind": "all",
