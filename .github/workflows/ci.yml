@@ -4,7 +4,7 @@ on:
   # No paths filter on pull_request: "CI success" is the required check on main and
   # only resolves if the workflow runs.
   pull_request:
-    types: [ opened, synchronize, reopened, ready_for_review ]
+    types: [ opened, synchronize, reopened, ready_for_review, converted_to_draft ]
   push:
     branches: [ main ]
   workflow_dispatch:
@@ -24,8 +24,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Duplicate events for one head must finish without canceling a required check.
-  # Main keeps the active run and newest pending snapshot.
+  # Duplicate events for one head must finish without canceling a required check, and
+  # GitHub does not order runs into a group by event time. Main keeps the active run and
+  # newest pending snapshot.
   group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.ref }}-${{ github.event.pull_request.head.sha }}
   cancel-in-progress: false
   queue: ${{ github.event_name == 'push' && 'single' || 'max' }}
@@ -81,13 +82,14 @@ jobs:
               pull_number: context.payload.pull_request.number,
             });
             const current = pull.data.head.sha === context.payload.pull_request.head.sha;
-            // A draft push queued past ready_for_review would otherwise be a second live run for the head.
-            const ready = !context.payload.pull_request.draft && !pull.data.draft;
-            core.setOutput('active', String(current && ready));
+            // A draft push queued past ready_for_review: the ready_for_review run gates the head.
+            const sameState = context.payload.pull_request.draft === pull.data.draft;
+            core.setOutput('active', String(current && sameState));
 
       # A run for an older head can no longer gate the merge, and its test jobs would hold
       # runners the new head is waiting for. Runs for this head are left alone: a
-      # cancelled ready run fails `CI success` for the head it shares with this run.
+      # cancelled ready run fails `CI success` for the head it shares with this run. A run
+      # started after this one can be for a head pushed after the live check above.
       # Fork PR tokens have read-only Actions access.
       - name: Cancel this pull request's runs for older heads
         if: >-
@@ -110,6 +112,7 @@ jobs:
               });
               for (const run of runs) {
                 if (run.head_repository?.id !== head.repo.id || run.head_sha === head.sha) continue;
+                if (run.id >= context.runId) continue;
                 try {
                   await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
                   core.notice(`Cancelled run ${run.id} for the older head ${run.head_sha}.`);
@@ -716,7 +719,12 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
   ci-success:
-    name: CI success
+    # A draft's or a dispatched branch's run reports under its own name, so it never stands
+    # in for the ready head's check, which the train reads by name.
+    name: >-
+      ${{ github.event.pull_request.draft && 'CI success (draft)'
+      || github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'train/') && 'CI success (branch run)'
+      || 'CI success' }}
     # The sole required status check (ruleset protect_main): the per-area jobs are
     # path-gated and cannot resolve on a diff that skips them. EVERY job in this file
     # must be listed in needs; one missing here can fail while this stays green.

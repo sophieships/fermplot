@@ -10,8 +10,9 @@ needs fixing.
 ## Gates
 
 - Run Makefile targets, not the commands they wrap; `make help` lists them.
-  `make test-changed BASE_REF=origin/main` is the inner loop,
-  `make ci-pr BASE_REF=origin/main` the pull-request gate and `make ci` the full gate.
+  A draft pull request's CI is the inner loop; `make test-changed BASE_REF=origin/main`
+  runs the same selection locally, `make ci-pr BASE_REF=origin/main` the pull-request gate
+  and `make ci` the full gate.
   `make ci-pr` and `make ci` need the compose database (`docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`);
   `make ci-fast` needs no services.
 - The test and CI targets run against guarded, disposable test databases. Run and
@@ -29,9 +30,11 @@ needs fixing.
   (`SENSITIVE` in `scripts/ci_changed.py`) run their full lanes on the pull request.
   Gate-definition diffs (`GATE_DEFINITION`) run the bounded gate plus the gate's own
   test files outside the cap. The merge train runs every lane for those diffs.
-  Main keeps one active run and the newest pending snapshot; every main run runs every
-  lane. `make publish-images` requires a green CI run on main for the exact commit, or
-  the merge train's status on it.
+  A train merge pushes with the workflow token, which starts no main run: the train's
+  status on the merge commit is main's check. A merge outside the train starts a main
+  run; main keeps one active run and the newest pending snapshot, and every main run runs
+  every lane. `make publish-images` requires a green CI run on main for the exact commit,
+  or the merge train's status on it.
   When `make test-changed` reports a cap or a change it cannot classify, run the
   integration or frontend tests that cover your change with `make test-integration`
   or `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.
@@ -47,9 +50,13 @@ needs fixing.
   one) listing the failed jobs, and the next green main run closes it. While that issue
   is open, a fix-forward pull request is the top priority; independent pull requests
   keep merging.
-- Keep a PR draft while iterating with `make test-changed`, then push and mark it ready.
-  Hosted `CI success` is the pre-merge gate. Run `make ci-pr` locally when diagnosing
-  a gate failure or checking a risky change before pushing.
+- Keep a PR draft while iterating: push, then read `gh pr checks` and the failure table
+  in the run's summary instead of running tests on the laptop. A draft runs the same gate
+  under the check `CI success (draft)`, and a new push cancels its older run.
+  `gh workflow run ci.yml --ref <branch>` runs every lane on the branch head and reports
+  `CI success (branch run)`, which the train ignores. Mark the PR
+  ready once the draft is green; that runs the gate again as `CI success`, the pre-merge
+  gate. Run `make ci-pr` locally when diagnosing a gate failure.
   Once only CI stands before the merge, add the `queue` label
   (`gh pr edit <n> --add-label queue`). The merge train takes the queued pull requests
   whose `CI success` passed, at most five, runs the lanes their combined diff from

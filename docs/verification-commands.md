@@ -111,10 +111,10 @@ or the demo data loader, and by hand.
 
 `.github/workflows/ci.yml` runs on `pull_request` (`opened`, `synchronize`, `reopened`,
 `ready_for_review`), pushes to main and manual dispatch. Change detection reads the
-live PR head and draft state before selecting work. Drafts and obsolete heads skip
-validation, and a ready head's run cancels the pull request's runs that are still
-queued or running for an older head; duplicate events for the same head queue without
-canceling each other.
+live PR head and draft state before selecting work. Obsolete heads skip validation,
+and a head's run cancels the pull request's runs still queued or running for an older
+head. Duplicate events for one ready head queue without canceling each other. A draft
+keeps only its newest run, which reports `CI success (draft)`.
 `CI success` is the required check.
 
 On a failed full CI run, open the `CI success` job summary for failed tests and commands
