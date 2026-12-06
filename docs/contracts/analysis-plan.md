@@ -13,6 +13,7 @@ convention version. A move pins each experiment whose membership changes. A dupl
 starts its own analysis plan at revision 1 with the source's current document, if any,
 and the current convention version. It copies codings for the factors it duplicates and
 uses their new factor IDs. The source keeps its history and pin.
+Duplicates do not copy response-scoped targets because they start without response definitions.
 
 An authored revision can be the first use. In that case the same command writes the
 initial pin and the authored revision, both linked to the experiment change. A migration
@@ -33,6 +34,8 @@ convention versions and experiment-wide fields.
 `GET /api/experiments/{experiment_id}/analysis-plan` returns the current revision or null,
 the current organization convention version, missing declarations, `effects_model_suggestion`,
 and `effects_factor_coding_suggestions`.
+It also lists active responses with their scales and factors with at least two planned
+non-center levels for declaring equivalence targets.
 Its `revisions` page
 uses `limit` and `offset` and is ordered by decreasing revision. Each revision carries the
 changed fields as JSON Pointers with before and after values, its labels, evidence, reason,
@@ -73,6 +76,24 @@ The revision's factor coding rows are the source for that list. Composite keys t
 row to the revision and factor in the same experiment and workspace. The rows are retained
 with the revision and cannot be added after it is written. The canonical document assembled
 for reads, history, and the digest omits an empty list.
+
+`equivalence_targets` declares a directed contrast for one response. Each target names
+the response, factor, level, and reference level. Both levels must differ and occur among
+active, non-validation, non-center planned units. The factor must be coded as categories
+or as numbers with two non-center levels. A raw response requires only finite difference
+bounds `low < 0 < high`. A log response requires only finite ratio bounds
+`0 < ratio_low < 1 < ratio_high`.
+
+The revision retains one immutable child row per directed contrast, scoped by composite
+keys to the revision, response and factor in the same experiment and workspace. The
+response key also binds the margin form to its scale. The canonical document orders
+targets by response, factor, level and reference level. It omits an empty list.
+
+Changing only targets limits the revision's after-results evidence to responses whose
+targets were added, changed or removed. A new or changed target records whether its
+response had results at declaration. Later revisions that carry the same declaration
+forward preserve that timing. Changes to the pin or experiment-wide declarations still
+use the experiment-wide evidence rule.
 
 New experiment-wide fields can be optional document keys. Unset keys stay out of
 canonical JSON so adding a field preserves existing document digests. Fields that

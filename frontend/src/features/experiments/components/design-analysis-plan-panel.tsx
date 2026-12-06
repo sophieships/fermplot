@@ -23,9 +23,11 @@ import { DesignPageNav, DesignUnavailable } from './design-controls';
 function RevisionEntry({
   revision,
   factorNames,
+  responseNames,
 }: {
   revision: AnalysisPlanRevision;
   factorNames: ReadonlyMap<string, string>;
+  responseNames: ReadonlyMap<string, string>;
 }) {
   const results = Object.values(revision.results_evidence);
   const earliest = results.reduce<string | null>((first, { first_result_at }) => {
@@ -55,12 +57,16 @@ function RevisionEntry({
         <p className="text-muted-foreground text-xs">
           {countLabel(results.length, 'response')} with results · Earliest result{' '}
           <time dateTime={earliest}>{formatTimestamp(earliest)}</time>
+          {revision.changed_fields.some(({ path }) => path === '/document/equivalence_targets') &&
+            ` · ${Object.keys(revision.results_evidence)
+              .map((id) => responseNames.get(id) ?? id)
+              .join(', ')}`}
         </p>
       )}
       {revision.changed_fields.length > 0 && (
         <ul className="space-y-1">
           {revision.changed_fields.map((field) => (
-            <li key={field.path}>{planChangeLabel(field, factorNames)}</li>
+            <li key={field.path}>{planChangeLabel(field, factorNames, responseNames)}</li>
           ))}
         </ul>
       )}
@@ -85,9 +91,13 @@ export function DesignAnalysisPlanPanel({
   const snapshot = query.error ? undefined : query.data;
   const plan = snapshot?.data;
   const current = plan?.current;
-  const factorNames = new Map(
-    plan?.effects_factor_coding_suggestions.map(({ factor_id, name }) => [factor_id, name])
-  );
+  const factorNames = new Map([
+    ...(plan?.effects_factor_coding_suggestions.map(
+      ({ factor_id, name }) => [factor_id, name] as const
+    ) ?? []),
+    ...(plan?.equivalence_factors.map(({ id, name }) => [id, name] as const) ?? []),
+  ]);
+  const responseNames = new Map(plan?.equivalence_responses.map(({ id, label }) => [id, label]));
   const availableVersion =
     plan && current && plan.current_convention_version > current.convention_version
       ? plan.current_convention_version
@@ -115,6 +125,8 @@ export function DesignAnalysisPlanPanel({
                   availableVersion,
                   effectsSuggestion: plan.effects_model_suggestion,
                   codingSuggestions: plan.effects_factor_coding_suggestions,
+                  equivalence_factors: plan.equivalence_factors,
+                  equivalence_responses: plan.equivalence_responses,
                 }
               : undefined
           }
@@ -178,7 +190,12 @@ export function DesignAnalysisPlanPanel({
             <h4 className="text-sm font-medium">History</h4>
             <ol className="divide-y rounded-md border bg-card">
               {plan.revisions.map((revision) => (
-                <RevisionEntry key={revision.id} revision={revision} factorNames={factorNames} />
+                <RevisionEntry
+                  key={revision.id}
+                  revision={revision}
+                  factorNames={factorNames}
+                  responseNames={responseNames}
+                />
               ))}
             </ol>
             <DesignPageNav

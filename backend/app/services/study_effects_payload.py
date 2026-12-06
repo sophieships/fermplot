@@ -134,6 +134,7 @@ def fit_payload(
             )
             for effect in effects.effects
         ],
+        equivalence=effects.equivalence,
         units=[unit(fitted) for fitted in effects.units],
         left_out=[
             EffectsLeftOut(

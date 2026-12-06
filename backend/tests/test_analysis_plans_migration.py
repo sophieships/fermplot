@@ -124,3 +124,14 @@ def test_backfill_pins_only_experiments_with_existing_design_responses_or_runs(g
             assert row.change_id is None
     finally:
         engine.dispose()
+
+
+def test_equivalence_storage_replays_without_changing_existing_plans(planning, guarded_database):
+    client, _, _ = planning
+    experiment, _, _ = _design_seed(client)
+    path = f"/api/experiments/{experiment}/analysis-plan"
+    before = client.get(path).json()["current"]
+    for operation, revision in (("downgrade", "-1"), ("upgrade", "head")):
+        result = _alembic(guarded_database, operation, revision)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert client.get(path).json()["current"] == before

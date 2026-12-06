@@ -197,6 +197,13 @@ class ExperimentResponseDefinition(Base):
             "workspace_id",
             name="uq_experiment_response_definitions_id_experiment_workspace",
         ),
+        UniqueConstraint(
+            "id",
+            "experiment_id",
+            "workspace_id",
+            "analysis_scale",
+            name="uq_response_definition_scope_scale",
+        ),
         CheckConstraint(
             vocabulary_check("objective", ResponseObjective),
             name="chk_experiment_response_definitions_objective",

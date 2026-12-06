@@ -9,6 +9,8 @@ EffectsChoiceKey = Literal[
     "analysis_scale",
     "cohort_exclusion",
     "effects_comparison_family",
+    "effects_equivalence_interval",
+    "effects_equivalence_target",
     "effects_factor_coding",
     "effects_lack_of_fit",
     "effects_model_terms",
@@ -56,6 +58,35 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         "Effects judges each contrast alone at the test level.",
         _EFFECTS_MODEL_TEST,
         schema_paths=("EffectsFit.comparison_family",),
+    ),
+    "effects_equivalence_interval": ChoiceEntry.default(
+        "Effects equivalence interval",
+        _FIXED,
+        _EFFECTS,
+        "tost_interval",
+        1,
+        "Use a 1 − 2α interval at the pinned test level for two one-sided tests.",
+        "tests/test_study_effects_reference.py::test_equivalence_matches_the_reference",
+        schema_paths=("EffectsFit.equivalence.result.interval_level",),
+    ),
+    "effects_equivalence_target": ChoiceEntry(
+        "declaration",
+        "Effects equivalence target and margin",
+        _RESPONSE,
+        _EFFECTS,
+        schema_paths=tuple(
+            f"AnalysisPlanV1.equivalence_targets.{field}"
+            for field in (
+                "response_id",
+                "factor_id",
+                "level",
+                "reference_level",
+                "low",
+                "high",
+                "ratio_low",
+                "ratio_high",
+            )
+        ),
     ),
     "effects_factor_coding": ChoiceEntry.default(
         "Effects factor coding",

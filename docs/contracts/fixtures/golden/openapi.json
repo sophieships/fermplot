@@ -965,6 +965,82 @@
         "title": "AnalysisConventionsV1",
         "type": "object"
       },
+      "AnalysisPlanEquivalenceTarget": {
+        "additionalProperties": false,
+        "description": "A response contrast and its declared equivalence margin.",
+        "properties": {
+          "factor_id": {
+            "format": "uuid",
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "ratio_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio High"
+          },
+          "ratio_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio Low"
+          },
+          "reference_level": {
+            "title": "Reference Level",
+            "type": "string"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "response_id",
+          "factor_id",
+          "level",
+          "reference_level"
+        ],
+        "title": "AnalysisPlanEquivalenceTarget",
+        "type": "object"
+      },
       "AnalysisPlanFactorCoding": {
         "additionalProperties": false,
         "description": "The coding authored for one factor identity.",
@@ -1041,6 +1117,20 @@
               }
             ]
           },
+          "equivalence_factors": {
+            "items": {
+              "$ref": "#/components/schemas/EquivalenceFactorOption"
+            },
+            "title": "Equivalence Factors",
+            "type": "array"
+          },
+          "equivalence_responses": {
+            "items": {
+              "$ref": "#/components/schemas/EquivalenceResponseOption"
+            },
+            "title": "Equivalence Responses",
+            "type": "array"
+          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -1075,6 +1165,8 @@
           "missing_declarations",
           "effects_model_suggestion",
           "effects_factor_coding_suggestions",
+          "equivalence_factors",
+          "equivalence_responses",
           "revisions",
           "total",
           "limit",
@@ -1302,6 +1394,13 @@
               }
             ]
           },
+          "equivalence_targets": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanEquivalenceTarget"
+            },
+            "title": "Equivalence Targets",
+            "type": "array"
+          },
           "factor_codings": {
             "items": {
               "$ref": "#/components/schemas/AnalysisPlanFactorCoding"
@@ -1345,6 +1444,13 @@
                 "type": "null"
               }
             ]
+          },
+          "equivalence_targets": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanEquivalenceTarget"
+            },
+            "title": "Equivalence Targets",
+            "type": "array"
           },
           "factor_codings": {
             "items": {
@@ -9734,6 +9840,92 @@
         "title": "EffectsEffect",
         "type": "object"
       },
+      "EffectsEquivalence": {
+        "additionalProperties": false,
+        "description": "An authored target and its result when the fitted design supports the contrast.",
+        "properties": {
+          "after_results": {
+            "title": "After Results",
+            "type": "boolean"
+          },
+          "factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsEquivalenceResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/AnalysisPlanEquivalenceTarget"
+          }
+        },
+        "required": [
+          "target",
+          "factor",
+          "after_results",
+          "result"
+        ],
+        "title": "EffectsEquivalence",
+        "type": "object"
+      },
+      "EffectsEquivalenceResult": {
+        "additionalProperties": false,
+        "description": "Pointwise two one-sided tests on the response's reporting scale.",
+        "properties": {
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "interval_level": {
+            "title": "Interval Level",
+            "type": "number"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "p_value": {
+            "title": "P Value",
+            "type": "number"
+          },
+          "verdict": {
+            "enum": [
+              "equivalent",
+              "not_shown_equivalent"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interval_level",
+          "estimate",
+          "low",
+          "high",
+          "p_value",
+          "verdict"
+        ],
+        "title": "EffectsEquivalenceResult",
+        "type": "object"
+      },
       "EffectsFactorCodingSuggestion": {
         "additionalProperties": false,
         "description": "A numeric factor and the coding the design rule would give it.",
@@ -9804,6 +9996,13 @@
               "$ref": "#/components/schemas/EffectsEffect"
             },
             "title": "Effects",
+            "type": "array"
+          },
+          "equivalence": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsEquivalence"
+            },
+            "title": "Equivalence",
             "type": "array"
           },
           "factor_coding": {
@@ -9983,6 +10182,7 @@
           "interaction_means",
           "margins",
           "effects",
+          "equivalence",
           "units",
           "left_out",
           "outlier_test",
@@ -10792,6 +10992,65 @@
         "description": "The parameter set of a method that takes none.",
         "properties": {},
         "title": "EmptyParameters",
+        "type": "object"
+      },
+      "EquivalenceFactorOption": {
+        "additionalProperties": false,
+        "description": "A factor and its non-center planned levels for target authoring.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "levels"
+        ],
+        "title": "EquivalenceFactorOption",
+        "type": "object"
+      },
+      "EquivalenceResponseOption": {
+        "additionalProperties": false,
+        "description": "A response and the scale its target margins must use.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Scale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "scale"
+        ],
+        "title": "EquivalenceResponseOption",
         "type": "object"
       },
       "EventAlignment": {
@@ -51814,6 +52073,7 @@
                                       "analysis_convention_version_not_current",
                                       "analysis_plan_correction_evidence_required",
                                       "analysis_plan_duplicate_factor_coding",
+                                      "analysis_plan_equivalence_target_invalid",
                                       "analysis_plan_number_coding_invalid"
                                     ]
                                   }
@@ -51886,6 +52146,46 @@
                           "required": [
                             "code",
                             "factor_id",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_equivalence_target_invalid",
+                              "type": "string"
+                            },
+                            "factor_id": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "reference_level": {
+                              "type": "string"
+                            },
+                            "response_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "response_id",
+                            "factor_id",
+                            "level",
+                            "reference_level",
                             "message"
                           ],
                           "type": "object"

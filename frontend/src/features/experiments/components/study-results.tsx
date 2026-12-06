@@ -15,6 +15,7 @@ import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
+import { dynamic } from '@/lib/dynamic';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import { MATRIX_PAGE_SIZE, type MatrixSort } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -35,7 +36,6 @@ import { DesignUnavailable } from './design-controls';
 import { MatrixFilterReport } from './matrix-filter-report';
 import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
 import { ResponseJobsPanel } from './response-jobs';
-import { EffectsView } from './results-effects';
 import { ResultsExport } from './results-export';
 import {
   CohortRefusal,
@@ -46,6 +46,17 @@ import {
   MatrixTable,
 } from './results-matrix';
 import { SummaryFactorControls, SummaryView } from './results-summary';
+
+const EffectsView = dynamic(
+  () => import('./results-effects').then((module) => module.EffectsView),
+  {
+    loading: () => (
+      <p role="status" className="text-muted-foreground text-sm">
+        Loading effects…
+      </p>
+    ),
+  }
+);
 
 function CommandFeedback({ command }: { command: ReturnType<typeof useResponseJobCommand> }) {
   return (

@@ -27,6 +27,7 @@ import {
   primaryQuestionLabels,
 } from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
+import { AnalysisPlanEquivalenceEditor } from './analysis-plan-equivalence-editor';
 
 const RevisionForm = z
   .object({
@@ -42,7 +43,10 @@ const RevisionForm = z
     message: 'Enter evidence for the correction.',
   });
 
-type RevisionTarget = {
+type RevisionTarget = Pick<
+  components['schemas']['AnalysisPlanRead'],
+  'equivalence_factors' | 'equivalence_responses'
+> & {
   etag: string;
   document: AnalysisPlanRevise['document'];
   availableVersion: number | null;
@@ -51,10 +55,13 @@ type RevisionTarget = {
 };
 type RevisionDraft = RevisionTarget &
   Omit<z.input<typeof RevisionForm>, 'primaryQuestion' | 'effectsModel'> & {
+    equivalenceTargets: components['schemas']['AnalysisPlanEquivalenceTarget'][];
     primaryQuestion: string;
     effectsModel: string;
     factorCodings: Record<string, components['schemas']['FactorCoding']>;
   };
+
+const emptyTargets: components['schemas']['AnalysisPlanEquivalenceTarget'][] = [];
 
 export function AnalysisPlanRevisionDialog({
   experimentId,
@@ -81,6 +88,7 @@ export function AnalysisPlanRevisionDialog({
     draft.effectsModel === (draft.document.effects_model ?? '') &&
     savedCodings.length === Object.keys(draft.factorCodings).length &&
     savedCodings.every(({ factor_id, coding }) => draft.factorCodings[factor_id] === coding) &&
+    draft.equivalenceTargets === (draft.document.equivalence_targets ?? emptyTargets) &&
     !draft.adoptVersion;
   const canSave = !blocked && !unchanged;
 
@@ -89,6 +97,7 @@ export function AnalysisPlanRevisionDialog({
     if (next && !command.uncertain && target) {
       setDraft({
         ...target,
+        equivalenceTargets: target.document.equivalence_targets ?? emptyTargets,
         primaryQuestion: target.document.primary_question ?? '',
         effectsModel: target.document.effects_model ?? '',
         factorCodings: Object.fromEntries(
@@ -132,6 +141,9 @@ export function AnalysisPlanRevisionDialog({
           primary_question: primaryQuestion || undefined,
           effects_model: effectsModel || undefined,
           factor_codings: factorCodings.length ? factorCodings : undefined,
+          equivalence_targets: draft.equivalenceTargets.length
+            ? draft.equivalenceTargets
+            : undefined,
         },
         ...(adoptVersion && { convention_version: draft.availableVersion }),
         ...(reason && { reason }),
@@ -210,6 +222,11 @@ export function AnalysisPlanRevisionDialog({
                   </select>
                 </div>
               ))}
+              <AnalysisPlanEquivalenceEditor
+                options={draft}
+                targets={draft.equivalenceTargets}
+                onChange={(equivalenceTargets) => setDraft({ ...draft, equivalenceTargets })}
+              />
               {draft.availableVersion !== null && (
                 <label className="flex items-center gap-2 text-sm">
                   <input

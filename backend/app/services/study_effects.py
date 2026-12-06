@@ -19,6 +19,7 @@ from app.schemas.study_effects import (
     EffectsCanonicalAnalysis,
     EffectsCategoricalCoding,
     EffectsDesignPoint,
+    EffectsEquivalence,
     EffectsFitChecks,
     EffectsNumericCoding,
     EffectsOmittedInteraction,
@@ -27,6 +28,13 @@ from app.schemas.study_effects import (
 from app.services.study_effects_aliases import omitted_interactions
 from app.services.study_effects_canonical import canonical_analysis
 from app.services.study_effects_cell_means import CellMean, fitted_cell_means
+from app.services.study_effects_contrasts import (
+    Effect,
+    EquivalenceContrast,
+    LevelMean,
+    fitted_margins,
+    judge_equivalence,
+)
 from app.services.study_effects_design import EffectsDesign, Level, numeric_coding_from_design
 from app.services.study_effects_fit_checks import study_fit_checks
 from app.services.study_effects_ols import (
@@ -38,7 +46,7 @@ from app.services.study_effects_ols import (
 )
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 9
+STUDY_MODEL_VERSION = 10
 
 
 class Scale(StrEnum):
@@ -114,38 +122,6 @@ class Refusal:
 
 
 @dataclass(frozen=True, slots=True)
-class LevelMean:
-    """The model's mean at one level of the block or a factor, over every other term.
-
-    ``factor`` is ``None`` for the block.
-    """
-
-    factor: str | None
-    level: Level
-    estimate: float
-    low: float
-    high: float
-
-
-@dataclass(frozen=True, slots=True)
-class Effect:
-    """One level's mean against the first level's: a difference, or a ratio on the log scale.
-
-    ``factor`` is ``None`` for the block.
-    """
-
-    factor: str | None
-    level: Level
-    reference: Level
-    estimate: float
-    low: float
-    high: float
-    resolution_threshold: float
-    detectable_effect: float
-    resolved: bool
-
-
-@dataclass(frozen=True, slots=True)
 class UnitFit:
     """A unit in the fit, its response the mean of its values on the analysis scale.
 
@@ -193,6 +169,7 @@ class StudyEffects:
     interaction_means: dict[tuple[str, str], tuple[CellMean, ...]]
     margins: tuple[LevelMean, ...]
     effects: tuple[Effect, ...]
+    equivalence: list[EffectsEquivalence]
     units: tuple[UnitFit, ...]
     left_out: tuple[LeftOutUnit, ...]
     outlier_test: OutlierTest | OutlierUnavailableReason
@@ -359,32 +336,19 @@ class StudyEffectsDesign:
         )
 
 
-def _margins(
-    design: EffectsDesign, fit: EffectsOLS, power: float
-) -> tuple[list[LevelMean], list[Effect]]:
-    margins, effects = [], []
-    multiplier = fit.detectable_multiplier(power)
-    for variable, levels in enumerate(design.variables):
-        factor = design.factor(variable)
-        rows = [design.row({variable: level}) for level in levels]
-        for level, row in zip(levels, rows, strict=True):
-            margins.append(LevelMean(factor, level, *fit.interval(row)))
-        for level, row in zip(levels[1:], rows[1:], strict=True):
-            contrast = row - rows[0]
-            value, error = fit.estimate(contrast)
-            threshold = fit.critical * error
-            effects.append(
-                Effect(
-                    factor,
-                    level,
-                    levels[0],
-                    *fit.interval(contrast),
-                    resolution_threshold=fit.back(threshold),
-                    detectable_effect=fit.back(multiplier * error),
-                    resolved=abs(value) > threshold,
-                )
-            )
-    return margins, effects
+def default_effects_coding(
+    units: Sequence[StudyUnit],
+    names: Sequence[str],
+    numeric: Collection[str],
+    model: EffectsModel | None,
+) -> frozenset[str]:
+    """Choose default codings on the supplied design, with categorical center admission."""
+    return numeric_coding_from_design(
+        names,
+        [tuple(unit.levels[name] for name in names) for unit in units if not unit.center],
+        numeric,
+        categorical_refused=lambda: StudyEffectsDesign(units, names, model).estimability_refused,
+    )
 
 
 def fit_study_effects(
@@ -435,6 +399,7 @@ def fit_effects_design(
     power: float,
     max_cells: int | None,
     declared_numeric: Collection[str],
+    equivalence: Sequence[EquivalenceContrast] = (),
 ) -> StudyEffects | Refusal:
     """Fit response values supplied in the design's unit ID order."""
     scale = Scale(scale)
@@ -482,7 +447,7 @@ def fit_effects_design(
         )
         for a, b in pairs
     }
-    margins, effects = _margins(design, fit, power)
+    margins, effects = fitted_margins(design, fit, power)
     fit_checks, warnings = study_fit_checks(
         fit,
         design,
@@ -523,6 +488,14 @@ def fit_effects_design(
         interaction_means=interaction_means,
         margins=tuple(margins),
         effects=tuple(effects),
+        equivalence=judge_equivalence(
+            design,
+            fit,
+            equivalence,
+            [unit.levels for unit in selection.units if not unit.center],
+        )
+        if equivalence
+        else [],
         units=tuple(fits),
         left_out=tuple(left_out),
         outlier_test=study_outlier_test(

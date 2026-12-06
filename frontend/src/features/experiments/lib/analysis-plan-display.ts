@@ -1,6 +1,27 @@
 import { z } from 'zod';
 import type { components } from '@/lib/api/generated/openapi';
 import { effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
+import { formatMeasurement } from '@/lib/format-measurement';
+
+type EquivalenceTarget = components['schemas']['AnalysisPlanEquivalenceTarget'];
+
+export function equivalenceTargetKey(target: EquivalenceTarget) {
+  return JSON.stringify([
+    target.response_id,
+    target.factor_id,
+    target.level,
+    target.reference_level,
+  ]);
+}
+
+export function equivalenceMargin(target: EquivalenceTarget, unit?: string) {
+  if (target.ratio_low != null) return `${target.ratio_low} to ${target.ratio_high}×`;
+  return `${target.low} to ${target.high}${unit ? ` ${unit}` : ''}`;
+}
+
+export function equivalenceInterval(low: number, high: number, unit?: string) {
+  return `${formatMeasurement(low)} to ${formatMeasurement(high, unit)}`;
+}
 
 export const primaryQuestionLabels = {
   '': 'Not set',
@@ -49,6 +70,7 @@ export function firstUseLabel(operation: string | null): string {
 const fieldLabels: Record<string, string> = {
   '/convention_version': 'Convention version',
   '/document/effects_model': 'Effects model',
+  '/document/equivalence_targets': 'Equivalence targets',
   '/document/factor_codings': 'Factor coding',
   '/document/primary_question': 'Primary question',
   '/document/schema_version': 'Schema version',
@@ -72,11 +94,36 @@ const historyCodings = z.array(
   z.object({ factor_id: z.string(), coding: z.enum(['number', 'categories']) })
 );
 
+const historyTargets = z.array(
+  z.object({
+    response_id: z.string(),
+    factor_id: z.string(),
+    level: z.string(),
+    reference_level: z.string(),
+    low: z.number().optional(),
+    high: z.number().optional(),
+    ratio_low: z.number().optional(),
+    ratio_high: z.number().optional(),
+  })
+);
+
 export function planChangeLabel(
   { path, before, after }: components['schemas']['AnalysisPlanFieldChange'],
-  factorNames: ReadonlyMap<string, string>
+  factorNames: ReadonlyMap<string, string>,
+  responseNames: ReadonlyMap<string, string>
 ) {
   function label(value: unknown) {
+    if (path === '/document/equivalence_targets') {
+      const parsed = historyTargets.safeParse(value);
+      if (parsed.success) {
+        return parsed.data
+          .map(
+            (item) =>
+              `${responseNames.get(item.response_id) ?? item.response_id} · ${factorNames.get(item.factor_id) ?? item.factor_id} ${item.level} vs ${item.reference_level} (${equivalenceMargin(item)})`
+          )
+          .join(', ');
+      }
+    }
     if (path === '/document/factor_codings') {
       const parsed = historyCodings.safeParse(value);
       if (parsed.success) {

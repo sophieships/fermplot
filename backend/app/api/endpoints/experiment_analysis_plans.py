@@ -66,6 +66,14 @@ def get_analysis_plan(
             coded_refusal("analysis_plan_duplicate_factor_coding", message=TEXT),
             coded_refusal("analysis_plan_number_coding_invalid", factor_id=TEXT, message=TEXT),
             coded_refusal(
+                "analysis_plan_equivalence_target_invalid",
+                response_id=TEXT,
+                factor_id=TEXT,
+                level=TEXT,
+                reference_level=TEXT,
+                message=TEXT,
+            ),
+            coded_refusal(
                 "analysis_convention_version_not_current", current_convention_version=INTEGER
             ),
         ),
