@@ -16,6 +16,7 @@ from app.models.domain import (
     ExperimentUnitBinding,
     Run,
 )
+from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_conditions import carry_recorded_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _capacity, _json_value
@@ -233,6 +234,8 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         started_before, started_after = apply_transition(db, experiment, {"action": "start"})
         before_snapshot.update(started_before)
         after_snapshot.update(started_after)
+    if after_snapshot:
+        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
     return publish_experiment_change(
         db, context, experiment, before_snapshot, after_snapshot, change_id=change_id
     )

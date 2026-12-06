@@ -19,6 +19,7 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
+from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -265,6 +266,8 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             "spec_version_id": str(version.id),
             "spec_digest": version.spec_digest,
         }
+    if after:
+        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
     return publish_experiment_change(
         db,
         context,

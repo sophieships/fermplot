@@ -7,6 +7,7 @@ Every audit row the job writes names the principal and receipt that queued it.
 from datetime import timedelta
 from time import sleep
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
@@ -24,6 +25,8 @@ from app.services import retained_execution, stored_channel_eligibility
 from app.services.scientific_methods import version_digest
 from app.workers import job_queue, response_control
 from app.workers.job_queue import transact
+from tests.planning_fixtures import _create, _design_edit, _move_request
+from tests.preview_fixtures import _consume_on_first_poll, _post, preview_job
 from tests.response_fixtures import (
     _activate_plan,
     _experiment_with_runs,
@@ -420,3 +423,57 @@ def test_a_job_whose_plan_is_switched_away_and_back_publishes_the_current_cell(
     with Session(study.engine) as db:
         pointer = db.query(ExperimentResponseResult).one()
         assert pointer.job_id == first.job_id
+
+
+@pytest.mark.parametrize("outcome", ["cancelled_with_preview", "run_moved"])
+def test_unpublished_attempts_leave_analysis_plan_revision_unmarked(
+    retained_study, monkeypatch, outcome
+):
+    study = retained_study
+    client, experiment_id = study.client, study.experiment_id
+    job_path = f"/api/response-jobs/{study.job_id}"
+    if outcome == "cancelled_with_preview":
+        job = client.get(job_path)
+        cancelled = client.post(
+            f"{job_path}/cancel",
+            headers={"Idempotency-Key": str(uuid4()), "If-Match": job.headers["ETag"]},
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        assert client.get(job_path).json()["state"] == "cancelled"
+
+        _consume_on_first_poll(monkeypatch, study, study.root)
+        preview = _post(study, spec=_spec(study.catalogue, "sample_mean:v1"))
+        assert preview.status_code == 200, preview.text
+        assert preview_job(study.engine).state == "succeeded"
+    else:
+        created = _create(client)
+        assert created.status_code == 201, created.text
+        moved, _ = _move_request(
+            client,
+            [
+                {
+                    "run_id": str(study.run_id),
+                    "expected_home_experiment_id": str(experiment_id),
+                    "experiment_id": created.json()["result"]["id"],
+                    "unit": {"sample_role": "treatment"},
+                }
+            ],
+        )
+        assert moved.status_code == 200, moved.text
+        assert _run(study, claim_response(study.engine)) is None
+        job = client.get(job_path).json()
+        assert job["state"] == "succeeded"
+        assert job["result"]["analysis_run_id"]
+
+    edited = _design_edit(
+        client,
+        experiment_id,
+        "analysis-plan",
+        {"document": {"schema_version": 1, "primary_question": "best_condition"}},
+    )
+    assert edited.status_code == 200, edited.text
+    response = client.get(f"/api/experiments/{experiment_id}/analysis-plan")
+    assert response.status_code == 200, response.text
+    row = response.json()["current"]
+    assert row["after_results"] is False
+    assert row["results_evidence"] == {}

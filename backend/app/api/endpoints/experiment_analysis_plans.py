@@ -1,0 +1,97 @@
+"""Workspace-scoped analysis plan reads and revision commands."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from sqlalchemy.orm import Session
+
+from app.api.command_routes import BodyLimit, no_store_route
+from app.api.experiment_commands import experiment_command_response, experiment_read_headers
+from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
+from app.core.authorization import require_workspace_scientist, require_workspace_viewer
+from app.core.commands import require_idempotency_key
+from app.core.listing import Offset
+from app.core.rate_limit import DATA_LIMIT, limiter
+from app.core.study_limits import PLANNING_LIMITS
+from app.db.database import get_db, get_scientific_db
+from app.schemas.analysis_plans import AnalysisPlanRead, AnalysisPlanRevise
+from app.schemas.auth import Principal
+from app.schemas.experiments import CommandReceiptRead
+from app.services.analysis_plans import read_analysis_plan, revise_analysis_plan
+from app.services.command_receipts import CommandRequest, command_body
+
+_TOO_LARGE = "command_body_too_large"
+
+router = APIRouter(
+    prefix="/experiments/{experiment_id}/analysis-plan",
+    route_class=no_store_route(
+        "invalid_analysis_plan_request",
+        max_body=BodyLimit(PLANNING_LIMITS["command_bytes"], _TOO_LARGE),
+    ),
+)
+
+
+@router.get("", operation_id="get_experiment_analysis_plan")
+@limiter.limit(DATA_LIMIT)
+def get_analysis_plan(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    limit: int = Query(50, ge=1, le=100),
+    offset: Offset = 0,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+) -> AnalysisPlanRead:
+    """Read the current analysis plan, any missing declarations and its revision history."""
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
+    return read_analysis_plan(db, workspace_id, experiment_id, limit=limit, offset=offset)
+
+
+@router.put(
+    "",
+    operation_id="revise_experiment_analysis_plan",
+    responses={
+        **validation_responses(
+            coded_refusal("analysis_plan_correction_evidence_required"),
+            coded_refusal(
+                "analysis_convention_version_not_current", current_convention_version=INTEGER
+            ),
+        ),
+        **refusal_responses(
+            412,
+            "The experiment ETag is stale",
+            coded_refusal("precondition_failed", current_record_revision=TEXT, etag=TEXT),
+        ),
+        **refusal_responses(413, "The request body is over its bound", coded_refusal(_TOO_LARGE)),
+        **refusal_responses(
+            428, "The experiment ETag is missing", coded_refusal("precondition_required")
+        ),
+    },
+)
+@limiter.limit(DATA_LIMIT)
+def put_analysis_plan(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    body: AnalysisPlanRevise,
+    key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+) -> CommandReceiptRead:
+    """Revise the analysis plan at the expected experiment revision."""
+    return experiment_command_response(
+        request,
+        response,
+        db,
+        actor,
+        CommandRequest(
+            operation="experiment.analysis_plan.revise",
+            idempotency_key=key,
+            path={"experiment_id": str(experiment_id)},
+            body=command_body(body),
+            precondition=if_match,
+        ),
+        experiment_id,
+        handler=lambda context: revise_analysis_plan(db, context, experiment_id),
+    )

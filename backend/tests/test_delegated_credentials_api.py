@@ -205,6 +205,9 @@ ALLOWED_REQUESTS = {
     "GET /api/experiments/{experiment_id}/summary": Probe(
         "get", f"/api/experiments/{STUDY}/summary", 200
     ),
+    "GET /api/experiments/{experiment_id}/analysis-plan": Probe(
+        "get", f"/api/experiments/{STUDY}/analysis-plan", 200
+    ),
     "GET /api/experiments/{experiment_id}/factors": Probe(
         "get", f"/api/experiments/{STUDY}/factors", 200
     ),
@@ -218,6 +221,13 @@ ALLOWED_REQUESTS = {
         "get", f"/api/experiments/{STUDY}/responses", 200
     ),
     "POST /api/experiments": Probe("post", "/api/experiments", 404, _study_body, keyed=True),
+    "PUT /api/experiments/{experiment_id}/analysis-plan": Probe(
+        "put",
+        f"/api/experiments/{ABSENT}/analysis-plan",
+        404,
+        lambda: {"document": {"schema_version": 1}},
+        keyed=True,
+    ),
     "PUT /api/experiments/{experiment_id}/factors": Probe(
         "put", f"/api/experiments/{ABSENT}/factors", 404, _factor_body, keyed=True
     ),

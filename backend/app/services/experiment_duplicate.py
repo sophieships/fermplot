@@ -18,6 +18,8 @@ from app.models.domain import (
     FactorDefinition,
     FactorDefinitionVersion,
 )
+from app.schemas.analysis_plans import AnalysisPlanV1
+from app.services.analysis_plans import current_analysis_plan, ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_context import encoded_context
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _json_value
@@ -278,6 +280,16 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
             }
             for row in rows
         ]
+    source_analysis_plan = current_analysis_plan(db, source)
+    ensure_analysis_plan(
+        db,
+        experiment,
+        context.request.operation,
+        change_id=change_id,
+        document=AnalysisPlanV1.model_validate(
+            source_analysis_plan.document if source_analysis_plan else {"schema_version": 1}
+        ),
+    )
     encoded_context(snapshot)
     record_experiment_change(db, context, experiment, None, snapshot, change_id=change_id)
     return experiment_command_result(experiment, status_code=201)

@@ -158,6 +158,9 @@ DRAFT_BODIES = {
     },
     "conditions": _conditions,
     "responses": lambda unit, factor: _responses(),
+    "analysis-plan": lambda unit, factor: {
+        "document": {"schema_version": 1, "primary_question": "best_condition"}
+    },
 }
 OPENED_STUDY_EDITS = sorted(
     operation.rsplit("/", 1)[1]
@@ -339,7 +342,12 @@ def test_the_same_edit_passes_while_the_study_is_planned(drafting, part):
 
     assert edited.status_code == 200, edited.text
     assert _study_state(engine, study)[0] == "planned"
-    assert sum(_design_counts(engine, study)) == 3
+    if part == "analysis-plan":
+        analysis_plan = client.get(f"/api/experiments/{study}/analysis-plan", headers=agent)
+        assert analysis_plan.status_code == 200, analysis_plan.text
+        assert analysis_plan.json()["current"]["document"]["primary_question"] == "best_condition"
+    else:
+        assert sum(_design_counts(engine, study)) == 3
 
 
 def test_the_holder_still_edits_the_started_study_in_a_session(drafting):

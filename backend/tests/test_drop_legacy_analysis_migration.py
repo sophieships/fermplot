@@ -6,7 +6,12 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
-from tests.migration_fixtures import _alembic, legacy_execution, stored_response_job
+from tests.migration_fixtures import (
+    _alembic,
+    legacy_execution,
+    remove_analysis_plans_for_historical_fixture,
+    stored_response_job,
+)
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.migration_fixtures import version_1_chunks as version_1_chunks
 from tests.response_fixtures import _activate_plan, _titer_selection
@@ -114,6 +119,7 @@ def test_a_response_job_naming_a_legacy_run_blocks_the_upgrade(
     _activate_plan(engine, catalogue)
     _, selection, _ = _titer_selection(client, engine, catalogue, runs=1)
     run_id = UUID(selection["run_ids"][0])
+    remove_analysis_plans_for_historical_fixture(guarded_database)
     downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
     assert downgraded.returncode == 0, downgraded.stderr
     with migrated_engine.begin() as connection:
