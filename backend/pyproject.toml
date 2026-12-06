@@ -97,6 +97,7 @@ include = ["app", "tests"]
 [tool.ty.environment]
 # The checks run on a laptop and on Linux runners and must report the same lines.
 python-platform = "linux"
+extra-paths = ["../scripts/layout_skeleton"]
 
 [tool.ty.rules]
 possibly-unresolved-reference = "error"
