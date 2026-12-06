@@ -31,7 +31,7 @@ from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
 from app.services.reactor_balance import corrected_log_amounts, species_balance, species_yield
 from app.services.reactor_elements import ElementClosure
-from app.services.reactor_gas import GasTotals
+from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_inputs import (
     biomass_from_optical_density,
     classify_balance_observations,
@@ -236,11 +236,6 @@ def _bounds(spec: ScientificSpecV2, inputs: Sequence[RunEvaluationInput]) -> tup
     return instance.start_hours, instance.end_hours
 
 
-def _series(points: Sequence[tuple[float, float]]) -> Series:
-    ordered = sorted(points, key=lambda point: point[0])
-    return Series([time for time, _ in ordered], [value for _, value in ordered])
-
-
 @dataclass(frozen=True, slots=True)
 class Admitted:
     """The balance's input series and the bounds of its selected window."""
@@ -350,7 +345,7 @@ def admit_inputs(
             continue
         if key in used:
             points = biomass_from_optical_density(points, used[key])
-        series[pairs.get(key, key)] = _series(points)
+        series[pairs.get(key, key)] = Series.from_points(points)
     result = replace(result, accounting=accounting, calibrations=used)
     non_finite = next(
         (key for key in active if key not in unused and accounting[key].non_finite), None

@@ -45,6 +45,11 @@ readings lack a common source profile declaration.
 `sample_share_warning:v1` sets the analytical draw warning threshold at 5% until
 conventions v2 carries it.
 
+`off_gas_oxygen_drop:v1` sets the minimum oxygen drop for RQ to 0.05 percentage points.
+`off_gas_mass_basis_tolerance:v1` sets the reported RQ check's relative tolerance to 1%.
+The run declares its gas source and can declare a fixed volume basis. See
+[Off-gas rates](run-data.md#off-gas-rates).
+
 ## Choice records
 
 A choice record carries a register `key`, its effective JSON `value`, an `origin`,

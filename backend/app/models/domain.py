@@ -525,6 +525,7 @@ from app.models.run_calibrations import RunCalibration as RunCalibration
 from app.models.run_events import EventKind as EventKind
 from app.models.run_events import OperationMode as OperationMode
 from app.models.run_events import RunEvent as RunEvent
+from app.models.run_gas import RunGasSource as RunGasSource
 from app.models.run_solutions import RunSolution as RunSolution
 from app.models.run_solutions import RunSolutionAddition as RunSolutionAddition
 from app.models.run_solutions import RunSolutionLine as RunSolutionLine

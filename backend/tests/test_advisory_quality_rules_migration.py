@@ -380,7 +380,8 @@ def test_upgrade_versions_changed_bounds_and_keeps_unlinked_quality(guarded_data
                 RETURNING id
             """)
             ).scalar_one()
-        _upgrade(target)
+        upgraded = _alembic(target, "upgrade", "quality_rules_20261205_01")
+        assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
             history = connection.execute(
                 text("""

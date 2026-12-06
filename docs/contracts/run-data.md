@@ -834,3 +834,71 @@ the origin of that decision.
 Both commands require the scientist role, an `Idempotency-Key`, and an
 `If-Match` value of `"run:<run_id>:<data_revision>"`. Changed declarations
 advance the run data revision.
+
+## Off-gas rates
+
+A run can declare one gas source with `PUT /api/runs/{run_id}/gas-source`.
+A workspace scientist sends an `Idempotency-Key` and gets a run command receipt.
+The command stores the declaration in `run_gas_sources`. It records who changed
+it and the before and after values in a `run_gas_source` audit entry. A change
+advances the run's data revision once. Repeating the same declaration leaves the
+revision and audit history as they were.
+
+The request's `gas` field takes the closure's
+[composition form](scientific-specifications.md#gas-form). It declares named inlet
+lines and the outlet, with a dry or wet basis. It includes water fractions when
+needed and measured outlet flow or inert fractions when available. Each metric
+input selects one eligible measurement acquisition or explicitly binds an
+acquisition on this run. Use `{"constant":0.2095}` for oxygen and
+`{"constant":0.0004}` for carbon dioxide to declare dry air. The optional
+`volume_l` declares a positive fixed working volume in liters. The
+[gas unit evidence rules](scientific-unit-evidence.md#gas-flow-2026-11-27)
+apply to process flows.
+
+`GET /api/runs/{run_id}/gas-series` returns the declaration and series to a
+workspace viewer. A missing declaration gives `422 gas_source_missing`. An
+unusable channel reference gives `422 gas_source_invalid` with the field name.
+Both routes give the generic `404 not_found` for a run outside the caller's
+workspace.
+
+The derived series share the outlet oxygen channel's elapsed-hour grid. The
+reader uses the current curated channels and default quality selection. The reader
+uses equal times or interpolates between two eligible readings for other inputs.
+Interpolation stops at an unavailable observation or a cadence gap. It does
+not extend beyond a channel's readings. More than one reading at an elapsed hour
+makes the gas input ambiguous.
+
+The read uses the closure's [gas exchange calculation](reactor-gas.md#outlet-flow)
+at each outlet knot. It selects measured outlet flow, the measured inert ratio,
+or the remainder in that order. Gas exchange uses the fractions on each flow's
+basis. An exchange refusal leaves the affected point empty with its reason.
+
+| Metric | Unit | Value |
+| --- | --- | --- |
+| `vessel_our`, `vessel_cer` | mol/h | Whole-vessel OUR and CER |
+| `our`, `cer` | mmol/(L·h) | Rate divided by working volume, in millimoles |
+| `rq` | mol/mol | CER divided by OUR |
+| `o2_uptake_total`, `co2_release_total` | mol | Running trapezoid of the vessel rates |
+
+For volume-normalized rates, the declared `volume_l` takes precedence. Otherwise
+the read uses the run's [working volume source](run-volume.md). Where its series
+has no usable volume, the normalized points carry `volume_unavailable`. The
+reader omits the normalized series if the run supplies neither basis or the
+volume source measures a gassed level.
+
+The oxygen drop is the flow-weighted inlet oxygen fraction minus the outlet
+oxygen fraction, with each fraction on its flow's basis. RQ is hidden below a
+0.05 percentage point oxygen drop
+(`oxygen_drop_below_threshold`) or at nonpositive OUR
+(`non_positive_oxygen_uptake`). Other missing or invalid inputs carry
+`input_unavailable` or `invalid_gas_input`. The cumulative amount starts at zero
+at the first valid rate and integrates on the outlet oxygen grid. An unavailable rate or an outlet cadence gap leaves
+later cumulative amounts unknown (`cumulative_gap`).
+
+Each computed series has `origin: derived`. Eligible controller rates, cumulative
+gas exchange, and RQ have `origin: reported`. They retain their acquisition, unit
+and elapsed-hour grid. At a reported RQ reading, fermPlot compares it to the
+derived RQ, using the same interpolation rule when the clocks differ. When both
+values are positive and the reported-to-derived ratio is within 1% of 44.01/32.00,
+the reading carries `flag: "consistent with a mass basis"`. The flag does not
+change the reading.

@@ -16,12 +16,29 @@ from app.core.withdrawal_kinds import (
 BalanceChoiceKey = Literal[
     "addition_kind",
     "sample_order",
+    "gas_source",
+    "gas_volume_basis",
+    "off_gas_oxygen_drop",
+    "off_gas_mass_basis_tolerance",
     "sample_share_warning",
     "withdrawal_kind",
 ]
 
 _FIXED: frozenset[ChoiceLevel] = frozenset()
 _RUN: frozenset[ChoiceLevel] = frozenset({"run"})
+
+OXYGEN_DROP_MIN = 0.0005
+MASS_BASIS_RELATIVE_TOLERANCE = 0.01
+
+_GAS = "RunGasSourceDeclare"
+_GAS_INPUT_FIELDS = (
+    "metric_id",
+    "source_kind",
+    "acquisition_selection[unique_eligible_acquisition:v1].policy",
+    "acquisition_selection[explicit_per_run:v1].policy",
+    "acquisition_selection[explicit_per_run:v1].bindings.acquisition_id",
+    "assay_method",
+)
 
 BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
     "addition_kind": ChoiceEntry(
@@ -40,6 +57,69 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
         "A volume reading precedes any sample at its time unless the source declares otherwise.",
         "tests/test_run_balance_order.py::test_balance_reads_sample_order_from_the_volume_profile",
         schema_paths=("SourceProfileProposal.sample_order", "SourceProfileCreate.sample_order"),
+    ),
+    "gas_source": ChoiceEntry(
+        "declaration",
+        "Off-gas source",
+        _RUN,
+        frozenset({"display"}),
+        schema_paths=(
+            *(
+                f"{_GAS}.gas.{path}"
+                for path in (
+                    "form",
+                    "lines.flow_basis",
+                    "lines.fraction_basis",
+                    "lines.oxygen[GasConstant].constant",
+                    "lines.carbon_dioxide[GasConstant].constant",
+                    "lines.inert[GasConstant].constant",
+                    "outlet.fraction_basis",
+                    "outlet.flow.basis",
+                    "outlet.inert.gas",
+                )
+            ),
+            *(
+                f"{_GAS}.gas.{path}.{field}"
+                for path in (
+                    "lines.flow",
+                    "lines.oxygen[SpecInput]",
+                    "lines.carbon_dioxide[SpecInput]",
+                    "lines.inert[SpecInput]",
+                    "lines.water",
+                    "outlet.oxygen",
+                    "outlet.carbon_dioxide",
+                    "outlet.flow.flow",
+                    "outlet.inert.fraction",
+                    "outlet.water",
+                )
+                for field in _GAS_INPUT_FIELDS
+            ),
+        ),
+    ),
+    "gas_volume_basis": ChoiceEntry(
+        "declaration",
+        "Off-gas working volume basis",
+        _RUN,
+        frozenset({"display"}),
+        schema_paths=(f"{_GAS}.volume_l",),
+    ),
+    "off_gas_oxygen_drop": ChoiceEntry.default(
+        "Minimum oxygen drop for RQ",
+        _FIXED,
+        frozenset({"display"}),
+        "off_gas_oxygen_drop",
+        1,
+        "Hide RQ when the oxygen drop is below 0.05 percentage points.",
+        "tests/test_off_gas_rates.py::test_rq_oxygen_drop_threshold",
+    ),
+    "off_gas_mass_basis_tolerance": ChoiceEntry.default(
+        "Reported RQ mass-basis tolerance",
+        _FIXED,
+        frozenset({"display"}),
+        "off_gas_mass_basis_tolerance",
+        1,
+        "Flag a reported RQ within 1% of the molar RQ scaled by 44.01/32.00.",
+        "tests/test_off_gas_rates.py::test_reported_rq_mass_basis",
     ),
     "sample_share_warning": ChoiceEntry.default(
         "Analytical sample share warning",

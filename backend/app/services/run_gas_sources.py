@@ -1,0 +1,132 @@
+"""Scoped commands for a run's declared composition and flow inputs."""
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.kernel.refusals import Refusal, RefusalKind
+from app.models.domain import (
+    AuditAction,
+    MeasurementChannel,
+    MeasurementType,
+    RunGasSource,
+    TargetType,
+    Unit,
+)
+from app.schemas.balance_roles import MetricIdentity, gas_input_problems
+from app.schemas.gas_specs import CompositionGas, gas_inputs
+from app.schemas.run_gas import RunGasSourceDeclare
+from app.schemas.scientific_specs import SpecInput
+from app.services.audit import stage_required_audit
+from app.services.command_receipts import CommandContext, CommandResult
+from app.services.run_commands import locked_run
+from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.scientific_gas import unused_gas_inputs
+
+GAS_SOURCE_INVALID = "gas_source_invalid"
+
+
+def invalid_source(field: str, message: str) -> Refusal:
+    """Refuse an unusable part of the source declaration."""
+    return Refusal(RefusalKind.INVALID, GAS_SOURCE_INVALID, field=field, message=message)
+
+
+def acquisition_for(given: SpecInput, field: str, run_id: UUID) -> UUID | None:
+    """Return the input's explicit acquisition, or select by eligibility on this run."""
+    if given.source_kind != "measurements":
+        raise invalid_source(field, "A run's gas source uses measurement channels.")
+    selector = given.acquisition_selection
+    if selector.policy == "unique_eligible_acquisition:v1":
+        return None
+    if len(selector.bindings) != 1 or selector.bindings[0].run_id != run_id:
+        raise invalid_source(field, "An explicit acquisition must bind this run.")
+    return selector.bindings[0].acquisition_id
+
+
+def gas_identities(
+    db: Session, gas: CompositionGas, metrics: dict[UUID, MeasurementType]
+) -> dict[UUID, MetricIdentity]:
+    """Check the catalog roles that the run read and closure composition share."""
+    identities = {}
+    for metric in metrics.values():
+        unit = db.get(Unit, metric.default_unit_id) if metric.default_unit_id else None
+        identities[metric.id] = MetricIdentity(
+            metric.quantity_kind,
+            metric.species,
+            canonical_symbol=None if unit is None else unit.symbol,
+        )
+    if problems := gas_input_problems(gas, identities):
+        field, problem = next(iter(problems.items()))
+        raise invalid_source(field, problem)
+    return identities
+
+
+def _validate(db: Session, workspace_id: UUID, run_id: UUID, gas: CompositionGas) -> None:
+    inputs = gas_inputs(gas)
+    metrics = {
+        metric.id: metric
+        for metric in db.scalars(
+            select(MeasurementType).where(
+                MeasurementType.id.in_({item.spec_input.metric_id for item in inputs.values()})
+            )
+        )
+    }
+    gas_identities(db, gas, metrics)
+    unused = unused_gas_inputs(gas)
+    for field, item in inputs.items():
+        given = item.spec_input
+        acquisition = acquisition_for(given, field, run_id)
+        if field in unused:
+            continue
+        channels = select(MeasurementChannel.id).where(
+            MeasurementChannel.workspace_id == workspace_id,
+            MeasurementChannel.run_id == run_id,
+            MeasurementChannel.measurement_type_id == given.metric_id,
+        )
+        if acquisition is not None:
+            channels = channels.where(MeasurementChannel.acquisition_id == acquisition)
+        if not db.scalar(select(channels.exists())):
+            raise invalid_source(
+                field, "No channel with this acquisition selection and metric is on the run."
+            )
+
+
+def declare_gas_source(
+    db: Session, context: CommandContext, run_id: UUID, declaration: RunGasSourceDeclare
+) -> CommandResult:
+    """Set or correct a run's gas source, recording each change and advancing its revision."""
+    run = locked_run(db, context, run_id)
+    row = db.get(RunGasSource, run.id)
+    before = None if row is None else row.declaration
+    after = declaration.model_dump(mode="json")
+    revision = run.data_revision
+    if before != after:
+        _validate(db, context.workspace_id, run_id, declaration.gas)
+        if row is None:
+            db.add(
+                RunGasSource(run_id=run_id, workspace_id=context.workspace_id, declaration=after)
+            )
+        else:
+            row.declaration = after
+        stage_required_audit(
+            db,
+            ctx=context.audit,
+            action=AuditAction.CREATE if row is None else AuditAction.UPDATE,
+            target_type=TargetType.RUN_GAS_SOURCE,
+            target_id=str(run_id),
+            before=before,
+            after=after,
+            workspace_id=context.workspace_id,
+        )
+        (updated,) = bump_run_data_revisions(
+            db, workspace_id=context.workspace_id, run_ids=[run_id]
+        )
+        revision = updated.data_revision
+    return CommandResult(
+        status_code=200,
+        result_kind="run",
+        result_id=run_id,
+        record_revision=revision,
+        context_revision=None,
+    )

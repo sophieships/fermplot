@@ -1,0 +1,118 @@
+"""Inert-balance gas rates and accumulated amounts on the oxygen outlet clock."""
+
+from collections.abc import Callable, Sequence
+from math import isclose, isfinite, ulp
+
+from app.core.analysis_balance_choices import MASS_BASIS_RELATIVE_TOLERANCE, OXYGEN_DROP_MIN
+from app.schemas.run_gas import GasPoint, GasSeries
+from app.services.reactor_gas_record import CompositionRate
+from app.services.reactor_reading import trapezoid_step
+from app.services.reactor_refusals import Refusal
+
+ValueAt = Callable[[float], float | None]
+
+_MASS_BASIS_RATIO = 44.01 / 32.00
+
+
+def _point(hour: float, value: float | None, reason: str) -> GasPoint:
+    if value is None or not isfinite(value):
+        return GasPoint(time_hours=hour, value=None, reason=reason)
+    return GasPoint(time_hours=hour, value=value)
+
+
+def _quotient(hour: float, rate: CompositionRate) -> GasPoint:
+    drop = rate.oxygen_drop
+    if (
+        drop is not None
+        and drop < OXYGEN_DROP_MIN
+        and not isclose(drop, OXYGEN_DROP_MIN, rel_tol=0, abs_tol=ulp(1.0))
+    ):
+        return _point(hour, None, "oxygen_drop_below_threshold")
+    if rate.our <= 0:
+        return _point(hour, None, "non_positive_oxygen_uptake")
+    return _point(hour, rate.cer / rate.our, "invalid_gas_input")
+
+
+def _cumulative(points: Sequence[GasPoint], breaks: frozenset[float]) -> list[GasPoint]:
+    total = 0.0
+    previous = None
+    gap = False
+    result = []
+    for point in points:
+        if point.value is None:
+            gap |= previous is not None
+            result.append(point)
+            continue
+        if previous is not None and previous.value is not None:
+            gap |= point.time_hours in breaks
+            if not gap:
+                total += trapezoid_step(
+                    point.time_hours - previous.time_hours, previous.value, point.value
+                )
+        result.append(_point(point.time_hours, None if gap else total, "cumulative_gap"))
+        previous = point
+    return result
+
+
+def _per_liter(points: Sequence[GasPoint], volume: ValueAt) -> list[GasPoint]:
+    result = []
+    for point in points:
+        liters = volume(point.time_hours)
+        result.append(
+            point
+            if point.value is None
+            else _point(
+                point.time_hours,
+                point.value / liters * 1000 if liters is not None and liters > 0 else None,
+                "volume_unavailable",
+            )
+        )
+    return result
+
+
+def derived_gas_series(
+    hours: Sequence[float],
+    rates: Sequence[CompositionRate | Refusal | None],
+    volume: ValueAt | None,
+    breaks: frozenset[float] = frozenset(),
+) -> list[GasSeries]:
+    """Calculate vessel rates, RQ, cumulative amounts, and available volume-normalized rates."""
+    our, cer, rq = [], [], []
+    for hour, rate in zip(hours, rates, strict=True):
+        if isinstance(rate, CompositionRate):
+            our.append(_point(hour, rate.our, "invalid_gas_input"))
+            cer.append(_point(hour, rate.cer, "invalid_gas_input"))
+            rq.append(_quotient(hour, rate))
+        else:
+            reason = "input_unavailable" if rate is None else rate.reason
+            missing = _point(hour, None, reason)
+            our.append(missing)
+            cer.append(missing)
+            rq.append(missing)
+    values = [
+        ("vessel_our", "mol/h", our),
+        ("vessel_cer", "mol/h", cer),
+        ("rq", "mol/mol", rq),
+        ("o2_uptake_total", "mol", _cumulative(our, breaks)),
+        ("co2_release_total", "mol", _cumulative(cer, breaks)),
+    ]
+    if volume is not None:
+        values.extend(
+            [
+                ("our", "mmol/(L·h)", _per_liter(our, volume)),
+                ("cer", "mmol/(L·h)", _per_liter(cer, volume)),
+            ]
+        )
+    return [
+        GasSeries(metric=metric, unit=unit, origin="derived", points=points)
+        for metric, unit, points in values
+    ]
+
+
+def reported_mass_basis(reported: float, derived: float | None) -> bool:
+    """Check whether a positive reported RQ agrees with a mass ratio within tolerance."""
+    if derived is None or derived <= 0 or reported <= 0:
+        return False
+    lower = _MASS_BASIS_RATIO * (1 - MASS_BASIS_RELATIVE_TOLERANCE)
+    upper = _MASS_BASIS_RATIO * (1 + MASS_BASIS_RELATIVE_TOLERANCE)
+    return lower <= reported / derived <= upper

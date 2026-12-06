@@ -19,7 +19,7 @@ from app.schemas.balance_specs import (
     ScientificSpecV2,
     entry_key,
 )
-from app.schemas.gas_specs import EXCHANGE_SPECIES, gas_inputs
+from app.schemas.gas_specs import EXCHANGE_SPECIES, GasFormSpec, gas_inputs
 from app.schemas.species import UsedByCells
 
 _ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
@@ -209,9 +209,24 @@ def _gas_problems(
     """
     if spec.gas is None:
         return {}
+    problems = gas_input_problems(spec.gas, identities)
+    if isinstance(spec.calculation, ClosureCalculation):
+        for code in EXCHANGE_SPECIES.values():
+            if problem := _formula_problem(code, species):
+                problems["gas"] = problem
+    return problems
+
+
+def gas_input_problems(
+    gas: GasFormSpec, identities: Mapping[UUID, MetricIdentity]
+) -> dict[str, str]:
+    """Identify gas inputs whose catalog role, species or flow unit disagrees."""
     problems: dict[str, str] = {}
-    for key, needed in gas_inputs(spec.gas).items():
-        identity = identities[needed.spec_input.metric_id]
+    for key, needed in gas_inputs(gas).items():
+        identity = identities.get(needed.spec_input.metric_id)
+        if identity is None:
+            problems[key] = "needs an existing metric"
+            continue
         canonical = identity.canonical_symbol
         if problem := _kind_problem(identity, *needed.kinds):
             problems[key] = problem
@@ -220,8 +235,4 @@ def _gas_problems(
             problems[key] = f"needs canonical unit {MOLAR_FLOW_ROOT}, found {actual}"
         elif identity.species != needed.species:
             problems[key] = f"is species {identity.species}, not {needed.species}"
-    if isinstance(spec.calculation, ClosureCalculation):
-        for code in EXCHANGE_SPECIES.values():
-            if problem := _formula_problem(code, species):
-                problems["gas"] = problem
     return problems

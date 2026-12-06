@@ -1,0 +1,328 @@
+"""Read the curated inputs and controller channels of a run's gas series."""
+
+from bisect import bisect_left
+from collections.abc import Sequence
+from dataclasses import dataclass
+from itertools import pairwise
+from math import isfinite
+from uuid import UUID
+
+import numpy as np
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.core.authorization import active_workspace
+from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, MOLAR_FLOW_ROOT
+from app.core.quality import DEFAULT_QUALITY_FILTER
+from app.kernel.refusals import Refusal, RefusalKind
+from app.models.domain import MeasurementType, RunGasSource, RunVolumeSource, Unit
+from app.schemas.auth import Principal
+from app.schemas.gas_specs import CompositionGas, gas_inputs
+from app.schemas.run_gas import (
+    GasPoint,
+    GasSeries,
+    RunGasSeriesRead,
+    RunGasSourceDeclare,
+)
+from app.schemas.run_volumes import DensityFromConstant, DensityFromSeries, DensityFromValue
+from app.services.channel_decimation import GAP_FACTOR, median_positive_interval
+from app.services.channel_series import ChannelSeries, read_channel_series
+from app.services.off_gas_rates import ValueAt, derived_gas_series, reported_mass_basis
+from app.services.reactor_gas import composition_rates
+from app.services.reactor_gas_record import CompositionRate
+from app.services.reactor_record import Series
+from app.services.reactor_refusals import Refusal as ReactorRefusal
+from app.services.run_commands import visible_run
+from app.services.run_gas_sources import acquisition_for, gas_identities, invalid_source
+from app.services.run_volume_sources import volume_declaration
+from app.services.scientific_gas import fraction_inputs, resolve_composition, unused_gas_inputs
+from app.services.unit_conversion import conversion_root, normalize_value
+
+GAS_SOURCE_MISSING = "gas_source_missing"
+
+_REPORTED = frozenset(
+    {
+        ("volumetric_consumption_rate", "oxygen"),
+        ("volumetric_evolution_rate", "carbon_dioxide"),
+        ("vessel_consumption_rate", "oxygen"),
+        ("vessel_evolution_rate", "carbon_dioxide"),
+        ("cumulative_net_gas_exchange", "oxygen"),
+        ("cumulative_net_gas_exchange", "carbon_dioxide"),
+    }
+)
+
+
+@dataclass(frozen=True)
+class _Trace:
+    times: list[float]
+    values: list[float | None]
+    breaks: frozenset[float]
+
+    @classmethod
+    def build(cls, times: list[float], values: list[float | None]) -> "_Trace":
+        median = median_positive_interval(np.asarray(times))
+        breaks = frozenset(
+            right
+            for left, right in pairwise(times)
+            if median is not None and right - left > GAP_FACTOR * median
+        )
+        return cls(times, values, breaks)
+
+    def at(self, time: float) -> float | None:
+        right = bisect_left(self.times, time)
+        if right < len(self.times) and self.times[right] == time:
+            return self.values[right]
+        if right == 0 or right == len(self.times) or self.times[right] in self.breaks:
+            return None
+        start, end = self.values[right - 1], self.values[right]
+        if start is None or end is None:
+            return None
+        left_time, right_time = self.times[right - 1], self.times[right]
+        return start + (end - start) * ((time - left_time) / (right_time - left_time))
+
+
+def _raw_values(series: ChannelSeries) -> list[float | None]:
+    return [
+        float(value) if plottable else None
+        for value, plottable in zip(series.points.value, series.points.plottable, strict=True)
+    ]
+
+
+def _trace(db: Session, channels: Sequence[ChannelSeries], roots: tuple[str, ...]) -> _Trace | None:
+    if len({item.identity.acquisition.id for item in channels}) != 1:
+        return None
+    points = []
+    for channel in channels:
+        unit_id = channel.identity.unit_id
+        unit = db.get(Unit, unit_id) if unit_id is not None else None
+        if unit is None:
+            return None
+        root = conversion_root(unit)
+        if root.symbol not in roots:
+            return None
+        if root.symbol == MOLAR_FLOW_ROOT and unit.symbol not in ADMITTED_MOLAR_FLOW_SYMBOLS:
+            return None
+        for time, reading in zip(
+            channel.points.time_hours.tolist(), _raw_values(channel), strict=True
+        ):
+            value = normalize_value(reading, unit, root)
+            points.append(
+                (time, value / 100 if value is not None and root.symbol == "%" else value)
+            )
+    points.sort(key=lambda point: point[0])
+    times = [time for time, _ in points]
+    if len(times) != len(set(times)):
+        return None
+    return _Trace.build(times, [value for _, value in points])
+
+
+def _volume_reader(
+    db: Session,
+    source: RunVolumeSource | None,
+    fixed: float | None,
+    series: Sequence[ChannelSeries],
+) -> ValueAt | None:
+    if fixed is not None:
+        return _constant(fixed)
+    if source is None:
+        return None
+    declared = volume_declaration(source)
+    if declared.reading == "gassed_level":
+        return None
+
+    def read(metric: UUID, root: str) -> ValueAt | None:
+        candidates = [
+            item for item in series if item.identity.measurement_type_id == metric and item.eligible
+        ]
+        trace = _trace(db, candidates, (root,))
+        return None if trace is None else trace.at
+
+    if declared.source != "weight_over_density":
+        return read(declared.metric_id, "L")
+    mass = read(declared.metric_id, "g")
+
+    def density_at(time: float) -> float | None:
+        match declared.density:
+            case DensityFromConstant(g_per_l=value):
+                return value
+            case DensityFromValue(g_per_l=value, start_hours=start, end_hours=end):
+                return value if start <= time <= end else None
+        return None
+
+    density = (
+        read(declared.density.metric_id, "g/L")
+        if isinstance(declared.density, DensityFromSeries)
+        else density_at
+    )
+
+    if mass is None or density is None:
+        return None
+
+    def liters_at(time: float) -> float | None:
+        grams, grams_per_liter = mass(time), density(time)
+        if grams is None or grams_per_liter is None or grams_per_liter <= 0:
+            return None
+        liters = grams / grams_per_liter
+        return liters if isfinite(liters) else None
+
+    return liters_at
+
+
+def _reported(series: ChannelSeries, derived_rq: _Trace) -> GasSeries:
+    identity = series.identity
+    points = []
+    for time, value in zip(series.points.time_hours.tolist(), _raw_values(series), strict=True):
+        flag = None
+        if (
+            identity.variable_name == "rq"
+            and identity.unit in ("mol/mol", "1")
+            and value is not None
+            and reported_mass_basis(value, derived_rq.at(time))
+        ):
+            flag = "consistent with a mass basis"
+        points.append(
+            GasPoint(
+                time_hours=time,
+                value=value,
+                flag=flag,
+                reason="source_unavailable" if value is None else None,
+            )
+        )
+    return GasSeries(
+        metric=identity.variable_name,
+        unit=identity.unit,
+        origin="reported",
+        acquisition_id=identity.acquisition.id,
+        points=points,
+    )
+
+
+def _composition_rates(
+    db: Session,
+    run_id: UUID,
+    gas: CompositionGas,
+    channels: Sequence[ChannelSeries],
+    metrics: dict[UUID, MeasurementType],
+) -> tuple[_Trace, list[CompositionRate | ReactorRefusal | None]]:
+    given = gas_inputs(gas)
+    identities = gas_identities(
+        db,
+        gas,
+        {
+            key: metrics[key]
+            for key in {item.spec_input.metric_id for item in given.values()}
+            if key in metrics
+        },
+    )
+    unused, fractions = unused_gas_inputs(gas), fraction_inputs(gas)
+    traces = {}
+    series = {}
+    for field, item in given.items():
+        if field in unused:
+            continue
+        acquisition = acquisition_for(item.spec_input, field, run_id)
+        matches = [
+            channel
+            for channel in channels
+            if channel.identity.measurement_type_id == item.spec_input.metric_id
+            and (acquisition is None or channel.identity.acquisition.id == acquisition)
+            and channel.eligible
+        ]
+        roots = ("%", "1", "mol/mol") if field in fractions else (MOLAR_FLOW_ROOT,)
+        trace = _trace(db, matches, roots)
+        if trace is None:
+            raise invalid_source(
+                field,
+                "Expected one eligible acquisition with compatible units and distinct times.",
+            )
+        traces[field] = trace
+        series[field] = Series.from_points(
+            (time, value)
+            for time, value in zip(trace.times, trace.values, strict=True)
+            if value is not None
+        )
+
+    outlet = traces["gas.outlet.oxygen"]
+    blocked = {
+        time
+        for time in outlet.times
+        if any(
+            trace.times and trace.times[0] <= time <= trace.times[-1] and trace.at(time) is None
+            for trace in traces.values()
+        )
+    }
+    inlets, out = resolve_composition(gas, series, identities)
+    calculated = iter(
+        composition_rates(inlets, out, [time for time in outlet.times if time not in blocked])
+    )
+    return outlet, [None if time in blocked else next(calculated) for time in outlet.times]
+
+
+def _constant(value: float) -> ValueAt:
+    return lambda _: value
+
+
+def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeriesRead:
+    """Derive gas series and return eligible native controller series on the same snapshot."""
+    run = visible_run(db, active_workspace(actor).id, run_id)
+    row = db.get(RunGasSource, run.id)
+    if row is None:
+        raise Refusal(
+            RefusalKind.INVALID,
+            GAS_SOURCE_MISSING,
+            message="This run is missing a gas source declaration.",
+        )
+    declaration = RunGasSourceDeclare.model_validate(row.declaration)
+    volume = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run.id))
+    metric_ids = {item.spec_input.metric_id for item in gas_inputs(declaration.gas).values()}
+    if volume is not None and declaration.volume_l is None:
+        metric_ids.add(volume.metric_id)
+        if volume.density_metric_id is not None:
+            metric_ids.add(volume.density_metric_id)
+
+    metrics = {
+        metric.id: metric
+        for metric in db.scalars(
+            select(MeasurementType).where(
+                or_(
+                    MeasurementType.id.in_(metric_ids),
+                    MeasurementType.code == "rq",
+                    MeasurementType.quantity_kind.in_({kind for kind, _ in _REPORTED}),
+                )
+            )
+        )
+    }
+    reported = {
+        metric.code
+        for metric in metrics.values()
+        if metric.code == "rq" or (metric.quantity_kind, metric.species) in _REPORTED
+    }
+    codes = reported | {metric.code for metric in metrics.values() if metric.id in metric_ids}
+    channels = read_channel_series(
+        db,
+        actor,
+        run_ids=(run.id,),
+        metric_codes=sorted(codes),
+        qualities=DEFAULT_QUALITY_FILTER,
+    ).series
+    outlet, rates = _composition_rates(db, run.id, declaration.gas, channels, metrics)
+    derived = derived_gas_series(
+        outlet.times,
+        rates,
+        _volume_reader(db, volume, declaration.volume_l, channels),
+        outlet.breaks,
+    )
+    quotient = next(item for item in derived if item.metric == "rq")
+    rq = _Trace.build(outlet.times, [point.value for point in quotient.points])
+    return RunGasSeriesRead(
+        run_id=run.id,
+        gas_source=declaration,
+        series=[
+            *derived,
+            *(
+                _reported(item, rq)
+                for item in channels
+                if item.identity.variable_name in reported and item.eligible and len(item.points)
+            ),
+        ],
+    )

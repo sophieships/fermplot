@@ -29,7 +29,8 @@ from app.services.reactor_elements import (
     element_closure,
     element_weight,
 )
-from app.services.reactor_gas import GasFractionRefusal, GasTotals
+from app.services.reactor_gas import GasFractionRefusal
+from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_record import (
     MeasuredVolume,
     ReactorRecord,
