@@ -653,6 +653,21 @@
             "title": "Amount",
             "type": "number"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "initial_charge",
+                  "addition"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "time_hours": {
             "title": "Time Hours",
             "type": "number"
@@ -28654,6 +28669,14 @@
             "title": "Id",
             "type": "string"
           },
+          "kind": {
+            "enum": [
+              "initial_charge",
+              "addition"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "time_hours": {
             "title": "Time Hours",
             "type": "number"
@@ -28666,6 +28689,7 @@
         "required": [
           "id",
           "time_hours",
+          "kind",
           "amount",
           "unit",
           "actor_name",
@@ -30144,6 +30168,15 @@
         ],
         "title": "SampleListResponse",
         "type": "object"
+      },
+      "SampleOrder": {
+        "description": "Whether readings precede or follow samples at the same time.",
+        "enum": [
+          "reading_before_sample",
+          "reading_after_sample"
+        ],
+        "title": "SampleOrder",
+        "type": "string"
       },
       "SampleRead": {
         "description": "Run-scoped sample record with time and source provenance.\n\n``volume_ml`` is the broth the sample removed from the vessel, ``None`` when not recorded.",
@@ -33270,6 +33303,16 @@
             "title": "Name",
             "type": "string"
           },
+          "sample_order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SampleOrder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_file_id": {
             "format": "uuid",
             "title": "Source File Id",
@@ -33438,6 +33481,16 @@
             "additionalProperties": true,
             "title": "Layout",
             "type": "object"
+          },
+          "sample_order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SampleOrder"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source_file_id": {
             "format": "uuid",
@@ -33668,6 +33721,16 @@
             "title": "Layout",
             "type": "object"
           },
+          "sample_order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SampleOrder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_file_id": {
             "format": "uuid",
             "title": "Source File Id",
@@ -33689,7 +33752,8 @@
           "source_file_id",
           "timezone",
           "layout",
-          "channels"
+          "channels",
+          "sample_order"
         ],
         "title": "SourceProfileRevisionDraft",
         "type": "object"
@@ -33942,6 +34006,16 @@
             "title": "Revision Number",
             "type": "integer"
           },
+          "sample_order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SampleOrder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "state": {
             "enum": [
               "proposed",
@@ -33967,7 +34041,8 @@
           "approved_preview_digest",
           "profile_id",
           "layout",
-          "channels"
+          "channels",
+          "sample_order"
         ],
         "title": "SourceProfileRevisionRead",
         "type": "object"

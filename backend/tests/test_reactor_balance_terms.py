@@ -115,32 +115,27 @@ def test_batch_medium_at_the_start_is_part_of_the_measured_opening_amount():
     assert balance.net_formation_g == pytest.approx(-28.5)
 
 
-def test_a_charge_after_the_opening_reading_is_delivered():
+def test_a_charge_keeps_its_opening_classification_when_the_window_starts_earlier():
     record = ReactorRecord(
         volume=_measured([-2, 10], [2.0, 2.0]),
-        concentrations_g_per_l={"tracer": Series([-2, 10], [1.0, 7.5])},
+        concentrations_g_per_l={"tracer": Series([-2, 10], [6.0, 7.5])},
         charges_g={"tracer": [(0, 10.0)]},
     )
     balance = _balance(record, "tracer", start=-2, gap=12)
-    assert (balance.start_amount_g, balance.end_amount_g) == (2, 15)
-    assert (balance.delivered_g, balance.net_formation_g) == (10, 3)
+    assert (balance.start_amount_g, balance.end_amount_g) == (12, 15)
+    assert (balance.delivered_g, balance.net_formation_g) == (0, 3)
 
 
-@pytest.mark.parametrize(
-    ("order", "end_g_per_l", "delivered_g"),
-    [(SampleOrder.BEFORE, 1.0, 0), (SampleOrder.AFTER, 6.0, 10)],
-)
-def test_a_charge_at_the_closing_reading_follows_the_declared_order(
-    order, end_g_per_l, delivered_g
-):
+@pytest.mark.parametrize("order", [SampleOrder.BEFORE, SampleOrder.AFTER])
+def test_a_charge_at_the_closing_reading_is_excluded_from_delivered_mass(order):
     record = ReactorRecord(
         volume=TWO_LITRES,
-        concentrations_g_per_l={"tracer": Series([0, 10], [1.0, end_g_per_l])},
+        concentrations_g_per_l={"tracer": Series([0, 10], [1.0, 1.0])},
         charges_g={"tracer": [(10, 10.0)]},
         sample_order=order,
     )
     balance = _balance(record, "tracer", gap=5)
-    assert (balance.delivered_g, balance.net_formation_g) == (delivered_g, 0)
+    assert (balance.delivered_g, balance.net_formation_g) == (0, 0)
 
 
 def test_the_balance_says_how_sampling_was_counted():
@@ -221,7 +216,7 @@ def test_an_unassayed_species_separates_opening_charges_and_deliveries():
     balances = species_balances(record, ["x", "extract"], -2, 10, max_bracket_gap_hours=10)
     extract = balances["extract"]
     assert (extract.start_hours, extract.end_hours) == (-2, 6)
-    assert (extract.start_amount_g, extract.delivered_g) == (11, 12)
+    assert (extract.start_amount_g, extract.delivered_g) == (18, 5)
     assert (extract.end_amount_g, extract.withdrawn_g, extract.net_formation_g) == (
         None,
         None,

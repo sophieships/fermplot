@@ -148,6 +148,7 @@ def test_the_read_lists_a_solutions_additions_in_time_order(client, run_id):
                     solution_id=medium.id,
                     run_id=run_id,
                     time_hours=hour,
+                    kind="initial_charge" if hour == 0 else "addition",
                     amount=amount,
                     unit_id=units[symbol],
                     principal_id=uuid4(),
@@ -163,12 +164,19 @@ def test_the_read_lists_a_solutions_additions_in_time_order(client, run_id):
     (medium,) = response.json()["solutions"]
     assert medium["holds"]["per_liter"] == {"glucose": 10.0, "ethanol": 5.0}
     assert [
-        (row["time_hours"], row["amount"], row["unit"], row["actor_name"], row["declared_at"])
+        (
+            row["time_hours"],
+            row["kind"],
+            row["amount"],
+            row["unit"],
+            row["actor_name"],
+            row["declared_at"],
+        )
         for row in medium["additions"]
     ] == [
-        (0.0, 1.0, "L", "Lab technician", "2026-01-01T00:00:00Z"),
-        (14.0, 75.0, "mL", "Lab technician", "2026-01-02T00:00:00Z"),
-        (14.0, 50.0, "mL", "Lab technician", "2026-01-03T00:00:00Z"),
+        (0.0, "initial_charge", 1.0, "L", "Lab technician", "2026-01-01T00:00:00Z"),
+        (14.0, "addition", 75.0, "mL", "Lab technician", "2026-01-02T00:00:00Z"),
+        (14.0, "addition", 50.0, "mL", "Lab technician", "2026-01-03T00:00:00Z"),
     ]
 
 

@@ -107,6 +107,7 @@ export function approvedRevision(layout: LayoutFields): SourceProfileRevision {
     decided_at: AT,
     layout,
     channels: {},
+    sample_order: null,
   };
 }
 

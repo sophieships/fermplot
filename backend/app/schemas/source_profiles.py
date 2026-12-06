@@ -1,13 +1,15 @@
 """Source profiles and their revisions as a workspace proposes, decides and reads them."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
 
+from app.core.sample_order import SampleOrder
 from app.core.timezone import validate_iana_timezone
 from app.schemas.channel_rules import ChannelRules
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
 from app.schemas.experiments import Name
 from app.schemas.source_files import TIMEZONE_CHARS
@@ -18,8 +20,10 @@ SOURCE_PROFILE_PAGE_MAX = 100
 class StagedExample(Closed):
     """The staged example file a proposal is previewed on, and the zone it is read in."""
 
-    source_file_id: UUID
-    timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
+    source_file_id: Annotated[UUID, NotAChoice("Identifies the example file for review.")]
+    timezone: Annotated[
+        str | None, NotAChoice("Decodes the example file's timestamps for review.")
+    ] = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
 
     @field_validator("timezone")
     @classmethod
@@ -29,17 +33,20 @@ class StagedExample(Closed):
         return value
 
 
+@choice_bearing()
 class SourceProfileProposal(StagedExample):
     """A layout and channel rules to propose, the example file to preview them on, its zone."""
 
-    layout: dict[str, Any]
+    layout: Annotated[dict[str, Any], NotAChoice("Decodes the layout of the source file.")]
     channels: ChannelRules = Field(default_factory=dict)
+    sample_order: SampleOrder | None = None
 
 
+@choice_bearing()
 class SourceProfileCreate(SourceProfileProposal):
     """A new profile's name, and the layout its first revision proposes."""
 
-    name: Name
+    name: Annotated[Name, NotAChoice("Names the source profile.")]
 
 
 class SourceProfileApproval(Closed):
@@ -74,6 +81,7 @@ class SourceProfileRevisionRead(SourceProfileRevisionSummary):
     profile_id: UUID
     layout: dict[str, Any]
     channels: ChannelRules
+    sample_order: Annotated[SampleOrder | None, NotAChoice("Echoes the reviewed sample order.")]
 
 
 class SourceProfileSummary(Closed):

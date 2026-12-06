@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.kernel.refusals import CodedError
-from app.models.domain import Run, RunOriginKind
+from app.models.domain import DataSource, IngestionJob, Run, RunOriginKind
 from app.services.run_temporal_boundaries import (
     project_relative_frame_timestamps,
     refresh_run_temporal_boundaries,
@@ -79,3 +79,29 @@ def publish_run_time_frame(
         rows_rebased=origin_result.rows_rebased if origin_result else 0,
         rows_projected=rows_projected,
     )
+
+
+def publish_ingestion_time_frame(
+    session: Session,
+    job: IngestionJob,
+    source: DataSource,
+    parsed_origin: tuple[datetime | None, str | None],
+) -> None:
+    """Publish a successful generation's time frame and the source revision it used."""
+    details = dict(job.step_details or {})
+    parse = dict(details.get("parse") or {})
+    candidate = parse.get("origin_candidate_ts_utc")
+    published = publish_run_time_frame(
+        session,
+        source.run_id,
+        datetime.fromisoformat(candidate) if isinstance(candidate, str) else None,
+        parsed_origin,
+    )
+    parse["origin_rebased"] = published.origin_changed
+    parse["origin_rows_rebased"] = published.rows_rebased
+    parse["relative_rows_projected"] = published.rows_projected
+    details["parse"] = parse
+    if source.channel_rules_revision_id is not None:
+        details["published_profile_revision_id"] = str(source.channel_rules_revision_id)
+    job.step_details = details
+    session.flush()

@@ -193,6 +193,7 @@ def _proposed(body: SourceProfileProposal, layout: LayoutProfile) -> dict[str, s
         "timezone": body.timezone,
         "layout_digest": profile_digest(layout),
         "rules_digest": rules_digest(body.channels),
+        **({"sample_order": body.sample_order.value} if body.sample_order is not None else {}),
     }
 
 
@@ -252,7 +253,9 @@ def create_source_profile(
             db,
             actor,
             command,
-            lambda context: service.create_profile(db, context, body.name, layout, rules, example),
+            lambda context: service.create_profile(
+                db, context, body.name, layout, rules, example, sample_order=body.sample_order
+            ),
         )
     return profile_receipt(
         response, outcome, location=lambda created: f"/api/source-profiles/{created}"
@@ -351,7 +354,7 @@ def propose_source_profile_revision(
             actor,
             command,
             lambda context: service.propose_revision(
-                db, context, profile_id, layout, rules, example
+                db, context, profile_id, layout, rules, example, sample_order=body.sample_order
             ),
             visible,
         )

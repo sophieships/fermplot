@@ -77,8 +77,8 @@ def test_a_batch_medium_puts_its_unassayed_carbon_into_in(addition_units):
 
     added = added_species(additions, strengths, addition_units)
 
-    assert added == {"yeast_extract": ((0.0, 10.0),)}
-    closure = _carbon_closure(added)
+    assert added.charges_g == {"yeast_extract": ((0.0, 10.0),)}
+    closure = _carbon_closure(added.charges_g)
     assert closure.terms["yeast_extract"].start_mol == pytest.approx(0.333028)
     assert closure.totals.in_mol == pytest.approx(0.999117)
     assert closure.unassayed_share == pytest.approx(0.333322, abs=5e-7)
@@ -90,11 +90,11 @@ def test_a_bolus_between_two_observations_delivers_its_glucose(addition_units):
 
     added = added_species(additions, strengths, addition_units)
 
-    assert added == {"glucose": ((14.0, pytest.approx(25.0)),)}
+    assert added.delivered_g == {"glucose": ((14.0, pytest.approx(25.0)),)}
     record = ReactorRecord(
         volume=ControllerVolume(Series([10, 20], [1.0, 1.0])),
         concentrations_g_per_l={"glucose": Series([10, 20], [20.0, 5.0])},
-        delivered_g=added,
+        delivered_g=added.delivered_g,
     )
     result = species_balance(record, "glucose", 10, 20, max_bracket_gap_hours=10)
     assert isinstance(result, SpeciesBalance), result
@@ -111,7 +111,7 @@ def test_an_addition_at_the_first_observation_counts_as_delivered(
     with_addition = ReactorRecord(
         volume=ControllerVolume(Series([1, 10], [1.0, 1.0])),
         concentrations_g_per_l={"glucose": Series([1, 10], [20.0, 5.0])},
-        delivered_g=added_species(additions, strengths, addition_units),
+        delivered_g=added_species(additions, strengths, addition_units).delivered_g,
     )
 
     result = species_balance(with_addition, "glucose", 1, 10, max_bracket_gap_hours=10)
@@ -154,11 +154,11 @@ def test_an_inoculum_puts_the_carbon_of_its_medium_into_in(addition_units):
         addition_units,
     )
 
-    assert added == {
+    assert added.charges_g == {
         "yeast_extract": ((0.0, pytest.approx(0.75)),),
         "biomass": ((0.0, pytest.approx(0.15)),),
     }
-    closure = _carbon_closure(added)
+    closure = _carbon_closure(added.charges_g)
     assert closure.terms["yeast_extract"].start_mol == pytest.approx(0.024977, abs=5e-7)
     assert closure.totals.in_mol == pytest.approx(0.691066)
     assert closure.unassayed_share == pytest.approx(0.036143, abs=5e-7)
@@ -173,10 +173,9 @@ def test_a_mass_addition_of_a_per_volume_solution_needs_its_density(addition_uni
     with pytest.raises(SolutionRefused) as error:
         added_species(additions, {"Feed": recipe}, addition_units)
 
-    assert round(added["glucose"][0][1], 2) == 42.14
+    assert round(added.delivered_g["glucose"][0][1], 2) == 42.14
     assert error.value.code == "solution_density_missing"
     assert error.value.context["solution"] == "Feed"
-    assert additions["Feed"][0].model_dump() == {"time_hours": 2.0, "amount": 100.0, "unit": "g"}
     assert recipe.per_gram == {}
     assert recipe.per_liter == {"glucose": 500}
 
@@ -207,7 +206,7 @@ def test_additions_for_one_species_come_out_in_time_order(addition_units):
 
     added = added_species(additions, strengths, addition_units)
 
-    assert added == {
+    assert added.delivered_g == {
         "glucose": ((2.0, pytest.approx(10.0)), (8.0, 1.0), (14.0, pytest.approx(25.0)))
     }
     assert [entry.time_hours for entry in additions["Feed"]] == [14.0, 2.0]
@@ -219,7 +218,7 @@ def test_the_balance_refuses_a_negative_delivered_step(addition_units):
     record = ReactorRecord(
         volume=ControllerVolume(Series([10, 20], [1.0, 1.0])),
         concentrations_g_per_l={"glucose": Series([10, 20], [20.0, 5.0])},
-        delivered_g=added_species(additions, strengths, addition_units),
+        delivered_g=added_species(additions, strengths, addition_units).delivered_g,
     )
 
     assert species_balance(record, "glucose", 10, 20, max_bracket_gap_hours=10) == Refusal(

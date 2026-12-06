@@ -1047,7 +1047,7 @@ class TestReprocess:
 
         # The time frame reads measurements this double does not hold.
         with patch(
-            "app.services.ingestion_pipeline.publish_run_time_frame",
+            "app.services.run_time_frame_publication.publish_run_time_frame",
             return_value=RunTimeFramePublication(False, 0, 0),
         ):
             job = pipeline.reprocess(

@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.domain import RunSolution, RunSolutionAddition, Unit, Workspace
+from app.models.domain import RunSolution, Workspace
 from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = pytest.mark.integration
@@ -28,26 +28,7 @@ def recipe(guarded_database):
     target = prepared_target(guarded_database, "run_solution_additions", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
-        with Session(engine) as db:
-            workspace_id = db.scalar(select(Workspace.id).order_by(Workspace.slug).limit(1))
-            run_id = db.scalar(
-                text(
-                    "INSERT INTO runs (workspace_id, name, status) VALUES (:workspace, 'Run', 'completed') RETURNING id"
-                ),
-                {"workspace": workspace_id},
-            )
-            solution = RunSolution(
-                id=uuid4(),
-                workspace_id=workspace_id,
-                run_id=run_id,
-                name="Batch medium",
-                principal_id=uuid4(),
-                actor_name="Lab technician",
-                declared_at=datetime(2026, 1, 1, tzinfo=UTC),
-            )
-            db.add(solution)
-            solution_id = solution.id
-            db.commit()
+        run_id, solution_id = _recipe(engine)
         upgrade = _alembic(target, "upgrade", REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
         yield target, engine, run_id, solution_id
@@ -55,25 +36,52 @@ def recipe(guarded_database):
         engine.dispose()
 
 
+def _recipe(engine):
+    with Session(engine) as db:
+        workspace_id = db.scalar(select(Workspace.id).order_by(Workspace.slug).limit(1))
+        run_id = db.scalar(
+            text(
+                "INSERT INTO runs (workspace_id, name, status) VALUES (:workspace, 'Run', 'completed') RETURNING id"
+            ),
+            {"workspace": workspace_id},
+        )
+        solution = RunSolution(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            run_id=run_id,
+            name="Batch medium",
+            principal_id=uuid4(),
+            actor_name="Lab technician",
+            declared_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+        db.add(solution)
+        solution_id = solution.id
+        db.commit()
+    return run_id, solution_id
+
+
 def _addition(db, run_id, solution_id, *, time_hours=-0.5, amount=50):
-    unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "mL"))
-    return RunSolutionAddition(
-        id=uuid4(),
-        solution_id=solution_id,
-        run_id=run_id,
-        time_hours=time_hours,
-        amount=amount,
-        unit_id=unit_id,
-        principal_id=uuid4(),
-        actor_name="Lab technician",
-        declared_at=datetime(2026, 1, 1, tzinfo=UTC),
+    return db.scalar(
+        text(
+            "INSERT INTO run_solution_additions "
+            "(id, solution_id, run_id, time_hours, amount, unit_id, principal_id, actor_name, declared_at) "
+            "SELECT :id, :solution, :run, :time, :amount, id, :principal, 'Lab technician', CURRENT_TIMESTAMP "
+            "FROM units WHERE symbol = 'mL' RETURNING id"
+        ),
+        {
+            "id": uuid4(),
+            "solution": solution_id,
+            "run": run_id,
+            "principal": uuid4(),
+            "time": time_hours,
+            "amount": amount,
+        },
     )
 
 
-def _addition_refusal(db, addition):
-    db.add(addition)
+def _addition_refusal(db, run_id, solution_id, **fields):
     with pytest.raises(IntegrityError) as error:
-        db.flush()
+        _addition(db, run_id, solution_id, **fields)
     original = error.value.orig
     assert isinstance(original, PostgresIntegrityError)
     return original.sqlstate, original.diag.constraint_name
@@ -83,7 +91,7 @@ def _addition_refusal(db, addition):
 def test_an_amount_must_be_positive_and_finite(recipe, amount):
     _, engine, run_id, solution_id = recipe
     with Session(engine) as db:
-        assert _addition_refusal(db, _addition(db, run_id, solution_id, amount=amount)) == (
+        assert _addition_refusal(db, run_id, solution_id, amount=amount) == (
             "23514",
             "chk_run_solution_additions_amount",
         )
@@ -93,8 +101,10 @@ def test_an_amount_must_be_positive_and_finite(recipe, amount):
 def test_an_addition_time_is_finite(recipe, time_hours):
     _, engine, run_id, solution_id = recipe
     with Session(engine) as db:
-        addition = _addition(db, run_id, solution_id, time_hours=time_hours)
-        assert _addition_refusal(db, addition) == ("23514", "chk_run_solution_additions_time")
+        assert _addition_refusal(db, run_id, solution_id, time_hours=time_hours) == (
+            "23514",
+            "chk_run_solution_additions_time",
+        )
 
 
 def test_an_addition_belongs_to_a_solution_of_its_own_run(recipe):
@@ -106,7 +116,7 @@ def test_an_addition_belongs_to_a_solution_of_its_own_run(recipe):
             ),
             {"id": run_id},
         )
-        assert _addition_refusal(db, _addition(db, other, solution_id)) == (
+        assert _addition_refusal(db, other, solution_id) == (
             "23503",
             "run_solution_additions_solution_id_fkey",
         )
@@ -116,12 +126,11 @@ def test_an_addition_belongs_to_a_solution_of_its_own_run(recipe):
 def test_deleting_a_solution_or_its_run_deletes_its_additions(recipe, owner):
     _, engine, run_id, solution_id = recipe
     with Session(engine) as db, db.begin():
-        addition = _addition(db, run_id, solution_id)
-        db.add(addition)
-        db.flush()
+        addition_id = _addition(db, run_id, solution_id)
         assert (
             db.scalar(
-                select(RunSolutionAddition.time_hours).where(RunSolutionAddition.id == addition.id)
+                text("SELECT time_hours FROM run_solution_additions WHERE id = :id"),
+                {"id": addition_id},
             )
             == -0.5
         )
@@ -135,16 +144,14 @@ def test_deleting_a_solution_or_its_run_deletes_its_additions(recipe, owner):
 def test_downgrade_drops_the_table_and_the_audit_target(recipe):
     target, engine, run_id, solution_id = recipe
     with Session(engine) as db, db.begin():
-        addition = _addition(db, run_id, solution_id)
-        db.add(addition)
+        addition_id = _addition(db, run_id, solution_id)
         db.execute(
             text(_AUDIT),
             [
-                {"target": "run_solution_addition", "id": str(addition.id)},
+                {"target": "run_solution_addition", "id": str(addition_id)},
                 {"target": "run_solution", "id": str(solution_id)},
             ],
         )
-        addition_id = addition.id
 
     downgrade = _alembic(target, "downgrade", PREVIOUS_REVISION)
 
@@ -161,3 +168,29 @@ def test_downgrade_drops_the_table_and_the_audit_target(recipe):
         "23514",
         "audit_logs_target_type_check",
     )
+
+
+def test_initial_charge_backfill_and_downgrade_preserve_deliveries(guarded_database):
+    previous = "response_choices_20261206"
+    target = prepared_target(guarded_database, "initial_charges", previous)
+    engine = create_engine(target.migration_database_url)
+    original_rows = text("SELECT * FROM run_solution_additions ORDER BY time_hours")
+    try:
+        run_id, solution_id = _recipe(engine)
+        with Session(engine) as db, db.begin():
+            ids = [_addition(db, run_id, solution_id, time_hours=hour) for hour in (-1, 0, 2)]
+            original = db.execute(original_rows).all()
+
+        upgrade = _alembic(target, "upgrade", "head")
+        assert upgrade.returncode == 0, upgrade.stderr
+        with engine.connect() as db:
+            assert db.execute(
+                text("SELECT id, kind FROM run_solution_additions ORDER BY time_hours")
+            ).all() == list(zip(ids, ("initial_charge", "initial_charge", "addition"), strict=True))
+
+        downgrade = _alembic(target, "downgrade", previous)
+        assert downgrade.returncode == 0, downgrade.stderr
+        with engine.connect() as db:
+            assert db.execute(original_rows).all() == original
+    finally:
+        engine.dispose()

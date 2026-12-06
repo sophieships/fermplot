@@ -119,6 +119,7 @@ export function SolutionAdditions({
                 <TableHead>Elapsed h</TableHead>
                 <TableHead>Amount</TableHead>
                 <TableHead>Unit</TableHead>
+                <TableHead>Kind</TableHead>
                 <TableHead>Added by</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
@@ -126,11 +127,12 @@ export function SolutionAdditions({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {additions.map(({ id, time_hours, amount, unit, actor_name }) => (
+              {additions.map(({ id, time_hours, amount, unit, kind, actor_name }) => (
                 <TableRow key={id}>
                   <TableCell>{time_hours}</TableCell>
                   <TableCell>{amount}</TableCell>
                   <TableCell>{unit}</TableCell>
+                  <TableCell>{kind === 'initial_charge' ? 'Initial charge' : 'Addition'}</TableCell>
                   <TableCell>{actor_name}</TableCell>
                   <TableCell className="text-right">
                     <Button

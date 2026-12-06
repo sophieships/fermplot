@@ -10,15 +10,17 @@ revisions and the staged example files they were proposed on belong to one works
 (`workspace-ownership.md`). `app/services/source_profiles.py` holds the reads and the
 command handlers; `app/api/endpoints/source_profiles.py` holds the routes.
 
-## Two parts
+## Revision body
 
-A profile has two parts on two schedules. The **layout** part decodes the bytes: it is a
-grammar 1 layout profile (`layout-profiles.md`), frozen into the interpretation of every
+A profile's **layout** part decodes the bytes using a grammar 1 layout profile
+(`layout-profiles.md`), frozen into the interpretation of every
 source read under it, so changing it changes what the bytes mean. The **channel rules**
 part (metric, unit, ignore) becomes ordinary metric mapping rows that a reprocess can
-change. A revision's body holds both: canonical JSON
-`{"layout": <canonical layout profile>, "channels": {...}}`, with `channels` left out when
-the revision has no rule, and a database-generated SHA-256 (`body_digest`).
+change. A revision can also declare `sample_order` as `reading_before_sample` or
+`reading_after_sample`. The balance reads this declaration from the published generation
+of the run's volume source. A revision's body is canonical JSON with `layout` and, when
+supplied, `channels` and `sample_order`. The database generates its SHA-256
+(`body_digest`).
 
 ## Samples layouts
 
@@ -117,8 +119,9 @@ the audit actor name.
 ## Proposing
 
 A proposal, at creation or later, names a staged file in the workspace
-(`source_file_id`), the layout, optional channel rules (`channels`) and an optional
-`timezone`. The server pins the rules, previews the file under the layout and the rules
+(`source_file_id`), the layout, optional channel rules (`channels`), an optional
+`timezone` and an optional `sample_order`. A revision read returns the sample order
+or null. The server pins the rules, previews the file under the layout and the rules
 before the command (`read_staged_file`) and records the file's SHA-256, the zone, the
 digest and the layout fingerprint; the client sends none of them. A layout the preview
 refuses is still a valid proposal and cannot be approved. A file over a preview bound is
@@ -215,10 +218,11 @@ The interpretation (`source_profile_revision_id`) never changes. The database ad
 rules pin only to the revision the source was read under or to an approved revision of
 the same profile with the same layout part, and a changed pin only to a revision of a
 profile that is not retired (`data_source_channel_rules_revision`). A reprocess that fails
-keeps the prior readings and mappings, and the pin names the rules the next reprocess
-reads. The command records the pin's before and after in an audit row on the data source. The
-reprocess preserves kept mappings ("Metric mappings" in `metric-identity.md`) and
-writes the others again under the new rules. A duplicate of a source already in the
+keeps the prior readings, mappings and effective sample order. The pin names the rules
+the next reprocess reads. A successful reprocess publishes the newer pin's order along
+with its readings. The command records the pin's before and after in an audit row on the
+data source. The reprocess preserves kept mappings ("Metric mappings" in `metric-identity.md`)
+and writes the others again under the new rules. A duplicate of a source already in the
 target run under the same interpretation answers with that source, whichever revision or
 inline layout it was read under.
 
@@ -251,8 +255,8 @@ Each match names the sheet its revision's layout reads (`sheet`, null for a deli
   time column moved to where the file holds it, each other column taking the draft's
   role, and a workbook's sheet set to the drafted one; the revision's channel rules for
   the known headers, or every rule for a long table, whose channels are tags; the staged
-  file as the example; and the revision's example zone. It is null when the draft leaves
-  a new column's role to a question, or the adapted layout is not grammar 1. Proposing it
+  file as the example; and the revision's example zone and sample order. It is null when
+  the draft leaves a new column's role to a question, or the adapted layout is not grammar 1. Proposing it
   is an ordinary proposal, previewed and approved as any other.
 - **None.** Nothing is listed.
 

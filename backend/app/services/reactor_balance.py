@@ -267,18 +267,10 @@ class _Species:
         before, delivered = self.delivered(start, end)
         record = self.vessel.record
         charges = record.charges_g.get(self.species, ())
-        taken = [
-            (time, grams)
-            for time, grams in event_pairs(charges, start, end, record.sample_order)
-            if time > start
-        ]
-        _check_steps(taken, Channel.DELIVERED, self.species)
-        delivered += math.fsum(grams for _, grams in taken)
+        _check_steps(charges, Channel.DELIVERED, self.species)
         unknown = self.sort is SpeciesSort.UNASSAYED
         if unknown:
-            opening = [(time, grams) for time, grams in charges if time <= start]
-            _check_steps(opening, Channel.DELIVERED, self.species)
-            start_amount = before + math.fsum(grams for _, grams in opening)
+            start_amount = before + math.fsum(grams for _, grams in charges)
         withdrawn = self.withdrawn(start, end) if assayed else 0.0
         removed = self.removed_between(start, end)
         net = end_amount - start_amount - delivered + withdrawn + removed

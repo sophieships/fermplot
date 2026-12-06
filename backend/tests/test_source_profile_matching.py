@@ -128,7 +128,11 @@ def test_a_renamed_header_is_a_partial_match_whose_body_proposes_the_next_revisi
 ):
     headers = profiling.session()
     profile_id, _ = _approved_revision(
-        client, headers, _staged(client, headers, "reader.csv", EXAMPLE), LAYOUT
+        client,
+        headers,
+        _staged(client, headers, "reader.csv", EXAMPLE),
+        LAYOUT,
+        sample_order="reading_after_sample",
     )
     renamed = _staged(client, headers, "reader.csv", RENAMED)
 
@@ -158,6 +162,7 @@ def test_a_renamed_header_is_a_partial_match_whose_body_proposes_the_next_revisi
         ["pH"],
     )
     assert match["next_revision"]["source_file_id"] == renamed
+    assert match["next_revision"]["sample_order"] == "reading_after_sample"
     assert match["next_revision"]["layout"]["header"]["find"] == ["Time (h)", "OD 600", "pH probe"]
     assert _matched(_inspect(client, headers, renamed)) == [("exact", "Plate reader", 2)]
 

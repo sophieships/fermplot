@@ -5,17 +5,36 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite, isinf
 from operator import itemgetter
 from uuid import UUID
 
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as SqlUUID
+from sqlalchemy.orm import Session
+
 from app.core.quality import classify_reading
+from app.core.sample_order import (
+    DEFAULT_SAMPLE_ORDER,
+    SAMPLE_ORDER_DEFAULT_RULE,
+    SAMPLE_ORDER_DEFAULT_VERSION,
+    SampleOrder,
+)
 from app.core.withdrawal_kinds import HARVEST_KINDS, WithdrawalKind
 from app.kernel.refusals import CodedError
-from app.models.domain import Sample, Unit
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    Measurement,
+    RunVolumeSource,
+    Sample,
+    SourceProfileRevision,
+    Unit,
+)
 from app.schemas.run_calibrations import RunCalibrationRead
-from app.schemas.run_solutions import AdditionDeclare, RunSolutionDeclare
+from app.schemas.run_solutions import AdditionDeclare, AdditionKind, RunSolutionDeclare
 from app.schemas.run_volumes import (
     DensityFromConstant,
     DensityFromSeries,
@@ -31,13 +50,16 @@ from app.services.reactor_record import (
     DensityValue,
     MeasuredVolume,
     Pairs,
+    ReactorRecord,
     ReconstructedVolume,
+    SampleOrderAssumption,
     Series,
     VolumeReading,
     WeightOverDensity,
     WithdrawalSource,
     WorkingVolume,
 )
+from app.services.run_volume_sources import volume_declaration
 from app.services.scientific_methods import (
     ObservationAccounting,
     RateObservationAccounting,
@@ -237,6 +259,65 @@ def working_volume(
     return None if density is None else WeightOverDensity(series, density)
 
 
+def _volume_sample_order(db: Session, run_id: UUID, metric_id: UUID) -> SampleOrder | None:
+    generation_pin = IngestionJob.step_details["published_profile_revision_id"].astext
+    revision_id = func.coalesce(
+        cast(generation_pin, SqlUUID), DataSource.source_profile_revision_id
+    )
+    orders = db.scalars(
+        select(cast(SourceProfileRevision.body, JSONB)["sample_order"].astext)
+        .select_from(Measurement)
+        .outerjoin(IngestionJob, IngestionJob.id == Measurement.ingestion_job_id)
+        .outerjoin(DataSource, DataSource.id == IngestionJob.data_source_id)
+        .outerjoin(SourceProfileRevision, SourceProfileRevision.id == revision_id)
+        .where(
+            Measurement.run_id == run_id,
+            Measurement.measurement_type_id == metric_id,
+            Measurement.value_numeric.is_not(None),
+        )
+        .distinct()
+    ).all()
+    return SampleOrder(orders[0]) if len(orders) == 1 and orders[0] is not None else None
+
+
+def with_run_balance_inputs(
+    db: Session, run_id: UUID, record: ReactorRecord, channels: Mapping[UUID, Series]
+) -> ReactorRecord:
+    """Apply a run's stored volume declaration, sample order and withdrawals to its record.
+
+    The caller supplies canonical channel series and the record's species inputs. The
+    volume readings' published generations identify their profiles. If they do not
+    establish a common declaration, record the assumption once for the run.
+    """
+    row = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run_id))
+    declaration = volume_declaration(row) if row is not None else None
+    samples = db.scalars(select(Sample).where(Sample.run_id == run_id)).all()
+    withdrawals = sample_withdrawals(
+        samples, has_sampled_volume=record.sampled_volume_l is not None
+    )
+    order = None
+    note = None
+    if declaration is not None and (series := channels.get(declaration.metric_id)) is not None:
+        order = _volume_sample_order(db, run_id, declaration.metric_id)
+        if order is None:
+            count = len(set(series.times_hours).intersection(s.sample_time_hours for s in samples))
+            if count:
+                note = SampleOrderAssumption(
+                    coincident_sample_times=count,
+                    rule_id=SAMPLE_ORDER_DEFAULT_RULE,
+                    rule_version=SAMPLE_ORDER_DEFAULT_VERSION,
+                )
+    return replace(
+        record,
+        volume=working_volume(declaration, channels),
+        withdrawals=withdrawals.withdrawals,
+        harvested=withdrawals.harvested,
+        final_harvest_hours=withdrawals.final_harvest_hours,
+        sample_order=order or DEFAULT_SAMPLE_ORDER,
+        sample_order_assumption=note,
+    )
+
+
 class BottleReversal(CodedError, ValueError):
     """A bottle gained at least the stated resolution between declared changes."""
 
@@ -369,13 +450,24 @@ def amount_basis(unit: Unit) -> bool | None:
     return {"kg": True, "L": False}.get(conversion_root(unit).symbol)
 
 
+@dataclass(frozen=True, slots=True)
+class AddedSpecies:
+    """Species masses from stated deliveries, split by their declared kind."""
+
+    charges_g: Mapping[str, Pairs]
+    delivered_g: Mapping[str, Pairs]
+
+
 def added_species(
     additions: Mapping[str, Sequence[AdditionDeclare]],
     strengths: Mapping[str, Strengths],
     units: Mapping[str, Unit],
-) -> dict[str, Pairs]:
-    """Return each species' elapsed-hour and gram pairs in time order."""
-    by_species: defaultdict[str, list[tuple[float, float]]] = defaultdict(list)
+) -> AddedSpecies:
+    """Return opening charges and in-run additions as elapsed-hour and gram pairs."""
+    by_kind: dict[AdditionKind, defaultdict[str, list[tuple[float, float]]]] = {
+        "initial_charge": defaultdict(list),
+        "addition": defaultdict(list),
+    }
     for solution, entries in additions.items():
         for addition in entries:
             unit = units[addition.unit]
@@ -391,7 +483,13 @@ def added_species(
             for species, strength in strengths_on_basis(
                 solution, weighed, strengths[solution]
             ).items():
-                by_species[species].append((addition.time_hours, strength * amount))
-    return {
-        species: tuple(sorted(pairs, key=itemgetter(0))) for species, pairs in by_species.items()
+                by_kind[addition.effective_kind][species].append(
+                    (addition.time_hours, strength * amount)
+                )
+    ordered = {
+        kind: {
+            species: tuple(sorted(pairs, key=itemgetter(0))) for species, pairs in masses.items()
+        }
+        for kind, masses in by_kind.items()
     }
+    return AddedSpecies(charges_g=ordered["initial_charge"], delivered_g=ordered["addition"])

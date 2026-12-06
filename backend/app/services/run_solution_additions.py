@@ -33,6 +33,7 @@ def addition_read(row: RunSolutionAddition) -> RunSolutionAdditionRead:
     return RunSolutionAdditionRead(
         id=row.id,
         time_hours=row.time_hours,
+        kind=row.kind,
         amount=row.amount,
         unit=row.unit.symbol,
         actor_name=row.actor_name,
@@ -134,6 +135,7 @@ def add_addition(
         solution_id=solution.id,
         run_id=run.id,
         time_hours=addition.time_hours,
+        kind=addition.effective_kind,
         amount=addition.amount,
         unit=unit,
         principal_id=context.actor.id,

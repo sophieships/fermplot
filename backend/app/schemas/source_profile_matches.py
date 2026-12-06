@@ -1,9 +1,11 @@
 """The reviewed layouts a staged file matches, and the profile revision a source was read under."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from app.core.sample_order import SampleOrder
 from app.schemas.channel_rules import ChannelRules
+from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import Closed
 
 
@@ -34,6 +36,7 @@ class SourceProfileRevisionDraft(Closed):
     timezone: str | None
     layout: dict[str, Any]
     channels: ChannelRules
+    sample_order: Annotated[SampleOrder | None, NotAChoice("Copies the reviewed sample order.")]
 
 
 class SourceProfileMatchRead(Closed):
