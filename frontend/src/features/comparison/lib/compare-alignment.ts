@@ -4,13 +4,18 @@ import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { humanizeCode } from '@/lib/status';
 import type { RunComparisonRequest } from '@/lib/validation/runs.schema';
+import {
+  EVENT_ORDINALS,
+  type EventOccurrence,
+  EventOccurrenceSchema,
+} from '@/lib/validation/series.schema';
 
 export function eventTypeKey(value: string): string {
   return value.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, '').toLowerCase();
 }
 
 export const CompareAlignmentSchema = z.union([
-  z.enum(['inoculation', 'induction', 'elapsed', 'clock']),
+  z.enum(['auto', 'inoculation', 'induction', 'elapsed', 'clock']),
   z.custom<`event:${string}`>(
     (value) =>
       typeof value === 'string' &&
@@ -22,7 +27,7 @@ export const CompareAlignmentSchema = z.union([
 
 export type CompareAlignment = z.infer<typeof CompareAlignmentSchema>;
 
-export const DEFAULT_COMPARE_ALIGNMENT: CompareAlignment = 'inoculation';
+export const DEFAULT_COMPARE_ALIGNMENT: CompareAlignment = 'auto';
 
 export interface CompareAlignmentOption {
   id: CompareAlignment;
@@ -31,17 +36,20 @@ export interface CompareAlignmentOption {
   eventAnchor: string | null;
 }
 
-export function compareAlignmentOption(id: CompareAlignment): CompareAlignmentOption {
-  if (id === 'elapsed' || id === 'clock') {
+export function compareAlignmentOption(
+  id: CompareAlignment,
+  kindLabel?: string
+): CompareAlignmentOption {
+  if (id === 'auto' || id === 'elapsed' || id === 'clock') {
     return {
       id,
-      label: id === 'clock' ? 'Clock time' : 'Elapsed time',
+      label: { auto: 'Automatic', elapsed: 'Elapsed time', clock: 'Clock time' }[id],
       axis: id === 'clock' ? 'clock' : 'relative',
       eventAnchor: null,
     };
   }
   const eventAnchor = id === 'inoculation' || id === 'induction' ? id : id.slice('event:'.length);
-  const label = `Align to ${(humanizeCode(eventAnchor) || eventAnchor).toLowerCase()}`;
+  const label = `Align to ${kindLabel ?? (humanizeCode(eventAnchor) || eventAnchor).toLowerCase()}`;
   return { id, label, axis: 'relative', eventAnchor };
 }
 
@@ -53,13 +61,14 @@ export function eventAlignmentId(eventType: string): CompareAlignment {
 
 export function compareAlignmentChoices(
   current: CompareAlignment,
-  events: RunComparisonResponse['events']
+  events: RunComparisonResponse['events'],
+  kinds: readonly { code: string; label: string }[]
 ): { id: CompareAlignment; label: string }[] {
   const coverage = new Map<string, { recorded: number; timed: number }>();
   for (const runEvents of Object.values(events)) {
     const forRun = new Map<string, boolean>();
     for (const event of runEvents) {
-      const key = eventTypeKey(event.event_type);
+      const key = event.event_kind;
       if (key) forRun.set(key, Boolean(forRun.get(key) || event.event_ts_utc));
     }
     for (const [key, timed] of forRun) {
@@ -69,22 +78,48 @@ export function compareAlignmentChoices(
       coverage.set(key, count);
     }
   }
-  const choices = [...coverage]
-    .map(([eventType, count]) => {
-      const id = eventAlignmentId(eventType);
-      const { label } = compareAlignmentOption(id);
-      const partial = count.recorded === count.timed ? '' : `, ${count.timed} timed`;
-      return { id, label: `${label} · ${countLabel(count.recorded, 'run')}${partial}` };
-    })
-    .sort((left, right) => left.label.localeCompare(right.label));
+  const choices = kinds.flatMap(({ code, label: kindLabel }) => {
+    const id = eventAlignmentId(code);
+    const count = coverage.get(code);
+    const { label } = compareAlignmentOption(id, kindLabel);
+    if (!count) return id === current ? [{ id, label }] : [];
+    const partial = count.recorded === count.timed ? '' : `, ${count.timed} timed`;
+    return [{ id, label: `${label} · ${countLabel(count.recorded, 'run')}${partial}` }];
+  });
   if (
-    current !== 'elapsed' &&
-    current !== 'clock' &&
+    compareAlignmentOption(current).eventAnchor &&
     !choices.some((choice) => choice.id === current)
   ) {
     choices.unshift({ id: current, label: compareAlignmentOption(current).label });
   }
-  return [...choices, compareAlignmentOption('elapsed'), compareAlignmentOption('clock')];
+  return [
+    compareAlignmentOption('auto'),
+    ...choices,
+    compareAlignmentOption('elapsed'),
+    compareAlignmentOption('clock'),
+  ];
+}
+
+export function occurrenceChoices(
+  kind: string | null,
+  events: RunComparisonResponse['events']
+): EventOccurrence[] {
+  if (kind === null) return [];
+  const count = Math.max(
+    0,
+    ...Object.values(events).map((run) => run.filter((event) => event.event_kind === kind).length)
+  );
+  if (count < 2) return [];
+  return [
+    ...Array.from({ length: count }, (_, index) => EVENT_ORDINALS[index] ?? index + 1),
+    'last',
+  ];
+}
+
+export function parseEventOccurrence(value: string | undefined): EventOccurrence | undefined {
+  if (!value) return undefined;
+  const parsed = EventOccurrenceSchema.safeParse(/^\d+$/.test(value) ? Number(value) : value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 export function parseCompareAlignment(value: string | null): CompareAlignment {
@@ -95,13 +130,14 @@ export function parseCompareAlignment(value: string | null): CompareAlignment {
 }
 
 export function alignmentRequestFields(
-  alignment: CompareAlignment
-): Pick<RunComparisonRequest, 'alignment' | 'event_anchor'> {
+  alignment: CompareAlignment,
+  occurrence?: EventOccurrence
+): Pick<RunComparisonRequest, 'alignment' | 'event_anchor_kind' | 'occurrence'> {
   const option = compareAlignmentOption(alignment);
   if (option.axis === 'clock') return { alignment: 'absolute' };
-  if (option.eventAnchor === null) return { alignment: 'relative' };
-  // `relative`, not `absolute`: the anchor rewrites `times`, and `absolute` would read `timestamps` and undo it.
-  return { alignment: 'relative', event_anchor: option.eventAnchor };
+  if (alignment === 'auto') return { alignment: 'relative' };
+  if (alignment === 'elapsed') return { alignment: 'relative', event_anchor_kind: null };
+  return { alignment: 'relative', event_anchor_kind: option.eventAnchor, occurrence };
 }
 
 export function alignmentAxisMode(alignment: CompareAlignment): 'relative' | 'clock' {

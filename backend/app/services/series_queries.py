@@ -20,18 +20,14 @@ from app.models.domain import (
     MetricMapping,
     ProcessPhase,
     Run,
-    RunEvent,
 )
 from app.schemas.auth import Principal
 from app.schemas.data_revision import RunDataRevision
-from app.schemas.runs import (
-    ProcessPhaseRead,
-    RunComparisonMissingReason,
-    RunEventSummary,
-)
+from app.schemas.runs import RunComparisonMissingReason
 from app.schemas.series import (
     EventAlignment,
     EventAnchorResolution,
+    EventOccurrence,
     SeriesDescriptor,
     SeriesFrame,
     SeriesGapReason,
@@ -50,7 +46,10 @@ from app.services.channel_series import (
     read_channel_series,
 )
 from app.services.comparison_at_time import ComparisonAtTimes
-from app.services.event_anchors import resolve_event_anchor_alignment_inputs
+from app.services.event_anchors import (
+    resolve_event_anchor_alignment_inputs,
+    resolve_event_kind_alignment,
+)
 from app.services.scientific_catalog import (
     read_catalog_epoch,
     scientific_catalog_fingerprint,
@@ -79,6 +78,8 @@ class SeriesSelection:
     acquisition_ids: tuple[UUID, ...] | None = None
     alignment: SeriesAlignment = "relative"
     event_anchor: str | None = None
+    event_anchor_kind: str | None = None
+    occurrence: EventOccurrence = "first"
     phase_filter: str | None = None
     requested_unit: str | None = None
     start_hours: float | None = None
@@ -188,6 +189,7 @@ class PreparedSeriesRead:
     catalogue_epoch: int
     input_revisions: tuple[RunDataRevision, ...]
     event_alignment: EventAlignment | None
+    growth_anchor_metrics: tuple[str, ...]
     runs: tuple[PreparedRunContext, ...]
     series: tuple[PreparedSeries, ...]
     missing_series: tuple[PreparedMissingSeries, ...]
@@ -226,38 +228,6 @@ def _series_sort_key(key: tuple) -> tuple:
     return tuple((value is None, value) for value in key[1:])
 
 
-def run_event_summary(row: RunEvent) -> RunEventSummary:
-    """Project one recorded run event without asserting an alignment transform."""
-    return RunEventSummary(
-        id=str(row.id),
-        event_type=row.event_type,
-        event_ts_utc=row.event_ts_utc,
-        time_source=row.time_source,
-        description=row.description,
-        created_at=row.created_at,
-        created_by=row.created_by,
-    )
-
-
-def process_phase_read(phase: ProcessPhase) -> ProcessPhaseRead:
-    """Project one declared process phase and its explicit boundaries."""
-    return ProcessPhaseRead(
-        id=phase.id,
-        run_id=phase.run_id,
-        phase_type=phase.phase_type,
-        start_event_id=phase.start_event_id,
-        end_event_id=phase.end_event_id,
-        start_ts_utc=phase.start_ts_utc,
-        end_ts_utc=phase.end_ts_utc,
-        start_time_hours=phase.start_time_hours,
-        end_time_hours=phase.end_time_hours,
-        description=phase.description,
-        metadata=phase.phase_metadata,
-        created_at=phase.created_at,
-        updated_at=phase.updated_at,
-    )
-
-
 def resolve_series_scope(
     db: Session,
     actor: Principal,
@@ -280,32 +250,6 @@ def resolve_series_scope(
         catalog_fingerprint=scientific_catalog_fingerprint(db),
         catalogue_epoch=read_catalog_epoch(db),
     )
-
-
-def read_cohort_events(db: Session, run_ids: Sequence[str]) -> dict[str, list[RunEventSummary]]:
-    """Read cohort annotations in the same snapshot as the curves they overlay."""
-    result: dict[str, list[RunEventSummary]] = {run_id: [] for run_id in run_ids}
-    for row in (
-        db.query(RunEvent)
-        .filter(RunEvent.run_id.in_(run_ids))
-        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at, RunEvent.id)
-        .all()
-    ):
-        result[str(row.run_id)].append(run_event_summary(row))
-    return result
-
-
-def read_cohort_phases(db: Session, run_ids: Sequence[str]) -> dict[str, list[ProcessPhaseRead]]:
-    """Read declared phase boundaries in the same snapshot as the curves they overlay."""
-    result: dict[str, list[ProcessPhaseRead]] = {run_id: [] for run_id in run_ids}
-    for row in (
-        db.query(ProcessPhase)
-        .filter(ProcessPhase.run_id.in_(run_ids))
-        .order_by(ProcessPhase.created_at, ProcessPhase.id)
-        .all()
-    ):
-        result[str(row.run_id)].append(process_phase_read(row))
-    return result
 
 
 def _quality_exclusion_payload(
@@ -521,6 +465,7 @@ def prepare_series(
     selection: SeriesSelection,
     *,
     at_times: ComparisonAtTimes | None = None,
+    growth_metric_codes: frozenset[str] = frozenset(),
 ) -> PreparedSeriesRead:
     """Prepare every discovered native series of one snapshot in one coordinate frame.
 
@@ -530,14 +475,20 @@ def prepare_series(
     runs_by_id = scope.runs_by_id
     run_index = {run_id: index for index, run_id in enumerate(selection.run_ids)}
     diagnostics: list[SeriesDiagnostic] = []
-    anchors = (
-        resolve_event_anchor_alignment_inputs(db, selection.run_ids, selection.event_anchor)
-        if selection.event_anchor
-        else []
-    )
-    timed_anchors = _anchor_alignment(anchors, diagnostics)
+    kind = selection.event_anchor_kind
+    event_alignment = None
+    if kind is not None:
+        event_alignment = resolve_event_kind_alignment(
+            db, selection.run_ids, kind, selection.occurrence
+        )
+    elif selection.event_anchor is not None:
+        event_alignment = EventAlignment(
+            rule="earliest_timed_event",
+            anchors=resolve_event_anchor_alignment_inputs(
+                db, selection.run_ids, selection.event_anchor
+            ),
+        )
     _phase_diagnostics(db, selection, diagnostics)
-    anchored = selection.event_anchor is not None and selection.alignment != "absolute"
     metric_codes = selection.metric_codes
     if at_times is not None and metric_codes is not None:
         metric_codes = tuple(sorted(set(metric_codes) | at_times.metric_codes))
@@ -555,6 +506,25 @@ def prepare_series(
         end_hours=selection.end_hours,
         phase_type=selection.phase_filter,
     )
+    growth_anchor_metrics = tuple(
+        sorted(
+            growth_metric_codes.intersection(
+                selection.metric_codes
+                if selection.metric_codes is not None
+                else (item.identity.variable_name for item in result.series if item.plottable_count)
+            )
+        )
+    )
+    if growth_anchor_metrics:
+        kind = "inoculation"
+        event_alignment = resolve_event_kind_alignment(
+            db, selection.run_ids, kind, selection.occurrence
+        )
+    selector = kind or selection.event_anchor
+    timed_anchors = _anchor_alignment(
+        event_alignment.anchors if event_alignment else (), diagnostics
+    )
+    anchored = event_alignment is not None and selection.alignment != "absolute"
     if at_times is not None:
         at_times.read_channels(
             result,
@@ -607,7 +577,7 @@ def prepare_series(
             run_origin_ts_utc=run.origin_ts_utc,
             run_origin_kind=run.origin_kind,
             anchor_event_id=timed_anchors[run_id].event_id if run_id in timed_anchors else None,
-            anchor_event_type=selection.event_anchor if run_id in timed_anchors else None,
+            anchor_event_type=selector if run_id in timed_anchors else None,
             anchor_ts_utc=timed_anchors[run_id].event_ts_utc if run_id in timed_anchors else None,
         )
         for run_id, run in runs_by_id.items()
@@ -672,13 +642,13 @@ def prepare_series(
                 _diagnostic(
                     AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
                     f"Series '{variable_name}' for run '{run_id}' is excluded from "
-                    f"'{selection.event_anchor or selection.alignment}' alignment: "
+                    f"'{selector or selection.alignment}' alignment: "
                     f"{missing_instant_count} point(s) "
                     "have no ts_utc. Declaring a run origin persists one for the run's "
                     "relative-frame rows.",
                     run_id=run_id,
                     variable_name=variable_name,
-                    event_anchor=selection.event_anchor,
+                    event_anchor=selector,
                     missing_point_count=missing_instant_count,
                     acquisition_id=str(identity.acquisition.id),
                 )
@@ -721,7 +691,7 @@ def prepare_series(
                 median_interval_hours=decimated.median_interval_hours,
                 original_point_count=decimated.original_point_count,
                 frame=frame,
-                anchor_event_type=selection.event_anchor if anchor_ts is not None else None,
+                anchor_event_type=views[run_id].anchor_event_type,
             )
         )
         if decimated.original_point_count > len(retained):
@@ -796,9 +766,8 @@ def prepare_series(
         catalog_fingerprint=scope.catalog_fingerprint,
         catalogue_epoch=scope.catalogue_epoch,
         input_revisions=scope.input_revisions,
-        event_alignment=EventAlignment(rule="earliest_timed_event", anchors=anchors)
-        if anchored
-        else None,
+        event_alignment=event_alignment if anchored else None,
+        growth_anchor_metrics=growth_anchor_metrics,
         runs=tuple(
             PreparedRunContext(
                 run_id=run_id,

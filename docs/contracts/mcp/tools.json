@@ -895,6 +895,20 @@
                 "default": null,
                 "title": "Event Anchor"
               },
+              "event_anchor_kind": {
+                "anyOf": [
+                  {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Event Anchor Kind"
+              },
               "include_events": {
                 "default": false,
                 "title": "Include Events",
@@ -926,6 +940,36 @@
                 ],
                 "default": null,
                 "title": "Metric Ids"
+              },
+              "occurrence": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "first",
+                      "second",
+                      "third",
+                      "fourth",
+                      "fifth",
+                      "sixth",
+                      "seventh",
+                      "eighth",
+                      "ninth",
+                      "tenth",
+                      "last"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 999999999,
+                    "minimum": 11,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Occurrence"
               },
               "phase_filter": {
                 "anyOf": [
@@ -1688,8 +1732,65 @@
                 "title": "Anchors",
                 "type": "array"
               },
+              "event_kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Event Kind"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Label"
+              },
+              "occurrence": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "first",
+                      "second",
+                      "third",
+                      "fourth",
+                      "fifth",
+                      "sixth",
+                      "seventh",
+                      "eighth",
+                      "ninth",
+                      "tenth",
+                      "last"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 999999999,
+                    "minimum": 11,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Occurrence"
+              },
               "rule": {
-                "const": "earliest_timed_event",
+                "enum": [
+                  "earliest_timed_event",
+                  "event_kind_occurrence"
+                ],
                 "title": "Rule",
                 "type": "string"
               }
@@ -1732,6 +1833,18 @@
               "event_type": {
                 "title": "Event Type",
                 "type": "string"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Label"
               },
               "run_id": {
                 "format": "uuid",
@@ -2345,6 +2458,20 @@
                 "default": null,
                 "title": "Event Anchor"
               },
+              "event_anchor_kind": {
+                "anyOf": [
+                  {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Event Anchor Kind"
+              },
               "include_events": {
                 "default": false,
                 "title": "Include Events",
@@ -2376,6 +2503,36 @@
                 ],
                 "default": null,
                 "title": "Metric Ids"
+              },
+              "occurrence": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "first",
+                      "second",
+                      "third",
+                      "fourth",
+                      "fifth",
+                      "sixth",
+                      "seventh",
+                      "eighth",
+                      "ninth",
+                      "tenth",
+                      "last"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 999999999,
+                    "minimum": 11,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Occurrence"
               },
               "phase_filter": {
                 "anyOf": [
@@ -3113,8 +3270,65 @@
                 "title": "Anchors",
                 "type": "array"
               },
+              "event_kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Event Kind"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Label"
+              },
+              "occurrence": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "first",
+                      "second",
+                      "third",
+                      "fourth",
+                      "fifth",
+                      "sixth",
+                      "seventh",
+                      "eighth",
+                      "ninth",
+                      "tenth",
+                      "last"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 999999999,
+                    "minimum": 11,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Occurrence"
+              },
               "rule": {
-                "const": "earliest_timed_event",
+                "enum": [
+                  "earliest_timed_event",
+                  "event_kind_occurrence"
+                ],
                 "title": "Rule",
                 "type": "string"
               }
@@ -3157,6 +3371,18 @@
               "event_type": {
                 "title": "Event Type",
                 "type": "string"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Label"
               },
               "run_id": {
                 "format": "uuid",
@@ -3770,6 +3996,20 @@
                 "default": null,
                 "title": "Event Anchor"
               },
+              "event_anchor_kind": {
+                "anyOf": [
+                  {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Event Anchor Kind"
+              },
               "include_events": {
                 "default": false,
                 "title": "Include Events",
@@ -3801,6 +4041,36 @@
                 ],
                 "default": null,
                 "title": "Metric Ids"
+              },
+              "occurrence": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "first",
+                      "second",
+                      "third",
+                      "fourth",
+                      "fifth",
+                      "sixth",
+                      "seventh",
+                      "eighth",
+                      "ninth",
+                      "tenth",
+                      "last"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 999999999,
+                    "minimum": 11,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Occurrence"
               },
               "phase_filter": {
                 "anyOf": [

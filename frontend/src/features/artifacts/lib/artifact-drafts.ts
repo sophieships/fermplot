@@ -14,7 +14,7 @@ import {
   PREPARED_PAGE_DEFAULT,
   SERIES_DEFAULT_POINT_BUDGET,
 } from '@/lib/validation/scientific-queries.schema';
-import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
+import { type EventOccurrence, SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 
 /** `id` is the editor's own key. It never reaches the wire; it keeps a moved block's
  *  controls the same DOM nodes, so the keyboard stays on the block that moved.
@@ -38,6 +38,8 @@ export interface TimeseriesDraft {
   acquisitionIds: string;
   alignment: 'relative' | 'absolute';
   eventAnchor: string;
+  eventAnchorKind?: string;
+  eventOccurrence?: EventOccurrence;
   phaseFilter: string;
   startHours: string;
   endHours: string;
@@ -518,6 +520,8 @@ export function draftBody(draft: ArtifactDraft): unknown {
         acquisition_ids: optionalIds(draft.acquisitionIds),
         alignment: draft.alignment,
         event_anchor: optionalText(draft.eventAnchor),
+        event_anchor_kind: draft.eventAnchorKind,
+        occurrence: draft.eventOccurrence,
         phase_filter: optionalText(draft.phaseFilter),
         start_hours: optionalNumber(draft.startHours),
         end_hours: optionalNumber(draft.endHours),
@@ -608,6 +612,8 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
       acquisitionIds: joinIds(query.acquisition_ids),
       alignment: query.alignment,
       eventAnchor: query.event_anchor ?? '',
+      eventAnchorKind: query.event_anchor_kind ?? undefined,
+      eventOccurrence: query.occurrence ?? undefined,
       phaseFilter: query.phase_filter ?? '',
       startHours: query.start_hours === null ? '' : String(query.start_hours),
       endHours: query.end_hours === null ? '' : String(query.end_hours),

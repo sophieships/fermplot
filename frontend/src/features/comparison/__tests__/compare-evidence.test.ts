@@ -53,11 +53,11 @@ describe('save evidence from Compare', () => {
       '2063e62a-a9f3-4afd-a7ac-568b4ec09b9c',
       '878dd345-bf4d-4101-9801-f32991b8334b',
     ]);
-    expect(built.spec.query.event_anchor).toBe('induction');
+    expect(built.spec.query.event_anchor_kind).toBe('induction');
     expect(built.spec.query.quality).toEqual(['good', 'suspect']);
   });
 
-  it('hands off the displayed temperature shift and the run that had no anchor', () => {
+  it('hands off the second temperature shift and the run that had no anchor', () => {
     const [anchored, missing] = payload.series.map((series) => series.run_id);
     const { draft } = compareEvidenceDraft(
       selection({
@@ -68,7 +68,10 @@ describe('save evidence from Compare', () => {
             { run_id: missing, data_revision: '9' },
           ],
           event_alignment: {
-            rule: 'earliest_timed_event',
+            rule: 'event_kind_occurrence',
+            event_kind: 'temperature_shift',
+            occurrence: 'second',
+            label: 'Second temperature shift',
             anchors: [
               {
                 run_id: anchored,
@@ -92,7 +95,8 @@ describe('save evidence from Compare', () => {
 
     const built = buildArtifactSpec(draft);
     if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
-    expect(built.spec.query.event_anchor).toBe('temperature_shift');
+    expect(built.spec.query.event_anchor_kind).toBe('temperature_shift');
+    expect(built.spec.query.occurrence).toBe('second');
     expect(built.spec.compare_capture?.event_alignment.anchors).toEqual([
       {
         run_id: '64810e7e-e135-4bac-88bb-76d9e68a1663',
@@ -124,7 +128,7 @@ describe('save evidence from Compare', () => {
     const built = buildArtifactSpec(draft);
     if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
     expect(built.spec.query.alignment).toBe(mode);
-    expect(built.spec.query.event_anchor ?? null).toBe(anchor);
+    expect(built.spec.query.event_anchor_kind ?? null).toBe(anchor);
   });
 
   it('summarises the selection by name and never by id', () => {

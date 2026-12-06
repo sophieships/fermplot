@@ -18,11 +18,11 @@ describe('alignmentRequestFields', () => {
   it('asks for relative time anchored on the named event', () => {
     expect(alignmentRequestFields('inoculation')).toEqual({
       alignment: 'relative',
-      event_anchor: 'inoculation',
+      event_anchor_kind: 'inoculation',
     });
     expect(alignmentRequestFields('induction')).toEqual({
       alignment: 'relative',
-      event_anchor: 'induction',
+      event_anchor_kind: 'induction',
     });
   });
 
@@ -31,7 +31,10 @@ describe('alignmentRequestFields', () => {
   });
 
   it('asks for relative time with no anchor for elapsed time from each run’s start', () => {
-    expect(alignmentRequestFields('elapsed')).toEqual({ alignment: 'relative' });
+    expect(alignmentRequestFields('elapsed')).toEqual({
+      alignment: 'relative',
+      event_anchor_kind: null,
+    });
   });
 
   it('reads clock time as a wall-clock axis and the rest as elapsed hours', () => {
@@ -42,9 +45,8 @@ describe('alignmentRequestFields', () => {
 });
 
 describe('parseCompareAlignment', () => {
-  it('defaults to inoculation, which is where a fermentation starts', () => {
-    expect(parseCompareAlignment(null)).toBe('inoculation');
-    expect(parseCompareAlignment('nonsense')).toBe('inoculation');
+  it('lets the server choose the anchor by default', () => {
+    expect(alignmentRequestFields(parseCompareAlignment(null))).toEqual({ alignment: 'relative' });
   });
 
   it('reads the pre-redesign values as the alignment they meant', () => {

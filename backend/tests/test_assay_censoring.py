@@ -134,6 +134,7 @@ def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, 
         "series_representation": "acquisition-v1",
         "run_ids": [run_id],
         "at_times": [{"metric_code": "glucose", "requested_hours": 12}],
+        "event_anchor_kind": None,
     }
     plotted = client.post(
         "/api/runs/compare", json={**body, "metrics": ["glucose"]}, headers=headers
@@ -197,7 +198,7 @@ def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category
                 "series_representation": "acquisition-v1",
                 "run_ids": [run_id],
                 "alignment": mode,
-                "event_anchor": "inoculation",
+                "event_anchor_kind": "inoculation",
                 "at_times": [{"metric_code": "glucose", "requested_hours": requested}],
             },
             headers=headers,

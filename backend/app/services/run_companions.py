@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from uuid import UUID
 
 from sqlalchemy import func
@@ -12,10 +12,13 @@ from app.models.domain import (
     Acquisition,
     AssayResult,
     MeasurementType,
+    ProcessPhase,
     Run,
+    RunEvent,
     Sample,
     Unit,
 )
+from app.schemas.runs import ComparisonEventSummary, ProcessPhaseRead, RunEventSummary
 from app.schemas.samples import AssayResultRead
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.assay_reads import (
@@ -26,9 +29,73 @@ from app.services.assay_reads import (
 )
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineligibility_reason
-from app.services.series_queries import read_cohort_events, read_cohort_phases
 
 COMPANION_ROW_LIMIT = 5000
+
+
+def run_event_summary(row: RunEvent) -> RunEventSummary:
+    """Project one recorded run event without asserting an alignment transform."""
+    return RunEventSummary(
+        id=str(row.id),
+        event_type=row.event_type,
+        event_ts_utc=row.event_ts_utc,
+        time_source=row.time_source,
+        description=row.description,
+        created_at=row.created_at,
+        created_by=row.created_by,
+    )
+
+
+def process_phase_read(phase: ProcessPhase) -> ProcessPhaseRead:
+    """Project one declared process phase and its explicit boundaries."""
+    return ProcessPhaseRead(
+        id=phase.id,
+        run_id=phase.run_id,
+        phase_type=phase.phase_type,
+        start_event_id=phase.start_event_id,
+        end_event_id=phase.end_event_id,
+        start_ts_utc=phase.start_ts_utc,
+        end_ts_utc=phase.end_ts_utc,
+        start_time_hours=phase.start_time_hours,
+        end_time_hours=phase.end_time_hours,
+        description=phase.description,
+        metadata=phase.phase_metadata,
+        created_at=phase.created_at,
+        updated_at=phase.updated_at,
+    )
+
+
+def comparison_event_summary(row: RunEvent) -> ComparisonEventSummary:
+    """Include the recorded kind on an event available for Compare alignment."""
+    return ComparisonEventSummary(**run_event_summary(row).model_dump(), event_kind=row.event_kind)
+
+
+def read_cohort_events[EventRead: RunEventSummary](
+    db: Session, run_ids: Sequence[str], project: Callable[[RunEvent], EventRead]
+) -> dict[str, list[EventRead]]:
+    """Read cohort annotations in the same snapshot as the curves they overlay."""
+    result: dict[str, list[EventRead]] = {run_id: [] for run_id in run_ids}
+    for row in (
+        db.query(RunEvent)
+        .filter(RunEvent.run_id.in_(run_ids))
+        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at, RunEvent.id)
+        .all()
+    ):
+        result[str(row.run_id)].append(project(row))
+    return result
+
+
+def read_cohort_phases(db: Session, run_ids: Sequence[str]) -> dict[str, list[ProcessPhaseRead]]:
+    """Read declared phase boundaries in the same snapshot as the curves they overlay."""
+    result: dict[str, list[ProcessPhaseRead]] = {run_id: [] for run_id in run_ids}
+    for row in (
+        db.query(ProcessPhase)
+        .filter(ProcessPhase.run_id.in_(run_ids))
+        .order_by(ProcessPhase.created_at, ProcessPhase.id)
+        .all()
+    ):
+        result[str(row.run_id)].append(process_phase_read(row))
+    return result
 
 
 def read_run_companions(
@@ -201,6 +268,6 @@ def read_run_companions(
         "sample_total": samples.count(),
         "assay_result_total": assay_total,
         "assay_censored_total": assay_censored_total,
-        "events": read_cohort_events(db, [str(run_id)])[str(run_id)],
+        "events": read_cohort_events(db, [str(run_id)], run_event_summary)[str(run_id)],
         "phases": read_cohort_phases(db, [str(run_id)])[str(run_id)],
     }

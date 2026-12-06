@@ -23,18 +23,19 @@ from tests.migration_fixtures import migrated_engine as migrated_engine
 pytestmark = pytest.mark.integration
 
 
-def _capture_spec(study):
+def _capture_spec(study, *, occurrence="first"):
     compare = study.client.post(
         "/api/runs/compare",
         json={
             "series_representation": "acquisition-v1",
             "run_ids": list(map(str, study.run_ids)),
-            "event_anchor": "temperature_shift",
+            "event_anchor_kind": "temperature_shift",
+            "occurrence": occurrence,
         },
     )
     assert compare.status_code == 200, compare.text
     displayed = compare.json()
-    spec = _timeseries_spec(study, event_anchor="temperature_shift")
+    spec = _timeseries_spec(study, event_anchor_kind="temperature_shift", occurrence=occurrence)
     spec["compare_capture"] = {
         key: displayed[key] for key in ("input_revisions", "catalog_fingerprint", "event_alignment")
     }
@@ -151,6 +152,7 @@ def test_compare_capture_freezes_each_anchor_and_refuses_changed_inputs(artifact
             "status": "found",
             "event_id": str(first_id),
             "event_ts_utc": "2026-01-01T01:00:00Z",
+            "label": "Temperature shift",
         },
         {
             "run_id": str(untimed),
@@ -158,6 +160,7 @@ def test_compare_capture_freezes_each_anchor_and_refuses_changed_inputs(artifact
             "status": "missing_timestamp",
             "event_id": str(untimed_id),
             "event_ts_utc": None,
+            "label": "Temperature shift",
         },
     ]
     assert [entry["times"] for entry in payload["series"]] == [[-1.0, 0.0, 1.0]]
@@ -169,3 +172,18 @@ def test_compare_capture_freezes_each_anchor_and_refuses_changed_inputs(artifact
     stale = _create(study, spec)
     assert stale.status_code == 409, stale.text
     assert stale.json()["detail"]["code"] == "compare_capture_inputs_changed"
+
+
+def test_saved_occurrence_and_legacy_label_keep_their_own_frames(series_study):
+    study = series_study
+    _record_shift(study, study.run_ids[0], 1)
+    second = _record_shift(study, study.run_ids[0], 2)
+    legacy = _created_artifact(study, _timeseries_spec(study, event_anchor="temperature_shift"))
+    kind = _created_artifact(study, _capture_spec(study, occurrence="second"))
+    old_payload = _detail(study, legacy)["head_materialization"]["payload"]
+    new_payload = _detail(study, kind)["head_materialization"]["payload"]
+    assert old_payload["series"][0]["times"] == [-1.0, 0.0, 1.0]
+    assert old_payload["compare_capture"]["event_alignment"]["rule"] == "earliest_timed_event"
+    assert new_payload["series"][0]["times"] == [-2.0, -1.0, 0.0]
+    assert new_payload["compare_capture"]["event_alignment"]["anchors"][0]["event_id"] == second
+    assert new_payload["compare_capture"]["event_alignment"]["label"] == "Second temperature shift"

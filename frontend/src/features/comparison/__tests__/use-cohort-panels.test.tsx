@@ -126,6 +126,7 @@ function event(id: string, eventType: string, at: string | null): RunEvents[numb
   return {
     id,
     event_type: eventType,
+    event_kind: eventType.toLowerCase(),
     event_ts_utc: at,
     time_source: 'manual',
     created_at: ORIGIN,

@@ -313,9 +313,11 @@ def scientific_metric_definitions(db: Session) -> list[dict]:
     """Read the catalog classification that controls scientific chart rendering."""
     rows = (
         db.execute(
-            select(MeasurementType.code, MeasurementType.measurement_category).order_by(
-                MeasurementType.code
-            )
+            select(
+                MeasurementType.code,
+                MeasurementType.measurement_category,
+                MeasurementType.analysis_role,
+            ).order_by(MeasurementType.code)
         )
         .mappings()
         .all()

@@ -36,7 +36,11 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
     queryKey: ['cohort-metrics', scopeKey, runIds],
     queryFn: ({ signal }) =>
       runsAPI.compare(
-        { run_ids: [...runIds], max_points_per_series: CATALOG_POINTS_PER_SERIES },
+        {
+          run_ids: [...runIds],
+          max_points_per_series: CATALOG_POINTS_PER_SERIES,
+          event_anchor_kind: null,
+        },
         { signal }
       ),
     enabled: runIds.length > 0,

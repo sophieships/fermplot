@@ -31,6 +31,7 @@ from app.core.run_event_limits import (
 )
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
+from app.schemas.analysis_choice_records import DefaultOrigin
 from app.schemas.common import (
     CommandReceiptRead,
     Digest,
@@ -46,6 +47,8 @@ from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOr
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.schemas.series import (
     EventAlignment,
+    EventKindCode,
+    EventOccurrence,
     ObservationOrigin,
     SeriesDescriptor,
     SeriesGapReason,
@@ -310,7 +313,11 @@ class RunComparisonTimeRequest(ResponseModel):
 class RunComparisonRequest(ResponseModel):
     """Request body for comparing persisted run time series."""
 
-    model_config = ConfigDict(json_schema_extra=allow_omitted_response_fields("at_times"))
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(
+            "at_times", "event_anchor_kind", "occurrence"
+        )
+    )
 
     series_representation: SeriesRepresentation
     run_ids: list[str] = Field(..., min_length=1, max_length=12)
@@ -320,7 +327,8 @@ class RunComparisonRequest(ResponseModel):
     alignment: RunComparisonAlignmentMode = "relative"
     max_points_per_series: int = Field(default=1000, ge=10, le=10000)
     quality: Optional[list[MeasurementQuality]] = None
-    event_anchor: Optional[str] = None
+    event_anchor_kind: EventKindCode | None | MISSING = MISSING
+    occurrence: EventOccurrence | None = Field(default=None, exclude_if=lambda value: value is None)
     phase_filter: Optional[str] = None
     requested_unit: Optional[str] = None
     compatibility_mode: RunComparisonCompatibilityMode = "warn"
@@ -328,12 +336,21 @@ class RunComparisonRequest(ResponseModel):
         default_factory=list, max_length=32, exclude_if=lambda v: not v
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_label_anchor(cls, value: object) -> object:
+        if isinstance(value, dict) and "event_anchor" in value:
+            raise ValueError("Use event_anchor_kind with a catalog event kind code")
+        return value
+
     @model_validator(mode="after")
     def _validate_expected_revisions(self) -> "RunComparisonRequest":
         if self.expected_revisions is not None and (
             [str(item.run_id) for item in self.expected_revisions] != self.run_ids
         ):
             raise ValueError("expected_revisions must match run_ids in order")
+        if self.occurrence is not None and type(self.event_anchor_kind) is not str:
+            raise ValueError("occurrence requires event_anchor_kind")
         return self
 
     @field_validator("run_ids")
@@ -361,7 +378,7 @@ class RunComparisonRequest(ResponseModel):
             return None
         return normalize_metric_filter(value)
 
-    @field_validator("event_anchor", "phase_filter", "requested_unit")
+    @field_validator("phase_filter", "requested_unit")
     @classmethod
     def _normalize_optional_text(
         cls,
@@ -694,11 +711,19 @@ class RunComparisonTimeResult(RunComparisonTimeRequest):
     tie_count: int = 0
 
 
+class ComparisonRequestOrigin(ResponseModel):
+    """A choice supplied by the caller of a live comparison."""
+
+    kind: Literal["request"] = "request"
+
+
 class RunComparisonResponse(ResponseModel):
     """Backend-backed comparison payload using persisted sparse measurements."""
 
     model_config = ConfigDict(
-        json_schema_extra=allow_omitted_response_fields("at_time_results", "assay_metrics")
+        json_schema_extra=allow_omitted_response_fields(
+            "at_time_results", "assay_metrics", "anchor_origin", "occurrence_origin"
+        )
     )
 
     series_representation: SeriesRepresentation
@@ -706,8 +731,14 @@ class RunComparisonResponse(ResponseModel):
     fingerprint: str
     catalog_fingerprint: str
     input_revisions: list[RunDataRevision]
-    events: dict[str, list["RunEventSummary"]] = Field(default_factory=dict)
+    events: dict[str, list["ComparisonEventSummary"]] = Field(default_factory=dict)
     event_alignment: EventAlignment | None = None
+    anchor_origin: ComparisonRequestOrigin | DefaultOrigin | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    occurrence_origin: ComparisonRequestOrigin | DefaultOrigin | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     alignment: RunComparisonAlignment
     runs: list[RunSummary]
     metrics: list[RunComparisonMetric]
@@ -749,6 +780,12 @@ class RunEventSummary(ResponseModel):
     description: Optional[str] = None
     created_at: datetime
     created_by: Optional[str] = None
+
+
+class ComparisonEventSummary(RunEventSummary):
+    """A comparison event and the catalog kind it can align on."""
+
+    event_kind: str
 
 
 class ClassifiedRunEventRead(RunEventSummary):

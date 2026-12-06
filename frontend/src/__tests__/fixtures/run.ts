@@ -165,7 +165,6 @@ export function comparisonRequestFixture(
     series_representation: 'acquisition-v1',
     alignment: 'relative',
     compatibility_mode: 'warn',
-    event_anchor: null,
     expected_catalog_fingerprint: null,
     expected_revisions: null,
     max_points_per_series: 1000,

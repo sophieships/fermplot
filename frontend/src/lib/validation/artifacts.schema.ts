@@ -14,6 +14,7 @@ import {
 } from './prepared-study.schema';
 import { SeriesQuerySchema, TableQuerySchema } from './scientific-queries.schema';
 import {
+  EventOccurrenceSchema,
   ObservationOriginSchema,
   SeriesDescriptorSchema,
   SeriesFrameSchema,
@@ -125,7 +126,10 @@ const CompareCaptureSchema = z
     catalog_fingerprint: DigestSchema,
     event_alignment: z
       .object({
-        rule: z.literal('earliest_timed_event'),
+        rule: z.enum(['earliest_timed_event', 'event_kind_occurrence']),
+        event_kind: z.string().nullish(),
+        occurrence: EventOccurrenceSchema.nullish(),
+        label: z.string().nullish(),
         anchors: z.array(
           z
             .object({
@@ -134,6 +138,7 @@ const CompareCaptureSchema = z
               status: z.enum(['found', 'missing', 'missing_timestamp']),
               event_id: UuidSchema.nullable(),
               event_ts_utc: DatetimeSchema.nullable(),
+              label: z.string().nullish(),
             })
             .strict()
         ),

@@ -80,7 +80,7 @@ function anchorMissing(eventAnchor: string): RunComparisonResponse {
     request: comparisonRequestFixture({
       run_ids: [RUN_A, RUN_B],
       alignment: 'relative',
-      event_anchor: eventAnchor,
+      event_anchor_kind: eventAnchor,
       max_points_per_series: 2000,
     }),
     missing_series: [RUN_A, RUN_B].map((runId) => ({
@@ -145,8 +145,8 @@ beforeEach(() => {
     total: 1,
   } as never);
   vi.mocked(runsAPI.compare).mockImplementation(async (body) =>
-    body.event_anchor
-      ? anchorMissing(body.event_anchor)
+    body.event_anchor_kind
+      ? anchorMissing(body.event_anchor_kind)
       : comparison([elapsedOnly(RUN_A), elapsedOnly(RUN_B)])
   );
 });
@@ -155,11 +155,14 @@ describe('runs with elapsed hours only', () => {
   it('switches from an empty anchored view to elapsed time and plots both runs', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const { router } = await renderView(<CompareView />);
+    const { router } = await renderView(
+      <CompareView />,
+      `runs=${RUN_A},${RUN_B}&align=inoculation`
+    );
 
     const empty = await screen.findByTestId('comparison-empty-state');
     expect(empty).toHaveTextContent('Every point was dropped by the current view');
-    expect(plottedRequests()[0]).toMatchObject({ event_anchor: 'inoculation' });
+    expect(plottedRequests()[0]).toMatchObject({ event_anchor_kind: 'inoculation' });
     charted.options = [];
     await user.click(within(empty).getByRole('button', { name: 'Use elapsed time' }));
     await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
@@ -168,7 +171,7 @@ describe('runs with elapsed hours only', () => {
     await screen.findByTestId('cohort-panel-grid');
     const request = plottedRequests().at(-1);
     expect(request).toMatchObject({ alignment: 'relative' });
-    expect(request).not.toHaveProperty('event_anchor');
+    expect(request?.event_anchor_kind).toBeNull();
     expect(screen.getByTestId('alignment-select')).toHaveTextContent('Elapsed time');
     await waitFor(() =>
       expect(plottedSeriesNames()).toEqual(expect.arrayContaining(['run_a', 'run_b']))
@@ -231,7 +234,7 @@ describe('runs with elapsed hours only', () => {
 
     await screen.findByTestId('cohort-panel-grid');
     expect(plottedRequests()[0]).toMatchObject({ alignment: 'relative' });
-    expect(plottedRequests()[0]).not.toHaveProperty('event_anchor');
+    expect(plottedRequests()[0].event_anchor_kind).toBeNull();
     expect(screen.getByTestId('alignment-select')).toHaveTextContent('Elapsed time');
     expect(plottedSeriesNames()).toEqual(expect.arrayContaining(['run_a', 'run_b']));
   });

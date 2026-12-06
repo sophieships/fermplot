@@ -67,6 +67,7 @@ export interface CohortPanel {
   metricCode: string;
   coordinateKey: string;
   coordinateLabel: string;
+  anchorLabel?: string;
   canUseRunAnnotations: boolean;
   code: string;
   name: string;
@@ -214,6 +215,8 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
     }
     return [...groups.entries()].map(([key, members], index) => {
       const descriptor = members[0].descriptor;
+      const anchorLabel =
+        descriptor.view.frame === 'anchor_relative' ? comparison.event_alignment?.label : null;
       const unit = descriptor.unit_symbol;
       const offline = descriptor.acquisition.source_kind === 'assay';
       const names = panelSeriesNames(members, runNames);
@@ -269,7 +272,10 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
         name: metricNameWithoutUnit(members[0].variable_display_name, unit),
         unit,
         coordinateKey: seriesCoordinateKey(descriptor),
-        coordinateLabel: seriesCoordinateLabel(descriptor),
+        coordinateLabel: anchorLabel
+          ? `Hours from ${anchorLabel}`
+          : seriesCoordinateLabel(descriptor),
+        anchorLabel: anchorLabel ?? undefined,
         canUseRunAnnotations: members.every((entry) =>
           seriesCanUseRunAnnotations(entry.descriptor)
         ),
@@ -303,6 +309,7 @@ export function cohortXDomain(panels: readonly CohortPanel[]): [number, number] 
 }
 
 export function cohortPanelXAxisName(panel: CohortPanel | undefined): string | undefined {
+  if (panel?.anchorLabel) return `Hours from ${panel.anchorLabel}`;
   const view = panel?.series[0]?.descriptor.view;
   return view ? frameAxisName(view.frame, view.anchor_event_type) : undefined;
 }

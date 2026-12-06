@@ -113,6 +113,7 @@ CHOICE_LABELS = ChoiceLabelsRead(
         "event_source_label": "Event source label",
         "event_times": "Recorded event times",
         "growth_readings": "Growth readings",
+        "metric_kinds": "Declared metric kinds",
         "observation_times": "Observation times",
         "quality_rule_configuration": "Configured quality rules",
         "reading_source_kind": "Reading source kind",

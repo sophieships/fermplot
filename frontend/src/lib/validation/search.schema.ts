@@ -71,6 +71,7 @@ export const CompareSearchSchema = z.object({
   runs: SearchValueSchema,
   invalidated: SearchValueSchema,
   align: SearchValueSchema,
+  occurrence: SearchValueSchema,
   view: SearchValueSchema,
   units: SearchValueSchema,
   cols: SearchValueSchema,

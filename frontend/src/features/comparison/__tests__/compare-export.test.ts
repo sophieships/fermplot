@@ -7,7 +7,11 @@ import {
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
-import { alignmentRequestFields, parseCompareAlignment } from '../lib/compare-alignment';
+import {
+  alignmentRequestFields,
+  parseCompareAlignment,
+  parseEventOccurrence,
+} from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { cohortBundleCsv, cohortBundleLongCsv, cohortPanelCsv } from '../lib/compare-export';
 import { comparisonShareUrl, parseComparisonSnapshot } from '../lib/comparison-provenance';
@@ -499,14 +503,22 @@ it('records the displayed revision map and fingerprint in comparison exports and
       ...provenance,
       request: comparisonRequestFixture({
         quality: ['good', 'suspect', 'bad'],
-        event_anchor: 'temperature_shift',
+        event_anchor_kind: 'temperature_shift',
+        occurrence: 'second',
       }),
     })
   );
   expect(new URL(url).searchParams.get('invalidated')).toBe('1');
   expect(
-    alignmentRequestFields(parseCompareAlignment(new URL(url).searchParams.get('align')))
-  ).toEqual({ alignment: 'relative', event_anchor: 'temperature_shift' });
+    alignmentRequestFields(
+      parseCompareAlignment(new URL(url).searchParams.get('align')),
+      parseEventOccurrence(new URL(url).searchParams.get('occurrence') ?? undefined)
+    )
+  ).toEqual({
+    alignment: 'relative',
+    event_anchor_kind: 'temperature_shift',
+    occurrence: 'second',
+  });
   expect(parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))).toEqual({
     series_representation: 'acquisition-v1',
     catalog_fingerprint: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',

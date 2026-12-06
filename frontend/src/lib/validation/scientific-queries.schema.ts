@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { CountSchema, QualitySchema, UuidSchema } from './common.schema';
 import { matrixControlFields, refineMatrixControls } from './prepared-study.schema';
-import { SeriesRepresentationSchema } from './series.schema';
+import {
+  EventKindCodeSchema,
+  EventOccurrenceSchema,
+  SeriesRepresentationSchema,
+} from './series.schema';
 
 /**
  * An artifact definition embeds one of these verbatim, so the client must refuse a selection
@@ -29,6 +33,8 @@ export const SeriesQuerySchema = z
     acquisition_ids: z.array(UuidSchema).max(SELECTION_MAX_RUNS).nullable().default(null),
     alignment: z.enum(['relative', 'absolute']).default('relative'),
     event_anchor: z.string().min(1).max(120).nullable().default(null),
+    event_anchor_kind: EventKindCodeSchema.nullish(),
+    occurrence: EventOccurrenceSchema.nullish(),
     phase_filter: z.string().min(1).max(120).nullable().default(null),
     start_hours: z.number().finite().nullable().default(null),
     end_hours: z.number().finite().nullable().default(null),

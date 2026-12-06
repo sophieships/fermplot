@@ -16,6 +16,7 @@ import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality
 import { RunStatus } from '@/lib/run-status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunComparisonRequest } from '@/lib/validation/runs.schema';
+import type { EventOccurrence } from '@/lib/validation/series.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import { alignmentRequestFields } from '../lib/compare-alignment';
@@ -40,6 +41,7 @@ export interface ComparisonRequestParams {
   assayMetricCodes?: readonly string[];
   atTimes?: RunComparisonRequest['at_times'];
   alignment: CompareAlignment;
+  occurrence?: EventOccurrence;
   showInvalidated?: boolean;
   /** False until the plotted codes are known; firing earlier sends an unfiltered request for every metric. */
   snapshot?: ComparisonSnapshot;
@@ -76,7 +78,7 @@ export function useComparisonData(
   const metricKey = params.metrics.join(',');
   const assayMetricKey = params.assayMetricCodes?.join(',') ?? '';
   const atTimesKey = JSON.stringify(params.atTimes ?? []);
-  const { alignment, enabled = true, snapshot, showInvalidated = false } = params;
+  const { alignment, occurrence, enabled = true, snapshot, showInvalidated = false } = params;
   const snapshotKey = snapshot?.fingerprint;
 
   useEffect(() => {
@@ -153,7 +155,7 @@ export function useComparisonData(
             ...identity,
             ...(metrics.length > 0 ? { metrics } : {}),
             ...(atTimes.length > 0 ? { at_times: atTimes } : {}),
-            ...alignmentRequestFields(mode),
+            ...alignmentRequestFields(mode, mode === alignment ? occurrence : undefined),
           },
           { signal: controller.signal }
         );
@@ -223,6 +225,7 @@ export function useComparisonData(
     metricKey,
     assayMetricKey,
     alignment,
+    occurrence,
     enabled,
     scopeKey,
     snapshotKey,

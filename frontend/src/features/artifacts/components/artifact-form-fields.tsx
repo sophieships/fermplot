@@ -105,7 +105,12 @@ export function TimeseriesFields({
       </Field>
       <Field label="Event anchor">
         <Input
-          value={draft.eventAnchor}
+          value={
+            draft.eventAnchorKind
+              ? [draft.eventOccurrence, draft.eventAnchorKind].filter(Boolean).join(' ')
+              : draft.eventAnchor
+          }
+          readOnly={Boolean(draft.eventAnchorKind)}
           onChange={(event) => set({ eventAnchor: event.target.value })}
         />
       </Field>

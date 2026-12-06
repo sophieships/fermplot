@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { RunStatus } from '@/lib/run-status';
 import { DataRevisionSchema, DatetimeSchema, QualitySchema, UuidSchema } from './common.schema';
 import { OrganismCodeSchema } from './organisms.schema';
-import { SeriesRepresentationSchema } from './series.schema';
+import {
+  EventKindCodeSchema,
+  EventOccurrenceSchema,
+  SeriesRepresentationSchema,
+} from './series.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
 export const RunStatusSchema = z.nativeEnum(RunStatus);
@@ -68,7 +72,8 @@ export const RunComparisonRequestSchema = z.object({
   alignment: RunComparisonAlignmentModeSchema.optional(),
   max_points_per_series: z.number().int().min(10).max(10000).optional(),
   quality: z.array(QualitySchema).min(1).nullable().optional(),
-  event_anchor: z.string().trim().min(1).nullable().optional(),
+  event_anchor_kind: EventKindCodeSchema.nullish(),
+  occurrence: EventOccurrenceSchema.nullish(),
   phase_filter: z.string().trim().min(1).nullable().optional(),
   requested_unit: z.string().trim().min(1).nullable().optional(),
   compatibility_mode: RunComparisonCompatibilityModeSchema.optional().default('warn'),

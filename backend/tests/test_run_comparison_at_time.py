@@ -148,7 +148,7 @@ def test_at_time_rejects_excess_columns_control_characters_and_out_of_range_hour
         response = compare_cohort(
             client,
             [run_id],
-            event_anchor=None,
+            event_anchor_kind=None,
             at_times=[
                 {"metric_code": METRIC_CODE, "requested_hours": t} for t in (-1_000_000, 1_000_000)
             ]

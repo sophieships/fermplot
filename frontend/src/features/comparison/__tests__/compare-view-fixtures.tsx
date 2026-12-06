@@ -127,6 +127,7 @@ export const mockCompareRuns = {
     compare: vi.fn<typeof runsAPI.compare>(),
     facets: vi.fn<typeof runsAPI.facets>(),
     getEvents: vi.fn<typeof runsAPI.getEvents>(),
+    eventKinds: vi.fn<typeof runsAPI.eventKinds>(),
   },
 } satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>;
 
@@ -219,6 +220,20 @@ export function setupCompareView() {
       },
     });
     mockCompareRuns.runsAPI.getEvents.mockResolvedValue({ run_id: RUN_A, events: [], total: 0 });
+    mockCompareRuns.runsAPI.eventKinds.mockResolvedValue(
+      Object.entries({
+        inoculation: 'Inoculation',
+        induction: 'Induction or production start',
+        temperature_shift: 'Temperature shift',
+        feed: 'Feed',
+      }).map(([code, label], position) => ({
+        code,
+        label,
+        position,
+        aliases: [],
+        retired_at: null,
+      }))
+    );
     mockCompareMetrics.metricsAPI.list.mockResolvedValue({
       metrics: [{ code: 'product_concentration', measurement_category: 'process_variable' }],
       total: 1,

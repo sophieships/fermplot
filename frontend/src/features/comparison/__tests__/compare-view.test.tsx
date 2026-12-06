@@ -157,17 +157,15 @@ describe('CompareView', () => {
     expect(charted.options.slice(optionsBefore).filter((o) => !builtBefore.has(o))).toEqual([]);
   });
 
-  it('opens the cohort grid with its legend and inoculation alignment', async () => {
+  it('opens the cohort grid with its legend and automatic alignment', async () => {
     await renderView(<CompareView />);
 
     await screen.findByTestId('cohort-panel-grid');
     expect(screen.getAllByTestId('metric-panel')).toHaveLength(1);
     expect(screen.getAllByTestId('cohort-chip')).toHaveLength(2);
     expect(screen.getByTestId('cohort-strip')).toHaveTextContent('2 of 12 runs');
-    expect(runsAPI.compare).toHaveBeenCalledWith(
-      expect.objectContaining({ alignment: 'relative', event_anchor: 'inoculation' }),
-      expect.anything()
-    );
+    expect(screen.getByTestId('alignment-select')).toHaveTextContent('Automatic');
+    expect(vi.mocked(runsAPI.compare).mock.lastCall?.[0].event_anchor_kind).toBeUndefined();
   });
 
   it('rereads the inputs on window focus without raising a banner', async () => {
