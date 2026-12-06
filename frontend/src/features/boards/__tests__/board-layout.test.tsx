@@ -53,6 +53,9 @@ vi.mock('@/providers/auth-provider', () => ({
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
+vi.mock('@/components/charts/echart', () => ({
+  EChart: () => <div data-testid="effects-plot" />,
+}));
 
 beforeEach(() => {
   vi.clearAllMocks();
