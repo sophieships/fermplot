@@ -1,177 +1,177 @@
 {
   "anomaly_profile": "normal",
   "balance": {
-    "base_volume_l": 0.02707,
-    "carbon_biomass_mol": 0.23654,
+    "base_volume_l": 0.02706,
+    "carbon_biomass_mol": 0.22529,
     "carbon_closure_fraction": 0.0,
-    "carbon_co2_mol": 1.33835,
-    "carbon_input_mol": 2.47785,
-    "carbon_product_mol": 0.27833,
+    "carbon_co2_mol": 1.35806,
+    "carbon_input_mol": 2.4772,
+    "carbon_product_mol": 0.27834,
     "carbon_residual_mol": {
-      "amino_acids": 0.024,
-      "dead_cells": 0.07537,
-      "glucose": 0.26897,
-      "glutamine": 0.03921,
-      "lactate": 0.06072,
-      "lysate": 0.11103
+      "amino_acids": 0.02408,
+      "dead_cells": 0.07178,
+      "glucose": 0.26896,
+      "glutamine": 0.03923,
+      "lactate": 0.06107,
+      "lysate": 0.10571
     },
-    "carbon_sampled_mol": 0.04532,
+    "carbon_sampled_mol": 0.04468,
     "clean_trajectory_carbon_audit": {
-      "accounted_carbon_mol": 2.477848,
-      "biomass_carbon_mol": 0.236539,
-      "byproduct_carbon_mol": 0.111031,
+      "accounted_carbon_mol": 2.477202,
+      "biomass_carbon_mol": 0.225286,
+      "byproduct_carbon_mol": 0.105707,
       "closure_fraction": 0.0,
-      "input_carbon_mol": 2.477848,
-      "offgas_co2_carbon_mol": 1.338354,
-      "product_carbon_mol": 0.278326,
-      "residual_substrate_carbon_mol": 0.468281,
-      "sampled_carbon_mol": 0.045317
+      "input_carbon_mol": 2.477202,
+      "offgas_co2_carbon_mol": 1.358064,
+      "product_carbon_mol": 0.27834,
+      "residual_substrate_carbon_mol": 0.465122,
+      "sampled_carbon_mol": 0.044681
     },
     "element_closure": {
       "biomass": {
         "amount_unit": "10e9_cells",
-        "ash_fraction": 0.0,
-        "degree_of_reduction": 4.2,
+        "ash_fraction": 0.047619047619047616,
+        "degree_of_reduction": 4.199999999999999,
         "dry_mass_g_per_amount_unit": 0.35,
         "formula": "CH1.8O0.5N0.2",
-        "molar_mass_g_per_c_mol": 24.63
+        "molar_mass_g_per_c_mol": 25.857615000000003
       },
       "carbon": {
         "expected": {
-          "accumulated_mol": 0.9077718725,
-          "closure": 0.984062909,
-          "in_mol": 2.325604626,
-          "out_mol": 1.380769381,
-          "unaccounted_mol": 0.0370633725
+          "accumulated_mol": 0.8969678773,
+          "closure": 0.987953703,
+          "in_mol": 2.324958262,
+          "out_mol": 1.399983247,
+          "unaccounted_mol": 0.0280071377
         },
         "pools": {
           "amino_acids": {
-            "delivered_mol": 0.5832940064,
-            "end_mol": 0.02400139718,
+            "delivered_mol": 0.5832948815,
+            "end_mol": 0.0240783569,
             "start_mol": 0.1179709005,
-            "withdrawn_mol": 0.006297980146
+            "withdrawn_mol": 0.006303746644
           },
           "biomass": {
             "delivered_mol": 0.0,
-            "end_mol": 0.2365386496,
-            "start_mol": 0.006376166939,
-            "withdrawn_mol": 0.01059318738
+            "end_mol": 0.2252860061,
+            "start_mol": 0.006073452316,
+            "withdrawn_mol": 0.01008603917
           },
           "carbon_dioxide": {
-            "removed_mol": 1.338353972
+            "removed_mol": 1.358064142
           },
           "dead_cells": {
             "delivered_mol": 0.0,
-            "end_mol": 0.07537409866,
+            "end_mol": 0.07178097009,
             "start_mol": 0.0,
-            "withdrawn_mol": 0.001430336957
+            "withdrawn_mol": 0.001361813725
           },
           "glucose": {
-            "delivered_mol": 1.394806288,
-            "end_mol": 0.2689731184,
+            "delivered_mol": 1.394461764,
+            "end_mol": 0.2689628975,
             "start_mol": 0.1998268168,
-            "withdrawn_mol": 0.01318544828
+            "withdrawn_mol": 0.01318582147
           },
           "glutamine": {
-            "delivered_mol": 0.1522433038,
-            "end_mol": 0.0392098218,
+            "delivered_mol": 0.1522435322,
+            "end_mol": 0.03923204419,
             "start_mol": 0.02,
-            "withdrawn_mol": 0.001937829597
+            "withdrawn_mol": 0.001939054524
           },
           "lactate": {
             "delivered_mol": 0.0,
-            "end_mol": 0.06072242587,
+            "end_mol": 0.06106821231,
             "start_mol": 0.003330446946,
-            "withdrawn_mol": 0.004814941505
+            "withdrawn_mol": 0.004818834972
           },
           "lysate": {
             "delivered_mol": 0.0,
-            "end_mol": 0.1110311968,
+            "end_mol": 0.1057074519,
             "start_mol": 0.0,
-            "withdrawn_mol": 0.001471044375
+            "withdrawn_mol": 0.001400433936
           },
           "product": {
             "delivered_mol": 0.0,
-            "end_mol": 0.2783264596,
+            "end_mol": 0.2783403603,
             "start_mol": 0.0,
-            "withdrawn_mol": 0.005586022028
+            "withdrawn_mol": 0.005585608206
           }
         },
         "simulated": {
-          "accumulated_mol": 1.094177168,
+          "accumulated_mol": 1.074456299,
           "closure": 1.0,
-          "in_mol": 2.477847929,
-          "out_mol": 1.383670762,
-          "unaccounted_mol": -9.999998607e-10
+          "in_mol": 2.477201794,
+          "out_mol": 1.402745495,
+          "unaccounted_mol": 0.0
         }
       },
       "electrons": {
         "expected": {
-          "accumulated_mol": 3.70806047,
-          "closure": 0.9737245813,
-          "in_mol": 9.400883474,
-          "out_mol": 5.445810855,
-          "unaccounted_mol": 0.247012149
+          "accumulated_mol": 3.6625987,
+          "closure": 0.9777643314,
+          "in_mol": 9.398237606,
+          "out_mol": 5.526662809,
+          "unaccounted_mol": 0.208976097
         },
         "pools": {
           "amino_acids": {
-            "delivered_mol": 2.420670127,
-            "end_mol": 0.09960579829,
+            "delivered_mol": 2.420673758,
+            "end_mol": 0.09992518113,
             "start_mol": 0.4895792371,
-            "withdrawn_mol": 0.0261366176
+            "withdrawn_mol": 0.02616054857
           },
           "biomass": {
             "delivered_mol": 0.0,
-            "end_mol": 0.9934623284,
-            "start_mol": 0.02677990114,
-            "withdrawn_mol": 0.04449138701
+            "end_mol": 0.9462012256,
+            "start_mol": 0.02550849973,
+            "withdrawn_mol": 0.0423613645
           },
           "dead_cells": {
             "delivered_mol": 0.0,
-            "end_mol": 0.3165712144,
+            "end_mol": 0.3014800744,
             "start_mol": 0.0,
-            "withdrawn_mol": 0.00600741522
+            "withdrawn_mol": 0.005719617647
           },
           "glucose": {
-            "delivered_mol": 5.579225154,
-            "end_mol": 1.075892474,
+            "delivered_mol": 5.577847056,
+            "end_mol": 1.07585159,
             "start_mol": 0.799307267,
-            "withdrawn_mol": 0.05274179311
+            "withdrawn_mol": 0.05274328588
           },
           "glutamine": {
-            "delivered_mol": 0.5480758936,
-            "end_mol": 0.1411553585,
+            "delivered_mol": 0.5480767159,
+            "end_mol": 0.1412353591,
             "start_mol": 0.072,
-            "withdrawn_mol": 0.006976186549
+            "withdrawn_mol": 0.006980596288
           },
           "lactate": {
             "delivered_mol": 0.0,
-            "end_mol": 0.2428897035,
+            "end_mol": 0.2442728493,
             "start_mol": 0.01332178778,
-            "withdrawn_mol": 0.01925976602
+            "withdrawn_mol": 0.01927533989
           },
           "lysate": {
             "delivered_mol": 0.0,
-            "end_mol": 0.4663310265,
+            "end_mol": 0.4439712981,
             "start_mol": 0.0,
-            "withdrawn_mol": 0.006178386377
+            "withdrawn_mol": 0.005881822531
           },
           "oxygen": {
-            "removed_mol": 5.273023113
+            "removed_mol": 5.3559614
           },
           "product": {
             "delivered_mol": 0.0,
-            "end_mol": 1.155054807,
+            "end_mol": 1.155112495,
             "start_mol": 0.0,
-            "withdrawn_mol": 0.02318199142
+            "withdrawn_mol": 0.02318027406
           }
         },
         "simulated": {
-          "accumulated_mol": 4.490962711,
-          "closure": 0.9999999999,
-          "in_mol": 9.948959368,
-          "out_mol": 5.457996656,
-          "unaccounted_mol": 1.000000971e-09
+          "accumulated_mol": 4.408050073,
+          "closure": 1.0,
+          "in_mol": 9.946314322,
+          "out_mol": 5.538264249,
+          "unaccounted_mol": -8.881784197e-16
         }
       },
       "gas_reference": {
@@ -185,62 +185,62 @@
       },
       "nitrogen": {
         "expected": {
-          "accumulated_mol": 0.1479822336,
-          "closure": 0.8311113993,
-          "in_mol": 0.1853914601,
-          "out_mol": 0.006098722229,
-          "unaccounted_mol": 0.03131050427
+          "accumulated_mol": 0.1457614279,
+          "closure": 0.8188613592,
+          "in_mol": 0.185331136,
+          "out_mol": 0.005999078022,
+          "unaccounted_mol": 0.03357063008
         },
         "pools": {
           "amino_acids": {
-            "delivered_mol": 0.1458235016,
-            "end_mol": 0.006000349295,
+            "delivered_mol": 0.1458237204,
+            "end_mol": 0.006019589225,
             "start_mol": 0.02949272513,
-            "withdrawn_mol": 0.001574495036
+            "withdrawn_mol": 0.001575936661
           },
           "ammonia": {
             "delivered_mol": 0.0,
-            "end_mol": 0.003842081621,
+            "end_mol": 0.003839922534,
             "start_mol": 0.0008,
-            "withdrawn_mol": 0.0001222319296
+            "withdrawn_mol": 0.0001221975021
           },
           "biomass": {
             "delivered_mol": 0.0,
-            "end_mol": 0.04730772992,
-            "start_mol": 0.001275233388,
-            "withdrawn_mol": 0.002118637477
+            "end_mol": 0.04505720122,
+            "start_mol": 0.001214690463,
+            "withdrawn_mol": 0.002017207833
           },
           "dead_cells": {
             "delivered_mol": 0.0,
-            "end_mol": 0.01507481973,
+            "end_mol": 0.01435619402,
             "start_mol": 0.0,
-            "withdrawn_mol": 0.0002860673914
+            "withdrawn_mol": 0.0002723627451
           },
           "glutamine": {
-            "delivered_mol": 0.06089732151,
-            "end_mol": 0.01568392872,
+            "delivered_mol": 0.06089741287,
+            "end_mol": 0.01569281768,
             "start_mol": 0.008,
-            "withdrawn_mol": 0.0007751318388
+            "withdrawn_mol": 0.0007756218098
           },
           "lysate": {
             "delivered_mol": 0.0,
-            "end_mol": 0.02220623936,
+            "end_mol": 0.02114149038,
             "start_mol": 0.0,
-            "withdrawn_mol": 0.0002942088751
+            "withdrawn_mol": 0.0002800867872
           },
           "product": {
             "delivered_mol": 0.0,
-            "end_mol": 0.07514814409,
+            "end_mol": 0.07515189728,
             "start_mol": 0.0,
-            "withdrawn_mol": 0.001508225948
+            "withdrawn_mol": 0.001508114216
           }
         },
         "simulated": {
-          "accumulated_mol": 0.1852632927,
-          "closure": 0.779338344,
-          "in_mol": 0.2462887816,
-          "out_mol": 0.006678998496,
-          "unaccounted_mol": 0.0543464904
+          "accumulated_mol": 0.1812591123,
+          "closure": 0.7627492453,
+          "in_mol": 0.2462285489,
+          "out_mol": 0.006551527554,
+          "unaccounted_mol": 0.05841790905
         }
       },
       "unobserved_terms": {
@@ -257,91 +257,91 @@
         ]
       }
     },
-    "evaporated_volume_l": 0.03801924177741208,
+    "evaporated_volume_l": 0.03801829522203749,
     "evaporation_fraction_per_h": 0.0001,
     "evaporation_model": "engineering estimate; solvent-only fractional loss per hour",
-    "gas_closure_fraction": 0.00968,
+    "gas_closure_fraction": 0.01065,
     "initial_working_volume_l": 1.0,
     "mass_closure": {
       "density_g_per_l": 1020.0,
-      "ratio": 1.0180310754501403,
-      "removed_g": 38.019241777412084
+      "ratio": 1.0178952910254708,
+      "removed_g": 38.018295222037494
     },
-    "maximum_working_volume_l": 1.505895140311228,
+    "maximum_working_volume_l": 1.5058575804977485,
     "sampled_volume_l": 0.075,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
     "species_ledger": {
       "amino_acids": {
-        "consumed_g": 17.06265342,
-        "delivered_g": 14.83316658,
-        "final_g": 0.6103555302,
+        "consumed_g": 17.06057194,
+        "delivered_g": 14.83318884,
+        "final_g": 0.6123126159,
         "formed_g": 0.0,
         "initial_g": 3.0,
-        "withdrawn_g": 0.1601576351
+        "withdrawn_g": 0.1603042772
       },
       "ammonia": {
-        "consumed_g": 0.3412352731,
+        "consumed_g": 0.3412008779,
         "delivered_g": 0.0,
-        "final_g": 0.06543449209,
-        "formed_g": 0.3795573095,
+        "final_g": 0.06539772067,
+        "formed_g": 0.3794900844,
         "initial_g": 0.0136248,
-        "withdrawn_g": 0.002081731992
+        "withdrawn_g": 0.002081145658
       },
       "biomass": {
-        "consumed_10e9_cells": 13.32178127,
+        "consumed_10e9_cells": 13.31672118,
         "delivered_10e9_cells": 0.0,
-        "final_10e9_cells": 16.64556269,
-        "formed_10e9_cells": 30.2641017,
+        "final_10e9_cells": 16.64388232,
+        "formed_10e9_cells": 30.257049,
         "initial_10e9_cells": 0.4486999763,
-        "withdrawn_10e9_cells": 0.7454577294
+        "withdrawn_10e9_cells": 0.745145479
       },
       "dead_cells": {
-        "consumed_g": 2.770930194,
+        "consumed_g": 2.76955447,
         "delivered_g": 0.0,
-        "final_g": 1.85646405,
-        "formed_g": 4.662623443,
+        "final_g": 1.856084689,
+        "formed_g": 4.660852414,
         "initial_g": 0.0,
-        "withdrawn_g": 0.03522919925
+        "withdrawn_g": 0.03521325501
       },
       "glucose": {
-        "consumed_g": 39.40836049,
-        "delivered_g": 41.88045361,
-        "final_g": 8.076186854,
+        "consumed_g": 39.39831149,
+        "delivered_g": 41.87010893,
+        "final_g": 8.075879959,
         "formed_g": 0.0,
         "initial_g": 6.0,
-        "withdrawn_g": 0.39590627
+        "withdrawn_g": 0.3959174754
       },
       "glutamine": {
-        "consumed_g": 3.831821043,
-        "delivered_g": 4.449949975,
-        "final_g": 1.146071723,
+        "consumed_g": 3.831142372,
+        "delivered_g": 4.449956651,
+        "final_g": 1.146721266,
         "formed_g": 0.0,
         "initial_g": 0.584584,
-        "withdrawn_g": 0.05664120886
+        "withdrawn_g": 0.0566770125
       },
       "lactate": {
-        "consumed_g": 7.548478465,
+        "consumed_g": 7.537379421,
         "delivered_g": 0.0,
-        "final_g": 1.823251559,
-        "formed_g": 9.416303458,
+        "final_g": 1.833634143,
+        "formed_g": 9.415703903,
         "initial_g": 0.1,
-        "withdrawn_g": 0.1445734336
+        "withdrawn_g": 0.1446903389
       },
       "lysate": {
         "consumed_g": 0.0,
         "delivered_g": 0.0,
-        "final_g": 2.734698377,
-        "formed_g": 2.7709302,
+        "final_g": 2.733342594,
+        "formed_g": 2.769554476,
         "initial_g": 0.0,
-        "withdrawn_g": 0.03623182297
+        "withdrawn_g": 0.03621188155
       },
       "product": {
         "consumed_g": 0.0,
         "delivered_g": 0.0,
-        "final_g": 6.217813107,
-        "formed_g": 6.34260484,
+        "final_g": 6.218123649,
+        "formed_g": 6.342906137,
         "initial_g": 0.0,
-        "withdrawn_g": 0.1247917321
+        "withdrawn_g": 0.1247824873
       }
     },
     "vessel_capacity_l": 2.0,
@@ -428,7 +428,7 @@
   "recipe": "fp-mab-411_redwood_0004",
   "recorded_conditions": {
     "clone": "parent",
-    "do_setpoint_percent": 60.5,
+    "do_setpoint_percent": 61.3,
     "feed_bolus_percent_per_day": 5.012,
     "feed_start_h": 70.203,
     "inoculum_density": 0.4487,
@@ -515,34 +515,34 @@
   ],
   "signatures": {
     "bolus_count": 10,
-    "doubling_time_h": 24.75,
+    "doubling_time_h": 24.76,
     "exponential_phase_r2": 0.99845,
     "exponential_window_h": [
       24.0,
       120.0
     ],
-    "final_vcd": 11.109,
-    "final_viability_percent": 75.83,
+    "final_vcd": 11.108,
+    "final_viability_percent": 75.84,
     "glucose_max_after_feed_start": 5.5,
-    "glucose_min_after_feed_start": 2.73,
-    "ivcd_10e6_cell_day_per_mL": 125.35,
+    "glucose_min_after_feed_start": 2.731,
+    "ivcd_10e6_cell_day_per_mL": 125.3,
     "lactate_switch_day": 6.04,
     "lag_h": 14.91,
-    "max_ammonia_mM": 2.564,
+    "max_ammonia_mM": 2.563,
     "max_co2_offgas_percent": 1.79,
-    "max_lactate_g_per_L": 4.061,
+    "max_lactate_g_per_L": 4.059,
     "max_osmolality_mOsm_per_kg": 382.1,
-    "mean_qp_pg_per_cell_day": 33.1,
-    "min_do_percent": 35.07,
-    "mu_max_fit_1_per_h": 0.028,
-    "peak_our_mmol_per_l_h": 10.004,
-    "peak_vcd": 16.13,
+    "mean_qp_pg_per_cell_day": 33.12,
+    "min_do_percent": 34.49,
+    "mu_max_fit_1_per_h": 0.02799,
+    "peak_our_mmol_per_l_h": 10.285,
+    "peak_vcd": 16.121,
     "peak_vcd_day": 6.92,
-    "rq_mean_growth": 1.025,
-    "rq_mean_production": 1.01,
+    "rq_mean_growth": 1.023,
+    "rq_mean_production": 1.009,
     "sample_count": 16,
     "titer_g_per_L": 4.15,
-    "titer_rise_after_peak_vcd_g_per_L": 2.758
+    "titer_rise_after_peak_vcd_g_per_L": 2.759
   },
   "site": "Redwood City PD",
   "tags": [
@@ -554,12 +554,12 @@
   ],
   "truth_metrics": {
     "Yxs_formed_10e9_cells_per_g": 0.768,
-    "Yxs_net_10e9_cells_per_g": 0.4299,
+    "Yxs_net_10e9_cells_per_g": 0.43,
     "final_product_g_per_L": 4.15,
-    "final_viability_percent": 75.835,
-    "max_ammonia_mM": 2.564,
-    "max_lactate_g_per_L": 4.061,
-    "max_osmolality_mOsm_per_kg": 382.113,
-    "max_vcd_10e6_cells_per_mL": 16.13
+    "final_viability_percent": 75.837,
+    "max_ammonia_mM": 2.563,
+    "max_lactate_g_per_L": 4.059,
+    "max_osmolality_mOsm_per_kg": 382.137,
+    "max_vcd_10e6_cells_per_mL": 16.121
   }
 }

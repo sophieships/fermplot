@@ -152,12 +152,13 @@ ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
     ),
     "effects_test_level_and_power": ChoiceEntry.default(
         "Effects test level and power",
-        _FIXED,
+        _ORGANIZATION,
         _EFFECTS,
         "effects_test_level_and_power",
         1,
-        "Effects uses a 5% test level and 80% power for the smallest resolvable effect.",
+        "The initial convention uses a 5% test level and 80% power.",
         _EFFECTS_MODEL_TEST,
+        schema_paths=("AnalysisConventionsV1.confidence_level", "AnalysisConventionsV1.power"),
     ),
     "event_kind": ChoiceEntry(
         "declaration",

@@ -14,13 +14,7 @@ from app.schemas.run_solutions import (
     SpeciesLineDeclaration,
     StockLineDeclaration,
 )
-from app.services.reactor_balance import (
-    Channel,
-    Refusal,
-    RefusalReason,
-    SpeciesBalance,
-    species_balance,
-)
+from app.services.reactor_balance import SpeciesBalance, species_balance
 from app.services.reactor_elements import (
     ClosureEntry,
     Element,
@@ -38,6 +32,7 @@ from app.services.reactor_record import (
     Series,
     SpeciesSort,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.solution_strengths import SolutionRefused, Strengths, solution_strengths
 from app.services.species import SpeciesNumbers
 
@@ -56,7 +51,7 @@ def _carbon_closure(additions):
     record = ReactorRecord(
         volume=ControllerVolume(Series([0, 10], [1.0, 1.0])),
         concentrations_g_per_l={"glucose": Series([0, 10], [20.0, 0.0])},
-        delivered_g=additions,
+        charges_g=additions,
         sorts={"yeast_extract": SpeciesSort.UNASSAYED},
     )
     result = element_closure(
@@ -106,20 +101,25 @@ def test_a_bolus_between_two_observations_delivers_its_glucose(addition_units):
     assert result.net_formation_g == pytest.approx(-40.0)
 
 
-@pytest.mark.parametrize("hour", [0.5, 1.0])
-def test_an_addition_at_or_before_the_first_observation_changes_nothing(addition_units, hour):
+@pytest.mark.parametrize(("hour", "delivered", "formation"), [(0.5, 0, -15), (1.0, 25, -40)])
+def test_an_addition_at_the_first_observation_counts_as_delivered(
+    addition_units, hour, delivered, formation
+):
     additions = {"Feed": [AdditionDeclare(time_hours=hour, amount=50, unit="mL")]}
     strengths = {"Feed": Strengths({}, {"glucose": 500}, None, (), {})}
-    record = ReactorRecord(
+    with_addition = ReactorRecord(
         volume=ControllerVolume(Series([1, 10], [1.0, 1.0])),
         concentrations_g_per_l={"glucose": Series([1, 10], [20.0, 5.0])},
+        delivered_g=added_species(additions, strengths, addition_units),
     )
-    with_addition = replace(record, delivered_g=added_species(additions, strengths, addition_units))
 
-    for input_record in (record, with_addition):
-        result = species_balance(input_record, "glucose", 1, 10, max_bracket_gap_hours=10)
-        assert isinstance(result, SpeciesBalance), result
-        assert (result.start_amount_g, result.delivered_g, result.net_formation_g) == (20, 0, -15)
+    result = species_balance(with_addition, "glucose", 1, 10, max_bracket_gap_hours=10)
+    assert isinstance(result, SpeciesBalance), result
+    assert (result.start_amount_g, result.delivered_g, result.net_formation_g) == (
+        20,
+        delivered,
+        formation,
+    )
 
 
 def test_an_inoculum_puts_the_carbon_of_its_medium_into_in(addition_units):

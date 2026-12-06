@@ -56,10 +56,27 @@ def test_selection_preserves_source_identity_and_covers_diversity():
 
 
 def test_plan_maps_only_selected_completed_runs_and_records_source_metadata():
-    runs = [
+    runs: list[dict[str, str | int]] = [
         {"id": name, "name": name, "status": "completed"} for name in (*QA_NAMES, *COMPARISON_NAMES)
     ]
-    runs.append({"id": "keep", "name": "existing M1", "status": "completed"})
+    entry = {
+        "run_name": "Demo history run",
+        "seed": 1,
+        "model_key": "demo",
+        "program": "Demo program",
+        "site": "Pilot plant",
+        "scale_l": 250,
+        "product": "Titer",
+        "organism": "yeast",
+        "anomaly_profile": "normal",
+        "corpus_run_key": "demo:1",
+    }
+    runs.extend(
+        [
+            {"id": "keep", "name": "existing M1", "status": "completed"},
+            {**entry, "id": "demo", "name": "Demo history run", "status": "completed"},
+        ]
+    )
     response = {
         "label": "Maximum",
         "position": 1,
@@ -73,10 +90,11 @@ def test_plan_maps_only_selected_completed_runs_and_records_source_metadata():
             "output": {"unit_id": None, "dimensionless": True},
         },
     }
-    plan = build_plan([], runs, {"default": [response]})
-    assert [len(study["runs"]) for study in plan] == [4, 3]
+    plan = build_plan([entry], runs, {"default": [response]})
+    assert [len(study["runs"]) for study in plan] == [4, 3, 1]
     assert all(run["id"] != "keep" for study in plan for run in study["runs"])
     assert plan[0]["runs"][0]["conditions"] == {"Source scenario": "1004_temp_warmup"}
+    assert plan[2]["runs"][0]["conditions"]["Vessel scale"] == "250 L"
     runs[0]["status"] = "running"
     with pytest.raises(ValueError, match="completed source run"):
         build_plan([], runs, {"default": [response]})

@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
+
+from app.core.composition import Formula, degree_of_reduction, element_mass_fraction, molar_mass
+from app.db.seeds.species_rows import seed_rows
+from app.models.domain import Species
+from app.services.species_rules import composition
 
 GAS_REFERENCE = {"temperature_c": 0.0, "pressure_atm": 1.0, "molar_volume_l_per_mol": 22.4}
 GAS_MOL_PER_L_PER_H_PER_VVM = 60.0 / GAS_REFERENCE["molar_volume_l_per_mol"]
 AIR_O2_FRACTION = 0.2095
 AIR_CO2_FRACTION = 0.0004
-BIOMASS_FORMULA = "CH1.8O0.5N0.2"
-BIOMASS_ASH_FRACTION = 0.0
 
 
 @dataclass(frozen=True)
@@ -54,8 +58,6 @@ COMPOUNDS: dict[str, Compound] = {
     "glutamine": Compound(146.146, 5, 3.6, 2),
     # Lumped feed amino acids CH1.9O0.5N0.25 (per C-mol).
     "amino_acids": Compound(25.43, 1, 4.15, 0.25),
-    # Biomass CH1.8O0.5N0.2 (Roels), 0.488 g C per g DCW.
-    "biomass": Compound(24.63, 1, 4.2, 0.2),
     # Protein CH1.58O0.31N0.27, 0.538 g C per g.
     "protein": Compound(22.34, 1, 4.15, 0.27),
     "penicillin": Compound(334.39, 16, 4.625, 2),
@@ -66,7 +68,46 @@ COMPOUNDS: dict[str, Compound] = {
 }
 
 
+@dataclass(frozen=True)
+class Biomass:
+    """The seeded biomass formula and its weights on a total dry-mass basis."""
+
+    formula_text: str
+    formula: Formula
+    compound: Compound
+    nitrogen_g_per_g: float
+
+
+@cache
+def biomass() -> Biomass:
+    """Read generic biomass from the species catalogue seed for offline simulation."""
+    seeded = next(row for row in seed_rows() if row.fields["code"] == "biomass")
+    row = Species(**seeded.fields)
+    formula = composition(row)
+    if row.formula is None or formula is None:
+        raise ValueError("Seeded biomass requires a formula")
+    reduction = degree_of_reduction(formula)
+    if reduction is None:
+        raise ValueError("Seeded biomass requires a degree of reduction")
+    carbon = formula.elements["C"]
+    compound = Compound(
+        molar_mass(formula) / carbon,
+        1.0,
+        reduction / carbon,
+        formula.elements.get("N", 0.0) / carbon,
+    )
+    nitrogen = element_mass_fraction(formula, "N")
+    if nitrogen is None:
+        raise ValueError("Seeded biomass requires a nitrogen mass fraction")
+    return Biomass(row.formula, formula, compound, nitrogen)
+
+
+def compound_for(code: str) -> Compound:
+    """Return the elemental weights for a compound code."""
+    return biomass().compound if code == "biomass" else COMPOUNDS[code]
+
+
 def compound_of(family: Any, species: str) -> Compound:
     """Return the compound behind a species name (families may alias, e.g. lysate)."""
     aliases = getattr(family, "species_compounds", {})
-    return COMPOUNDS[aliases.get(species, species)]
+    return compound_for(aliases.get(species, species))

@@ -1,0 +1,6 @@
+implemented = false
+files_changed = ["campaign files"]
+accounting_prs = [23]
+
+[expected]
+outcome = "The lagging seed gives an out-of-limit point on the campaign chart."

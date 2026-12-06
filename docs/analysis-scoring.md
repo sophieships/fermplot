@@ -40,7 +40,7 @@ the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 | `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | `balance.element_closure.carbon.expected.closure` | every run whose truth has that field |
 | `electron_closure` | `closure:v1` of electrons, oxygen on the output side | `element_closure.electrons.expected.closure` | every run whose truth has that field |
 | `mass_closure` | `mass_closure:v1` over an `all` window, on the mass spec below | `balance.mass_closure.ratio` | every run whose truth has that field |
-| `biomass_yield_ceiling` | the biomass yield | at most `yield_ceiling_g_per_g` of CH1.8O0.5N0.2 on C6H12O6 = 0.7811 g/g | runs with dry cell weight and glucose columns |
+| `biomass_yield_ceiling` | the biomass yield | at most `yield_ceiling_g_per_g` of seeded biomass, including ash, on C6H12O6 = 0.8202 g/g | runs with dry cell weight and glucose columns |
 | `ethanol_yield_ceiling` | the ethanol yield | at most `yield_ceiling_g_per_g` of C2H6O on C6H12O6 = 0.5114 g/g (glucose to two ethanol and two CO2) | runs with ethanol and glucose columns |
 
 A closure's scoring spec lists one species entry per column that names a species with a
@@ -73,7 +73,7 @@ so the ratio is not 1 (#246). The limits come from
 
 A ceiling is the most product a gram of glucose gives when every electron of the
 glucose ends in the product (`core/composition.py`, `yield_ceiling_g_per_g`). The biomass
-formula has no ash fraction, as the generator's dry cell weight has none.
+ceiling uses the same generic species seed row as the generator.
 
 The biomass yield's truth is taken from the ledger and not from `truth_metrics.Yxs_net_*`,
 which divides by every carbon source of the model; the balance is asked for glucose alone.

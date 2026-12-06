@@ -9,15 +9,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300001_fp_ecp_101_redwood_0001.csv",
-          "sha256": "e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200"
+          "sha256": "80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300001_fp_ecp_101_redwood_0001.truth.json",
-          "sha256": "2375dd7d1ed2c454ddb47ac40cc47cc1eb0d3ed937b9450ef9d3709b552bca53"
+          "sha256": "f92cb5ef3b7baca6e199a350f5832ecfaaecc6012156a45d537e1764e0b012af"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -194,15 +194,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300002_fp_pld_202_redwood_0002.csv",
-          "sha256": "a32651aea87a5ba2b345b529e5c34e85dadaf2ce15e17a728a5c74751c3c08fc"
+          "sha256": "6c26f252f70fec01369dc12a71a3e46473b49efbd4816d04407a0d7182d6aeb2"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300002_fp_pld_202_redwood_0002.truth.json",
-          "sha256": "8b59605e103885507567af1cdf1334cadf03090794fdc1cf04a4aa8c873a34f4"
+          "sha256": "9544d71c8dc90155e84f40d313505d31fe2a7fd184227cee3d48cf5fd3ce572b"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -255,15 +255,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300003_fp_mab_310_redwood_0003.csv",
-          "sha256": "fd56450bbe58ce2ec9eed14bb061d7d46c078daf1befccbe9380ced9d771139b"
+          "sha256": "7390eeb9c541869d8c6914ef2a8274d8a806522f78a032abcbc6eb6d3f29819d"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300003_fp_mab_310_redwood_0003.truth.json",
-          "sha256": "7de04da1e17a9a21804f2e23548d327625d0b81c75fc5124d20546a8ebe46880"
+          "sha256": "082879c5bc505d744637b105a206f1e676e315b4d8c3af9f3f2d75fefae6ac49"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -313,15 +313,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300004_fp_mab_411_redwood_0004.csv",
-          "sha256": "120e5ee69fd4e188045598e41fa288d8b2cf479d9ef0b4374449fdf53b7ea01e"
+          "sha256": "52c72518e11b2666f8e20c88fc31be2d755225cf6c854ecb187c283265d14a27"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300004_fp_mab_411_redwood_0004.truth.json",
-          "sha256": "a9bda1596ac4eb76620a426e0cefb66e4f6e7eaf0d5cea07ec0f570833f6ad4d"
+          "sha256": "2361511ab75a470d9e6148d97713073287abccaa00c495f548afe1c521d72d32"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -371,15 +371,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300005_fp_kom_510_redwood_0005.csv",
-          "sha256": "243573883d842582823d2551d557eb87f9855ad9292d012e1c33e11c924923b8"
+          "sha256": "6da3727da4ce091d4f84c5f4d4979368ef4b41b453be55dfc7b532efd2b0fc2f"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300005_fp_kom_510_redwood_0005.truth.json",
-          "sha256": "895295c5ba299f7ed4a30dc08b71828452382151bd5521e627cde2f789ede4a8"
+          "sha256": "bd550a7720692100fbc3f1afd5b501aa062a5afe3a740f235ec5367da618082a"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -429,15 +429,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300006_fp_kom_512_redwood_0006.csv",
-          "sha256": "98c377c873ce26164698c8e63450d934d55697bc757f08d8b065e1173a96e314"
+          "sha256": "1295411fbc39d4ea3c876ad77c9857d8e3380d4b06312b6e46b06d732ce19c9b"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300006_fp_kom_512_redwood_0006.truth.json",
-          "sha256": "ff66c0b9fd60fe8a4fff2c90616cb967d00d4741795994d7d8c02ff14f4d4aa6"
+          "sha256": "b4c56ce8ec460e93342c67938a4094ce7684832ea434a929af4c264be9c02ab8"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -487,15 +487,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300007_fp_yea_610_redwood_0007.csv",
-          "sha256": "1e7a26dd1d2b11f679b767aee36244a53495c7fda09a30c1d61a239bd146d369"
+          "sha256": "8ae08e2bf90e98c46cbfe8554fac77afea19909e8421947b0b8aa20abc33dfbe"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300007_fp_yea_610_redwood_0007.truth.json",
-          "sha256": "5e214bedc119a1330081310c3117f7e31edef039cdc08777276f632a92894c95"
+          "sha256": "8d7b31a98483c1c2ea8f9b2e1c0b9b7faf7f46405282fe554e33f26e0ae19caa"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -545,15 +545,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300008_fp_yea_620_redwood_0008.csv",
-          "sha256": "5c0c0e45909163442554ae12245cd0b90bd3e085a93bbe5883240726a0c1de88"
+          "sha256": "f108cb15f3ba866db4495882facc0812f2f4259f0fcc38d11cbea6794427acb3"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300008_fp_yea_620_redwood_0008.truth.json",
-          "sha256": "c4fdd09557abb1026dcf2dd7f777c8ef8ccf5ff848348962b8409a56cf08de71"
+          "sha256": "6f94c9178977e7e6a9d5ca018c91566e33e3a70d4cfedf20aa44d8064be0cd7d"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -603,15 +603,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300009_fp_bac_710_redwood_0009.csv",
-          "sha256": "53a28b278b281ef074f0c805c6c664f20070cc6b25b6063ae06f5920821dd6c3"
+          "sha256": "b436b25b830956793bdbdbdddac9ebce77056d5b7545897b37a641c2d629f759"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300009_fp_bac_710_redwood_0009.truth.json",
-          "sha256": "f885248e36405c04c4928c11e9ff8ae866c2b6d6f07afe854b0ec006df394986"
+          "sha256": "1eeebb0df3e51e9aa47b387362472293e10f4453212360de82817e0dc4ca2623"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -661,15 +661,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300010_fp_bac_720_redwood_0010.csv",
-          "sha256": "311ed1acb334b17ee34daa10bd4f3acf4c4a9bbb547708c9a3caad3654247e0f"
+          "sha256": "257bb01985da952d0cbf95312c99d986e74bc36b505ea91e470f5950df1dcf76"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300010_fp_bac_720_redwood_0010.truth.json",
-          "sha256": "dd6fa0d3dc3fe723b39477cf3bbba31db1d6bef20bc7f5ab44f2305b6c7e057a"
+          "sha256": "ab84ef15aa8a0c07e1be4cad49d603d41d6daa5544c421b12d671a3ead19689a"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -719,15 +719,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300011_fp_pen_810_redwood_0011.csv",
-          "sha256": "2fe6f13ddb1bb7a2f825c382085d9bdffeb5e058692b4f961824f8a04709af1d"
+          "sha256": "d8d480bb3e69410c701d52f89aa768a280ca77fd4d8584a238aa8a09ec49712e"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300011_fp_pen_810_redwood_0011.truth.json",
-          "sha256": "cff84b0c5de289c6a1daafda54c7abd831a62f7c61aefa97c3cb51997f86537c"
+          "sha256": "7a01e0f8d1232ef9768c5861cdb3d46693aaa3d54ca21e4ad702af4b00ad6d8d"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [
@@ -777,15 +777,15 @@
       "artifacts": [
         {
           "path": "sample-data/v3/company_history_preview/run_300012_fp_pen_820_redwood_0012.csv",
-          "sha256": "e9b29f05171991c5be2bd2b3ff5e2cacadd71de7d756c4cbcd99f769e5399de0"
+          "sha256": "d1445ea56de3ca28fbd8f5b1116be763e229eb362ac684aff853341ac082818f"
         },
         {
           "path": "sample-data/v3/company_history_preview/run_300012_fp_pen_820_redwood_0012.truth.json",
-          "sha256": "371af05a4a160df13154c5eac4c38cd7e0bf5bc6af9f07bd7ebed9888dff8c6e"
+          "sha256": "59b7bf22df03c17d7523cece1fc326211cd49c655ab0a05c4d4c18e187fd6995"
         },
         {
           "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-          "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+          "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
         }
       ],
       "responses": [

@@ -1,0 +1,31 @@
+[results]
+productivity_a = { files_relative = 1e-9, truth_relative = 0.003, rounding = "Half steps of 0.005 g/L and 0.5 g at harvest, opening and the draw stay within 0.3% of harvested product per final volume." }
+productivity_c = { files_relative = 1e-6, truth_relative = 0.003, rounding = "Product assay half steps enter the withdrawals and endpoints, while 1 g scale steps and the sampling steps spread over one minute affect the volume integral." }
+productivity_production = { files_relative = 1e-9, truth_relative = 0.003, rounding = "The induction and harvest assay half steps and the 0.5 g scale half step are small relative to the product gain and final mass." }
+sample_share = { files_relative = 1e-9, truth_relative = 0.005, rounding = "Fourteen sample-volume half steps of 0.05 mL and the final density and scale half steps keep the share within 0.5%." }
+yield_glucose_consumed = { files_relative = 1e-9, truth_relative = 0.005, rounding = "Endpoint and withdrawal assay half steps and the fed glucose bound span a small fraction of the glucose consumed." }
+yield_glucose_supplied = { files_relative = 1e-9, truth_relative = 0.005, rounding = "Product assay and mass half steps dominate the feed counter half step scaled by its glucose concentration." }
+yield_glucose_at_zero = { files_relative = 1e-9, truth_relative = 0.005, rounding = "With the censored results fixed at zero, assay and scale half steps dominate the error in formed product and consumed glucose." }
+yield_glucose_at_bound = { files_relative = 1e-9, truth_relative = 0.005, rounding = "With the censored results fixed at 0.05 g/L, assay and scale half steps dominate the error in formed product and consumed glucose." }
+yield_xylose_consumed = { files_relative = 1e-9, truth_relative = 0.005, rounding = "The HPLC half step and feed counter half step are small relative to the xylose delivered since feed start." }
+yield_production = { files_relative = 1e-9, truth_relative = 0.005, rounding = "Product and substrate assay half steps plus the uncertainty within the fed glucose bound are small relative to production-phase turnover." }
+yield_carbon_with_ash = { files_relative = 1e-9, truth_relative = 0.005, rounding = "DCW, substrate and mass half steps enter the carbon amounts, with an exact conversion for the declared ash fraction." }
+yield_carbon_without_ash = { files_relative = 1e-9, truth_relative = 0.005, rounding = "DCW, substrate and mass half steps enter the carbon amounts, with an exact conversion for zero ash." }
+carbon_closure = { files_relative = 1e-6, truth_relative = 0.005, rounding = "A 0.005 percentage point gas half step integrated over 30 h plus assay and scale half steps fits within 0.5% of supplied carbon." }
+nitrogen_closure = { files_relative = 1e-9, truth_relative = 0.005, rounding = "Ammonium, DCW and product assay half steps dominate the base counter half step when propagated to moles of nitrogen." }
+electron_closure = { files_relative = 1e-6, truth_relative = 0.005, rounding = "Four times the integrated oxygen error from analyzer half steps plus liquid assay rounding fits within 0.5% of supplied electrons." }
+carbon_closure_curve = { files_relative = 1e-6, truth_relative = 0.005, rounding = "At each draw the accumulated gas half-step error scales with elapsed time, and the opening carbon limits the effect of early assay rounding." }
+nitrogen_closure_curve = { files_relative = 1e-9, truth_relative = 0.005, rounding = "At each draw the opening ammonium inventory bounds the relative effect of ammonium, product and DCW half steps." }
+electron_closure_curve = { files_relative = 1e-6, truth_relative = 0.005, rounding = "At each draw the integrated oxygen half-step error grows with elapsed time, and the opening glucose limits its share early in the run." }
+mass_closure = { files_relative = 1e-6, truth_relative = 0.005, rounding = "Scale half steps of 0.5 g, solution and withdrawal rounding, and integrated gas rounding are small relative to kilograms of broth." }
+our = { files_relative = 1e-4, truth_relative = 0.02, rounding = "Propagating both outlet fraction half steps through the inert balance changes the oxygen rate by less than 2% at the three knots." }
+cer = { files_relative = 1e-4, truth_relative = 0.02, rounding = "Propagating both outlet fraction half steps through the inert balance changes the carbon dioxide rate by less than 2% at the three knots." }
+rq = { files_relative = 1e-4, truth_relative = 0.04, rounding = "The separate oxygen and carbon dioxide rate errors can add in the ratio, so its tolerance allows both 2% rate errors." }
+cumulative_o2 = { files_relative = 1e-6, truth_relative = 0.005, rounding = "A 0.005 percentage point analyzer half step on each outlet fraction accumulates over 30 h below 0.5% of oxygen uptake." }
+cumulative_co2 = { files_relative = 1e-6, truth_relative = 0.005, rounding = "A 0.005 percentage point analyzer half step on each outlet fraction accumulates over 30 h below 0.5% of carbon dioxide release." }
+mu = { files_relative = 1e-6, truth_relative = 0.005, rounding = "DCW and load-cell half steps affect the log amounts most at the first draw, with smaller errors in the volume withdrawal correction." }
+qp = { files_relative = 1e-6, truth_relative = 0.005, rounding = "Product assay half steps perturb the slope and DCW and scale half steps perturb integrated biomass." }
+qs = { files_relative = 1e-6, truth_relative = 0.005, rounding = "Glucose bound width and counter rounding perturb the slope and DCW and scale half steps perturb integrated biomass." }
+harvest_titer = { files_relative = 1e-9, truth_relative = 0.003, rounding = "The final HPLC reading has one 0.005 g/L half step at a concentration of several grams per liter." }
+feed_delivery_agreement = { files_absolute = 1e-9, truth_absolute = 0.002, rounding = "The bottle can contribute up to 1 g of endpoint rounding and the pump adds one volume step, divided by about a kilogram of feed." }
+base_delivery_agreement = { files_absolute = 1e-9, truth_absolute = 0.015, rounding = "The bottle can contribute up to 1 g of endpoint rounding and the pump adds one volume step, divided by the smaller base delivery." }

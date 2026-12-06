@@ -7,74 +7,16 @@ refusal is printed, and nothing is inserted; every existing row is left unchange
 row writes no audit row or revision, as a seeded metric does not.
 """
 
-import csv
-from dataclasses import dataclass
-from pathlib import Path
-
 import click
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
+from app.db.seeds.species_rows import SEED, SeedRow, seed_rows
 from app.kernel.refusals import Refusal
 from app.models.domain import Species, SpeciesPart
 from app.services.platform_commands import lock_catalog
 from app.services.species import CATALOG_LOCK, load_catalog
-from app.services.species_rules import Parts, accept, check_species
-
-SEED = Path(__file__).with_name("species.csv")
-
-
-@dataclass(frozen=True)
-class SeedRow:
-    """One row of the seed file: the row's fields and its parts."""
-
-    fields: dict[str, object]
-    parts: Parts
-
-
-def _number(text: str) -> float | None:
-    return float(text) if text else None
-
-
-def _parts(row: dict[str, str]) -> Parts:
-    if not row["gives_species"]:
-        return ()
-    species = row["gives_species"].split("|")
-    moles = [float(value) for value in row["gives_moles"].split("|")]
-    if len(species) != len(moles):
-        raise ValueError(f"{row['code']}: {len(species)} parts and {len(moles)} mole counts")
-    return tuple(sorted(zip(species, moles, strict=True)))
-
-
-def seed_rows(path: Path = SEED) -> list[SeedRow]:
-    """Read the seed file.
-
-    Raises:
-        ValueError: If a row's parts and mole counts differ in number.
-    """
-    with path.open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
-    return [
-        SeedRow(
-            fields={
-                "code": row["code"],
-                "name": row["name"],
-                "formula": row["formula"] or None,
-                "formula_kind": row["formula_kind"] or None,
-                "charge": int(row["charge"]),
-                "ash_fraction": _number(row["ash_fraction"]),
-                "carbon_fraction": _number(row["carbon_fraction"]),
-                "nitrogen_fraction": _number(row["nitrogen_fraction"]),
-                "fraction_source": row["fraction_source"] or None,
-                "alternative_names": [name for name in row["alternative_names"].split("|") if name],
-                "inchikey": row["inchikey"] or None,
-                "pubchem_cid": int(row["pubchem_cid"]) if row["pubchem_cid"] else None,
-                "used_by_cells": row["used_by_cells"],
-            },
-            parts=_parts(row),
-        )
-        for row in rows
-    ]
+from app.services.species_rules import accept, check_species
 
 
 class SeedRefused(Exception):

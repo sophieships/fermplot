@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from decimal import localcontext
+from typing import TYPE_CHECKING
 
 from skeleton_layout import Layout, detect_delimiter, find_layout, is_key, kind, split_key
 from skeleton_reading import (
@@ -14,12 +15,16 @@ from skeleton_reading import (
     READING_CODECS,
     SPACE,
     SPACED_RE,
+    Record,
     SkeletonRefused,
     decode,
     split_records,
 )
-from skeleton_times import TimeShifter
-from skeleton_values import NumberColumn, TextColumn, has_word_character
+from skeleton_status import infer_status_words
+from skeleton_values import NumberColumn, has_word_character
+
+if TYPE_CHECKING:
+    from skeleton_set import SetPlan
 
 
 @dataclass
@@ -27,6 +32,7 @@ class Report:
     """The text the skeleton kept, by role, in file order."""
 
     kept: list[tuple[str, str]] = field(default_factory=list)
+    elapsed: dict[int, str] = field(default_factory=dict)
 
     def keep(self, role: str, text: str) -> None:
         """Record one piece of kept text."""
@@ -43,18 +49,78 @@ class Skeleton:
     report: Report
 
 
-def skeletonize(data: bytes, *, mask_headers: bool = False, seed: int | None = None) -> Skeleton:
+@dataclass
+class Table:
+    """The cells and layout to plan, with the original header and any workbook rules."""
+
+    cells: list[list[str]]
+    layout: Layout
+    headers: Sequence[object]
+    values: set[str]
+    kept_rows: Sequence[int] | None = None
+    cell_kind: Callable[[int, int], str] | None = None
+    accepts_shift: Callable[[dict[str, str]], bool] | None = None
+
+
+@dataclass
+class DelimitedExport:
+    """A parsed delimited export with the field formatting needed to write it back."""
+
+    data: bytes
+    codec: str
+    bom: bytes
+    delimiter: str
+    records: list[Record]
+    table: Table
+
+    @classmethod
+    def read(cls, data: bytes) -> DelimitedExport:
+        """Read the records and find the table's layout."""
+        text, codec, bom = decode(data)
+        delimiter = detect_delimiter(text)
+        records = split_records(text, delimiter)
+        layout = find_layout(records)
+        headers = [] if layout.header is None else [c.value for c in records[layout.header].cells]
+        cells = [[cell.value.strip(SPACE) for cell in record.cells] for record in records]
+        table = Table(cells, layout, headers, set(input_values(cells, layout)))
+        return cls(data, codec, bom, delimiter, records, table)
+
+    def render(self, planned: list[list[str]], report: Report) -> Skeleton:
+        """Write the planned cells and refuse the file if a reader can recover a value."""
+        out: list[str] = []
+        for row, record in enumerate(self.records):
+            cells = []
+            for column, cell in enumerate(record.cells):
+                lead, core, trail = SPACED_RE.fullmatch(cell.value).groups()
+                if not core:
+                    cells.append(cell.raw)
+                    continue
+                value = lead + planned[row][column] + trail
+                cells.append('"' + value.replace('"', '""') + '"' if cell.quoted else value)
+            out.append(self.delimiter.join(cells) + record.terminator)
+        data = self.bom + "".join(out).encode(self.codec)
+        kept = [text for _, text in report.kept]
+        line = first_survivor(self.data, data, self.codec, kept)
+        if line is not None:
+            raise SkeletonRefused(
+                f"line {line}: a value could survive; could not be skeletonized safely"
+            )
+        return Skeleton(data, self.codec, report)
+
+
+def skeletonize(
+    data: bytes,
+    *,
+    mask_headers: bool = False,
+    seed: int | None = None,
+    keep_tokens: Sequence[str] = (),
+) -> Skeleton:
     """Return the skeleton of a delimited export."""
-    with localcontext() as context:
-        context.prec = max(context.prec, 2 * max(map(len, data.split()), default=0) + 10)
-        skeleton = rewrite(data, mask_headers, random.Random(seed))
-    kept = [text for _, text in skeleton.report.kept]
-    line = first_survivor(data, skeleton.data, skeleton.codec, kept)
-    if line is not None:
-        raise SkeletonRefused(
-            f"line {line}: a value could survive; could not be skeletonized safely"
-        )
-    return skeleton
+    from skeleton_set import SetPlan
+
+    source = DelimitedExport.read(data)
+    shared = SetPlan([source.table], random.Random(seed), mask_headers, keep_tokens)
+    return source.render(*plan(source.table, shared))
 
 
 def unmarked(data: bytes) -> bytes:
@@ -89,29 +155,6 @@ def first_survivor(source: bytes, skeleton: bytes, codec: str, kept: list[str]) 
                     if copied and (same or reading == codec):
                         return line + 1
     return None
-
-
-def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
-    """Rewrite an export with every value replaced, recording the text it kept."""
-    text, codec, bom = decode(data)
-    delimiter = detect_delimiter(text)
-    records = split_records(text, delimiter)
-    layout = find_layout(records)
-    table = [[cell.value.strip(SPACE) for cell in record.cells] for record in records]
-    planned, report = plan(table, layout, mask_headers, rng, set(input_values(table, layout)))
-
-    out: list[str] = []
-    for row, record in enumerate(records):
-        cells = []
-        for column, cell in enumerate(record.cells):
-            lead, core, trail = SPACED_RE.fullmatch(cell.value).groups()
-            if not core:
-                cells.append(cell.raw)
-                continue
-            value = lead + planned[row][column] + trail
-            cells.append('"' + value.replace('"', '""') + '"' if cell.quoted else value)
-        out.append(delimiter.join(cells) + record.terminator)
-    return Skeleton(bom + "".join(out).encode(codec), codec, report)
 
 
 def preamble_end(layout: Layout) -> int:
@@ -159,74 +202,84 @@ def header_texts(table: Sequence[Sequence[str]], layout: Layout) -> set[str]:
     return {core for row in rows for core in table[row] if core}
 
 
-def plan(
-    table: Sequence[Sequence[str]],
-    layout: Layout,
-    mask_headers: bool,
-    rng: random.Random,
-    exclude: set[str],
-) -> tuple[list[list[str]], Report]:
+def plan(source: Table, shared: SetPlan) -> tuple[list[list[str]], Report]:
     """Return each stripped cell's replacement, row by row, and the text kept.
 
-    Header, group and units cells and preamble keys are kept unless headers are masked;
-    every other cell is replaced by one no text in `exclude` equals. An empty cell
-    stays empty.
+    Status words, units and preamble keys are kept. Header and group cells are kept
+    unless masked. Status inference uses the whole table even when fewer rows are written.
     """
-    report = Report()
+    with localcontext() as context:
+        context.prec = shared.precision
+        return _plan(source, shared)
+
+
+def _plan(source: Table, shared: SetPlan) -> tuple[list[list[str]], Report]:
+    table, layout = source.cells, source.layout
+    elapsed = shared.elapsed_columns(source)
+    report = Report(elapsed=elapsed)
     preamble = plan_preamble(table, layout)[0]
+    first_header = preamble_end(layout)
+    rows = range(len(table)) if source.kept_rows is None else source.kept_rows
+    inferred = infer_status_words(table, layout.data_start, source.cell_kind)
     columns: dict[int, list[str]] = {}
-    for row in range(layout.data_start, len(table)):
+    for row in rows:
+        if row < layout.data_start:
+            continue
         for column, core in enumerate(table[row]):
-            if core:
+            if core and (column not in elapsed or core not in shared.elapsed):
                 columns.setdefault(column, []).append(core)
 
-    shifter = TimeShifter((core for core in exclude if kind(core) == "time"), rng, exclude)
-    numbers: dict[str, NumberColumn] = {"preamble": NumberColumn(rng, exclude)}
-    texts = {
-        "preamble": TextColumn(rng, exclude),
-        "header": TextColumn(rng, type(exclude)(exclude | header_texts(table, layout))),
-    }
+    preamble_numbers = NumberColumn(shared.rng, shared.exclude)
+    numbers = {}
     for column, tokens in sorted(columns.items()):
-        numbers[f"column {column}"] = NumberColumn(rng, exclude)
-        numbers[f"column {column}"].prepare([t for t in tokens if kind(t) == "number"])
-        texts[f"column {column}"] = TextColumn(rng, exclude)
+        numbers[column] = NumberColumn(shared.rng, shared.exclude)
+        numbers[column].prepare([t for t in tokens if kind(t) == "number"])
 
-    def replace(core: str, scope: str) -> str:
+    def replace(value: str, row: int, column: int) -> str:
+        core = value.strip(SPACE)
+        if row >= layout.data_start and column in elapsed and core in shared.elapsed:
+            return shared.elapsed[core]
+        if source.cell_kind is None or source.cell_kind(row, column) == "text":
+            repeated = inferred.get(column, ()) if row >= layout.data_start else ()
+            folded = core.strip().casefold()
+            if folded and (folded in shared.markers or core in repeated):
+                report.keep("status word", core)
+                return value
         category = kind(core)
         if category == "number":
-            return numbers[scope].get(core)
+            return (preamble_numbers if row < first_header else numbers[column]).get(core)
         if category == "time":
-            for role, text in shifter.kept(core):
+            for role, text in shared.shifter.kept(core):
                 report.keep(role, text)
-            return shifter.shift(core)
+            return shared.shifter.shifted[core]
         if category == "text":
-            return texts[scope].get(core)
+            return shared.text(core, report)
         report.keep("unchanged cell", core)
         return core
 
-    kept_rows = {layout.groups: "group label", layout.header: "header", layout.units: "units"}
+    kept_roles = {layout.groups: "group label", layout.header: "header", layout.units: "units"}
     planned: list[list[str]] = []
-    for row, cores in enumerate(table):
+    for row in rows:
         new_row = []
-        for column, core in enumerate(cores):
-            role = kept_rows.get(row)
+        for column, core in enumerate(table[row]):
+            role = kept_roles.get(row)
             if not core:
                 new = core
-            elif role == "units" or (role is not None and not mask_headers):
+            elif role == "units" or (role is not None and not shared.mask_headers):
                 report.keep(role, core)
                 new = core
             elif role is not None:
-                new = texts["header"].get(core)
-            elif row < preamble_end(layout):
+                new = shared.text(core)
+            elif row < first_header:
                 split = preamble[(row, column)]
                 if split is None:
-                    new = replace(core, "preamble")
+                    new = replace(core, row, column)
                 else:
                     prefix, value = split
                     report.keep("preamble key", prefix.rstrip(" :=\t") or prefix)
-                    new = prefix + (replace(value.strip(SPACE), "preamble") if value else "")
+                    new = prefix + (replace(value, row, column) if value else "")
             else:
-                new = replace(core, f"column {column}")
+                new = replace(core, row, column)
             new_row.append(new)
         planned.append(new_row)
     return planned, report

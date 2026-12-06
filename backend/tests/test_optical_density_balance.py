@@ -10,8 +10,8 @@ from test_scientific_specs_v2 import PHASE_WINDOW, _closure, _entry, _spec
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_volumes import MetricReference
-from app.services.reactor_balance import RefusalReason
 from app.services.reactor_elements import Basis
+from app.services.reactor_refusals import RefusalReason
 from app.services.scientific_balance import BalanceReason, evaluate_balance
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import (

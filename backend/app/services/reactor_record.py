@@ -74,6 +74,13 @@ class WithdrawalSource(StrEnum):
     NOT_SUPPLIED = "not_supplied"
 
 
+class SampleOrder(StrEnum):
+    """Whether readings precede or follow samples and additions at the same time."""
+
+    BEFORE = "before"
+    AFTER = "after"
+
+
 class SpeciesSort(StrEnum):
     """How a species with no concentration is balanced.
 
@@ -189,8 +196,10 @@ class ReactorRecord:
 
     ``volume`` is the working volume in the form that declares its source, ``None`` for a
     run without one. Sampling is ``sampled_volume_l``, the cumulative broth withdrawn, or
-    ``withdrawals``, one (time, litres) pair per sample, or neither. ``delivered_g`` holds
-    per species the cumulative mass delivered or one (time, grams) pair per addition, and
+    ``withdrawals``, one (time, litres) pair per sample, or neither. ``sample_order`` sets
+    where a reading falls relative to listed samples and additions at its time.
+    ``delivered_g`` holds per species the cumulative mass delivered or one (time, grams)
+    pair per addition. ``charges_g`` holds the initial (time, grams) pairs per species, and
     ``removed_g`` the signed cumulative mass that left other than in samples; a species
     without one received or lost nothing. ``liquid_fractions`` puts a species'
     concentration per litre of liquid, and ``sorts`` declares a species with no
@@ -205,9 +214,11 @@ class ReactorRecord:
     removed_g: Mapping[str, Series] = field(default_factory=dict)
     liquid_fractions: Mapping[str, Series] = field(default_factory=dict)
     sorts: Mapping[str, SpeciesSort] = field(default_factory=dict)
+    sample_order: SampleOrder = SampleOrder.BEFORE
+    charges_g: Mapping[str, Pairs] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Store pairs as tuples in time order and sorts as enums; reject a contradiction.
+        """Store pairs in time order, normalize enum values and reject contradictions.
 
         Raises:
             ValueError: the volume declares no source, sampling is given both ways, a pair is
@@ -225,6 +236,9 @@ class ReactorRecord:
             for species, amounts in self.delivered_g.items()
         }
         object.__setattr__(self, "delivered_g", delivered)
+        charges = {species: _pairs(amounts) for species, amounts in self.charges_g.items()}
+        object.__setattr__(self, "charges_g", charges)
+        object.__setattr__(self, "sample_order", SampleOrder(self.sample_order))
         sorts = {species: SpeciesSort(sort) for species, sort in self.sorts.items()}
         object.__setattr__(self, "sorts", sorts)
         concentrations = self.concentrations_g_per_l

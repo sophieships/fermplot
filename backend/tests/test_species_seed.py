@@ -6,7 +6,7 @@ from collections import Counter
 import pytest
 
 from app.core.composition import Formula, element_mass_fraction, molar_mass, species_fraction
-from app.db.seeds.species import SEED, SeedRow, seed_rows
+from app.db.seeds.species_rows import SEED, SeedRow, seed_rows
 from app.models.domain import Species
 from app.services.species_rules import (
     CatalogView,

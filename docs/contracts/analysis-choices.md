@@ -35,12 +35,31 @@ timestamp. An observed fact is a measured or computed value. A rule for a choice
 precedes results can use declared and recorded facts. Defaults never learn from past
 use.
 
+## Choice records
+
+A choice record carries a register `key`, its effective JSON `value`, an `origin`,
+and a `non_default` flag. The register supplies the display label for the key. The
+origin has one of four kinds.
+
+| Kind | What it records |
+| --- | --- |
+| `guarantee` | A fixed rule the calculation follows |
+| `default` | The rule ID, rule version, and the available facts as name and value pairs |
+| `convention` | The pinned organization convention version |
+| `person` | The actor, principal ID, time, and level of the choice |
+
+The `non_default` flag marks a choice that departs from its default. The Effects read can
+attribute the analysis scale to the change that created the response. Design declarations
+can come from several changes or a backfill. They join the choice records when
+[per-result choice tracking](https://github.com/sophieships/fermplot/issues/414) records
+their origins.
+
 ## Coverage
 
 Guard tests collect the named pytest nodes and check the facts used by rules for
 choices that precede results. The field guard walks scientific scalar specs, response
-definitions, Compare requests, series queries, KPI specs, run event and operation
-mode requests, and parsed run-summary columns.
+definitions, analysis conventions, Compare requests and series queries. It also walks
+KPI specs, run event and operation mode requests, and parsed run-summary columns.
 It includes each union variant in its field paths, even when the variant has only
 a discriminator. Each path belongs to one choice or has a reason for exclusion.
 The API test checks that the read exposes entries and display labels. Test references

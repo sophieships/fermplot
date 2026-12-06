@@ -9,7 +9,6 @@ from dataclasses import replace
 import pytest
 
 from app.core.composition import ElementFractions, FormulaKind, molar_mass, read_formula
-from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import (
     Basis,
     ClosureEntry,
@@ -23,12 +22,14 @@ from app.services.reactor_record import (
     ControllerVolume,
     MeasuredVolume,
     ReactorRecord,
+    SampleOrder,
     Series,
     SpeciesSort,
     VolumeReading,
     VolumeSource,
     WithdrawalSource,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 MOLECULAR = FormulaKind.MOLECULAR
 FORMULAS = {
@@ -203,6 +204,7 @@ def _fed_batch(*, gas=True, samples=True):
         volume=MeasuredVolume(Series(TIMES, [1.0, 1.2, 1.4, 1.6]), VolumeReading.UNGASSED_VOLUME),
         concentrations_g_per_l={name: _series(name, c) for name, c in MOL_PER_L.items()},
         withdrawals=[(3, 0.05), (6, 0.05), (10, 0.05)] if samples else None,
+        sample_order=SampleOrder.AFTER,
         delivered_g={name: _series(name, n) for name, n in DELIVERED_MOL.items()}
         | ({"oxygen": _series("oxygen", GAS_MOL["oxygen"])} if gas else {}),
         removed_g={"carbon_dioxide": _series("carbon_dioxide", GAS_MOL["carbon_dioxide"])}
@@ -285,7 +287,7 @@ def _medium(**grams):
     record = _fed_batch()
     return replace(
         record,
-        delivered_g={**record.delivered_g, **{name: [(0, g)] for name, g in grams.items()}},
+        charges_g={name: [(0, g)] for name, g in grams.items()},
         sorts={**record.sorts, **dict.fromkeys(grams, SpeciesSort.UNASSAYED)},
     )
 

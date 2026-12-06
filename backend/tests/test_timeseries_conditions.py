@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.services import artifact_kinds
 from tests.artifact_fixtures import _put, _timeseries_spec
 from tests.artifact_fixtures import series_study as series_study
 from tests.planning_fixtures import _planning_role, _transition, _unassign_command
@@ -12,18 +13,19 @@ from tests.report_publication_fixtures import _artifact, _pin, _published
 pytestmark = pytest.mark.integration
 
 
-def _condition_cells(study, name, values, *, position=1):
+def _condition_cells(study, name, values, *, position=1, levels=None):
     client, experiment_id = study.client, study.experiment_id
     path = f"/api/experiments/{experiment_id}"
+    fields = (
+        {"kind": "numeric", "dimensionless": True}
+        if levels is None
+        else {"kind": "categorical", "levels": levels}
+    )
     factors = _put(
         client,
         experiment_id,
         "factors",
-        {
-            "factors": [
-                {"name": name, "kind": "numeric", "dimensionless": True, "position": position}
-            ]
-        },
+        {"factors": [{"name": name, "position": position, **fields}]},
     )
     assert factors.status_code == 200, factors.text
     factor = next(
@@ -38,7 +40,7 @@ def _condition_cells(study, name, values, *, position=1):
             "unit_id": units[str(run_id)],
             "factor_id": factor,
             "kind": "planned",
-            "value_numeric": value,
+            "value_numeric" if levels is None else "value_categorical": value,
         }
         for run_id, value in zip(study.run_ids[: len(values)], values, strict=True)
     ]
@@ -104,7 +106,93 @@ def test_first_assignments_stale_a_chart_captured_before_conditions(series_study
     _assign(study, cells)
     saved = study.client.get(f"/api/artifact-materializations/{captured['id']}")
     assert saved.status_code == 200, saved.text
+    assert saved.json()["freshness"]["reasons"] == ["condition_changed"]
+
+
+@pytest.mark.parametrize(
+    ("legacy", "data_state", "reasons"),
+    [(False, "fresh", []), (True, "stale", ["context_changed"])],
+    ids=["condition-pins", "study-context-pin"],
+)
+def test_chart_freshness_after_editing_an_unplotted_run_condition(
+    series_study, monkeypatch, legacy, data_state, reasons
+):
+    study = series_study
+    cells = _condition_cells(study, "pH", ["7", "8"])
+    _assign(study, cells)
+    spec = _timeseries_spec(study)
+    spec["query"]["run_ids"] = [str(study.run_ids[0])]
+    if legacy:
+        original = artifact_kinds.prepare_timeseries
+        home = study.client.get(f"/api/experiments/{study.experiment_id}").json()
+
+        def prepare_legacy(*args):
+            payload, edges, manifest, extra = original(*args)
+            del manifest["selection"]["run_condition_keys"]
+            edges.append(
+                {
+                    "edge_kind": "experiment",
+                    "experiment_id": study.experiment_id,
+                    "context_revision": int(home["context_revision"]),
+                    "catalogue_epoch": manifest["catalogue_epoch"],
+                }
+            )
+            return payload, edges, manifest, extra
+
+        monkeypatch.setattr(artifact_kinds, "prepare_timeseries", prepare_legacy)
+    chart, captured = _artifact(study, spec)
+    assert captured["freshness"]["data_state"] == "fresh"
+
+    _assign(study, [{**cells[1], "value_numeric": "9"}])
+
+    saved = study.client.get(f"/api/artifact-materializations/{captured['id']}")
+    assert saved.status_code == 200, saved.text
+    freshness = saved.json()["freshness"]
+    assert freshness["data_state"] == data_state
+    assert freshness["reasons"] == reasons
+    listed = study.client.get("/api/artifacts", params={"freshness": data_state})
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()["items"]] == [chart["id"]]
+
+
+def test_renaming_a_plotted_condition_level_makes_the_chart_stale(series_study):
+    study = series_study
+    (cell,) = _condition_cells(study, "Feed", ["Batch"], levels=["Batch", "Continuous"])
+    _assign(study, [cell])
+    _, captured = _artifact(study, _timeseries_spec(study))
+
+    renamed = _put(
+        study.client,
+        study.experiment_id,
+        "factors",
+        {
+            "factors": [{"id": cell["factor_id"], "levels": ["Pulse", "Continuous"]}],
+        },
+    )
+    assert renamed.status_code == 200, renamed.text
+    _assign(study, [{**cell, "value_categorical": "Pulse"}])
+
+    saved = study.client.get(f"/api/artifact-materializations/{captured['id']}")
+    assert saved.status_code == 200, saved.text
     assert saved.json()["freshness"]["data_state"] == "stale"
+    assert saved.json()["freshness"]["reasons"] == ["condition_changed"]
+    assert saved.json()["payload"]["series"][0]["run_condition"]["label"] == "Feed: Batch"
+
+
+def test_editing_a_recorded_condition_shadowed_by_a_planned_value_leaves_the_chart_fresh(
+    series_study,
+):
+    study = series_study
+    (planned,) = _condition_cells(study, "pH", ["7"])
+    recorded = {**planned, "kind": "recorded", "value_numeric": "8", "provenance": "Log"}
+    _assign(study, [planned, recorded])
+    _, captured = _artifact(study, _timeseries_spec(study))
+
+    _assign(study, [{**recorded, "value_numeric": "9", "reason": "Corrected log entry"}])
+
+    saved = study.client.get(f"/api/artifact-materializations/{captured['id']}")
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["freshness"]["data_state"] == "fresh"
 
 
 @pytest.mark.parametrize("series_study", [((1.0, 3.0, 5.0),) * 4], indirect=True)

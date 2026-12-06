@@ -28,7 +28,7 @@ version = "acb8a0163e3dcedbe71497e406925723456eab2b"
 "backend/app/services/prepared_study.py" = 37822
 "backend/app/services/report_publication.py" = 37357
 "backend/app/services/retained_backup.py" = 24260
-"backend/app/services/retained_execution.py" = 41123
+"backend/app/services/retained_execution.py" = 17471
 "backend/app/services/retained_snapshot.py" = 27531
 "backend/app/services/retained_storage.py" = 36489
 "backend/app/services/retained_storage_operations.py" = 29844
@@ -244,7 +244,16 @@ removals_tighten = true
 include_hosted = true
 
 [ci_budget.jobs."ci.yml"]
+"Backend (unit, security, docs)" = 240
 "Backend (unit, integration, security, docs)" = 1686
+"Backend integration (1)" = 450
+"Backend integration (2)" = 450
+"Backend integration (3)" = 450
+"Backend integration (4)" = 450
+"Backend integration (5)" = 450
+"Backend integration (6)" = 450
+"Backend integration (7)" = 450
+"Backend integration (8)" = 450
 "Browser journey (production build)" = 340
 "CI success" = 5
 "Detect changed areas" = 13

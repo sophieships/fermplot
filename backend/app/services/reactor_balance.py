@@ -9,16 +9,15 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from itertools import accumulate, pairwise
 
 from app.services.reactor_reading import (
     assay_clocks,
-    between,
     check_call,
     check_gap,
     check_number,
     dilution,
+    event_pairs,
     knots,
     linear,
     observations,
@@ -42,59 +41,10 @@ from app.services.reactor_record import (
     WeightOverDensity,
     WithdrawalSource,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 MIN_BALANCE_OBSERVATIONS = 2
 MIN_GROWTH_OBSERVATIONS = 3
-
-
-class RefusalReason(StrEnum):
-    """Closed stable codes for every way the balance declines to give a value."""
-
-    NO_VOLUME_CHANNEL = "no_volume_channel"
-    NO_ONLINE_BRACKET = "no_online_bracket"
-    BRACKET_TOO_WIDE = "bracket_too_wide"
-    INSUFFICIENT_OBSERVATIONS = "insufficient_observations"
-    NO_SHARED_INTERVAL = "no_shared_interval"
-    NON_POSITIVE_CONSUMPTION = "non_positive_consumption"
-    NON_POSITIVE_AMOUNT = "non_positive_amount"
-    NON_POSITIVE_VOLUME = "non_positive_volume"
-    REPEATED_TIME = "repeated_time"
-    DECREASING_COUNTER = "decreasing_counter"
-    GASSED_LEVEL = "gassed_level"
-    NO_OFFLINE_BRACKET = "no_offline_bracket"
-    OUT_OF_RANGE = "out_of_range"
-    GAS_BASIS_UNRESOLVED = "gas_basis_unresolved"
-    NON_POSITIVE_OUTLET_INERT = "non_positive_outlet_inert"
-    NON_POSITIVE_INPUT = "non_positive_input"
-    END_MASS_NOT_INDEPENDENT = "end_mass_not_independent"
-
-
-class Channel(StrEnum):
-    """The kind of input series a refusal points at."""
-
-    VOLUME = "volume"
-    SAMPLED_VOLUME = "sampled_volume"
-    CONCENTRATION = "concentration"
-    DELIVERED = "delivered"
-    REMOVED = "removed"
-    LIQUID_FRACTION = "liquid_fraction"
-    DENSITY = "density"
-
-
-@dataclass(frozen=True, slots=True)
-class Refusal:
-    """Why a quantity has no value, with the input and time that decided it when known.
-
-    A segment wider than the cap is named by the two readings that bound it in place of a
-    time.
-    """
-
-    reason: RefusalReason
-    channel: Channel | None = None
-    species: str | None = None
-    time_hours: float | None = None
-    segment_start_hours: float | None = None
-    segment_end_hours: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +52,8 @@ class SpeciesBalance:
     """One species' terms in grams over the interval its call shares.
 
     Net formation is end minus start amount, minus delivered, plus withdrawn, plus removed.
-    An unassayed species starts with what was delivered up to ``start_hours``; its end
-    amount, withdrawn amount and net formation are unknown.
+    An unassayed species starts with its charges and deliveries included in the opening
+    state. Its end amount, withdrawn amount and net formation are unknown.
     """
 
     species: str
@@ -128,7 +78,9 @@ class SpeciesYield:
     consumed: SpeciesBalance
 
 
-class _Refused(Exception):
+class BalanceRefused(Exception):
+    """A refusal raised while reading a reactor balance input."""
+
     def __init__(self, refusal: Refusal) -> None:
         super().__init__(refusal.reason)
         self.refusal = refusal
@@ -140,8 +92,8 @@ def _refuse(
     species: str | None = None,
     time: float | None = None,
     segment: tuple[float, float] | tuple[None, None] = (None, None),
-) -> _Refused:
-    return _Refused(Refusal(reason, channel, species, time, *segment))
+) -> BalanceRefused:
+    return BalanceRefused(Refusal(reason, channel, species, time, *segment))
 
 
 def _distinct[S](series: S, channel: Channel, species: str | None = None) -> S:
@@ -164,23 +116,25 @@ def _spanned(
             raise _refuse(RefusalReason.BRACKET_TOO_WIDE, channel, species, segment=segment)
 
 
-def _counted(
+def check_counter(
     series: Series, channel: Channel, species: str | None, start: float, end: float
 ) -> None:
+    """Raise BalanceRefused at the first decreasing segment of a counter."""
     for right in segments(series, start, end):
         if series.values[right] < series.values[right - 1]:
             time = series.times_hours[right - 1]
             raise _refuse(RefusalReason.DECREASING_COUNTER, channel, species, time)
 
 
-def _steps(
-    pairs: Pairs, after: float, upto: float, channel: Channel, species: str | None = None
-) -> list[tuple[float, float]]:
-    taken = between(pairs, after, upto)
-    for time, amount in taken:
-        if amount < 0:
-            raise _refuse(RefusalReason.DECREASING_COUNTER, channel, species, time)
-    return taken
+def check_step(time: float, amount: float, channel: Channel, species: str | None = None) -> None:
+    """Raise BalanceRefused if a listed sample or addition is negative."""
+    if amount < 0:
+        raise _refuse(RefusalReason.DECREASING_COUNTER, channel, species, time)
+
+
+def _check_steps(pairs: Pairs, channel: Channel, species: str | None = None) -> None:
+    for time, amount in pairs:
+        check_step(time, amount, channel, species)
 
 
 def _online(
@@ -240,7 +194,9 @@ class _Vessel:
         return volume
 
     def samples(self, start: float, end: float) -> list[tuple[float, float]]:
-        return _steps(self.record.withdrawals or (), start, end, Channel.SAMPLED_VOLUME)
+        taken = event_pairs(self.record.withdrawals or (), start, end, self.record.sample_order)
+        _check_steps(taken, Channel.SAMPLED_VOLUME)
+        return taken
 
     def dilution(self, times: Sequence[float]) -> list[float]:
         sampled = self.sampled
@@ -252,7 +208,7 @@ class _Vessel:
             return list(accumulate(steps, initial=0.0))
         _spanned(self.series, Channel.VOLUME, None, times[0], times[-1], self.gap)
         _spanned(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1], self.gap)
-        _counted(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1])
+        check_counter(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1])
         return dilution(times, sampled, self.clock, self.volume_at)
 
 
@@ -281,17 +237,21 @@ class _Species:
         if feed is None:
             return 0.0, 0.0
         signed = self.sort is SpeciesSort.FLOW_ONLY
-        since = -math.inf if self.sort is SpeciesSort.UNASSAYED else start
+        unassayed = self.sort is SpeciesSort.UNASSAYED
         if isinstance(feed, Series):
             before = _online(feed, Channel.DELIVERED, species, start, gap)
             after = _online(feed, Channel.DELIVERED, species, end, gap)
             if not signed:
-                _counted(feed, Channel.DELIVERED, species, max(since, feed.times_hours[0]), end)
+                since = feed.times_hours[0] if unassayed else start
+                check_counter(feed, Channel.DELIVERED, species, since, end)
             return before, after - before
+        order = self.vessel.record.sample_order
+        opening = event_pairs(feed, -math.inf, start, order) if unassayed else ()
+        taken = event_pairs(feed, start, end, order)
         if not signed:
-            _steps(feed, since, end, Channel.DELIVERED, species)
-        before = math.fsum(grams for _, grams in between(feed, -math.inf, start))
-        return before, math.fsum(grams for _, grams in between(feed, start, end))
+            _check_steps(opening, Channel.DELIVERED, species)
+            _check_steps(taken, Channel.DELIVERED, species)
+        return math.fsum(grams for _, grams in opening), math.fsum(grams for _, grams in taken)
 
     def withdrawn(self, start: float, end: float) -> float:
         """Simpson's rule, because between the merged knots each piece is a quadratic."""
@@ -300,7 +260,7 @@ class _Species:
             taken = self.vessel.samples(start, end)
             return math.fsum(self.in_broth(time) * litres for time, litres in taken)
         _spanned(sampled, Channel.SAMPLED_VOLUME, None, start, end, self.vessel.gap)
-        _counted(sampled, Channel.SAMPLED_VOLUME, None, start, end)
+        check_counter(sampled, Channel.SAMPLED_VOLUME, None, start, end)
         fraction = () if self.fraction is None else self.fraction.times_hours
         points = knots(start, end, sampled.times_hours, self.concentration.times_hours, fraction)
         return simpson(points, sampled, self.in_broth)
@@ -318,21 +278,34 @@ class _Species:
         assayed = self.sort is None
         start_amount, end_amount = (self.amount(start), self.amount(end)) if assayed else (0.0, 0.0)
         before, delivered = self.delivered(start, end)
+        record = self.vessel.record
+        charges = record.charges_g.get(self.species, ())
+        taken = [
+            (time, grams)
+            for time, grams in event_pairs(charges, start, end, record.sample_order)
+            if time > start
+        ]
+        _check_steps(taken, Channel.DELIVERED, self.species)
+        delivered += math.fsum(grams for _, grams in taken)
+        unknown = self.sort is SpeciesSort.UNASSAYED
+        if unknown:
+            opening = [(time, grams) for time, grams in charges if time <= start]
+            _check_steps(opening, Channel.DELIVERED, self.species)
+            start_amount = before + math.fsum(grams for _, grams in opening)
         withdrawn = self.withdrawn(start, end) if assayed else 0.0
         removed = self.removed_between(start, end)
         net = end_amount - start_amount - delivered + withdrawn + removed
-        unknown = self.sort is SpeciesSort.UNASSAYED
         return SpeciesBalance(
             species=self.species,
             start_hours=start,
             end_hours=end,
-            start_amount_g=before if unknown else start_amount,
+            start_amount_g=start_amount,
             end_amount_g=None if unknown else end_amount,
             delivered_g=delivered,
             withdrawn_g=None if unknown else withdrawn,
             removed_g=removed,
             net_formation_g=None if unknown else net,
-            withdrawal_source=self.vessel.record.withdrawal_source,
+            withdrawal_source=record.withdrawal_source,
             volume_source=self.vessel.source,
         )
 
@@ -367,7 +340,7 @@ def species_balances(
         if len(shared) < MIN_BALANCE_OBSERVATIONS:
             return Refusal(RefusalReason.NO_SHARED_INTERVAL)
         return {reader.species: reader.balance(shared[0], shared[-1]) for reader in readers}
-    except _Refused as refused:
+    except BalanceRefused as refused:
         return refused.refusal
 
 
@@ -454,7 +427,7 @@ def corrected_log_amounts(
             math.log(amounts.amount(time)) + correction
             for time, correction in zip(times, vessel.dilution(times), strict=True)
         ]
-    except _Refused as refused:
+    except BalanceRefused as refused:
         return refused.refusal
     return Series(times, corrected)
 
@@ -477,7 +450,7 @@ def online_value(
     try:
         _distinct(series, channel, species)
         return _online(series, channel, species, time_hours, max_bracket_gap_hours)
-    except _Refused as refused:
+    except BalanceRefused as refused:
         return refused.refusal
 
 
@@ -497,7 +470,7 @@ def cumulative_from_rate(
         _distinct(rate, channel, species)
         if times:
             _spanned(rate, channel, species, times[0], times[-1], max_bracket_gap_hours)
-    except _Refused as refused:
+    except BalanceRefused as refused:
         return refused.refusal
     return Series(times, trapezoid(rate))
 
@@ -512,5 +485,5 @@ def density_at(density: Density, time_hours: float) -> float | Refusal:
     try:
         _distinct(density.g_per_l, Channel.DENSITY)
         return _density(density, time_hours)
-    except _Refused as refused:
+    except BalanceRefused as refused:
         return refused.refusal

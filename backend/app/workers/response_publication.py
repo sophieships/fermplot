@@ -49,7 +49,7 @@ from app.services.response_dependencies import (
     stale_reasons,
 )
 from app.services.result_values import same_value
-from app.services.retained_execution import PublishedScalarExecution
+from app.services.retained_publication import PublishedScalarExecution
 from app.workers import job_queue
 from app.workers.job_backends import ClaimGuard
 from app.workers.job_queue import JobClaim, JobRefused

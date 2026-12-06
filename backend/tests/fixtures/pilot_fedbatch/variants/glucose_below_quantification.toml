@@ -1,0 +1,6 @@
+implemented = false
+files_changed = []
+accounting_prs = [13]
+
+[expected]
+outcome = "Return yield_glucose_at_zero and yield_glucose_at_bound for the base file's censored readings."

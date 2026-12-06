@@ -19,6 +19,10 @@ from pathlib import Path
 
 import pytest
 
+from app.core.layout_profile.executor import execute
+from app.core.numeric_cells import MISSING_MARKERS, NON_FINITE_MARKERS
+from tests.layout_profile_fixtures import HOURS, profile, value
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_DIR = REPO_ROOT / "scripts/layout_skeleton"
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -232,6 +236,59 @@ def test_command_writes_next_to_the_input_and_prints_the_kept_text(tmp_path, cap
     assert "B42" not in printed
 
 
+def test_skeleton_keeps_every_backend_marker_in_a_numeric_column():
+    markers = sorted(MISSING_MARKERS | NON_FINITE_MARKERS)
+    data = "Time,Reading\n" + "".join(f'{i},"{token}"\n' for i, token in enumerate(markers))
+    data += "".join(f"{i},{i + 100}\n" for i in range(len(markers), 2 * len(markers)))
+
+    skeleton = skeleton_rewrite.skeletonize(data.encode(), seed=0)
+
+    assert [row[1] for row in _rows(skeleton.data, Expected())[1 : len(markers) + 1]] == markers
+
+
+def test_command_keeps_declared_and_repeated_status_words_with_masked_headers(tmp_path, capsys):
+    source = tmp_path / "export.csv"
+    source.write_text(
+        "Instrument: NaN\nMode, Sensor Offline  \n"
+        "Time (h),N/A,Clock,Sample,Half\n"
+        "0,7,08:00:00,Atlas,9\n1,7.1,09:00:00,Atlas,10\n"
+        "2,n.a.,BAD,I/O Timeout,Maybe\n3,n.a.,BAD,,Maybe\n"
+        "4,ERROR,10:00:00,,\n5,7.2,11:00:00,,\n6,7.3,12:00:00,,\n"
+    )
+
+    args = ["--mask-headers", "--keep", "sensor offline", "--keep", "i/o timeout"]
+    assert skeleton_cli.main([str(source), "--seed", "0", *args]) == 0
+
+    rows = _rows((tmp_path / "export.skeleton.csv").read_bytes(), Expected())
+    assert rows[:2] == [["Instrument: NaN"], ["Mode", " Sensor Offline  "]]
+    assert rows[2][1] != "N/A"
+    assert rows[5][1:4] == ["n.a.", "BAD", "I/O Timeout"]
+    assert rows[6][1:3] == ["n.a.", "BAD"]
+    assert rows[7][1] != "ERROR"
+    assert rows[3][3] == rows[4][3] != "Atlas"
+    assert rows[5][4] == rows[6][4] != "Maybe"
+    printed = capsys.readouterr().out.splitlines()
+    assert "  status word: NaN | Sensor Offline | n.a. | BAD | I/O Timeout" in printed
+
+
+def test_a_profile_reads_the_skeleton_with_a_declared_missing_marker():
+    source = b"Time (h),Reading\n0,7\n1,n.a.\n\n2,8\n3,n.a.\n4,9\n"
+    layout = profile(["Time (h)", "Reading"], [HOURS, value()], missing=("n.a.",))
+    skeleton = skeleton_rewrite.skeletonize(source, seed=0)
+
+    for data in (source, skeleton.data):
+        result = execute(data, layout, timezone="UTC")
+        assert result["success"], result.get("error")
+        accounting = result["metadata"]["accounting"]
+        assert (
+            accounting["rows_read"],
+            accounting["rows_excluded"],
+            accounting["rows_unread"],
+            accounting["blank_rows"],
+        ) == (5, 0, 0, 1)
+        assert len(result["raw_records"]) == 3
+
+
 def test_the_directory_runs_as_one_command_without_the_checkout_on_the_path(tmp_path):
     source = tmp_path / "export.csv"
     shutil.copyfile(FIXTURES / "control_tidy.csv", source)
@@ -333,44 +390,6 @@ def test_a_preamble_with_semicolons_does_not_steal_the_delimiter():
     assert not _unlisted_survivors(data, "utf-8", ",")[0]
 
 
-def test_utf16_without_a_bom_is_read_as_utf16():
-    data = "Time\tVessel\n0\tĀ\n1\tĀ\n".encode("utf-16-le")
-
-    survivors, after = _unlisted_survivors(data, "utf-16-le", "\t")
-
-    assert not survivors
-    assert after[0] == ["Time", "Vessel"]
-    assert [len(row) for row in after] == [2, 2, 2]
-
-
-def test_a_file_that_still_holds_nul_characters_is_refused(tmp_path, capsys):
-    source = tmp_path / "export.csv"
-    source.write_bytes(b"Time,Vessel\x00\n0,1\n")
-
-    assert skeleton_cli.main([str(source)]) == 2
-
-    assert not (tmp_path / "export.skeleton.csv").exists()
-    assert "UTF-8" in capsys.readouterr().err
-
-
-def test_vulgar_fractions_are_replaced_by_digits():
-    data = b"Time,Volume\n0,\xbd\n1,\xbc\n"
-
-    survivors, after = _unlisted_survivors(data, "cp1252", ",")
-
-    assert not survivors
-    assert all(row[1].isdigit() for row in after[1:])
-
-
-def test_a_timestamp_offset_is_kept_and_listed():
-    data = b"Time,Temp\n2026-11-01T13:00:00+09:00,37\n2026-11-01T14:00:00+09:00,38\n"
-
-    skeleton = skeleton_rewrite.skeletonize(data, seed=0)
-
-    assert skeleton.data.decode().splitlines()[1].split(",")[0].endswith("+09:00")
-    assert ("UTC offset", "+09:00") in skeleton.report.kept
-
-
 def test_a_footer_is_not_taken_for_the_header():
     data = b"Vessel,Time,Temp\nAtlas,0,37\nAtlas,1,38\nOperator,Alice,\nElapsed,12,\n"
 
@@ -411,18 +430,6 @@ def test_date_shaped_identifiers_that_name_no_date_are_replaced_as_text():
 
     assert not survivors
     assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", row[1]) for row in after[1:])
-
-
-@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be"])
-def test_utf16_without_a_bom_is_read_in_the_byte_order_that_has_line_breaks(codec):
-    note = "一" * 80
-    data = f"Time\tNote\tTemp\n0\t{note}\t32\n1\t{note}\t33\n".encode(codec)
-
-    survivors, after = _unlisted_survivors(data, codec, "\t")
-
-    assert not survivors
-    assert after[0] == ["Time", "Note", "Temp"]
-    assert [len(row) for row in after] == [3, 3, 3]
 
 
 @pytest.mark.parametrize(

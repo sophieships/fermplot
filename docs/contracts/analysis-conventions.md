@@ -14,3 +14,5 @@ returns `404`.
 
 An experiment pins the current version in its first [analysis plan revision](analysis-plan.md).
 The pin changes only when an authored revision adopts the current version.
+The [Effects read](study-effects.md#the-experiment-read) takes its confidence level
+and power from that pinned version. It refuses to fit an experiment without a plan revision.

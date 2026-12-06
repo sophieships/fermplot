@@ -1,0 +1,6 @@
+implemented = false
+files_changed = ["files/controller.csv", "files/offline.xlsx"]
+accounting_prs = [11]
+
+[expected]
+outcome = "An unrecorded 0.120 L loss at 20 h puts measured-end over accounted-end mass below 0.98 and sends the mass closure above its band."

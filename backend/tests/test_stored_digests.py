@@ -39,7 +39,7 @@ from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.prepared_study import _treatment_id
 from app.services.response_jobs import job_request_hash
 from app.services.retained_backup import CopiedFile, file_sha256, write_file_inventory
-from app.services.retained_execution import _ChunkWriter, _root_digest
+from app.services.retained_publication import _ChunkWriter, _root_digest
 from app.services.retained_storage_operations import document_digest
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
@@ -155,7 +155,7 @@ def test_a_source_interpretation_fingerprint_is_unchanged():
 def test_a_corpus_entry_fingerprint_is_unchanged():
     entry = json.loads(PREVIEW_MANIFEST.read_text().splitlines()[0])
     assert entry_fingerprint(SyntheticRunManifest.model_validate(entry)) == (
-        "ed74f9f8529233d89a86c84bf910f5c896303d70ea32ffaf0ecccec1e46d3aec"
+        "b1a6bff3941a763750aed61eb2e7bf18e733184942624b24d9ed501e15d36030"
     )
 
 

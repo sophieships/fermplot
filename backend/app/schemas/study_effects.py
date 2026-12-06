@@ -5,12 +5,14 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_summary import CohortExclusion
 
 EffectsExclusion = Literal[CohortExclusion, "validation", "levels_missing", "centre_point_off_grid"]
 EffectsRefusalReason = Literal[
+    "analysis_plan_missing",
     "no_factors",
     "replicate_group_inconsistent",
     "undeclared_replicates",
@@ -120,6 +122,8 @@ class EffectsFit(ClosedStrict):
 
     model_version: int
     scale: Literal["raw", "log"]
+    test_level: FiniteFloat
+    power: FiniteFloat
     factors: list[str]
     residual_sd: FiniteFloat
     residual_df: int
@@ -164,6 +168,9 @@ class ResponseEffects(ClosedStrict, ResponseModel):
     label: str
     scale: Literal["raw", "log"]
     output_unit: RetainedUnit | None
+    analysis_plan_revision: int | None
+    convention_version: int | None
+    choices: list[ChoiceRecord]
     inputs_digest: Digest | None
     exclusions: dict[EffectsExclusion, Annotated[int, Field(ge=1)]]
     outcome: Literal["fitted", "refused", "withheld"]
@@ -178,8 +185,10 @@ class ResponseEffects(ClosedStrict, ResponseModel):
         if [name for name, detail in details.items() if detail is not None] != [self.outcome]:
             raise ValueError("an outcome carries its own detail and no other")
         reason = self.refusal.reason if self.refusal is not None else None
-        if (self.inputs_digest is None) != (reason == "replicate_group_inconsistent"):
-            raise ValueError("only a replicate group that forms no unit leaves the digest null")
+        if (self.inputs_digest is None) != (
+            reason in ("analysis_plan_missing", "replicate_group_inconsistent")
+        ):
+            raise ValueError("the digest requires an analysis plan and a formed design")
         return self
 
 

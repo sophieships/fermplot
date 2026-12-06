@@ -9,9 +9,6 @@ import math
 import pytest
 
 from app.services.reactor_balance import (
-    Channel,
-    Refusal,
-    RefusalReason,
     SpeciesBalance,
     SpeciesYield,
     corrected_log_amounts,
@@ -19,6 +16,7 @@ from app.services.reactor_balance import (
     species_yield,
 )
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 GAP = 1.0
 HOURS = [float(t) for t in range(11)]

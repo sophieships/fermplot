@@ -13,6 +13,7 @@ from pydantic.fields import FieldInfo
 
 from app.core.analysis_choice_types import ChoiceEffect, ChoiceKind, ChoiceLevel
 from app.core.analysis_choices import ANALYSIS_CHOICES, FACTS
+from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.artifacts import KpiSpec
 from app.schemas.experiment_responses import ResponseBatch
 from app.schemas.run_facts import RunEventUpdate, RunOperationModeUpdate
@@ -22,6 +23,7 @@ from app.schemas.scientific_queries import SeriesQuery
 from app.schemas.scientific_specs import ScientificSpecV1
 
 NOT_CHOICES = {
+    "AnalysisConventionsV1.schema_version": "Identifies the format of the conventions.",
     "RunEventCreate.event_ts_utc": "Records the event timestamp.",
     "RunEventCreate.event_ts_raw": "Preserves the source timestamp.",
     "RunEventCreate.time_source": "Identifies the source of the timestamp.",
@@ -138,6 +140,7 @@ def test_each_choice_bearing_leaf_has_one_classification():
             RunComparisonRequest,
             SeriesQuery,
             KpiSpec,
+            AnalysisConventionsV1,
             RunEventCreate,
             RunEventUpdate,
             RunOperationModeUpdate,

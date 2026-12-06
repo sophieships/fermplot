@@ -1,0 +1,203 @@
+[results.productivity_a]
+unit = "g/(L*h)"
+interval_hours = [0.0, 30.0]
+note = "Threonine, Broth mass / Density and the partial harvest."
+value = 1.1467729748328872
+
+[results.productivity_production]
+unit = "g/(L*h)"
+interval_hours = [13.0, 30.0]
+note = "Threonine, Broth mass / Density and the partial harvest."
+value = 2.0242073385776562
+
+[results.productivity_c]
+unit = "g/(L*h)"
+interval_hours = [0.0, 30.0]
+note = "Threonine formed per integral of V. Broth mass / Samples Density, Sample volume and partial harvest."
+value = 1.3481374436480305
+
+[results.sample_share]
+unit = "L/L"
+interval_hours = [0.0, 30.0]
+note = "Sample volume, final Broth mass and Density."
+value = 0.06420404191616766
+
+[results.yield_glucose_consumed]
+unit = "g/g"
+interval_hours = [0.0, 30.0]
+note = "Threonine formed per GLC3B consumed. Feed pump total and sugar strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+lower = 0.22378416189948866
+upper = 0.22387253450524297
+reason = "GLC3B is left-censored. Only bounds are identifiable."
+
+[results.yield_glucose_supplied]
+unit = "g/g"
+interval_hours = [0.0, 30.0]
+note = "Threonine formed per glucose in the medium, inoculum and feed. Feed pump total and sugar strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+value = 0.2234865135926201
+
+[results.yield_glucose_at_zero]
+unit = "g/g"
+interval_hours = [0.0, 30.0]
+note = "Threonine formed per GLC3B consumed at zero residual. Feed pump total and sugar strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+value = 0.22378416189948866
+
+[results.yield_glucose_at_bound]
+unit = "g/g"
+interval_hours = [0.0, 30.0]
+note = "Threonine formed per GLC3B consumed at its reporting limit. Feed pump total and sugar strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+value = 0.22387253450524297
+
+[results.yield_xylose_consumed]
+unit = "g/g"
+interval_hours = [9.5, 30.0]
+note = "Threonine formed per Samples Xylose consumed. Feed pump total and sugar strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+value = 1.6162948113177484
+
+[results.yield_production]
+unit = "g/g"
+interval_hours = [13.0, 30.0]
+note = "Threonine formed per GLC3B consumed. Feed pump total and sugar strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+lower = 0.2637679649749275
+upper = 0.2639708810213244
+reason = "GLC3B is left-censored. Only bounds are identifiable."
+
+[results.yield_carbon_with_ash]
+unit = "C-mol/C-mol"
+interval_hours = [0.0, 30.0]
+note = "DCW, GLC3B, Xylose, Feed pump total, feed strengths and formulas. Broth mass / Samples Density, Sample volume and partial harvest."
+lower = 0.21149739386919186
+upper = 0.2115707532266378
+reason = "GLC3B is left-censored. Only bounds are identifiable."
+
+[results.yield_carbon_without_ash]
+unit = "C-mol/C-mol"
+interval_hours = [0.0, 30.0]
+note = "DCW, GLC3B, Xylose, Feed pump total, feed strengths and formulas. Broth mass / Samples Density, Sample volume and partial harvest."
+lower = 0.22444804613094754
+upper = 0.22452589751314636
+reason = "GLC3B is left-censored. Only bounds are identifiable."
+
+[results.carbon_closure]
+unit = "mol/mol"
+interval_hours = [0.0, 30.0]
+note = "DCW, Threonine, Acetate, Xylose, GLC3B, Feed pump total and net CO2. Case formulas and strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+lower = 1.0001718366828989
+upper = 1.0005167667261579
+reason = "GLC3B is left-censored. Only bounds are identifiable."
+
+[results.carbon_closure_curve]
+unit = "mol/mol"
+interval_hours = [0.0, 30.0]
+note = "From opening to each draw. DCW, Threonine, Acetate, Xylose, GLC3B, Feed pump total and net CO2. Case formulas and strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+hours = [2.0, 4.0, 6.0, 8.0, 9.5, 11.0, 13.0, 16.0, 19.0, 22.0, 25.0, 28.0, 30.0]
+lower = [1.0011651738979894, 1.000658570277349, 1.0003458303143162, 1.0002841887735818, 0.9992627637801748, 0.9994365534596591, 0.9992367853559795, 0.9998273530251444, 0.9999380361941458, 1.0000390730390867, 1.000176071586349, 1.000115207569681, 1.0001718366828989]
+upper = [1.0011651738979894, 1.000658570277349, 1.0003458303143162, 1.0002841887735818, 1.0034016367714218, 1.0019677711823447, 1.0008143636093871, 1.0007613340748645, 1.0005764837604791, 1.0005391967017125, 1.0005972777253291, 1.000485225001411, 1.0005167667261579]
+reason = "GLC3B is left-censored. Only bounds are identifiable."
+
+[results.nitrogen_closure]
+unit = "mol/mol"
+interval_hours = [0.0, 30.0]
+note = "DCW, Threonine, NH3B and Base pump total times base density and NH3 fraction. Case formulas and strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+value = 1.0001385061318953
+
+[results.nitrogen_closure_curve]
+unit = "mol/mol"
+interval_hours = [0.0, 30.0]
+note = "From opening to each draw. DCW, Threonine, NH3B and Base pump total times base density and NH3 fraction. Case formulas and strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+hours = [2.0, 4.0, 6.0, 8.0, 9.5, 11.0, 13.0, 16.0, 19.0, 22.0, 25.0, 28.0, 30.0]
+value = [0.9991322870623882, 0.9984417870474636, 0.9980053951465305, 1.0015321041669563, 0.9997378533294997, 1.00028775607263, 0.999978247614854, 1.0000220086618685, 0.9997579115865731, 0.9997979525752748, 0.9999390663967431, 0.99990747366412, 1.0001385061318953]
+
+[results.electron_closure]
+unit = "mol/mol"
+interval_hours = [0.0, 30.0]
+note = "DCW, Threonine, Acetate, Xylose, GLC3B, Feed pump total and net O2. Case formulas and strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+lower = 1.000170367938379
+upper = 1.0005152781102733
+reason = "GLC3B is left-censored. Only bounds are identifiable."
+
+[results.electron_closure_curve]
+unit = "mol/mol"
+interval_hours = [0.0, 30.0]
+note = "From opening to each draw. DCW, Threonine, Acetate, Xylose, GLC3B, Feed pump total and net O2. Case formulas and strengths. Broth mass / Samples Density, Sample volume and partial harvest."
+hours = [2.0, 4.0, 6.0, 8.0, 9.5, 11.0, 13.0, 16.0, 19.0, 22.0, 25.0, 28.0, 30.0]
+lower = [1.0011426705598083, 1.0006143630252058, 1.0002897239545236, 1.000170585692461, 0.9991692977136167, 0.9993027595738854, 0.9991499317196664, 0.9997845272190697, 0.9999182259037056, 1.0000263126180653, 1.0001697464171357, 1.0001111439447292, 1.000170367938379]
+upper = [1.0011426705598083, 1.0006143630252058, 1.0002897239545236, 1.000170585692461, 1.0033037120249193, 1.0018323412984285, 1.0007268942543681, 1.0007183058633802, 1.000556586064491, 1.000526386496752, 1.0005909196168046, 1.0004811375512621, 1.0005152781102733]
+reason = "GLC3B is left-censored. Only bounds are identifiable."
+
+[results.mass_closure]
+unit = "g/g"
+interval_hours = [0.0, 30.0]
+note = "Feed/Base pump totals and densities, evaporation, gas exchange. Broth mass / Samples Density, Sample volume and partial harvest."
+value = 1.0000111985280795
+
+[results.our]
+unit = "mol/h"
+interval_hours = [0.0, 30.0]
+note = "Air flow, O2 out, CO2 out and dry inlet fractions."
+hours = [8.0, 16.0, 25.0]
+value = [0.06601619711173043, 0.3960624936644703, 0.44562538403041824]
+
+[results.cer]
+unit = "mol/h"
+interval_hours = [0.0, 30.0]
+note = "Air flow, O2 out, CO2 out and dry inlet fractions."
+hours = [8.0, 16.0, 25.0]
+value = [0.07080464403344312, 0.4022206284845413, 0.45315390114068443]
+
+[results.rq]
+unit = "mol/mol"
+interval_hours = [0.0, 30.0]
+note = "CER / OUR. Air flow, O2 out, CO2 out and dry inlet fractions."
+hours = [8.0, 16.0, 25.0]
+value = [1.072534425356377, 1.0155483917780104, 1.0168942734863422]
+
+[results.cumulative_o2]
+unit = "mol"
+interval_hours = [0.0, 30.0]
+note = "Integrated OUR. Air flow, O2 out, CO2 out and dry inlet fractions."
+value = 8.53067016954749
+
+[results.cumulative_co2]
+unit = "mol"
+interval_hours = [0.0, 30.0]
+note = "Integrated CER. Air flow, O2 out, CO2 out and dry inlet fractions."
+value = 8.693852203370946
+
+[results.mu]
+unit = "1/h"
+interval_hours = [0.0, 9.5]
+note = "DCW, Broth mass, Density and Sample volume."
+value = 0.3416644119773688
+
+[results.qp]
+unit = "g/(g DCW*h)"
+interval_hours = [13.0, 30.0]
+note = "Threonine and integrated DCW * V. Broth mass / Samples Density, Sample volume and partial harvest."
+value = 0.11825712118169349
+
+[results.qs]
+unit = "g/(g DCW*h)"
+interval_hours = [13.0, 30.0]
+note = "GLC3B, Feed pump total and glucose strength and integrated DCW * V. Broth mass / Samples Density, Sample volume and partial harvest."
+lower = 0.44798003585061885
+upper = 0.44840326808982145
+reason = "GLC3B is left-censored. Only bounds are identifiable."
+
+[results.harvest_titer]
+unit = "g/L"
+interval_hours = [30.0, 30.0]
+note = "Samples Threonine at the final harvest Draw time."
+value = 31.12
+
+[results.feed_delivery_agreement]
+unit = "g/g"
+interval_hours = [0.0, 30.0]
+note = "Feed pump total times density minus Feed bottle loss, divided by bottle loss."
+value = 0.00018822479928635148
+
+[results.base_delivery_agreement]
+unit = "g/g"
+interval_hours = [0.0, 30.0]
+note = "Base pump total times density minus Base bottle loss, divided by bottle loss."
+value = -0.0017083333333333334

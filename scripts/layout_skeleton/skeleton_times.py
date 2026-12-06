@@ -1,10 +1,10 @@
-"""Shift timestamps and durations by one random amount per file, in their own format."""
+"""Shift timestamps and durations across exports, in their own format."""
 
 from __future__ import annotations
 
 import random
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -88,9 +88,15 @@ def fraction_text(microseconds: int, digits: int) -> str:
 
 
 class TimeShifter:
-    """One random shift per file for timestamps and durations, written in their format."""
+    """Shared timestamp and duration shifts, written in each token's format."""
 
-    def __init__(self, tokens: Iterable[str], rng: random.Random, exclude: set[str]) -> None:
+    def __init__(
+        self,
+        tokens: Iterable[str],
+        rng: random.Random,
+        exclude: set[str],
+        clock_checks: Sequence[Callable[[dict[str, str]], bool]] = (),
+    ) -> None:
         """Choose shifts under which no token becomes an input value."""
         self.rng = rng
         self.matches = {token: found for token in set(tokens) if (found := time_match(token))}
@@ -103,15 +109,22 @@ class TimeShifter:
             group = self._group(family)
             if group != "ambiguous" or match.group("H") is not None:
                 self.grain[group] = max(self.grain[group], self._grain(match))
+        clock_rejected = False
         for _ in range(ATTEMPTS * 4):
             self._choose()
             try:
-                shifted = {self.shift(token) for token in self.matches}
+                shifted = {token: self.shift(token) for token in self.matches}
             except OverflowError:
                 continue
             # Not `shifted & exclude`: set intersection skips the `in` of a set subclass.
-            if not any(text in exclude for text in shifted) and not self._keeps_day():
+            if any(text in exclude for text in shifted.values()) or self._keeps_day():
+                continue
+            if all(check(shifted) for check in clock_checks):
+                self.shifted = shifted
                 return
+            clock_rejected = True
+        if clock_rejected:
+            raise SkeletonRefused("no shift keeps every time of day on its side of midnight")
         raise SkeletonRefused(
             "no shift moves every timestamp off its own date and every input value"
         )

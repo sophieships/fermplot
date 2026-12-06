@@ -9,7 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_layout_skeleton import _unlisted_survivors
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/layout_skeleton"))
+import skeleton_cli  # noqa: E402
 import skeleton_reading  # noqa: E402
 import skeleton_rewrite  # noqa: E402
 import skeleton_values  # noqa: E402
@@ -66,3 +69,44 @@ def test_non_ascii_text_left_in_a_changed_field_is_refused(monkeypatch):
 
     with pytest.raises(skeleton_reading.SkeletonRefused):
         skeleton_rewrite.skeletonize("Time,Vessel\n0,Ätlas\n1,Ätlas\n".encode(), seed=0)
+
+
+def test_utf16_without_a_bom_is_read_as_utf16():
+    data = "Time\tVessel\n0\tĀ\n1\tĀ\n".encode("utf-16-le")
+
+    survivors, after = _unlisted_survivors(data, "utf-16-le", "\t")
+
+    assert not survivors
+    assert after[0] == ["Time", "Vessel"]
+    assert [len(row) for row in after] == [2, 2, 2]
+
+
+@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be"])
+def test_utf16_without_a_bom_is_read_in_the_byte_order_that_has_line_breaks(codec):
+    note = "一" * 80
+    data = f"Time\tNote\tTemp\n0\t{note}\t32\n1\t{note}\t33\n".encode(codec)
+
+    survivors, after = _unlisted_survivors(data, codec, "\t")
+
+    assert not survivors
+    assert after[0] == ["Time", "Note", "Temp"]
+    assert [len(row) for row in after] == [3, 3, 3]
+
+
+def test_a_file_that_still_holds_nul_characters_is_refused(tmp_path, capsys):
+    source = tmp_path / "export.csv"
+    source.write_bytes(b"Time,Vessel\x00\n0,1\n")
+
+    assert skeleton_cli.main([str(source)]) == 2
+
+    assert not (tmp_path / "export.skeleton.csv").exists()
+    assert "UTF-8" in capsys.readouterr().err
+
+
+def test_vulgar_fractions_are_replaced_by_digits():
+    data = b"Time,Volume\n0,\xbd\n1,\xbc\n"
+
+    survivors, after = _unlisted_survivors(data, "cp1252", ",")
+
+    assert not survivors
+    assert all(row[1].isdigit() for row in after[1:])

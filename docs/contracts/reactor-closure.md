@@ -83,7 +83,8 @@ so each is a value or a refusal.
 ## Unassayed ingredients
 
 An unassayed species that the cells use (`yes`) counts as used up. It enters `in` with its
-start amount, everything delivered up to the interval's start, and what was delivered.
+opening amount and its deliveries over the interval. The opening amount includes charges
+at or before the first reading and deliveries that the first reading already reflects.
 Its end and withdrawn amounts, which the balance reports as unknown, count as 0. That is
 a stated assumption, not a missing term. `unassayed_share` is the share of `in` from these
 species.
@@ -181,11 +182,12 @@ A `controller` or `reconstructed` volume is calculated from the same additions a
 withdrawals, so it closes by construction; it is refused with `end_mass_not_independent`.
 A gassed level is `gassed_level`.
 
-**Sampled mass** is sampled volume times broth density: each listed sample at the density
-at its time, or a sampled-volume channel weighed through the interval, every segment of it
-under the gap cap. The density is the record's own on `weight_over_density` and the
-caller's on `measured`; there is no default. The result reports how sampling was counted
-(`withdrawal_source`).
+**Sampled mass** is sampled volume times broth density. A listed sample uses the density
+at its time. Samples count in `[t0, t1)` because each mass reading precedes
+the samples at its time. For a source declared `after`, it counts samples in `(t0, t1]`.
+A sampled-volume channel is weighed through the interval, with every segment under the
+gap cap. The density is the record's own on `weight_over_density` and the caller's on
+`measured`. The result reports how sampling was counted (`withdrawal_source`).
 
 **Coverage.** Net oxygen uptake and net carbon dioxide release are required terms. Each is
 counted when given, 0 when declared absent, and missing otherwise; a missing term is left

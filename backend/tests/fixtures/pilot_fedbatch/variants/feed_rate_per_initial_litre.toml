@@ -1,0 +1,6 @@
+implemented = false
+files_changed = ["files/controller.csv", "case.toml"]
+accounting_prs = [8]
+
+[expected]
+outcome = "Refuse the per-liter feed rate without its basis. With the initial-volume basis, recover the base delivery."

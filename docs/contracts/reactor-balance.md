@@ -21,7 +21,9 @@ that never decrease. A record holds:
 - concentration `c(t)` per species, per litre of broth, or per litre of liquid when the
   species has a liquid fraction `φ(t)`: the litres of liquid in one litre of broth;
 - mass delivered `F(t)` per species, optional: a cumulative series, or a list of
-  additions, one (time, grams) pair each (a bolus, the batch medium, the inoculum);
+  additions, one (time, grams) pair each;
+- initial charges per species, optional: one (time, grams) pair per charge, such as
+  batch medium or inoculum;
 - mass removed `R(t)` per species, optional: the cumulative mass that left the vessel
   other than in samples, such as carbon dioxide in the off-gas or ethanol stripped by the
   gas stream;
@@ -72,9 +74,19 @@ their readings, and never capped. A time with no reading at or before it, or non
 after it, or outside a density value's range, is `no_offline_bracket`. A reading used at
 the time that is at or below 0, or a liquid fraction above 1, is `out_of_range`.
 
-A list is read as a step: what counts at a time is the sum of the pairs at or before it,
-so the interval from `t0` to `t1` takes the pairs with `t0 < time ≤ t1`. No interpolation
-and no gap cap apply to a list.
+By default a reading gives the vessel state just before the samples and additions at
+its time. The interval from `t0` to `t1` counts listed events in `[t0, t1)`. An event at
+the opening reading changes the state during the interval, and an event at the closing
+reading changes the state after it. A source that reads after its events declares
+`sample_order = after`, so the counted interval is `(t0, t1]`. A cumulative channel is
+read at the same instant as the vessel state at each bound. A list uses its event times
+directly, with no interpolation or gap cap.
+
+Initial charges at or before `t0` are part of the opening state and are excluded from
+delivered mass. The measured opening amount already includes them. For an unassayed
+species the balance sums their mass into its opening amount.
+Charges after `t0` count as delivered mass in `(t0, t1)` for `before` and `(t0, t1]` for
+`after`.
 
 **Gap cap.** A segment is the span between two consecutive readings of one online series.
 The cap is the caller's `max_bracket_gap_hours`, which has no default. The cap applies to
@@ -130,9 +142,8 @@ change them. Consumption is negative formation. The result reports `withdrawal_s
 `channel`, `samples` or `not_supplied`; nothing is refused for `not_supplied`.
 
 A flow-only species has start and end amounts of 0 and withdraws nothing. An unassayed
-species starts with `F(t0)`, everything delivered up to the interval's start, and takes
-`F(t1) − F(t0)` as delivered; its end amount, withdrawn amount and net formation are
-unknown.
+species starts with its initial charges and the deliveries already included in the
+opening state. Its end amount, withdrawn amount and net formation are unknown.
 
 **Yield.** Net formation of one species over net consumption of another, over the two
 species' shared interval. Species are never compared over different spans. A species
@@ -144,7 +155,8 @@ positive is refused.
     ln n(t) + ∫ dVs / V
 
 with the integral running from the first fitted observation; over a list it is the sum of
-`v / V(τ)` over the samples since then. Over a sampled-volume channel, the integral uses
+`v / V(τ)` over the samples between the first fitted reading and the reading at `t`,
+using the declared order. Over a sampled-volume channel, the integral uses
 the fitted observation times and the merged reading times of the sampled-volume and
 working-volume inputs. For weight over density, this includes the scale and any density
 series. The integral evaluates both volumes at these times and treats them as linear

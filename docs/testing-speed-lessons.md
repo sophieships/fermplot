@@ -27,6 +27,22 @@ and 3.8 GiB.
 - Vitest: 21 s with 4 workers; node environment by default, `happy-dom` only for
   `.test.tsx` and 17 opted-in `.test.ts` files (environment phase 14.5 s to 9.9 s).
 
+## Hosted runners: the integration suite is test work, not clones
+
+Measured 2026-12-06 on `ubuntu-24.04` (4 vCPU) with 4,260 integration cases, three
+xdist workers per job and the durability settings above.
+
+- The suite is about 4,200 worker-seconds: 2,840 s in test calls, 1,350 s in setup,
+  8 s in teardown. One job with two workers took 39 minutes.
+- The per-case clone is 84 ms (connect 10, terminate 5, `DROP DATABASE` 21,
+  `CREATE DATABASE ... TEMPLATE` 46), about 8 % of the suite. A tmpfs data directory or
+  a pool of clones made ahead cannot pass the 10 % bar below, so neither is used.
+- Files cost a median 0.7 s per case and a tenth of them under 0.18 s: the cost is spread
+  across fixtures and test bodies, with no single hot spot.
+- CI therefore runs the suite as eight jobs of whole files, balanced on
+  `backend/tests/integration-durations.json` by `backend/tests/ci_shards.py`. Each job
+  spends about a minute on setup, mostly Graphviz.
+
 ## The 200-second test was planner-bound, not volume-bound
 
 `test_sandbox_reset_bootstrap_cycle_preserves_identity_and_audit` took 117-838 s per
@@ -68,13 +84,11 @@ Record test counts beside durations so "faster" cannot mean "ran less".
    INSERT instead of 1.6 M nested lookups per run. This changes `DEFERRABLE` semantics
    that no code uses (`SET CONSTRAINTS` appears nowhere in `backend/`) but that
    `contracts/workspace-ownership.md` describes, so it needs a contract amendment first.
-3. A transaction-backed fixture for cases that can bind to one connection (78 s of
-   clone setup per run). Keep clone isolation for multi-connection, DDL and worker tests.
+3. A transaction-backed fixture for cases that can bind to one connection. On hosted
+   runners clones are 8 % of the suite, so this pays only together with other setup
+   savings. Keep clone isolation for multi-connection, DDL and worker tests.
 4. Vitest collection overhead (19 s of module import per run): smaller setup surface,
    split the two largest files (`compare-view` 4.7 s, `search-modal` 3.1 s), fake timers
    for the two 400 ms debounce waits in `use-runs-filters`.
 5. Unit lane CPU (60 CPU-s for 1,546 cases): app import per worker and `TestClient`
    construction dominate; profile collection.
-6. Hosted: restore a baseline once Actions minutes exist, then A/B the consolidated
-   backend job against split unit/integration/security jobs. Split only if it cuts PR
-   wall time by at least 20 % within the runner-minute budget.

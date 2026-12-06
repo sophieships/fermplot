@@ -7,7 +7,6 @@ calculated end mass is 1,000 + 500 + 40 − 55 − 61.8 − 20 = 1,403.2 g, whic
 
 import pytest
 
-from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import Coverage
 from app.services.reactor_mass import MassClosure, mass_closure
 from app.services.reactor_record import (
@@ -17,12 +16,14 @@ from app.services.reactor_record import (
     MeasuredVolume,
     ReactorRecord,
     ReconstructedVolume,
+    SampleOrder,
     Series,
     VolumeReading,
     VolumeSource,
     WeightOverDensity,
     WithdrawalSource,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 SIX_PLACES = 5e-7
 DENSITY = DensityConstant(1030.0, "pycnometer, 2026-11-20")
@@ -44,6 +45,7 @@ def _close(
     density=None,
     withdrawals=((5, 0.06),),
     sampled=None,
+    sample_order=SampleOrder.BEFORE,
 ):
     solutions = {**SOLUTIONS, "feed": (0.0, feed_g)}
     exchange = {"oxygen": _ramp(0.0, 40.0), "carbon_dioxide": _ramp(0.0, 55.0)}
@@ -52,6 +54,7 @@ def _close(
         concentrations_g_per_l={},
         sampled_volume_l=sampled,
         withdrawals=withdrawals,
+        sample_order=sample_order,
     )
     return mass_closure(
         record,
@@ -81,6 +84,15 @@ def test_every_stream_given_closes_at_one_with_nothing_unaccounted():
     assert (result.coverage, result.missing_terms) == (Coverage.COMPLETE, ())
     assert result.withdrawal_source is WithdrawalSource.SAMPLES
     assert result.volume_source is VolumeSource.WEIGHT_OVER_DENSITY
+
+
+@pytest.mark.parametrize(
+    ("order", "sampled_g"),
+    [(SampleOrder.BEFORE, 51.5), (SampleOrder.AFTER, 103.0)],
+)
+def test_listed_samples_count_between_the_mass_readings(order, sampled_g):
+    result = _value(_close(withdrawals=((0, 0.05), (10, 0.1)), sample_order=order))
+    assert result.sampled_g == pytest.approx(sampled_g)
 
 
 def test_water_left_out_reads_high_by_exactly_the_evaporated_mass():
