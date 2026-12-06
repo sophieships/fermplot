@@ -185,6 +185,7 @@
     "created_at": "data_revision",
     "data_source_id": "data_revision",
     "id": "data_revision",
+    "kind_origin": "data_revision",
     "metadata": "data_revision",
     "phase_label": "data_revision",
     "run_event_id": "data_revision",
@@ -198,7 +199,8 @@
     "time_source": "data_revision",
     "timezone": "data_revision",
     "updated_at": "data_revision",
-    "volume_ml": "data_revision"
+    "volume_ml": "data_revision",
+    "withdrawal_kind": "data_revision"
   },
   "ScientificMetricDefinition": {
     "code": "catalog_fingerprint",
@@ -228,5 +230,15 @@
     "data_source_id": "data_revision",
     "kind": "data_revision",
     "row_index": "data_revision"
+  },
+  "WithdrawalKindDefaultOrigin": {
+    "kind": "data_revision",
+    "rule_id": "data_revision",
+    "version": "data_revision"
+  },
+  "WithdrawalKindPersonOrigin": {
+    "actor": "data_revision",
+    "at": "data_revision",
+    "kind": "data_revision"
   }
 }

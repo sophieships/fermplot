@@ -77,6 +77,8 @@ export function makeSample(
     volume_ml: null,
     metadata: null,
     sample_code: 'S-001',
+    withdrawal_kind: 'analytical_sample',
+    kind_origin: { kind: 'default_rule', rule_id: 'withdrawal_kind_default', version: 1 },
     sample_time_hours: 1,
     time_source: 'manual',
     created_at: '2026-06-01T00:00:00Z',

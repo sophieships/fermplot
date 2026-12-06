@@ -1,3 +1,5 @@
+import type { DataRevision } from '@/lib/validation/common.schema';
+
 // RFC 9110 §8.8.3: entity-tag = [ "W/" ] DQUOTE *etagc DQUOTE. nginx's gzip filter rewrites
 // the backend's strong tag to W/"..." on every response it compresses (docker/nginx); the
 // opaque tag still names the same record revision, and the backend compares If-Match and
@@ -11,4 +13,8 @@ export function strongEntityTag(header: string | null): string | null {
 
 export function experimentEtag(experiment: { id: string; record_revision: string }): string {
   return `"experiment:${experiment.id}:${experiment.record_revision}"`;
+}
+
+export function runDataCommandHeaders(runId: string, revision: DataRevision, key: string) {
+  return { 'If-Match': `"run:${runId}:${revision}"`, 'Idempotency-Key': key };
 }

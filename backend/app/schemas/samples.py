@@ -7,8 +7,25 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.quality import MeasurementQuality
-from app.schemas.common import FiniteNumber, ResponseModel, Revision, TimestampText
+from app.core.withdrawal_kinds import WithdrawalKind
+from app.schemas.common import Closed, FiniteNumber, ResponseModel, Revision, TimestampText
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
+
+
+class WithdrawalKindDefaultOrigin(Closed):
+    """The rule that supplied an unstated withdrawal kind."""
+
+    kind: Literal["default_rule"]
+    rule_id: str
+    version: int
+
+
+class WithdrawalKindPersonOrigin(Closed):
+    """The actor and time of a withdrawal kind declaration."""
+
+    kind: Literal["person"]
+    actor: str
+    at: datetime
 
 
 class SampleRead(ResponseModel):
@@ -33,6 +50,10 @@ class SampleRead(ResponseModel):
     run_event_id: Optional[UUID] = None
     phase_label: Optional[str] = None
     volume_ml: Optional[float] = None
+    withdrawal_kind: WithdrawalKind
+    kind_origin: Annotated[
+        WithdrawalKindDefaultOrigin | WithdrawalKindPersonOrigin, Field(discriminator="kind")
+    ]
     sample_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
@@ -54,6 +75,9 @@ class SampleCreateRequest(BaseModel):
     source_type: Optional[str] = Field("manual", max_length=50)
     phase_label: Optional[str] = Field(None, max_length=100)
     volume_ml: Optional[FiniteNumber] = Field(None, gt=0)
+    withdrawal_kind: WithdrawalKind | None = Field(
+        default=None, exclude_if=lambda kind: kind is None
+    )
     metadata: Optional[dict[str, Any]] = None
 
     @model_validator(mode="after")
@@ -183,16 +207,27 @@ class CorrectionRequest(BaseModel):
 
 
 class SampleCorrectRequest(CorrectionRequest):
-    """Replace the time anchor, the withdrawal volume, or both."""
+    """Correct the time anchor, withdrawal volume, or withdrawal kind."""
 
     sample_time_hours: FiniteNumber | None = None
     sample_ts_utc: TimestampText | None = None
     volume_ml: FiniteNumber | None = Field(default=None, gt=0)
+    withdrawal_kind: WithdrawalKind | None = Field(
+        default=None, exclude_if=lambda kind: kind is None
+    )
 
     @model_validator(mode="after")
     def _require_correction(self) -> "SampleCorrectRequest":
-        if self.sample_time_hours is None and self.sample_ts_utc is None and self.volume_ml is None:
-            raise ValueError("Provide a corrected time or withdrawal volume")
+        if all(
+            value is None
+            for value in (
+                self.sample_time_hours,
+                self.sample_ts_utc,
+                self.volume_ml,
+                self.withdrawal_kind,
+            )
+        ):
+            raise ValueError("Provide a corrected time, withdrawal volume, or withdrawal kind")
         return self
 
 

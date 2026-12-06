@@ -14,7 +14,7 @@ import {
 } from '@/lib/api/endpoints/samples';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
-import { UuidSchema } from '@/lib/validation/common.schema';
+import { type DataRevision, UuidSchema } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { commandRefusal, ENTRY_DENIED } from '../lib/run-write';
@@ -66,9 +66,11 @@ export function useSampleCommand(
       run(commandSignature('assay_result.create', [sampleId, body]), (key) =>
         assayResultsAPI.create(sampleId, body, key)
       ),
-    correctSample: (sampleId: string, body: SampleCorrectRequest) =>
-      run(commandSignature('sample.correct', [sampleId, body]), (key) =>
-        samplesAPI.correct(sampleId, body, key)
+    correctSample: (sampleId: string, body: SampleCorrectRequest, revision?: DataRevision) =>
+      run(commandSignature('sample.correct', [sampleId, body, revision]), (key) =>
+        revision === undefined
+          ? samplesAPI.correct(sampleId, body, key)
+          : samplesAPI.correct(sampleId, body, key, { runId, revision })
       ),
     correctAssay: (resultId: string, body: AssayResultCorrectRequest) =>
       run(commandSignature('assay_result.correct', [resultId, body]), (key) =>

@@ -4,7 +4,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query as OrmQuery
 from sqlalchemy.orm import Session
@@ -58,6 +58,18 @@ from app.services.unit_resolution import AssayUnitIncompatibleError, RejectedCan
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 _NUMBER: dict[str, object] = {"type": "number"}
+_KIND_PRECONDITIONS = {
+    **refusal_responses(
+        428,
+        "A withdrawal kind declaration requires If-Match",
+        coded_refusal("precondition_required"),
+    ),
+    **refusal_responses(
+        412,
+        "If-Match names an earlier run data revision",
+        coded_refusal("precondition_failed", current_record_revision=TEXT, etag=TEXT),
+    ),
+}
 HOURS_DISAGREE = coded_refusal(
     ELAPSED_HOURS_DISAGREE,
     message=TEXT,
@@ -186,7 +198,7 @@ def list_run_samples(
     "/runs/{run_id}/samples",
     response_model=RunCommandReceiptRead,
     status_code=201,
-    responses=validation_responses(HOURS_DISAGREE),
+    responses={**_KIND_PRECONDITIONS, **validation_responses(HOURS_DISAGREE)},
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -196,6 +208,7 @@ def create_run_sample(
     run_id: UUID,
     payload: SampleCreateRequest,
     key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ) -> RunCommandReceiptRead:
@@ -211,6 +224,7 @@ def create_run_sample(
         minimum_role="technician",
         visible=visible_run,
         body=command_body(payload),
+        precondition=if_match,
         handler=lambda context, scoped_id: create_sample_command(db, context, scoped_id, payload),
     )
 
@@ -378,10 +392,13 @@ def _assay_unit_refusals() -> Generator[None]:
 @router.post(
     "/samples/{sample_id}/corrections",
     response_model=RunCommandReceiptRead,
-    responses=validation_responses(
-        HOURS_DISAGREE,
-        coded_refusal("sample_time_out_of_range", message=TEXT, field=TEXT),
-    ),
+    responses={
+        **_KIND_PRECONDITIONS,
+        **validation_responses(
+            HOURS_DISAGREE,
+            coded_refusal("sample_time_out_of_range", message=TEXT, field=TEXT),
+        ),
+    },
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -391,10 +408,11 @@ def record_sample_correction(
     sample_id: UUID,
     payload: SampleCorrectRequest,
     key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ) -> RunCommandReceiptRead:
-    """Correct a sample's collection time or withdrawal volume."""
+    """Correct a sample's collection time, withdrawal volume, or withdrawal kind."""
     return run_command(
         request,
         response,
@@ -406,6 +424,7 @@ def record_sample_correction(
         minimum_role="scientist",
         visible=lambda db, _, scoped_id: _get_scoped_observation(db, Sample, scoped_id, actor),
         body=command_body(payload),
+        precondition=if_match,
         handler=lambda context, scoped_id: correct_sample(db, context, scoped_id, payload),
     )
 

@@ -9,12 +9,11 @@ import math
 import pytest
 
 from app.services.reactor_balance import (
-    SpeciesBalance,
-    SpeciesYield,
     corrected_log_amounts,
     species_balance,
     species_yield,
 )
+from app.services.reactor_balance_results import SpeciesBalance, SpeciesYield
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 

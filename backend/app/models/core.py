@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     ColumnElement,
     Computed,
+    FetchedValue,
     Float,
     ForeignKey,
     ForeignKeyConstraint,
@@ -39,6 +40,7 @@ from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE, IngestionJob
 from app.core.job_status import JobState
 from app.core.quality import ValidationFlag, validate_quality_value, validate_validation_flags
 from app.core.state_machine import guard_state_column
+from app.core.withdrawal_kinds import WITHDRAWAL_KIND_DEFAULT, WithdrawalKind
 from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
 from app.models.base import Base
 from app.models.source_profiles import (
@@ -2186,6 +2188,8 @@ class Sample(Base):
         run_event_id: Optional event anchor associated with this sample.
         phase_label: Optional phase name until ProcessPhase lands.
         volume_ml: Broth the sample removed from the vessel, in mL.
+        withdrawal_kind: Purpose of the withdrawal.
+        kind_origin: The rule or person that supplied the purpose.
         sample_metadata: JSONB for method/source-specific sample details.
         correction_history: Correction evidence kept with the sample.
         ingestion_job_id: Historical first-import provenance; associations own generation lineage.
@@ -2239,6 +2243,10 @@ class Sample(Base):
     )
     phase_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
     volume_ml: Mapped[float | None] = mapped_column(Float, nullable=True)
+    withdrawal_kind: Mapped[WithdrawalKind] = mapped_column(
+        Text, server_default=WITHDRAWAL_KIND_DEFAULT
+    )
+    kind_origin: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=FetchedValue())
     sample_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
     correction_history: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, server_default="[]", deferred=True

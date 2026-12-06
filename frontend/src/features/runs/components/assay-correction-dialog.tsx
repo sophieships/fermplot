@@ -33,14 +33,17 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { textareaClass } from '@/lib/textarea-class';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { WithdrawalKindSchema } from '@/lib/validation/samples.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useSampleCommand } from '../hooks/use-sample-command';
 import { runKeys } from '../lib/query-keys';
+import { WITHDRAWAL_KIND_LABELS } from '../lib/withdrawal-kind';
 
 type Target = { result: AssayResultRead; sampleCode: string } | { samples: SampleRead[] };
 
 interface Props {
   runId: string;
+  dataRevision?: DataRevision;
   target: Target;
   canCorrect: boolean;
   triggerLabel?: string;
@@ -52,6 +55,7 @@ const SAMPLE_FIELDS = [
   ['sample_time_hours', 'Collection time (h)'],
   ['sample_ts_utc', 'Collection timestamp'],
   ['volume_ml', 'Withdrawal volume (mL)'],
+  ['withdrawal_kind', 'Withdrawal kind'],
 ] as const;
 
 function reportedValue(snapshot: Record<string, unknown>) {
@@ -101,6 +105,7 @@ function CorrectionHistory({ edits, assay }: { edits: CorrectionRead[]; assay: b
 
 export function AssayCorrectionDialog({
   runId,
+  dataRevision,
   target,
   canCorrect,
   triggerLabel,
@@ -108,6 +113,7 @@ export function AssayCorrectionDialog({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [sampleId, setSampleId] = useState('');
+  const [revision, setRevision] = useState<DataRevision>();
   const { scopeKey } = useCurrentUser();
   const command = useSampleCommand(runId, {
     permissionDenied: 'Only scientists and admins can correct observations.',
@@ -162,16 +168,22 @@ export function AssayCorrectionDialog({
       const hours = data.get('hours');
       const timestamp = String(data.get('timestamp') ?? '').trim();
       const volume = data.get('volume');
-      if (!hours && !timestamp && !volume) {
-        setFormError('Enter a corrected time or withdrawal volume.');
+      const kind = WithdrawalKindSchema.safeParse(data.get('withdrawal_kind')).data;
+      if (!hours && !timestamp && !volume && !kind) {
+        setFormError('Enter a corrected time, withdrawal volume, or withdrawal kind.');
         return;
       }
-      receipt = await command.correctSample(id, {
-        reason,
-        ...(hours && { sample_time_hours: Number(hours) }),
-        ...(timestamp && { sample_ts_utc: timestamp }),
-        ...(volume && { volume_ml: Number(volume) }),
-      });
+      receipt = await command.correctSample(
+        id,
+        {
+          reason,
+          ...(hours && { sample_time_hours: Number(hours) }),
+          ...(timestamp && { sample_ts_utc: timestamp }),
+          ...(volume && { volume_ml: Number(volume) }),
+          ...(kind && { withdrawal_kind: kind }),
+        },
+        revision
+      );
     }
     if (receipt) {
       onCorrected(receipt.result.data_revision);
@@ -185,7 +197,10 @@ export function AssayCorrectionDialog({
       onOpenChange={(next) => {
         if (command.busy) return;
         setOpen(next);
-        if (next) setFormError(null);
+        if (next) {
+          setFormError(null);
+          setRevision(dataRevision);
+        }
       }}
     >
       <DialogTrigger asChild>
@@ -272,6 +287,25 @@ export function AssayCorrectionDialog({
                       placeholder={String(sample?.volume_ml ?? '')}
                     />
                   </Label>
+                  {revision !== undefined && (
+                    <Label className="grid">
+                      Withdrawal kind
+                      <select
+                        name="withdrawal_kind"
+                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        defaultValue=""
+                      >
+                        <option value="">
+                          {sample && WITHDRAWAL_KIND_LABELS[sample.withdrawal_kind]}
+                        </option>
+                        {Object.entries(WITHDRAWAL_KIND_LABELS).map(([kind, label]) => (
+                          <option key={kind} value={kind}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </Label>
+                  )}
                 </>
               )}
               <Label className="grid">

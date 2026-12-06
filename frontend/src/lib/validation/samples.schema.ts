@@ -4,6 +4,12 @@ import { QualitySchema, UuidSchema } from './common.schema';
 const MetadataSchema = z.record(z.string(), z.unknown());
 const ValueJsonSchema = z.union([MetadataSchema, z.array(z.unknown())]);
 
+export const WithdrawalKindSchema = z.enum([
+  'analytical_sample',
+  'partial_harvest',
+  'final_harvest',
+]);
+
 export const SampleCreateRequestSchema = z
   .object({
     sample_code: z.string().min(1),
@@ -16,6 +22,7 @@ export const SampleCreateRequestSchema = z
     source_type: z.string().nullable().optional().default('manual'),
     phase_label: z.string().nullable().optional(),
     volume_ml: z.number().positive().nullable().optional(),
+    withdrawal_kind: WithdrawalKindSchema.nullish(),
     metadata: MetadataSchema.nullable().optional(),
   })
   .refine((data) => data.sample_time_hours != null || data.sample_ts_utc != null, {

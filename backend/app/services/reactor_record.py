@@ -195,9 +195,10 @@ class ReactorRecord:
     """Everything one run contributes to a balance, keyed by the caller's species identity.
 
     ``volume`` is the working volume in the form that declares its source, ``None`` for a
-    run without one. Sampling is ``sampled_volume_l``, the cumulative broth withdrawn, or
-    ``withdrawals``, one (time, litres) pair per sample, or neither. ``sample_order`` sets
-    where a reading falls relative to listed samples and additions at its time.
+    run without one. Analytical sampling is a cumulative ``sampled_volume_l`` channel
+    or a list of ``withdrawals``. The ``harvested`` pairs hold partial and final harvests.
+    The ``final_harvest_hours`` bounds the balance window. ``sample_order`` places a
+    reading relative to withdrawals and additions at its time.
     ``delivered_g`` holds per species the cumulative mass delivered or one (time, grams)
     pair per addition. ``charges_g`` holds the initial (time, grams) pairs per species, and
     ``removed_g`` the signed cumulative mass that left other than in samples; a species
@@ -216,6 +217,8 @@ class ReactorRecord:
     sorts: Mapping[str, SpeciesSort] = field(default_factory=dict)
     sample_order: SampleOrder = SampleOrder.BEFORE
     charges_g: Mapping[str, Pairs] = field(default_factory=dict)
+    harvested: Pairs = ()
+    final_harvest_hours: float | None = None
 
     def __post_init__(self) -> None:
         """Store pairs in time order, normalize enum values and reject contradictions.
@@ -231,6 +234,9 @@ class ReactorRecord:
             raise ValueError("sampling is a channel or a list of samples, not both")
         if self.withdrawals is not None:
             object.__setattr__(self, "withdrawals", _pairs(self.withdrawals))
+        object.__setattr__(self, "harvested", _pairs(self.harvested))
+        if self.final_harvest_hours is not None:
+            _require_finite(self.final_harvest_hours, "final harvest time")
         delivered = {
             species: amounts if isinstance(amounts, Series) else _pairs(amounts)
             for species, amounts in self.delivered_g.items()
@@ -252,6 +258,6 @@ class ReactorRecord:
         """How this record counts sampling."""
         if self.sampled_volume_l is not None:
             return WithdrawalSource.CHANNEL
-        if self.withdrawals is None:
+        if self.withdrawals is None and not self.harvested:
             return WithdrawalSource.NOT_SUPPLIED
         return WithdrawalSource.SAMPLES

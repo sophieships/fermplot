@@ -9,7 +9,6 @@ from dataclasses import replace
 import pytest
 
 from app.services.reactor_balance import (
-    SpeciesBalance,
     corrected_log_amounts,
     cumulative_from_rate,
     online_value,
@@ -17,6 +16,7 @@ from app.services.reactor_balance import (
     species_balances,
     species_yield,
 )
+from app.services.reactor_balance_results import SpeciesBalance
 from app.services.reactor_record import (
     MeasuredVolume,
     ReactorRecord,

@@ -44,6 +44,8 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         ),
         "assay_csv_encoding_invalid": "The assay file is not valid UTF-8 text.",
         "assay_csv_invalid": "The assay file could not be processed.",
+        "sample_volume_invalid": "A sample volume must be positive and finite.",
+        "unknown_withdrawal_kind": "The file names an unknown withdrawal kind.",
         "assay_header_duplicate": "The assay file repeats a column heading.",
         "assay_header_empty": "The assay file has a blank column heading.",
         "assay_duplicate_result": "The file repeats a result for one sample and analyte.",
@@ -351,7 +353,16 @@ def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) ->
         return f"{where} is a formula with no saved result."
     if code == "layout_cell_error":
         return f"{where} holds the error value {value}."
-    if code in {"layout_cell_type_mismatch", "layout_display_scaled"} and "rule" in detail:
+    if (
+        code
+        in {
+            "layout_cell_type_mismatch",
+            "layout_display_scaled",
+            "unknown_withdrawal_kind",
+            "sample_volume_invalid",
+        }
+        and "rule" in detail
+    ):
         return f"{where}: {value} {detail['rule']}."
     return bio_ht_message(code, where, value, detail, _quoted)
 

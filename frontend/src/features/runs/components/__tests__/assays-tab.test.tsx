@@ -110,8 +110,12 @@ function isSecondaryColumn(cell: Element): boolean {
   return cell.classList.contains('hidden') && cell.classList.contains('md:table-cell');
 }
 
+function assayTable() {
+  return within(screen.getByRole('table', { name: 'Assay results' }));
+}
+
 function dataRowTexts(): string[] {
-  return screen
+  return assayTable()
     .getAllByRole('row')
     .slice(1)
     .map((row) => row.textContent ?? '');
@@ -278,7 +282,7 @@ describe('AssaysTab', () => {
 
     await waitFor(() => expect(screen.getByText('Metric 0')).toBeInTheDocument());
 
-    const qualityCells = screen
+    const qualityCells = assayTable()
       .getAllByRole('row')
       .slice(1)
       .map((row) => Array.from(row.querySelectorAll('td'))[7]);
@@ -294,7 +298,7 @@ describe('AssaysTab', () => {
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
 
-    const rows = screen.getAllByRole('row');
+    const rows = assayTable().getAllByRole('row');
     const headers = Array.from(rows[0].querySelectorAll('th'));
     const hiddenHeaders = headers.filter(isSecondaryColumn);
     // No result here was converted, so the Reported column is not among them.
@@ -334,7 +338,7 @@ describe('AssaysTab', () => {
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
-    const cells = Array.from(screen.getAllByRole('row')[1].querySelectorAll('td'));
+    const cells = Array.from(assayTable().getAllByRole('row')[1].querySelectorAll('td'));
     expect(cells[3].textContent).toBe('1');
     expect(cells[4].textContent).toBe('g/L');
     expect(cells[5].textContent).toBe('1000 mg/L');
@@ -362,7 +366,7 @@ describe('AssaysTab', () => {
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
-    const [lactate, glucose] = screen
+    const [lactate, glucose] = assayTable()
       .getAllByRole('row')
       .slice(1)
       .map((row) => Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent));
@@ -428,7 +432,7 @@ describe('AssaysTab', () => {
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Analyte 000')).toBeInTheDocument());
-    expect(screen.getAllByRole('row')).toHaveLength(101);
+    expect(assayTable().getAllByRole('row')).toHaveLength(101);
     expect(screen.queryByText('Analyte 100')).not.toBeInTheDocument();
     expect(screen.getByText('Showing 1–100 of 101 loaded results (101 total)')).toBeInTheDocument();
 
@@ -607,7 +611,7 @@ describe('AssaysTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
     await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledWith('11'));
-    expect(screen.getByText('S-100')).toBeInTheDocument();
+    expect(assayTable().getByText('S-100')).toBeInTheDocument();
     expect(screen.getByText('Showing 1–3 of 3 loaded results (3 total)')).toBeInTheDocument();
     expect(client.getQueryState(countKey)?.isInvalidated).toBe(true);
   });
@@ -667,7 +671,7 @@ describe('AssaysTab', () => {
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
     const sortStates = () =>
       Object.fromEntries(
-        screen
+        assayTable()
           .getAllByRole('columnheader')
           .filter((head) => head.hasAttribute('aria-sort'))
           .map((head) => [head.textContent, head.getAttribute('aria-sort')])
@@ -705,7 +709,7 @@ describe('AssaysTab', () => {
       renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
       const list = await screen.findByRole('list', { name: 'Assay results' });
-      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      expect(screen.queryByRole('table', { name: 'Assay results' })).not.toBeInTheDocument();
       const [item] = within(list).getAllByRole('listitem');
       expect(item).toHaveTextContent(/^Glucose4\.2 g\/L/);
       expect(within(item).getByText('S-002')).toBeInTheDocument();

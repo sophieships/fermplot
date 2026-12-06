@@ -13,14 +13,13 @@ from app.core.layout_profile.admission import admit_name
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
 from app.core.layout_profile.refusal import (
     LAYOUT_BOUND_EXCEEDED,
-    LAYOUT_PROFILE_INVALID,
     LAYOUT_UNIT_CONFLICT,
     LayoutRefusal,
 )
+from app.core.layout_profile.samples import preview_samples
 from app.core.layout_profile.series_listing import list_series
+from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import (
-    PARSER_VERSION,
-    TIMESTAMP_POLICY,
     ProfiledTableProducer,
     profiled_interpretation,
 )
@@ -213,6 +212,9 @@ def _preview_digest(
         for name, bound in bindings.items()
     }
     pinned = [binding for binding in channels.values() if binding is not None]
+    interpretation = (
+        samples_interpretation if profile.target == "samples" else profiled_interpretation
+    )(profile, timezone)
     document = {
         "profile": ARTIFACT_V1.name,
         "kind": PREVIEW_KIND,
@@ -220,8 +222,8 @@ def _preview_digest(
         "profile_digest": profile_digest(profile),
         "rules": rules_document(rules),
         "grammar_version": profile.grammar_version,
-        "parser_version": PARSER_VERSION,
-        "timestamp_policy": TIMESTAMP_POLICY,
+        "parser_version": interpretation.parser_version,
+        "timestamp_policy": interpretation.timestamp_policy,
         "timezone": timezone,
         "channels": channels,
         "metrics": {
@@ -404,19 +406,7 @@ def _read_preview(
 
 
 def admit_preview(row: StagedSourceFile, profile: LayoutProfile) -> None:
-    """Refuse a profile the preview does not read the staged file under.
-
-    Raises:
-        LayoutRefusal: ``layout_profile_invalid`` for a profile whose target is not
-            ``timeseries``, or the admission refusal of a container the file's name does not
-            fit.
-    """
-    if profile.target != "timeseries":
-        raise LayoutRefusal(
-            LAYOUT_PROFILE_INVALID,
-            f"A {profile.target} layout_profile is not previewed",
-            {"target": profile.target},
-        )
+    """Check that the staged file name fits the profile's container."""
     admit_name(row.original_name, profile)
 
 
@@ -476,9 +466,23 @@ def read_staged_file(
     """
     admit_size(row, profile.container.kind)
     interpretation = profiled_interpretation(profile, timezone)
-    result = ProfiledTableProducer(None, interpretation, max_records=PREVIEW_RECORDS).parse_to_raw(
-        str(path)
-    )
+    result: ParseResult
+    if profile.target == "samples":
+        try:
+            result = preview_samples(path.read_bytes(), profile, timezone, limit=PREVIEW_RECORDS)
+        except LayoutRefusal as exc:
+            result = {
+                "success": False,
+                "error": str(exc),
+                "error_code": exc.code,
+                "error_context": exc.context,
+                "raw_records": [],
+                "metadata": {},
+            }
+    else:
+        result = ProfiledTableProducer(
+            None, interpretation, max_records=PREVIEW_RECORDS
+        ).parse_to_raw(str(path))
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])

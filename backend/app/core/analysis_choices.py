@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Mapping
 
+from app.core.analysis_balance_choices import BALANCE_CHOICES, BalanceChoiceKey
 from app.core.analysis_choice_types import ChoiceEntry, FactClass, FactName
 from app.core.analysis_convention_choices import CONVENTION_CHOICES, ConventionChoiceKey
 from app.core.analysis_effects_choices import EFFECTS_CHOICES, EffectsChoiceKey
@@ -10,7 +11,12 @@ from app.core.analysis_response_choices import RESPONSE_CHOICES, ResponseChoiceK
 from app.core.analysis_view_choices import VIEW_CHOICES, ViewChoiceKey
 
 ChoiceKey = (
-    EffectsChoiceKey | EventChoiceKey | ResponseChoiceKey | ViewChoiceKey | ConventionChoiceKey
+    EffectsChoiceKey
+    | EventChoiceKey
+    | ResponseChoiceKey
+    | ViewChoiceKey
+    | ConventionChoiceKey
+    | BalanceChoiceKey
 )
 
 FACTS: Mapping[FactName, FactClass] = {
@@ -59,4 +65,5 @@ ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = _assemble_choices(
     EFFECTS_CHOICES.items(),
     RESPONSE_CHOICES.items(),
     CONVENTION_CHOICES.items(),
+    BALANCE_CHOICES.items(),
 )

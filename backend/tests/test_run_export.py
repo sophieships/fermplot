@@ -6,7 +6,7 @@ import io
 import json
 import tempfile
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -43,7 +43,7 @@ from app.services.run_export_sources import (
     NO_SOURCE_PATH,
     UNSAFE_SOURCE_PATH,
 )
-from tests.run_export_fixtures import FakeExportDB, _channel, use_channel_doubles
+from tests.run_export_fixtures import NOW, FakeExportDB, _channel, export_run, use_channel_doubles
 from tests.scientific_query_fixtures import _seed_runs
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 from tests.test_unavailable_observations import (
@@ -71,36 +71,6 @@ def _catalog_fingerprint(monkeypatch, request):
         use_channel_doubles(monkeypatch)
 
 
-NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
-
-
-def _run(**overrides):
-    values = {
-        "id": uuid4(),
-        "workspace_id": uuid4(),
-        "name": "Fed-batch #7",
-        "description": "pilot",
-        "status": "completed",
-        "data_revision": 0,
-        "timezone": "UTC",
-        "origin_ts_utc": NOW,
-        "origin_kind": "declared",
-        "run_start_ts_utc": NOW,
-        "run_end_ts_utc": NOW + timedelta(hours=48),
-        "duration_hours": 48.0,
-        "organism": None,
-        "strain": None,
-        "operation_mode": None,
-        "operation_mode_origin": None,
-        "run_metadata": {"program": "alpha"},
-        "experiment_id": uuid4(),
-        "created_at": NOW,
-        "updated_at": NOW,
-    }
-    values.update(overrides)
-    return SimpleNamespace(**values)
-
-
 def _bundle(principal_factory, db, run, include, actor=None):
     chunks = list(iter_run_bundle(db, actor or principal_factory("admin"), run, include))
     archive = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
@@ -114,7 +84,7 @@ def _manifest(archive):
 
 @pytest.mark.core
 def test_default_bundle_carries_every_component(principal_factory):
-    run = _run()
+    run = export_run()
     db = FakeExportDB(
         channels=[_channel([0.0, 1.0])],
         metric_versions=[("od600", 3)],
@@ -132,7 +102,14 @@ def test_default_bundle_carries_every_component(principal_factory):
                     method="HPLC",
                     dilution_factor=2.0,
                 ),
-                SimpleNamespace(sample_code="S-001", sample_time_hours=12.0, sample_ts_utc=NOW),
+                Sample(
+                    sample_code="S-001",
+                    sample_time_hours=12.0,
+                    sample_ts_utc=NOW,
+                    volume_ml=60,
+                    withdrawal_kind="partial_harvest",
+                    kind_origin={"kind": "person", "actor": "Scientist", "at": NOW.isoformat()},
+                ),
                 SimpleNamespace(code="glucose", name="Glucose"),
                 SimpleNamespace(symbol="g/L"),
                 None,
@@ -229,6 +206,8 @@ def test_default_bundle_carries_every_component(principal_factory):
     assert json.loads(archive.read("audit.jsonl").splitlines()[0])["id"] == 7
     assay = next(csv.DictReader(io.StringIO(archive.read("assays.csv").decode())))
     assert assay["sample_code"] == "S-001"
+    assert (assay["sample_volume_ml"], assay["withdrawal_kind"]) == ("60", "partial_harvest")
+    assert json.loads(assay["kind_origin"])["actor"] == "Scientist"
     assert assay["value"] == ""
     assert (assay["reported_unit"], assay["reported_value"]) == ("g/L", "4.2")
     assert assay["ineligibility_reason"] == "acquisition_unresolved"
@@ -251,7 +230,7 @@ def test_default_bundle_carries_every_component(principal_factory):
 
 
 def test_include_selects_components_and_manifest_records_omissions(principal_factory):
-    run = _run()
+    run = export_run()
     db = FakeExportDB(channels=[_channel([0.0])], metric_versions=[("od600", 1)])
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
@@ -263,7 +242,7 @@ def test_include_selects_components_and_manifest_records_omissions(principal_fac
 
 
 def test_timeseries_keeps_every_measurement_at_full_resolution(principal_factory):
-    run = _run()
+    run = export_run()
     db = FakeExportDB(
         channels=[_channel([index * 0.01 for index in range(2500)], range(2500))],
         metric_versions=[("od600", 1)],
@@ -299,7 +278,7 @@ def _run_event_session(run_id, event_ids):
 
 def test_keyset_pages_carry_every_row_once_in_identity_order(monkeypatch):
     monkeypatch.setattr(run_export, "ROW_BATCH", 2)
-    run = _run()
+    run = export_run()
     event_ids = [UUID(int=index) for index in (5, 1, 4, 2, 3)]
     engine, db = _run_event_session(run.id, event_ids)
 
@@ -530,7 +509,7 @@ def test_timeseries_withholds_an_unavailable_value_when_the_unit_is_ineligible(p
         metric_versions=[("od600", 1)],
     )
 
-    _, archive = _bundle(principal_factory, db, _run(), {"timeseries"})
+    _, archive = _bundle(principal_factory, db, export_run(), {"timeseries"})
 
     rows = csv.DictReader(io.StringIO(archive.read("timeseries.csv").decode()))
     assert [
@@ -543,7 +522,7 @@ def test_timeseries_withholds_an_unavailable_value_when_the_unit_is_ineligible(p
 
 
 def test_timeseries_neutralises_formula_cells_without_touching_numbers(principal_factory):
-    run = _run()
+    run = export_run()
     db = FakeExportDB(
         channels=[
             _channel([-1.5], [-2.5], code="=cmd|' /C calc'!A0"),
@@ -584,7 +563,7 @@ def _stored(relative_path, payload=b"time,od600\n0,0.1\n"):
 def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_factory):
     data_source_id = str(uuid4())
     stored = _stored(f"{data_source_id}/run.csv")
-    run = _run()
+    run = export_run()
     data_source = _data_source()
     db = FakeExportDB(
         data_source_uploads=[
@@ -622,7 +601,7 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_fact
     ],
 )
 def test_sources_report_each_reason_a_file_cannot_travel(upload, reason, principal_factory):
-    run = _run()
+    run = export_run()
     data_source = _data_source()
     db = FakeExportDB(data_source_uploads=[(data_source, upload)])
 
@@ -646,7 +625,7 @@ def test_same_named_uploads_stay_distinct_and_traceable(principal_factory):
     first_id, second_id = str(uuid4()), str(uuid4())
     _stored(f"{first_id}/run.csv", b"first\n")
     _stored(f"{second_id}/run.csv", b"second\n")
-    run = _run()
+    run = export_run()
     db = FakeExportDB(
         data_source_uploads=[
             (_data_source(), _upload("run.csv", f"{first_id}/run.csv")),
@@ -665,7 +644,7 @@ def test_same_named_uploads_stay_distinct_and_traceable(principal_factory):
 def test_source_member_names_cannot_escape_the_sources_directory(principal_factory):
     data_source_id = str(uuid4())
     _stored(f"{data_source_id}/evil.csv")
-    run = _run()
+    run = export_run()
     db = FakeExportDB(
         data_source_uploads=[
             (_data_source(), _upload("..\\..\\evil.csv", f"{data_source_id}/evil.csv")),
@@ -688,7 +667,7 @@ def test_large_run_streams_lazily_within_a_bounded_buffer(principal_factory, mon
     points = 1000
     total_rows = len(codes) * points
     times = [index * 0.001 for index in range(points)]
-    run = _run()
+    run = export_run()
     db = FakeExportDB(
         channels=[_channel(times, [time * 1.5 for time in times], code=code) for code in codes],
         metric_versions=[(code, 1) for code in codes],
@@ -709,7 +688,7 @@ def test_large_run_streams_lazily_within_a_bounded_buffer(principal_factory, mon
 
 
 def test_archive_members_use_data_descriptors(principal_factory):
-    run = _run()
+    run = export_run()
     db = FakeExportDB(channels=[_channel([0.0])], metric_versions=[("od600", 1)])
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
@@ -720,7 +699,7 @@ def test_archive_members_use_data_descriptors(principal_factory):
 
 @pytest.mark.parametrize("component", BUNDLE_COMPONENTS)
 def test_manifest_only_claims_members_the_archive_holds(component, principal_factory):
-    run = _run()
+    run = export_run()
     db = FakeExportDB(
         channels=[_channel([0.0])],
         metric_versions=[("od600", 1)],
@@ -753,7 +732,7 @@ def test_manifest_only_claims_members_the_archive_holds(component, principal_fac
     ],
 )
 def test_audit_member_travels_only_for_a_workspace_admin(role, expected, principal_factory):
-    run = _run()
+    run = export_run()
     db = FakeExportDB(audit_logs=[])
 
     _, archive = _bundle(principal_factory, db, run, {"audit"}, actor=principal_factory(role))
@@ -768,7 +747,7 @@ def test_audit_member_travels_only_for_a_workspace_admin(role, expected, princip
 
 def test_manifest_states_its_format_and_escaping_rule(principal_factory):
     """#477 parses this header, so its shape is part of the contract."""
-    run = _run()
+    run = export_run()
     db = FakeExportDB(channels=[], metric_versions=[])
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
@@ -784,7 +763,7 @@ def test_manifest_states_its_format_and_escaping_rule(principal_factory):
 
 
 def test_legacy_assays_export_without_curated_identity_or_unit(principal_factory):
-    run = _run()
+    run = export_run()
     db = FakeExportDB(
         assays=[
             (
@@ -800,7 +779,15 @@ def test_legacy_assays_export_without_curated_identity_or_unit(principal_factory
                     method=None,
                     dilution_factor=None,
                 ),
-                SimpleNamespace(sample_code="S-001", sample_time_hours=None, sample_ts_utc=None),
+                Sample(
+                    sample_code="S-001",
+                    withdrawal_kind="analytical_sample",
+                    kind_origin={
+                        "kind": "default_rule",
+                        "rule_id": "withdrawal_kind_default",
+                        "version": 1,
+                    },
+                ),
                 SimpleNamespace(code="glucose", name="Glucose"),
                 None,
                 None,
@@ -817,10 +804,10 @@ def test_legacy_assays_export_without_curated_identity_or_unit(principal_factory
 
 
 def test_bundle_filename_slugs_the_run_name():
-    run = _run(name="Fed-batch #7 / pilot")
+    run = export_run(name="Fed-batch #7 / pilot")
 
     assert bundle_filename(run) == f"fed-batch-7-pilot-{str(run.id)[:8]}.zip"
-    assert bundle_filename(_run(name="!!!")).startswith("run-")
+    assert bundle_filename(export_run(name="!!!")).startswith("run-")
 
 
 @pytest.mark.parametrize("include", ["timeseries,nope", "", "TIMESERIES", "timeseries,,assays"])
@@ -858,7 +845,7 @@ def test_prepared_bundle_failure_removes_private_artifact(
     )
     with pytest.raises(error):
         run_export.prepare_run_bundle(
-            db, principal_factory("admin"), _run(), frozenset({"sources"})
+            db, principal_factory("admin"), export_run(), frozenset({"sources"})
         )
     assert list(tmp_path.glob("fermplot-run-*.zip")) == []
 
@@ -873,7 +860,7 @@ def test_source_checksum_is_verified_from_copied_bytes(principal_factory):
     db = FakeExportDB(
         data_source_uploads=[(source, _upload("run.csv", f"{data_source_id}/run.csv"))]
     )
-    _, archive = _bundle(principal_factory, db, _run(), {"sources"})
+    _, archive = _bundle(principal_factory, db, export_run(), {"sources"})
     member = _manifest(archive)["components"]["sources"]["members"][0]
     assert member["integrity"] == "verified_sha256"
     assert member["checksum_sha256"] == hashlib.sha256(archive.read(member["member"])).hexdigest()

@@ -16,8 +16,10 @@ that never decrease. A record holds:
 
 - the working volume `V(t)`, the volume of broth in the vessel, in a form that declares
   its source;
-- sampling, optional: the cumulative broth volume withdrawn `Vs(t)`, or a list of
-  samples, one (time, litres) pair each, but not both;
+- analytical sampling, optional, as a cumulative volume `Vs(t)` or a list of
+  (time, liters) pairs;
+- harvests, as a separate list of (time, liters) pairs for partial and final harvests.
+  The first timed final harvest is the latest possible reading in the balance window;
 - concentration `c(t)` per species, per litre of broth, or per litre of liquid when the
   species has a liquid fraction `φ(t)`: the litres of liquid in one litre of broth;
 - mass delivered `F(t)` per species, optional: a cumulative series, or a list of
@@ -133,9 +135,10 @@ reports the bounds.
 
     n(t1) − n(t0) − (F(t1) − F(t0)) + W + (R(t1) − R(t0))
 
-`W` is the amount withdrawn in samples: `∫ c φ dVs` over a channel, or `Σ c(τ) φ(τ) v`
-over the samples of a list, each taking the concentration at its own time. Over a
-channel, each piece between the merged readings of `Vs`, `c` and `φ` is a quadratic in
+`W` includes analytical samples and harvests. A sampled volume channel contributes
+`∫ c φ dVs`. Listed withdrawals contribute `Σ c(τ) φ(τ) v`, each taking the
+concentration at its own time. A final harvest at the closing reading follows the
+declared order of events. Over a channel, each piece between the merged readings of `Vs`, `c` and `φ` is a quadratic in
 time, so Simpson's rule integrates it exactly. Broth removed by sampling is neither
 consumed nor formed. Delivered and removed are masses, so the liquid fraction does not
 change them. Consumption is negative formation. The result reports `withdrawal_source`:
@@ -150,12 +153,19 @@ species' shared interval. Species are never compared over different spans. A spe
 whose net formation is unknown is `insufficient_observations`, and consumption that is not
 positive is refused.
 
+**Analytical sample share.** A single analytical draw above 5% of the working volume
+at its time gives a warning with its time and fraction. A draw of exactly 5% gives no
+warning. The balance reads the share when the working volume is available at the draw.
+The threshold comes from `sample_share_warning:v1` until conventions v2
+carries it. Harvests and cumulative sampling channels do not give individual sample
+shares.
+
 **Specific growth rate on amounts.** The slope against time of
 
     ln n(t) + ∫ dVs / V
 
-with the integral running from the first fitted observation; over a list it is the sum of
-`v / V(τ)` over the samples between the first fitted reading and the reading at `t`,
+with the integral running from the first fitted observation. Listed samples and harvests
+contribute `v / V(τ)` between the first fitted reading and the reading at `t`,
 using the declared order. Over a sampled-volume channel, the integral uses
 the fitted observation times and the merged reading times of the sampled-volume and
 working-volume inputs. For weight over density, this includes the scale and any density

@@ -505,6 +505,16 @@ for canonical-unit adoption and scientific readiness.
   timestamp, or both. On a run with an origin, the timestamp and elapsed hours must
   agree when the caller supplies both.
   With hours alone and a run origin, the command stores the corresponding timestamp.
+- The sample read includes `withdrawal_kind` and `kind_origin`. An unstated kind
+  uses the versioned default rule. A manual declaration or an explicit sheet label
+  records the actor and time. A plain assay CSV can declare a kind with the optional
+  `withdrawal_kind` column. An explicit sheet label can replace a defaulted kind.
+  A different explicit kind on an uncorrected sample is a metadata conflict.
+- A technician can declare the kind at sample creation. A scientist can change it
+  at `POST /api/samples/{sample_id}/corrections`. Both routes require an
+  `Idempotency-Key` and a kind declaration also requires the current run's
+  `If-Match` tag, `"run:<id>:<data_revision>"`. A committed change advances the
+  run's data revision.
 - An assay correction replaces the reported value in the result's recorded unit and
   recomputes canonical conversion evidence. It keeps the unit review while the
   reported unit, metric version and canonical unit stay the same. A numeric correction
@@ -516,8 +526,8 @@ for canonical-unit adoption and scientific readiness.
   prior and corrected fields, reason, actor, timestamp, and resulting run revision.
   fermPlot keeps conversion evidence with the assay value it describes.
 - Assay imports continue to fill missing sample metadata and refuse conflicts on
-  uncorrected fields. A corrected time or volume takes precedence over the file for
-  that field. A time correction also governs the raw timestamp and its time zone.
+  uncorrected fields. A corrected time, volume, or withdrawal kind takes precedence
+  over the file for that field. A time correction also governs the raw timestamp and its time zone.
 - A generation reset and a generation replacement delete the assay results and import
   links of the generation. During replacement, fermPlot matches a corrected result by
   source, sample and metric. When the reported value, unit and censoring agree, fermPlot

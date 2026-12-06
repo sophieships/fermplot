@@ -53,6 +53,8 @@ Column roles:
 - `sample_code` and `analyte`, only under `target` `samples`. An `analyte` names its
   `metric` code (1 to 50 characters) and may declare its `unit` (1 to 50 characters),
   neither with surrounding whitespace.
+- `sample_volume` and `withdrawal_kind`, only under `target` `samples`.
+  See [samples layouts](source-profiles.md#samples-layouts).
 
 Timestamp formats: `iso8601`, `dd.mm.yyyy hh:mm:ss`, `mm/dd/yyyy hh:mm:ss am/pm` and
 `mm/dd/yyyy hh:mm`. `iso8601` is `strict_timestamp`'s ISO-8601 policy (`parse_iso`), the
@@ -95,10 +97,11 @@ A profile also refuses when:
   share a header text.
 - A `long` profile has other than one `tag` and one `value` column, more than one
   `unit` column, or `units` other than `none`.
-- A `timeseries` profile has a `sample_code` or `analyte` column.
+- A `timeseries` profile has a `sample_code`, `analyte`, `sample_volume`, or `withdrawal_kind` column.
 - A `samples` profile is not `wide`, has other than one time column and one
   `sample_code` column, has a `value`, `tag` or `unit` column, has no `analyte` column,
-  or names one metric in two analyte columns.
+  names one metric in two analyte columns, or has more than one column for either
+  [withdrawal role](source-profiles.md#samples-layouts).
 - `unread_rows` names a `column` past the header, or lists no text, more than 100, or a
   text that is blank, over 100 characters, padded with whitespace or repeated.
 - `blocks` does not hold together, or the profile's other fields do not fit it
@@ -572,6 +575,8 @@ refusal's context holds `bound`, `limit` and `found`.
 | `layout_unread_text_absent` | A text `unread_rows` lists that no data row holds |
 | `layout_block_undeclared`, `layout_block_absent`, `layout_block_repeated` | A line in no declared block, a declared block the file lacks, a read block marked twice |
 | `layout_sample_code_missing` | A samples row with no sample code |
+| `unknown_withdrawal_kind` | A samples row with an unknown kind label |
+| `sample_volume_invalid` | A samples row with a volume at or below zero or outside the numeric range |
 | `layout_unit_missing`, `layout_unit_conflict` | A samples analyte column's unit; `layout_unit_conflict` also a channel's unit against its channel rule (`source-profiles.md`) |
 
 Where the plain CSV parser keeps the same rule, it uses the same code. In a file with no

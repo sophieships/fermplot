@@ -16,9 +16,7 @@ from app.services import source_file_preview
 from tests.layout_profile_fixtures import (
     CONTROLLER_GERMAN,
     HOURS,
-    SAMPLE_CODE,
     STRESS_ANSWERS,
-    analyte,
     document,
     stress_bytes,
     value,
@@ -368,22 +366,13 @@ def test_an_inspection_of_a_file_the_proposer_cannot_draft_names_why(
     assert (body["refusal"]["code"], body["proposal"], body["channels"]) == (code, None, [])
 
 
-SAMPLES = document(
-    ["Time (h)", "Sample", "Glucose"],
-    [HOURS, SAMPLE_CODE, analyte("glucose", "g/L")],
-    target="samples",
-    units="none",
-)
-
-
 @pytest.mark.parametrize(
     ("profile", "code", "named"),
     [
         ({"grammar_version": 1}, "layout_profile_invalid", {}),
         (VESSEL_PROFILE, "layout_container_mismatch", {"container": "workbook"}),
-        (SAMPLES, "layout_profile_invalid", {"target": "samples"}),
     ],
-    ids=["not_grammar", "container", "samples"],
+    ids=["not_grammar", "container"],
 )
 def test_a_preview_refuses_a_profile_the_upload_route_would_refuse(
     previewing, client, profile, code, named

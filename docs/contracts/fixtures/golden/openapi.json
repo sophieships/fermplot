@@ -29754,7 +29754,7 @@
       },
       "SampleCorrectRequest": {
         "additionalProperties": false,
-        "description": "Replace the time anchor, the withdrawal volume, or both.",
+        "description": "Correct the time anchor, withdrawal volume, or withdrawal kind.",
         "properties": {
           "reason": {
             "maxLength": 2000,
@@ -29796,6 +29796,16 @@
               }
             ],
             "title": "Volume Ml"
+          },
+          "withdrawal_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WithdrawalKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -29927,6 +29937,16 @@
               }
             ],
             "title": "Volume Ml"
+          },
+          "withdrawal_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WithdrawalKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -30012,6 +30032,24 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "kind_origin": {
+            "discriminator": {
+              "mapping": {
+                "default_rule": "#/components/schemas/WithdrawalKindDefaultOrigin",
+                "person": "#/components/schemas/WithdrawalKindPersonOrigin"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WithdrawalKindDefaultOrigin"
+              },
+              {
+                "$ref": "#/components/schemas/WithdrawalKindPersonOrigin"
+              }
+            ],
+            "title": "Kind Origin"
           },
           "metadata": {
             "anyOf": [
@@ -30145,6 +30183,9 @@
               }
             ],
             "title": "Volume Ml"
+          },
+          "withdrawal_kind": {
+            "$ref": "#/components/schemas/WithdrawalKind"
           }
         },
         "required": [
@@ -30162,6 +30203,8 @@
           "run_event_id",
           "phase_label",
           "volume_ml",
+          "withdrawal_kind",
+          "kind_origin",
           "metadata",
           "created_at",
           "updated_at"
@@ -38489,6 +38532,69 @@
           "reader"
         ],
         "title": "ViCellXrOptions",
+        "type": "object"
+      },
+      "WithdrawalKind": {
+        "description": "The purpose of a broth withdrawal.",
+        "enum": [
+          "analytical_sample",
+          "partial_harvest",
+          "final_harvest"
+        ],
+        "title": "WithdrawalKind",
+        "type": "string"
+      },
+      "WithdrawalKindDefaultOrigin": {
+        "additionalProperties": false,
+        "description": "The rule that supplied an unstated withdrawal kind.",
+        "properties": {
+          "kind": {
+            "const": "default_rule",
+            "title": "Kind",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "rule_id",
+          "version"
+        ],
+        "title": "WithdrawalKindDefaultOrigin",
+        "type": "object"
+      },
+      "WithdrawalKindPersonOrigin": {
+        "additionalProperties": false,
+        "description": "The actor and time of a withdrawal kind declaration.",
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "person",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "actor",
+          "at"
+        ],
+        "title": "WithdrawalKindPersonOrigin",
         "type": "object"
       },
       "WorkbookContainer": {
@@ -67744,6 +67850,22 @@
           },
           {
             "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
             "name": "X-API-Key",
             "required": false,
             "schema": {
@@ -67902,6 +68024,45 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match names an earlier run data revision"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -67976,6 +68137,37 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_required",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A withdrawal kind declaration requires If-Match"
           }
         },
         "summary": "Create Run Sample",
@@ -70489,7 +70681,7 @@
         ]
       },
       "post": {
-        "description": "Correct a sample's collection time or withdrawal volume.",
+        "description": "Correct a sample's collection time, withdrawal volume, or withdrawal kind.",
         "operationId": "record_sample_correction_api_samples__sample_id__corrections_post",
         "parameters": [
           {
@@ -70500,6 +70692,22 @@
               "format": "uuid",
               "title": "Sample Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
             }
           },
           {
@@ -70662,6 +70870,45 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match names an earlier run data revision"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -70765,6 +71012,37 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_required",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A withdrawal kind declaration requires If-Match"
           }
         },
         "summary": "Record Sample Correction",
@@ -76366,11 +76644,6 @@
                                 "required": [
                                   "problems"
                                 ]
-                              },
-                              {
-                                "required": [
-                                  "target"
-                                ]
                               }
                             ]
                           },
@@ -76409,11 +76682,6 @@
                                 "required": [
                                   "problems"
                                 ]
-                              },
-                              {
-                                "required": [
-                                  "target"
-                                ]
                               }
                             ]
                           },
@@ -76450,11 +76718,6 @@
                               {
                                 "required": [
                                   "limit"
-                                ]
-                              },
-                              {
-                                "required": [
-                                  "target"
                                 ]
                               }
                             ]
@@ -76494,53 +76757,6 @@
                             "message",
                             "problems",
                             "problem_count"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "not": {
-                            "anyOf": [
-                              {
-                                "required": [
-                                  "limit"
-                                ]
-                              },
-                              {
-                                "required": [
-                                  "problem_count"
-                                ]
-                              },
-                              {
-                                "required": [
-                                  "problems"
-                                ]
-                              }
-                            ]
-                          },
-                          "properties": {
-                            "code": {
-                              "const": "layout_profile_invalid",
-                              "type": "string"
-                            },
-                            "message": {
-                              "type": "string"
-                            },
-                            "target": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code",
-                            "message",
-                            "target"
                           ],
                           "type": "object"
                         }

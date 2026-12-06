@@ -104,7 +104,12 @@ export function RunTabs({
         />
       </TabsContent>
       <TabsContent value="assays" className="mt-4 min-w-0">
-        <AssaysTab key={run.id} runId={run.id} onAssaysChanged={onRunDataChanged} />
+        <AssaysTab
+          key={run.id}
+          runId={run.id}
+          dataRevision={run.data_revision}
+          onAssaysChanged={onRunDataChanged}
+        />
       </TabsContent>
       <TabsContent value="quality" className="mt-4 min-w-0 space-y-6">
         <FlaggedPointsPanel key={run.id} runId={run.id} dataRevision={run.data_revision} />

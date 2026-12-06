@@ -272,8 +272,13 @@ class LayoutProfile(GrammarModel):
             )
         if self.target == "samples":
             self._samples_fit(times, values)
-        elif self.positions("sample_code") or self.positions("analyte"):
-            raise ValueError("only a samples target has sample_code or analyte columns")
+        elif any(
+            self.positions(role)
+            for role in ("sample_code", "analyte", "sample_volume", "withdrawal_kind")
+        ):
+            raise ValueError(
+                "sample_code, analyte, sample_volume and withdrawal_kind require a samples target"
+            )
         elif self.shape == "wide":
             self._wide_fits(values)
         else:
@@ -332,6 +337,9 @@ class LayoutProfile(GrammarModel):
             raise ValueError("a samples table has exactly one time and one sample_code column")
         if values or self.positions("tag") or self.positions("unit"):
             raise ValueError("a samples table reads analyte columns, not value, tag or unit ones")
+        for role in ("sample_volume", "withdrawal_kind"):
+            if len(self.positions(role)) > 1:
+                raise ValueError(f"a samples table can have at most one {role} column")
         metrics = Counter(c.metric for c in self.columns if isinstance(c, AnalyteColumn))
         if not metrics:
             raise ValueError("a samples table has no analyte column")

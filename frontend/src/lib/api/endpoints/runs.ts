@@ -10,6 +10,7 @@ import {
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
 import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
+import { runDataCommandHeaders } from '../entity-tag';
 import type { components } from '../generated/openapi';
 import { openapiConditional, openapiRequest } from '../openapi-client';
 import { parseRequest } from '../parse-request';
@@ -125,10 +126,6 @@ export interface RunDataParams {
   end_hours?: number;
 }
 
-function runFactHeaders(runId: string, revision: DataRevision, key: string) {
-  return { 'If-Match': `"run:${runId}:${revision}"`, 'Idempotency-Key': key };
-}
-
 export const runsAPI = {
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     openapiRequest(
@@ -228,7 +225,7 @@ export const runsAPI = {
     openapiRequest('patch', '/api/runs/{run_id}/events/{event_id}', {
       params: {
         path: { run_id: runId, event_id: eventId },
-        header: runFactHeaders(runId, revision, key),
+        header: runDataCommandHeaders(runId, revision, key),
       },
       body,
     }),
@@ -240,7 +237,7 @@ export const runsAPI = {
     key: string
   ) =>
     openapiRequest('put', '/api/runs/{run_id}/operation-mode', {
-      params: { path: { run_id: runId }, header: runFactHeaders(runId, revision, key) },
+      params: { path: { run_id: runId }, header: runDataCommandHeaders(runId, revision, key) },
       body,
     }),
 
