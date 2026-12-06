@@ -397,15 +397,30 @@ def test_a_samples_profile_on_a_timeseries_upload_is_refused_before_anything_is_
     assert _sources(run_id) == []
 
 
-def test_a_samples_workbook_becomes_samples_with_their_typed_times_and_values(ingest_env, client):
+@pytest.mark.parametrize(
+    ("origin", "cell", "storage"),
+    [
+        (None, "room temperature", {"label": "room temperature"}),
+        ("lab_preset", 4, {"temperature_c": 4, "origin": "lab_preset"}),
+    ],
+)
+def test_a_samples_workbook_becomes_samples_with_typed_times_values_and_storage(
+    ingest_env, client, origin, cell, storage
+):
     run_id = create_run("samples-workbook")
-    find = ["Sample", "Drawn", "Glucose (g/L)", "Viability (%)"]
+    find = ["Sample", "Drawn", "Glucose (g/L)", "Viability (%)", "Storage"]
     rows = [
         find,
-        ["S1", datetime.fromisoformat("2026-03-29T01:30"), 4.25, 97.5],
-        ["S2", datetime.fromisoformat("2026-03-29T03:30"), 3.5, 96.0],
+        ["S1", datetime.fromisoformat("2026-03-29T01:30"), 4.25, 97.5, cell],
+        ["S2", datetime.fromisoformat("2026-03-29T03:30"), 3.5, 96.0, None],
     ]
-    columns = [SAMPLE_CODE, timestamp(), analyte("glucose"), analyte("viability_percent")]
+    columns = [
+        SAMPLE_CODE,
+        timestamp(),
+        analyte("glucose"),
+        analyte("viability_percent"),
+        {"role": "sample_storage", "origin": origin},
+    ]
     layout = sheet_profile(find, columns, target="samples")
 
     detail = _ingest(
@@ -419,6 +434,10 @@ def test_a_samples_workbook_becomes_samples_with_their_typed_times_and_values(in
     )
 
     assert detail["status"] == "completed", detail
+    read = client.get(f"/api/runs/{run_id}/samples", headers={"X-Api-Key": ingest_env})
+    first, second = read.json()["samples"]
+    assert first["storage_condition"] == storage
+    assert "storage_condition" not in second
     assert _read_back(client, ingest_env, run_id) == (
         {"S1": _at(2026, 3, 29, 0, 30), "S2": _at(2026, 3, 29, 1, 30)},
         {

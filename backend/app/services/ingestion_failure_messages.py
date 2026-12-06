@@ -44,6 +44,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         ),
         "assay_csv_encoding_invalid": "The assay file is not valid UTF-8 text.",
         "assay_csv_invalid": "The assay file could not be processed.",
+        "sample_storage_invalid": "The sample storage condition is invalid.",
         "sample_volume_invalid": "A sample volume must be positive and finite.",
         "unknown_withdrawal_kind": "The file names an unknown withdrawal kind.",
         "assay_header_duplicate": "The assay file repeats a column heading.",
@@ -359,6 +360,7 @@ def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) ->
             "layout_cell_type_mismatch",
             "layout_display_scaled",
             "unknown_withdrawal_kind",
+            "sample_storage_invalid",
             "sample_volume_invalid",
         }
         and "rule" in detail

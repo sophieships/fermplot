@@ -12,7 +12,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query, Session, undefer
 
-from app.core.assay_rows import ParsedAssayRow
+from app.core.assay_rows import AssayCSVError, ParsedAssayRow
 from app.core.clock import database_now
 from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
@@ -78,10 +78,7 @@ from app.services.acquisitions import (
     source_cell_origin,
 )
 from app.services.assay_csv import (
-    AssayCSVError,
-    ResolvedSampleMetadata,
     parse_assay_csv,
-    resolve_sample_metadata,
     summarize_assay_csv,
 )
 from app.services.assay_failure_messages import corrected_assay_conflict_message
@@ -90,9 +87,10 @@ from app.services.assay_replay import (
     matches_corrected_value,
     replace_assay_generation,
 )
+from app.services.assay_sample_metadata import ResolvedSampleMetadata, resolve_sample_metadata
 from app.services.assay_samples import (
     AssaySampleRefused,
-    assay_sample_hours,
+    create_imported_sample,
     reconcile_assay_sample,
     sample_metadata_snapshot,
 )
@@ -118,7 +116,7 @@ from app.services.measurement_channels import write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
 from app.services.run_time_frame_publication import RunOriginChanged, publish_ingestion_time_frame
-from app.services.sample_writes import create_assay_result, create_sample
+from app.services.sample_writes import create_assay_result
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
     read_catalog_epoch,
@@ -1669,27 +1667,14 @@ class IngestionPipeline:
                             origin_declared,
                         )
                     else:
-                        sample = create_sample(
+                        sample = create_imported_sample(
                             self._db,
+                            run_id,
+                            sample_metadata,
+                            row.row_number,
+                            origin,
+                            origin_declared=origin_declared,
                             actor=ctx.actor_name,
-                            run_id=run_id,
-                            run_origin=origin,
-                            sample_code=row.sample_code,
-                            sample_name=sample_metadata.sample_name,
-                            sample_time_hours=assay_sample_hours(
-                                row.row_number,
-                                sample_metadata,
-                                origin,
-                                origin_declared=origin_declared,
-                            ),
-                            sample_ts_utc=sample_metadata.sample_ts_utc,
-                            sample_ts_raw=sample_metadata.sample_ts_raw,
-                            timezone=sample_metadata.timestamp_timezone,
-                            time_source="export",
-                            source_type="csv_upload",
-                            phase_label=sample_metadata.phase_label,
-                            volume_ml=sample_metadata.volume_ml,
-                            withdrawal_kind=sample_metadata.withdrawal_kind,
                         )
                         samples_created += 1
                 except AssaySampleRefused as exc:

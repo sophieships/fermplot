@@ -101,6 +101,11 @@ gets no exclusions.
 
 On the run list, the headline values and the sparklines use the default set.
 [Stored run duration](#stored-run-duration) uses it only for a run without a time origin.
+Run data, comparison and scientific series reads include `reading_notes` when a
+returned reading has advisory evidence. Its keys are zero-based indexes into the
+returned series arrays. A pH calibration note follows its reading through
+alignment and reduction. See [Quality and validation flags](measurement-rw.md#quality-and-validation-flags).
+
 The quality counts of the run list include every quality. The diagnostic control of
 comparison asks for every quality in a separate fetch and shows a warning. Both plot
 surfaces show the excluded counts of each series.
@@ -580,7 +585,7 @@ The comparison contract defines [pins, fingerprints and freshness](run-compariso
 `GET /api/runs/{run_id}/export` returns a ZIP file with the data of one run
 (`backend/app/services/run_export.py`). `include` selects its parts.
 
-- The manifest records format version 2 and the dataset protocol `scientific-dataset-v2`.
+- The manifest records format version 3 and the dataset protocol `scientific-dataset-v2`.
   It also records the series representation, the data revision and the catalog
   fingerprint.
 - The manifest records the selection: every quality, full resolution, the frame relative
@@ -598,7 +603,8 @@ The comparison contract defines [pins, fingerprints and freshness](run-compariso
 - `timeseries.csv` holds no `acquisition_unresolved` or `metric_identity_unresolved` row.
   `metric_versions` holds no null metric code.
 - Each row of `timeseries.csv` carries the series descriptor, acquisition ID,
-  observation origin and any ineligibility reason. An assay with unresolved
+  observation origin and any ineligibility reason. Its `reading_notes` cell holds
+  a JSON array of advisory notes or is empty. An assay with unresolved
   acquisition can have blank acquisition and descriptor fields and a null origin.
 - Each `events.csv` row keeps the source label in `event_type`. After `created_by`,
   the row ends with `event_kind`, `kind_origin`, and `trigger` in that order.

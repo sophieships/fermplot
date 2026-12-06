@@ -254,7 +254,7 @@ def test_timeseries_keeps_every_measurement_at_full_resolution(principal_factory
     assert len(lines) == 2500 + 1
     assert lines[0] == (
         "time_hours,variable_code,variable_display_name,unit,value,quality,"
-        "acquisition_id,series_id,series_descriptor,observation_origin,ineligibility_reason"
+        "acquisition_id,series_id,series_descriptor,observation_origin,ineligibility_reason,reading_notes"
     )
 
 
@@ -753,7 +753,7 @@ def test_manifest_states_its_format_and_escaping_rule(principal_factory):
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     manifest = _manifest(archive)
-    assert manifest["bundle_format_version"] == 2
+    assert manifest["bundle_format_version"] == 3
     assert manifest["csv_formula_escaping"] == {
         "prefix": "'",
         "triggers": ["\t", "\r", "+", "-", "=", "@"],

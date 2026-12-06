@@ -1,4 +1,4 @@
-"""Read, declare, and remove a run's optical density calibrations."""
+"""Read and declare a run's optical density and inline pH calibrations."""
 
 from uuid import UUID
 
@@ -17,12 +17,14 @@ from app.core.commands import require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
+from app.schemas.ph_calibration import PHCalibrationDeclare, PHCalibrationRead
 from app.schemas.run_calibrations import RunCalibrationDeclare, RunCalibrationsResponse
 from app.schemas.runs import RunCommandReceiptRead
 from app.services.command_receipts import command_body
 from app.services.run_calibrations import (
     CALIBRATION_INVALID,
     declare_calibration,
+    declare_ph_calibration,
     read_calibrations,
     remove_calibration,
 )
@@ -122,4 +124,54 @@ def remove_run_calibration(
         visible=visible_run,
         path={"metric_id": str(metric_id)},
         handler=lambda context, scoped_id: remove_calibration(db, context, scoped_id, metric_id),
+    )
+
+
+@router.get(
+    "/runs/{run_id}/ph-calibration",
+    response_model=PHCalibrationRead,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_run_ph_calibration(
+    request: Request,
+    run_id: UUID,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+) -> PHCalibrationRead:
+    """Read the run's declared inline pH buffers."""
+    run = visible_run(db, active_workspace(actor).id, run_id)
+    return PHCalibrationRead(buffers=run.ph_calibration_buffers)
+
+
+@router.put(
+    "/runs/{run_id}/ph-calibration",
+    response_model=RunCommandReceiptRead,
+    dependencies=[Depends(require_workspace_scientist)],
+)
+@limiter.limit(WRITE_LIMIT)
+def declare_run_ph_calibration(
+    request: Request,
+    response: Response,
+    run_id: UUID,
+    declaration: PHCalibrationDeclare,
+    key: str = Depends(require_idempotency_key),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+) -> RunCommandReceiptRead:
+    """Declare or replace the run's inline pH buffers."""
+    return run_command(
+        request,
+        response,
+        db,
+        actor,
+        key,
+        operation="run.ph_calibration.declare",
+        target=("run_id", run_id),
+        minimum_role="scientist",
+        visible=visible_run,
+        body=command_body(declaration),
+        handler=lambda context, scoped_id: declare_ph_calibration(
+            db, context, scoped_id, declaration
+        ),
     )

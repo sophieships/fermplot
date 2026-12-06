@@ -21,6 +21,12 @@ interface SamplesTableProps {
   onCorrected: (revision: DataRevision) => void;
 }
 
+function storageDisplay(storage: SampleRead['storage_condition']): string {
+  if (!storage) return '—';
+  if ('label' in storage) return storage.label;
+  return `${storage.temperature_c} °C (${storage.origin === 'measured' ? 'Measured' : 'Lab preset'})`;
+}
+
 export function SamplesTable({
   runId,
   dataRevision,
@@ -60,6 +66,7 @@ export function SamplesTable({
               <TableHead>Time (h)</TableHead>
               <TableHead>Withdrawal kind</TableHead>
               <TableHead>Origin</TableHead>
+              <TableHead>Storage</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -73,6 +80,7 @@ export function SamplesTable({
                     ? 'Default'
                     : sample.kind_origin.actor}
                 </TableCell>
+                <TableCell>{storageDisplay(sample.storage_condition)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

@@ -57,6 +57,7 @@ def create_sample(
     phase_label: str | None = None,
     volume_ml: float | None = None,
     withdrawal_kind: WithdrawalKind | None = None,
+    storage_condition: dict[str, Any] | None = None,
     data_source_id: UUID | str | None = None,
     ingestion_job_id: UUID | str | None = None,
     metadata: dict[str, Any] | None = None,
@@ -84,6 +85,7 @@ def create_sample(
         volume_ml=volume_ml,
         withdrawal_kind=withdrawal_kind or WITHDRAWAL_KIND_DEFAULT,
         kind_origin=withdrawal_kind_origin(withdrawal_kind, actor),
+        storage_condition=storage_condition,
         sample_metadata=metadata,
     )
     db.add(sample)

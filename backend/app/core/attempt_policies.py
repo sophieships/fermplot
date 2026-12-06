@@ -181,6 +181,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "assay_sample_metadata_conflict": NEEDS_OPERATOR_ACTION,
         "assay_corrected_result_conflict": NEEDS_OPERATOR_ACTION,
         "assay_csv_invalid": MALFORMED_INPUT,
+        "sample_storage_invalid": MALFORMED_INPUT,
         "sample_volume_invalid": MALFORMED_INPUT,
         "unknown_withdrawal_kind": MALFORMED_INPUT,
         "assay_csv_encoding_invalid": MALFORMED_INPUT,

@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.kernel.refusals import CodedError
 from app.models.domain import Sample, SampleImport
-from app.services.assay_csv import ResolvedSampleMetadata
+from app.services.assay_sample_metadata import ResolvedSampleMetadata
 from app.services.run_frame_hours import ElapsedHoursDisagree, hours_on_origin
-from app.services.sample_writes import withdrawal_kind_origin
+from app.services.sample_writes import create_sample, withdrawal_kind_origin
 
 _ASSAY_SAMPLE_FIELDS = (
     "sample_name",
@@ -19,9 +20,14 @@ _ASSAY_SAMPLE_FIELDS = (
     "phase_label",
     "volume_ml",
     "withdrawal_kind",
+    "storage_condition",
 )
 SAMPLE_TIME_FIELDS = frozenset({"sample_time_hours", "sample_ts_utc"})
-CORRECTABLE_SAMPLE_FIELDS = SAMPLE_TIME_FIELDS | {"volume_ml", "withdrawal_kind"}
+CORRECTABLE_SAMPLE_FIELDS = SAMPLE_TIME_FIELDS | {
+    "volume_ml",
+    "withdrawal_kind",
+    "storage_condition",
+}
 
 
 class AssaySampleRefused(CodedError, ValueError):
@@ -70,6 +76,39 @@ def assay_sample_hours(
                 "timestamp_hours": round(exc.derived_hours, 6),
             },
         ) from exc
+
+
+def create_imported_sample(
+    db: Session,
+    run_id: UUID | str,
+    metadata: ResolvedSampleMetadata,
+    row_number: int,
+    origin: datetime | None,
+    *,
+    origin_declared: bool,
+    actor: str,
+) -> Sample:
+    """Store the shared sample facts of an imported assay on the locked run."""
+    return create_sample(
+        db,
+        actor=actor,
+        run_id=run_id,
+        run_origin=origin,
+        sample_code=metadata.sample_code,
+        sample_name=metadata.sample_name,
+        sample_time_hours=assay_sample_hours(
+            row_number, metadata, origin, origin_declared=origin_declared
+        ),
+        sample_ts_utc=metadata.sample_ts_utc,
+        sample_ts_raw=metadata.sample_ts_raw,
+        timezone=metadata.timestamp_timezone,
+        time_source="export",
+        source_type="csv_upload",
+        phase_label=metadata.phase_label,
+        volume_ml=metadata.volume_ml,
+        withdrawal_kind=metadata.withdrawal_kind,
+        storage_condition=metadata.storage_condition,
+    )
 
 
 def reconcile_assay_sample(

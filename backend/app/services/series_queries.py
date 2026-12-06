@@ -13,6 +13,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
+from app.core.ph_calibration import outside_calibrated_span, ph_span
 from app.core.quality import MeasurementQuality
 from app.models.domain import (
     DataSource,
@@ -23,6 +24,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.data_revision import RunDataRevision
+from app.schemas.ph_calibration import ReadingNotes
 from app.schemas.runs import RunComparisonMissingReason
 from app.schemas.series import (
     EventAlignment,
@@ -132,6 +134,7 @@ class PreparedSeries:
     timestamps: tuple[datetime | None, ...]
     values: tuple[float, ...]
     qualities: tuple[MeasurementQuality, ...]
+    reading_notes: ReadingNotes
     gap_after: tuple[bool, ...]
     gap_reasons: tuple[SeriesGapReason | None, ...]
     terminal_gap_reason: TerminalGapReason | None
@@ -670,6 +673,17 @@ def prepare_series(
             if anchor_ts is not None
             else "run_relative"
         )
+        span = ph_span(variable_name, runs_by_id[run_id].ph_calibration_buffers)
+        reading_notes = (
+            {
+                position: [note]
+                for position, at in enumerate(order)
+                if not retained[at].unavailable
+                if (note := outside_calibrated_span(retained[at].value, span)) is not None
+            }
+            if span is not None
+            else {}
+        )
         series.append(
             PreparedSeries(
                 descriptor=identity.descriptor(scope.catalog_fingerprint, views[run_id]),
@@ -683,6 +697,7 @@ def prepare_series(
                 timestamps=tuple(retained[at].ts_utc for at in order),
                 values=tuple(retained[at].value for at in order),
                 qualities=tuple(retained[at].quality for at in order),
+                reading_notes=reading_notes,
                 gap_after=tuple(bool(decimated.gap_after[at]) for at in order),
                 gap_reasons=tuple(decimated.gap_reasons[at] for at in order),
                 terminal_gap_reason=decimated.terminal_gap_reason

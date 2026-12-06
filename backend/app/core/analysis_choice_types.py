@@ -23,6 +23,8 @@ FactName = Literal[
     "event_times",
     "growth_readings",
     "observation_times",
+    "ph_calibration_buffers",
+    "ph_readings",
     "quality_rule_configuration",
     "reading_source_kind",
     "replicate_membership",

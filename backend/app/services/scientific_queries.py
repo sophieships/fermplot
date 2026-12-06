@@ -450,6 +450,7 @@ def _query_series(prepared: PreparedSeriesRead) -> list[QuerySeries]:
             timestamps=list(item.timestamps),
             values=list(item.values),
             qualities=list(item.qualities),
+            reading_notes=item.reading_notes,
             gap_after=list(item.gap_after),
             median_interval_hours=item.median_interval_hours,
             original_point_count=item.original_point_count,

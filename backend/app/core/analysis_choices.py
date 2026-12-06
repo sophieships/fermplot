@@ -7,6 +7,7 @@ from app.core.analysis_choice_types import ChoiceEntry, FactClass, FactName
 from app.core.analysis_convention_choices import CONVENTION_CHOICES, ConventionChoiceKey
 from app.core.analysis_effects_choices import EFFECTS_CHOICES, EffectsChoiceKey
 from app.core.analysis_event_choices import EVENT_CHOICES, EventChoiceKey
+from app.core.analysis_fitting_choices import FITTING_CHOICES, FittingChoiceKey
 from app.core.analysis_response_choices import RESPONSE_CHOICES, ResponseChoiceKey
 from app.core.analysis_view_choices import VIEW_CHOICES, ViewChoiceKey
 
@@ -17,6 +18,7 @@ ChoiceKey = (
     | ViewChoiceKey
     | ConventionChoiceKey
     | BalanceChoiceKey
+    | FittingChoiceKey
 )
 
 FACTS: Mapping[FactName, FactClass] = {
@@ -36,6 +38,8 @@ FACTS: Mapping[FactName, FactClass] = {
     "effect_residuals": "observed",
     "factor_kinds": "declared",
     "observation_times": "recorded",
+    "ph_calibration_buffers": "declared",
+    "ph_readings": "observed",
     "quality_rule_configuration": "declared",
     "reading_source_kind": "recorded",
     "replicate_membership": "declared",
@@ -66,4 +70,5 @@ ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = _assemble_choices(
     RESPONSE_CHOICES.items(),
     CONVENTION_CHOICES.items(),
     BALANCE_CHOICES.items(),
+    FITTING_CHOICES.items(),
 )

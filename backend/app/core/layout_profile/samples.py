@@ -6,9 +6,16 @@ from collections.abc import Sequence
 from math import isfinite
 from typing import Any
 
+from pydantic import ValidationError
+
 from app.core.assay_rows import ParsedAssayRow
 from app.core.layout_profile.cells import CellRejected, When, is_missing
-from app.core.layout_profile.columns import AnalyteColumn, SampleVolumeColumn, WithdrawalKindColumn
+from app.core.layout_profile.columns import (
+    AnalyteColumn,
+    SampleStorageColumn,
+    SampleVolumeColumn,
+    WithdrawalKindColumn,
+)
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.executor import MAX_RECORDS, _Execution, read_file
 from app.core.layout_profile.grammar import LayoutProfile
@@ -38,6 +45,7 @@ from app.core.withdrawal_kinds import (
     WithdrawalKind,
     withdrawal_kind_from_label,
 )
+from app.schemas.sample_storage import STORAGE_LABEL_LIMIT, StorageLabel, StorageTemperature
 
 # The width of samples.sample_code; app.core does not import the models.
 SAMPLE_CODE_CHARS = 100
@@ -71,6 +79,7 @@ class _SampleExecution(_Execution):
         }
         self.volume_position = next(iter(profile.positions("sample_volume")), None)
         self.kind_position = next(iter(profile.positions("withdrawal_kind")), None)
+        self.storage_position = next(iter(profile.positions("sample_storage")), None)
         self.volume_factor = 1.0
         if self.volume_position is not None:
             column = profile.columns[self.volume_position]
@@ -140,6 +149,7 @@ class _SampleExecution(_Execution):
         when = self._sample_time(index, cells)
         volume = self._sample_volume(index, cells)
         kind = self._withdrawal_kind(index, cells)
+        storage = self._storage_condition(index, cells)
         for position, (metric, unit) in self.analytes.items():
             cell = cells[position]
             text = cell_text(cell)
@@ -182,6 +192,7 @@ class _SampleExecution(_Execution):
                 source_field=self.find[position],
                 volume_ml=volume,
                 withdrawal_kind=kind,
+                storage_condition=storage,
             )
             if isinstance(when, ParsedTimestamp):
                 row.sample_ts_utc = when.utc
@@ -235,6 +246,40 @@ class _SampleExecution(_Execution):
                 "withdrawal_kind",
             )
         return kind
+
+    def _storage_condition(
+        self, index: int, cells: Sequence[Cell]
+    ) -> dict[str, float | str] | None:
+        position = self.storage_position
+        if position is None:
+            return None
+        cell = cells[position]
+        text = cell_text(cell)
+        column = self.profile.columns[position]
+        assert isinstance(column, SampleStorageColumn)
+        if isinstance(cell, str) and is_missing(text, self.missing):
+            return None
+        try:
+            storage = (
+                StorageLabel(label=text)
+                if column.origin is None
+                else StorageTemperature(
+                    temperature_c=cell_value(cell, self.profile.number.decimal),
+                    origin=column.origin,
+                )
+            )
+        except CellRejected as exc:
+            raise self._refuse(exc.code, exc.rule, index, position, text, "sample_storage") from exc
+        except ValidationError as exc:
+            rule = (
+                f"must be a nonblank label of at most {STORAGE_LABEL_LIMIT} characters"
+                if column.origin is None
+                else "must be a finite temperature in degrees Celsius"
+            )
+            raise self._refuse(
+                "sample_storage_invalid", rule, index, position, text, "sample_storage"
+            ) from exc
+        return storage.model_dump()
 
     def _sample_code(self, index: int, cells: Sequence[Cell]) -> str:
         position = self.code_position

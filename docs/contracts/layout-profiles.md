@@ -53,7 +53,9 @@ Column roles:
 - `sample_code` and `analyte`, only under `target` `samples`. An `analyte` names its
   `metric` code (1 to 50 characters) and may declare its `unit` (1 to 50 characters),
   neither with surrounding whitespace.
-- `sample_volume` and `withdrawal_kind`, only under `target` `samples`.
+- `sample_volume`, `withdrawal_kind` and `sample_storage`, only under `target` `samples`.
+  A `sample_storage` column reads labels by default. Set its `origin` to `lab_preset`
+  or `measured` to read Celsius numbers.
   See [samples layouts](source-profiles.md#samples-layouts).
 
 Timestamp formats: `iso8601`, `dd.mm.yyyy hh:mm:ss`, `mm/dd/yyyy hh:mm:ss am/pm` and
@@ -97,7 +99,7 @@ A profile also refuses when:
   share a header text.
 - A `long` profile has other than one `tag` and one `value` column, more than one
   `unit` column, or `units` other than `none`.
-- A `timeseries` profile has a `sample_code`, `analyte`, `sample_volume`, or `withdrawal_kind` column.
+- A `timeseries` profile has a `sample_code`, `analyte`, `sample_volume`, `withdrawal_kind` or `sample_storage` column.
 - A `samples` profile is not `wide`, has other than one time column and one
   `sample_code` column, has a `value`, `tag` or `unit` column, has no `analyte` column,
   names one metric in two analyte columns, or has more than one column for either
@@ -576,6 +578,7 @@ refusal's context holds `bound`, `limit` and `found`.
 | `layout_block_undeclared`, `layout_block_absent`, `layout_block_repeated` | A line in no declared block, a declared block the file lacks, a read block marked twice |
 | `layout_sample_code_missing` | A samples row with no sample code |
 | `unknown_withdrawal_kind` | A samples row with an unknown kind label |
+| `sample_storage_invalid` | A samples row with an invalid storage condition |
 | `sample_volume_invalid` | A samples row with a volume at or below zero or outside the numeric range |
 | `layout_unit_missing`, `layout_unit_conflict` | A samples analyte column's unit; `layout_unit_conflict` also a channel's unit against its channel rule (`source-profiles.md`) |
 

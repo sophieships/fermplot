@@ -2190,6 +2190,7 @@ class Sample(Base):
         volume_ml: Broth the sample removed from the vessel, in mL.
         withdrawal_kind: Purpose of the withdrawal.
         kind_origin: The rule or person that supplied the purpose.
+        storage_condition: Label or Celsius temperature with provenance.
         sample_metadata: JSONB for method/source-specific sample details.
         correction_history: Correction evidence kept with the sample.
         ingestion_job_id: Historical first-import provenance; associations own generation lineage.
@@ -2247,6 +2248,7 @@ class Sample(Base):
         Text, server_default=WITHDRAWAL_KIND_DEFAULT
     )
     kind_origin: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=FetchedValue())
+    storage_condition: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     sample_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
     correction_history: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, server_default="[]", deferred=True

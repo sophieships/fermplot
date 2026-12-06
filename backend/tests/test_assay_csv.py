@@ -6,13 +6,15 @@ from pathlib import Path
 import pytest
 
 from app.core import nucleoview, vi_cell_xr
+from app.core.assay_rows import AssayCSVError
 from app.core.cedex_bio_ht import CedexBioHtOptions
 from app.core.nucleoview import NucleoViewOptions
 from app.core.profiled_samples import samples_interpretation
 from app.core.source_interpretation import current_interpretation
 from app.core.vi_cell_xr import ViCellXrOptions
 from app.services import assay_csv
-from app.services.assay_csv import AssayCSVError, parse_assay_csv, summarize_assay_csv
+from app.services.assay_csv import parse_assay_csv, summarize_assay_csv
+from app.services.assay_sample_metadata import resolve_sample_metadata
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 
 ANALYSERS = Path(__file__).parent / "fixtures" / "analysers"
@@ -209,7 +211,7 @@ def test_parse_assay_csv_reads_a_sample_volume_once_per_sample(write_csv):
         "S-2,24,,glucose,3.0,g/L\n"
     )
 
-    resolved = assay_csv.resolve_sample_metadata(parse_assay_csv(path).rows)
+    resolved = resolve_sample_metadata(parse_assay_csv(path).rows)
 
     assert (resolved["S-1"].volume_ml, resolved["S-2"].volume_ml) == (100.0, None)
 
