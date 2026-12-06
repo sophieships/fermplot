@@ -97,7 +97,7 @@ def build_plan(entries: list[dict], runs: list[dict], responses: dict) -> list[d
                     "experiment_type": "characterization",
                     "program": program,
                     "objective": f"Explore synthetic {first['organism']} process variation "
-                    "across sites, working volumes and simulation profiles.",
+                    "across sites, vessel scales and simulation profiles.",
                     "description": f"Six retained simulations for {first['product']}. "
                     "This retrospective demonstration deliberately spans source metadata; "
                     "it is not a randomized design or a replicated biological experiment. "
@@ -110,7 +110,7 @@ def build_plan(entries: list[dict], runs: list[dict], responses: dict) -> list[d
                         "name": run["name"],
                         "conditions": {
                             "Site": entry["site"],
-                            "Working volume": f"{entry['scale_l']:g} L",
+                            "Vessel scale": f"{entry['scale_l']:g} L",
                             "Simulation profile": entry["anomaly_profile"],
                         },
                         "source_key": entry["corpus_run_key"],
