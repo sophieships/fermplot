@@ -6,9 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-from scripts.effects_reference import closed_form, least_squares
+from scripts.effects_reference import closed_form, least_squares, optimum
 from scripts.effects_reference.datasets import datasets
 from scripts.effects_reference.designs import plackett_burman
 from tests import independent_check
@@ -29,7 +30,10 @@ def _compare(actual, expected, path):
             _compare(value, reference, (*path, index))
     elif isinstance(expected, float):
         relative = 1e-8 if path[-1] == "p" else 1e-9
-        assert actual == pytest.approx(expected, rel=relative, abs=1e-12), path
+        absolute = 1e-12
+        if "optima" in path and "coded" in path:
+            absolute = 1e-6 if {"natural", "independent"}.intersection(path) else 1e-7
+        assert actual == pytest.approx(expected, rel=relative, abs=absolute), path
     else:
         assert actual == expected, path
 

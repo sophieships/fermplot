@@ -6,7 +6,7 @@ choices, truth, seed, and the generator commit and library versions.
 
 | Module | Method |
 | --- | --- |
-| `designs.py` | Generates factorial corners, regular fractions, and cyclic Plackett–Burman designs. Computes numeric codes in Decimal from all supplied design levels before converting to binary64. |
+| `designs.py` | Generates factorials, fractions, Plackett–Burman, central composite, Box–Behnken, and definitive screening designs. Computes numeric codes in Decimal from all supplied levels before converting to binary64. |
 | `datasets.py` | Defines the planted polynomials, run order, blocks, missing responses, and noise draws. |
 | `closed_form.py` | Uses Hadamard contrasts for orthogonal designs and partial contrasts for unequal designs. Groups replicates and adjusts for blocks within groups. Computes the run-mean curvature formula and the adjusted center contrast. |
 | `least_squares.py` | Fits in natural units by SVD and maps coefficients and covariance to coded units. Type II tests compare nested fits that omit the strict multiples of the tested monomial. |
@@ -31,6 +31,12 @@ The fixtures also give the main-effects-relative and run-mean sums of squares.
 Residual sums of squares come from fitted residuals. A residual RMS at or below
 1e-12 of the response RMS counts as zero.
 
+The hull uses fitted numeric coordinates within each categorical combination.
+The optimum search uses coded units and supports up to five numeric factors. A
+singular stationary system has no unique canonical point. The H2 square columns
+coincide, so its full quadratic refuses and its two-factor model supplies the
+predictions.
+
 From `backend/`, regenerate both sets of numbers with the optional dependency group.
 
 ```sh
@@ -43,6 +49,8 @@ later checkout. Omit `--statsmodels` and `--group reference` to generate the clo
 values alone. The defaults are `--test-level 0.05 --power 0.80`. The unit tests
 compare numeric results at relative tolerance 1e-9 and absolute tolerance 1e-12.
 The relative tolerance for p-values is 1e-8.
+The coded location tolerances are 1e-7 for exact results and 1e-6 for the
+grid-refined check. The grid check evaluates intervals at its own optimum.
 
 ## Public method references
 
@@ -50,3 +58,4 @@ The relative tolerance for p-values is 1e-8.
 - Douglas C. Montgomery, *Design and Analysis of Experiments*, 10th edition, sections 6.8, 7.4, 8.5, and 10.8, covers center points, block confounding, aliases, and lack of fit. NIST sections 5.3.3.7 and 4.4.4.6 give the public method details for center points and lack of fit. [Center points](https://www.itl.nist.gov/div898/handbook/pri/section3/pri337.htm), [Lack of fit](https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd446.htm).
 - Plackett and Burman (1946), *The Design of Optimum Multifactorial Experiments*, gives the cyclic generator orientation. [DOI 10.1093/biomet/33.4.305](https://doi.org/10.1093/biomet/33.4.305).
 - The SciPy noncentral t and noncentral F definitions establish the squared-statistic identity for two-sided power. [Noncentral t](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.nct.html), [noncentral F](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ncf.html).
+- The evidence file gives the surface design, interval, optimization, and equivalence method references. [Effects reference evidence](../../../docs/evidence/2026-12-05-effects-reference.md).
