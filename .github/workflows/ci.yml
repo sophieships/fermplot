@@ -648,6 +648,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       issues: write
     steps:
@@ -673,6 +674,24 @@ jobs:
           echo "::error::One or more CI jobs failed or were cancelled."
           exit 1
 
+      # A matrix leg cancelled before a runner took it can leave its job's needs result
+      # `success`, so each job of this attempt is checked by name.
+      - name: Fail if any matrix job did not succeed
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: context.runId,
+              attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT),
+              per_page: 100,
+            });
+            const bad = jobs.filter(
+              (job) => job.name.startsWith('Backend integration') && !['success', 'skipped'].includes(job.conclusion),
+            );
+            for (const job of bad) core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
+            if (bad.length) core.setFailed(`${bad.length} matrix job(s) did not succeed.`);
 
       # ci-recovery.yml opens a main-red issue when a main run fails twice. Closing it is
       # bookkeeping, so an API error here must not turn a green main red.
