@@ -27,6 +27,7 @@ from app.models.domain import (
 from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.analysis_plans import (
+    AnalysisPlanEquivalenceTarget,
     AnalysisPlanV1,
     EffectsFactorCodingSuggestion,
     EffectsModel,
@@ -277,6 +278,20 @@ def read_study_effects(
             model,
             _model_origin(db, revision, model) if model is not None else None,
             _factor_coding_origins(db, revision),
+            tuple(
+                sorted(
+                    (
+                        (
+                            AnalysisPlanEquivalenceTarget.model_validate(
+                                item, from_attributes=True
+                            ),
+                            item.after_results,
+                        )
+                        for item in revision.equivalence_targets
+                    ),
+                    key=lambda entry: entry[0].key,
+                )
+            ),
         )
     return study_effects(
         study,

@@ -50,7 +50,7 @@ average each square over the numeric levels as the mean of their squared codes.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 9. Changes to authored
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 10. Changes to authored
 codings enter the Effects inputs digest through the analysis plan revision.
 
 ## Canonical analysis
@@ -75,3 +75,19 @@ The [surface calibration](../evidence/2026-12-06-effects-surface-calibration.md)
 measures lack-of-fit and curvature calls on known surfaces. The pointwise mean
 interval at the fitted stationary point can understate uncertainty about the
 true maximum because the fitted location is itself uncertain.
+
+## Equivalence within a declared margin
+
+Each [equivalence target](analysis-plan.md#labels-and-declarations) uses the marginal
+contrast of its level minus its reference level from the response's fitted model.
+It averages other factors and blocks over their planned levels as the Effects
+margins do. The `tost_interval` rule version 1 reports the estimate, the pointwise
+1 − 2α interval using the fit's residual degrees of freedom, and the larger of the two
+one-sided p-values. The pinned 0.05 test level gives a 90% interval. Log-scale fits compute
+the tests against logged ratio bounds and report the estimate and interval as ratios.
+
+The verdict is `equivalent` when both endpoints are strictly inside the declared bounds
+and `not_shown_equivalent` otherwise. A refused or withheld fit has no equivalence result.
+If the fit no longer supports a target's contrast, its result is null. The read flags a
+target declared after its response had results. The two-sided Effects test continues to
+report an unresolved difference as unresolved.

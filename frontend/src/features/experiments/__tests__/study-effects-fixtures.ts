@@ -48,6 +48,7 @@ export const effectsPayload: StudyEffectsRead = {
         model_version: 8,
         model: 'two_factor_interactions',
         scale: 'raw',
+        equivalence: [],
         comparison_family: 'each_effect_alone',
         test_level: 0.05,
         power: 0.8,

@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.schemas.analysis_choice_records import ChoiceRecord
-from app.schemas.analysis_plans import EffectsModel
+from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.prepared_study import Freshness, FreshnessReason, RefreshStatus
@@ -293,6 +293,29 @@ class EffectsCanonicalAnalysis(ClosedStrict):
     surfaces: list[EffectsStationarySurface]
 
 
+class EffectsEquivalenceResult(ClosedStrict):
+    """Pointwise two one-sided tests on the response's reporting scale."""
+
+    interval_level: FiniteFloat
+    estimate: Annotated[FiniteFloat, NotAChoice("Reports the fitted contrast.")]
+    low: Annotated[FiniteFloat, NotAChoice("Reports the interval's lower bound.")]
+    high: Annotated[FiniteFloat, NotAChoice("Reports the interval's upper bound.")]
+    p_value: Annotated[FiniteFloat, NotAChoice("Reports the larger of the two p-values.")]
+    verdict: Annotated[
+        Literal["equivalent", "not_shown_equivalent"],
+        NotAChoice("Reports the decision from the interval and margin."),
+    ]
+
+
+class EffectsEquivalence(ClosedStrict):
+    """An authored target and its result when the fitted design supports the contrast."""
+
+    target: AnalysisPlanEquivalenceTarget
+    factor: Annotated[str | None, NotAChoice("Names the factor when it is still active.")]
+    after_results: Annotated[bool, NotAChoice("Reports whether the target followed results.")]
+    result: EffectsEquivalenceResult | None
+
+
 @choice_bearing()
 class EffectsFit(ClosedStrict):
     """The fitted model, with the field names of ``app.services.study_effects``."""
@@ -327,6 +350,7 @@ class EffectsFit(ClosedStrict):
     interaction_means: list[EffectsInteractionMeans]
     margins: list[EffectsMargin]
     effects: list[EffectsEffect]
+    equivalence: list[EffectsEquivalence]
     units: list[EffectsUnit]
     left_out: list[EffectsLeftOut]
     outlier_test: Annotated[

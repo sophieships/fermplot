@@ -3,16 +3,14 @@
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal
 from uuid import UUID
 
 from app.core.response_objective import ResponseObjective
-from app.core.study_levels import FactorCoding
+from app.core.study_levels import FactorCoding, study_level_label
 from app.schemas.analysis_plans import EffectsModel, EffectsModelSuggestion
 from app.schemas.prepared_study import PreparedRun, PreparedUnit
 from app.schemas.study_effects import EffectsExclusion, EffectsRefusal
-from app.services.study_effects import StudyEffectsDesign, StudyUnit
-from app.services.study_effects_design import numeric_coding_from_design
+from app.services.study_effects import StudyEffectsDesign, StudyUnit, default_effects_coding
 from app.services.study_summary import cohort_exclusion
 
 
@@ -66,10 +64,7 @@ def _levels(
     for factor in factors:
         item = planned.get(factor.id)
         if item is not None and item.value_numeric is not None:
-            whole, _, fraction = format(Decimal(item.value_numeric), "f").partition(".")
-            fraction = fraction.rstrip("0")
-            level = f"{whole}.{fraction}" if fraction else whole
-            levels.append(("0" if level == "-0" else level, item.unit_id))
+            levels.append((study_level_label(item.value_numeric), item.unit_id))
         elif item is not None and item.value_categorical is not None:
             levels.append((item.value_categorical, None))
         else:
@@ -151,17 +146,11 @@ def prepare_effects_design(
             for name, level, allowed in zip(names, unit.levels, grid, strict=True)
         )
 
-    def categorical_refused() -> bool:
-        categorical = [unit for unit in units if admitted(unit, ())]
-        return StudyEffectsDesign(
-            _model_units(categorical, names), names, model
-        ).estimability_refused
-
-    design.default_numeric_factors = numeric_coding_from_design(
+    design.default_numeric_factors = default_effects_coding(
+        _model_units([unit for unit in units if admitted(unit, ())], names),
         names,
-        non_center,
         {factor.name for factor in factors if factor.kind == "numeric"},
-        categorical_refused=categorical_refused,
+        model,
     )
     numbers = {factor.name for factor in factors if codings.get(factor.id) == "number"}
     categories = {factor.name for factor in factors if codings.get(factor.id) == "categories"}

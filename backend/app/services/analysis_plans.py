@@ -13,6 +13,7 @@ from app.core.response_objective import ResponseObjective
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import (
+    ExperimentAnalysisPlanEquivalenceTarget,
     ExperimentAnalysisPlanFactorCoding,
     ExperimentAnalysisPlanRevision,
 )
@@ -29,6 +30,7 @@ from app.models.domain import (
     SampleRole,
 )
 from app.schemas.analysis_plans import (
+    AnalysisPlanEquivalenceTarget,
     AnalysisPlanFactorCoding,
     AnalysisPlanFieldChange,
     AnalysisPlanRead,
@@ -40,6 +42,11 @@ from app.schemas.analysis_plans import (
     EffectsModelSuggestion,
 )
 from app.services.analysis_conventions import current_analysis_convention
+from app.services.analysis_plan_equivalence import (
+    equivalence_options,
+    planned_conditions,
+    validate_equivalence_targets,
+)
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import (
     assert_delegated_draft,
@@ -50,6 +57,7 @@ from app.services.experiments import (
 )
 
 _EMPTY_ANALYSIS_PLAN = AnalysisPlanV1(schema_version=1)
+_CHILD_FIELDS = {"factor_codings", "equivalence_targets"}
 
 
 def _analysis_plan_rows(
@@ -73,7 +81,7 @@ def current_analysis_plan(
 
 
 def analysis_plan_document(row: ExperimentAnalysisPlanRevision) -> AnalysisPlanV1:
-    """Assemble authored declarations from the revision and its factor rows."""
+    """Assemble the canonical document from the revision and its child rows."""
     return AnalysisPlanV1.model_validate(
         {
             **row.document,
@@ -81,27 +89,33 @@ def analysis_plan_document(row: ExperimentAnalysisPlanRevision) -> AnalysisPlanV
                 AnalysisPlanFactorCoding(factor_id=item.factor_id, coding=item.coding)
                 for item in row.factor_codings
             ],
+            "equivalence_targets": [
+                AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True)
+                for item in row.equivalence_targets
+            ],
         }
     )
 
 
 def _stage_revision(
-    db: Session, row: ExperimentAnalysisPlanRevision, document: AnalysisPlanV1
+    db: Session,
+    row: ExperimentAnalysisPlanRevision,
+    document: AnalysisPlanV1,
+    targets: list[ExperimentAnalysisPlanEquivalenceTarget] | None = None,
 ) -> None:
-    if document.factor_codings:
-        # Inserting the parent seals its coding set against further writes.
-        db.add_all(
-            [
-                ExperimentAnalysisPlanFactorCoding(
-                    plan_revision_id=row.id,
-                    experiment_id=row.experiment_id,
-                    workspace_id=row.workspace_id,
-                    factor_id=item.factor_id,
-                    coding=item.coding,
-                )
-                for item in document.factor_codings
-            ]
+    codings = [
+        ExperimentAnalysisPlanFactorCoding(
+            plan_revision_id=row.id,
+            experiment_id=row.experiment_id,
+            workspace_id=row.workspace_id,
+            factor_id=item.factor_id,
+            coding=item.coding,
         )
+        for item in document.factor_codings
+    ]
+    if codings or targets:
+        # Inserting the parent seals its child rows against further writes.
+        db.add_all([*codings, *(targets or [])])
         db.flush()
     db.add(row)
 
@@ -111,31 +125,21 @@ def _number_levels(
 ) -> tuple[dict[UUID, set[Decimal]], set[UUID]]:
     levels: dict[UUID, set[Decimal]] = {factor_id: set() for factor_id in ids}
     invalid = set()
-    item = ConditionAssignment
-    unit = ExperimentDesignUnit
-    rows = db.execute(
-        select(item.factor_id, item.value_numeric, item.value_categorical, unit.design_role)
-        .join(unit, unit.id == item.unit_id)
-        .where(
-            item.workspace_id == experiment.workspace_id,
-            item.experiment_id == experiment.id,
-            item.factor_id.in_(ids),
-            item.kind == "planned",
-            item.superseded_at.is_(None),
-            unit.retired_at.is_(None),
-            unit.design_role != DesignRole.VALIDATION,
-        )
-    )
-    for factor_id, numeric, categorical, role in rows:
+    query = planned_conditions(experiment.workspace_id, experiment.id)
+    for item, unit in db.execute(query.where(ConditionAssignment.factor_id.in_(ids))):
         try:
-            value = Decimal(numeric if numeric is not None else categorical or "")
+            value = Decimal(
+                item.value_numeric
+                if item.value_numeric is not None
+                else item.value_categorical or ""
+            )
         except InvalidOperation:
-            invalid.add(factor_id)
+            invalid.add(item.factor_id)
             continue
         if not value.is_finite():
-            invalid.add(factor_id)
-        elif role != DesignRole.CENTER_POINT:
-            levels[factor_id].add(value)
+            invalid.add(item.factor_id)
+        elif unit.design_role != DesignRole.CENTER_POINT:
+            levels[item.factor_id].add(value)
     return levels, invalid
 
 
@@ -203,7 +207,7 @@ def ensure_analysis_plan(
         workspace_id=experiment.workspace_id,
         experiment_id=experiment.id,
         revision=1,
-        document=document.model_dump(mode="json", exclude={"factor_codings"}),
+        document=document.model_dump(mode="json", exclude=_CHILD_FIELDS),
         document_digest=canonical_digest(values, ARTIFACT_V1),
         convention_version_id=convention.id,
         cause="first_use",
@@ -260,6 +264,9 @@ def revise_analysis_plan(
         )
 
     _validate_factor_codings(db, experiment, body.document)
+    responses = validate_equivalence_targets(
+        db, experiment.workspace_id, experiment.id, body.document
+    )
     digest = canonical_digest(body.document.model_dump(mode="json"), ARTIFACT_V1)
     pinned_id = current.convention_version_id if current else latest_convention.id
     new_convention_id = latest_convention.id if body.convention_version is not None else pinned_id
@@ -287,7 +294,20 @@ def revise_analysis_plan(
         latest_convention.version if body.convention_version is not None else pinned_version
     )
     evidence = _results_evidence(db, experiment)
-    document = body.document.model_dump(mode="json", exclude={"factor_codings"})
+    before = analysis_plan_document(current)
+    previous_targets = {
+        AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True): item.after_results
+        for item in current.equivalence_targets
+    }
+    target_values = body.document.equivalence_targets
+    document = body.document.model_dump(mode="json", exclude=_CHILD_FIELDS)
+    if new_version == pinned_version and before.model_dump(
+        mode="json", exclude={"equivalence_targets"}
+    ) == body.document.model_dump(mode="json", exclude={"equivalence_targets"}):
+        changed_responses = {
+            str(item.response_id) for item in set(before.equivalence_targets) ^ set(target_values)
+        }
+        evidence = {key: value for key, value in evidence.items() if key in changed_responses}
     revised = ExperimentAnalysisPlanRevision(
         id=uuid4(),
         workspace_id=experiment.workspace_id,
@@ -304,7 +324,22 @@ def revise_analysis_plan(
         reason=body.reason,
         change_id=change_id,
     )
-    _stage_revision(db, revised, body.document)
+    _stage_revision(
+        db,
+        revised,
+        body.document,
+        [
+            ExperimentAnalysisPlanEquivalenceTarget(
+                **item.model_dump(),
+                plan_revision_id=revised.id,
+                workspace_id=experiment.workspace_id,
+                experiment_id=experiment.id,
+                analysis_scale=responses[item.response_id].scale,
+                after_results=previous_targets.get(item, str(item.response_id) in evidence),
+            )
+            for item in target_values
+        ],
+    )
     return publish_experiment_change(
         db,
         context,
@@ -420,7 +455,12 @@ def read_analysis_plan(
             previous_convention.version,
             ExperimentChange,
         )
-        .options(selectinload(row.factor_codings), selectinload(previous.factor_codings))
+        .options(
+            selectinload(row.factor_codings),
+            selectinload(previous.factor_codings),
+            selectinload(row.equivalence_targets),
+            selectinload(previous.equivalence_targets),
+        )
         .join(AnalysisConventionVersion, AnalysisConventionVersion.id == row.convention_version_id)
         .outerjoin(
             previous,
@@ -436,12 +476,15 @@ def read_analysis_plan(
     current = revisions[0] if not offset and revisions else None
     if offset and total:
         current = _revision_read(*db.execute(query.limit(1)).one())
+    factors, responses = equivalence_options(db, workspace_id, experiment_id)
     return AnalysisPlanRead(
         current=current,
         current_convention_version=current_analysis_convention(db).version,
         missing_declarations=_missing_declarations(db, workspace_id, experiment_id, current),
         effects_model_suggestion=effects_model_suggestion,
         effects_factor_coding_suggestions=effects_factor_coding_suggestions,
+        equivalence_factors=factors,
+        equivalence_responses=responses,
         revisions=revisions,
         total=total,
         limit=limit,

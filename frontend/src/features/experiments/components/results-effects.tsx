@@ -18,8 +18,9 @@ import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
-import { formatPValue } from '../lib/effects-display';
+import { formatPValue, percent } from '../lib/effects-display';
 import { CanonicalAnalysis } from './results-effects-canonical';
+import { EquivalenceResults } from './results-effects-equivalence';
 import { FitChecksDetail } from './results-effects-fit-checks';
 import { ResultsEffectsPlots } from './results-effects-plots';
 
@@ -49,7 +50,6 @@ function termLabel(factors: readonly string[]) {
   return factors.length ? factors.join(' × ') : 'Block';
 }
 const resolution = (resolved: boolean) => (resolved ? 'Resolved' : 'Not resolved by this design');
-const percent = (fraction: number) => `${formatMeasurementValue(100 * fraction)}%`;
 
 function cellText(refusal: EffectsRefusal): string {
   if (!refusal.factors.length) return `block ${blockLabel(refusal.levels[0] ?? null)}`;
@@ -373,6 +373,7 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
               <CanonicalAnalysis analysis={fit.canonical_analysis} coding={fit.factor_coding} />
             )}
             <EffectsTable fit={fit} label={response.label} unit={unit} />
+            <EquivalenceResults fit={fit} unit={unit} />
             {fit.omitted_interactions.length > 0 && (
               <OmittedInteractions interactions={fit.omitted_interactions} />
             )}

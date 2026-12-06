@@ -6,6 +6,13 @@ from typing import Literal
 type FactorCoding = Literal["number", "categories"]
 
 
+def study_level_label(numeric: Decimal | str) -> str:
+    """Use fixed decimal notation without redundant fractional zeros."""
+    whole, _, fraction = format(Decimal(numeric), "f").partition(".")
+    fraction = fraction.rstrip("0")
+    return f"{whole}.{fraction}" if fraction else "0" if whole == "-0" else whole
+
+
 def ordered_study_levels(labels: set[str]) -> tuple[str, ...]:
     """Order levels numerically when all are finite decimals, or as text."""
     try:

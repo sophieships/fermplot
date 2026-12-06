@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
 from app.services import study_effects
 from app.services.study_effects import (
     Refusal,
@@ -19,6 +20,7 @@ from app.services.study_effects import (
     fit_effects_design,
     fit_study_effects,
 )
+from app.services.study_effects_contrasts import EquivalenceContrast
 
 FIXTURES = Path(__file__).with_name("fixtures") / "effects_reference"
 
@@ -27,7 +29,16 @@ def _fixture(name):
     return json.loads((FIXTURES / f"{name}.json").read_text())
 
 
-def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None, numeric=False, authored=False):
+def _fit(
+    inputs,
+    *,
+    repetitions=1,
+    kind=StudyEffects,
+    model=None,
+    numeric=False,
+    authored=False,
+    equivalence=(),
+):
     factors = [item["name"] for item in inputs["factors"]]
     declared_numeric = {
         item["name"] for item in inputs["factors"] if numeric and item["kind"] == "numeric"
@@ -66,6 +77,7 @@ def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None, numeric=False,
             [unit.responses for unit in design.units],
             scale,
             max_cells=None,
+            equivalence=equivalence,
             declared_numeric=declared_numeric,
             **settings,
         )
@@ -413,3 +425,39 @@ def test_one_factor_quadratic_has_pure_error_but_no_curvature_test():
     _assert_check(checks.curvature, expected["curvature"], "curvature_not_estimable")
     assert not result.warnings
     assert result.canonical_analysis is None
+
+
+@pytest.mark.parametrize("name", ["Q1", "Q2", "Q3"])
+def test_equivalence_matches_the_reference(name):
+    fixture = _fixture(name)
+    inputs, expected = fixture["inputs"], fixture["expected"]["main"]["equivalence"]
+    lower, upper = inputs["equivalence_margins"]
+    factor = inputs["factors"][0]
+    reference, level = factor["levels"]
+    margin = (
+        {"ratio_low": lower, "ratio_high": upper}
+        if inputs.get("scale") == "log"
+        else {"low": lower, "high": upper}
+    )
+    target = AnalysisPlanEquivalenceTarget(
+        response_id="00000000-0000-4000-8000-000000000001",
+        factor_id="00000000-0000-4000-8000-000000000002",
+        level=level,
+        reference_level=reference,
+        **margin,
+    )
+    fitted = _fit(
+        inputs,
+        model="main_effects",
+        numeric=name != "Q1",
+        authored=True,
+        equivalence=[EquivalenceContrast(target, factor["name"], False)],
+    )
+    (equivalence,) = fitted.equivalence
+    result = equivalence.result
+    assert result is not None
+    assert (result.estimate, result.low, result.high) == pytest.approx(
+        (expected["estimate"], *expected["interval"]), rel=1e-9, abs=1e-12
+    )
+    assert result.p_value == pytest.approx(expected["p"], rel=1e-8, abs=1e-12)
+    assert result.verdict == expected["verdict"].replace(" ", "_")

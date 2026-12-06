@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import JsonValue
 from sqlalchemy import (
     CheckConstraint,
+    Double,
     ForeignKey,
     ForeignKeyConstraint,
     Text,
@@ -95,6 +96,9 @@ class ExperimentAnalysisPlanRevision(Base):
     factor_codings: Mapped[list[ExperimentAnalysisPlanFactorCoding]] = relationship(
         viewonly=True, order_by="ExperimentAnalysisPlanFactorCoding.factor_id"
     )
+    equivalence_targets: Mapped[list[ExperimentAnalysisPlanEquivalenceTarget]] = relationship(
+        viewonly=True
+    )
 
 
 class ExperimentAnalysisPlanFactorCoding(Base):
@@ -133,3 +137,66 @@ class ExperimentAnalysisPlanFactorCoding(Base):
     experiment_id: Mapped[UUID]
     workspace_id: Mapped[UUID]
     coding: Mapped[FactorCoding] = mapped_column(Text)
+
+
+class ExperimentAnalysisPlanEquivalenceTarget(Base):
+    """An immutable margin for one response contrast in an analysis plan revision."""
+
+    __tablename__ = "experiment_analysis_plan_equivalence_targets"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_revision_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_analysis_plan_revisions.id",
+                "experiment_analysis_plan_revisions.experiment_id",
+                "experiment_analysis_plan_revisions.workspace_id",
+            ],
+            ondelete="CASCADE",
+            deferrable=True,
+            initially="DEFERRED",
+            name="fk_analysis_plan_target_revision",
+        ),
+        ForeignKeyConstraint(
+            ["response_id", "experiment_id", "workspace_id", "analysis_scale"],
+            [
+                "experiment_response_definitions.id",
+                "experiment_response_definitions.experiment_id",
+                "experiment_response_definitions.workspace_id",
+                "experiment_response_definitions.analysis_scale",
+            ],
+            name="fk_analysis_plan_target_response",
+        ),
+        ForeignKeyConstraint(
+            ["factor_id", "experiment_id", "workspace_id"],
+            [
+                "factor_definitions.id",
+                "factor_definitions.experiment_id",
+                "factor_definitions.workspace_id",
+            ],
+            name="fk_analysis_plan_target_factor",
+        ),
+        CheckConstraint("level <> reference_level", name="chk_analysis_plan_target_levels"),
+        CheckConstraint(
+            "(analysis_scale = 'raw' AND low IS NOT NULL AND high IS NOT NULL "
+            "AND low > '-Infinity' AND low < 0 AND high > 0 AND high < 'Infinity' "
+            "AND ratio_low IS NULL AND ratio_high IS NULL) OR "
+            "(analysis_scale = 'log' AND ratio_low IS NOT NULL AND ratio_high IS NOT NULL "
+            "AND ratio_low > 0 AND ratio_low < 1 AND ratio_high > 1 AND ratio_high < 'Infinity' "
+            "AND low IS NULL AND high IS NULL)",
+            name="chk_analysis_plan_target_margin",
+        ),
+    )
+
+    plan_revision_id: Mapped[UUID] = mapped_column(primary_key=True)
+    response_id: Mapped[UUID] = mapped_column(primary_key=True)
+    factor_id: Mapped[UUID] = mapped_column(primary_key=True)
+    level: Mapped[str] = mapped_column(Text, primary_key=True)
+    reference_level: Mapped[str] = mapped_column(Text, primary_key=True)
+    experiment_id: Mapped[UUID]
+    workspace_id: Mapped[UUID]
+    analysis_scale: Mapped[str] = mapped_column(Text)
+    low: Mapped[float | None] = mapped_column(Double)
+    high: Mapped[float | None] = mapped_column(Double)
+    ratio_low: Mapped[float | None] = mapped_column(Double)
+    ratio_high: Mapped[float | None] = mapped_column(Double)
+    after_results: Mapped[bool]

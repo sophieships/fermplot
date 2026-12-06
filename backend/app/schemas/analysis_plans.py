@@ -9,7 +9,7 @@ from pydantic import Field, JsonValue, field_validator
 from app.core.listing import OffsetPage
 from app.core.study_levels import FactorCoding
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
-from app.schemas.common import ClosedStrict, Digest, ResponseModel
+from app.schemas.common import ClosedStrict, Digest, FiniteNumber, ResponseModel
 
 type PrimaryQuestion = Literal["difference_from_control", "best_condition"]
 type EffectsModel = Literal["main_effects", "two_factor_interactions", "full_quadratic"]
@@ -22,6 +22,25 @@ class AnalysisPlanFactorCoding(ClosedStrict):
         strict=False
     )
     coding: FactorCoding
+
+
+@choice_bearing("AnalysisPlanV1.equivalence_targets")
+class AnalysisPlanEquivalenceTarget(ClosedStrict):
+    """A response contrast and its declared equivalence margin."""
+
+    response_id: UUID = Field(strict=False)
+    factor_id: UUID = Field(strict=False)
+    level: str
+    reference_level: str
+    low: FiniteNumber | None = Field(default=None, exclude_if=lambda value: value is None)
+    high: FiniteNumber | None = Field(default=None, exclude_if=lambda value: value is None)
+    ratio_low: FiniteNumber | None = Field(default=None, exclude_if=lambda value: value is None)
+    ratio_high: FiniteNumber | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def key(self) -> tuple[UUID, UUID, str, str]:
+        """Identify the directed contrast within its response."""
+        return self.response_id, self.factor_id, self.level, self.reference_level
 
 
 @choice_bearing()
@@ -39,6 +58,17 @@ class AnalysisPlanV1(ClosedStrict):
     factor_codings: list[AnalysisPlanFactorCoding] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
+    equivalence_targets: list[AnalysisPlanEquivalenceTarget] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+
+    @field_validator("equivalence_targets")
+    @classmethod
+    def sort_equivalence_targets(
+        cls, value: list[AnalysisPlanEquivalenceTarget]
+    ) -> list[AnalysisPlanEquivalenceTarget]:
+        """Canonicalize the order of response contrasts."""
+        return sorted(value, key=lambda item: item.key)
 
     @field_validator("factor_codings")
     @classmethod
@@ -114,6 +144,24 @@ class EffectsFactorCodingSuggestion(ClosedStrict):
     coding: FactorCoding | None
 
 
+@choice_bearing()
+class EquivalenceFactorOption(ClosedStrict):
+    """A factor and its non-center planned levels for target authoring."""
+
+    id: Annotated[UUID, NotAChoice("Identifies a factor available for target authoring.")]
+    name: Annotated[str, NotAChoice("Labels a factor available for target authoring.")]
+    levels: Annotated[list[str], NotAChoice("Lists planned levels available for target authoring.")]
+
+
+@choice_bearing()
+class EquivalenceResponseOption(ClosedStrict):
+    """A response and the scale its target margins must use."""
+
+    id: Annotated[UUID, NotAChoice("Identifies a response available for target authoring.")]
+    label: Annotated[str, NotAChoice("Labels a response available for target authoring.")]
+    scale: Annotated[Literal["raw", "log"], NotAChoice("Echoes the response's declared scale.")]
+
+
 class AnalysisPlanRead(OffsetPage):
     """Current pin, outstanding declarations and a newest-first revision page."""
 
@@ -122,6 +170,8 @@ class AnalysisPlanRead(OffsetPage):
     missing_declarations: list[Literal["primary_question"]]
     effects_model_suggestion: EffectsModelSuggestion | None
     effects_factor_coding_suggestions: list[EffectsFactorCodingSuggestion]
+    equivalence_factors: list[EquivalenceFactorOption]
+    equivalence_responses: list[EquivalenceResponseOption]
     revisions: list[AnalysisPlanRevisionRead]
 
     paging_after = "revisions"

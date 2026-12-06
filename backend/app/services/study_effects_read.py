@@ -17,7 +17,7 @@ from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
 from app.schemas.analysis_choice_records import ConventionOrigin, PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.analysis_plans import EffectsModel
+from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
@@ -42,6 +42,7 @@ from app.services.study_effects import (
     StudyEffectsDesign,
     fit_effects_design,
 )
+from app.services.study_effects_contrasts import EquivalenceContrast
 from app.services.study_effects_payload import fit_payload
 from app.services.study_effects_prepared_design import (
     ActiveFactor,
@@ -63,6 +64,7 @@ class EffectsPlan:
     model: EffectsModel | None = None
     model_origin: PersonOrigin | None = None
     factor_codings: Mapping[UUID, tuple[FactorCoding, PersonOrigin]] = field(default_factory=dict)
+    equivalence_targets: tuple[tuple[AnalysisPlanEquivalenceTarget, bool], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,6 +290,7 @@ def _response_effects(
     if all(value is None for row in values for value in row):
         return entry(outcome="withheld", withheld="no_current_values")
     numeric = {factor.name for factor in factors if factor.kind == "numeric"}
+    factor_names = {factor.id: factor.name for factor in factors}
     result = fit_effects_design(
         selection,
         values,
@@ -296,6 +299,11 @@ def _response_effects(
         power=plan.convention.power,
         max_cells=max_cells,
         declared_numeric=numeric,
+        equivalence=[
+            EquivalenceContrast(target, factor_names.get(target.factor_id), after_results)
+            for target, after_results in plan.equivalence_targets
+            if target.response_id == response.id
+        ],
     )
     if isinstance(result, Refusal):
         return entry(outcome="refused", refusal=_refusal(result, units))
