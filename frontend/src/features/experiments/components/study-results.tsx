@@ -269,6 +269,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
               {study.rows.length > 0 && (
                 <MatrixTable
                   study={study}
+                  completed={experiment.status === 'completed'}
                   factorUnits={factorUnits}
                   selection={selection}
                   selectedRunIds={selectedRunIds}

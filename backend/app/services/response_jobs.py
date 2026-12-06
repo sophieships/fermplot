@@ -28,6 +28,7 @@ from app.models.domain import (
     TargetType,
     experiment_editable,
 )
+from app.models.experiments import experiment_allows_system_refresh
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import (
@@ -164,9 +165,14 @@ def admit_refresh(db: Session, context: CommandContext, experiment_id: UUID) -> 
 def prepare_system_refresh(
     db: Session, workspace_id: UUID, experiment_id: UUID, request: CommandRequest
 ) -> tuple[str, CommandHandler]:
-    """Freeze the system selection and retry key under the admission locks."""
+    """Freeze the system selection and its receipt key under the admission locks."""
     admission = _prepare_admission(db, workspace_id, experiment_id, request, mode="system")
-    failed_job_ids = {
+    live_person_jobs = {
+        digest: str(job.id)
+        for digest, job in admission.matching.items()
+        if job.credential_kind != "system" and not JOB_TERMINAL.holds(job.state)
+    }
+    failed_system_jobs = {
         digest: str(job.last_failed_job_id)
         for digest, job in admission.matching.items()
         if job.last_failed_job_id is not None
@@ -175,7 +181,7 @@ def prepare_system_refresh(
         {
             "request": request.request_hash,
             "pairs": [
-                [digest, failed_job_ids.get(digest)]
+                [digest, live_person_jobs.get(digest) or failed_system_jobs.get(digest)]
                 for digest in (identity.digest for identity in admission.dependencies.values())
             ],
         },
@@ -210,9 +216,12 @@ def _prepare_admission(
         raise HTTPException(409, detail={"code": "pilot_plan_stale"})
     lock_workspace_control(db, workspace_id)
     experiment = visible_experiment(db, workspace_id, experiment_id, lock=True)
-    if mode != "system":
+    if mode == "system":
+        eligible = experiment_allows_system_refresh(experiment.status)
+    else:
         assert_experiment_revision(experiment, request.precondition)
-    if not experiment_editable(experiment.status):
+        eligible = experiment_editable(experiment.status)
+    if not eligible:
         raise HTTPException(409, detail={"code": "experiment_not_editable"})
     run_ids = [UUID(value) for value in body["run_ids"]]
     runs = {
@@ -236,13 +245,21 @@ def _prepare_admission(
             )
         ).scalars()
     )
+    eligible_run_ids = []
     for index, run_id in enumerate(run_ids):
         run = runs[run_id]
         if run.status == ARCHIVED_RUN_STATUS:
-            _selection_conflict(f"/run_ids/{index}", "run_archived")
-        if run.experiment_id != experiment_id and run.id not in references:
-            _selection_conflict(f"/run_ids/{index}", "run_not_in_study")
+            refusal = "run_archived"
+        elif run.experiment_id != experiment_id and run.id not in references:
+            refusal = "run_not_in_study"
+        else:
+            eligible_run_ids.append(run_id)
+            continue
+        if mode != "system":
+            _selection_conflict(f"/run_ids/{index}", refusal)
+        del runs[run_id]
     versions = _spec_versions(db, workspace_id, experiment_id, body["spec_version_ids"])
+    ordered_versions = [versions[version_id] for version_id in body["spec_version_ids"]]
     definitions = {
         row.id: row
         for row in db.execute(
@@ -256,21 +273,22 @@ def _prepare_admission(
             .with_for_update(read=True)
         ).scalars()
     }
-    ordered_versions = []
-    for index, version_id in enumerate(body["spec_version_ids"]):
-        version = versions[version_id]
+    eligible_versions = []
+    for index, version in enumerate(ordered_versions):
         definition = definitions[version.response_id]
         if definition.retired_at is not None:
-            _selection_conflict(f"/spec_version_ids/{index}", "response_retired")
-        if latest_spec_version(db, version.response_id).id != version.id:
-            _selection_conflict(f"/spec_version_ids/{index}", "response_version_stale")
-        refusal = plan_admission_refusal(
-            plan.registration.plan,
-            spec=ScientificSpecV1.model_validate(version.spec),
-        )
-        if refusal is not None:
+            refusal = "response_retired"
+        elif latest_spec_version(db, version.response_id).id != version.id:
+            refusal = "response_version_stale"
+        else:
+            refusal = plan_admission_refusal(
+                plan.registration.plan,
+                spec=ScientificSpecV1.model_validate(version.spec),
+            )
+        if refusal is None:
+            eligible_versions.append(version)
+        elif mode != "system":
             _selection_conflict(f"/spec_version_ids/{index}", refusal)
-        ordered_versions.append(version)
     dependencies = {
         (run_id, version.id): current_response_dependencies(
             workspace_id=workspace_id,
@@ -285,8 +303,8 @@ def _prepare_admission(
             plan_registration_id=plan.registration.id,
             plan_digest=plan.registration.plan_digest,
         )
-        for run_id in run_ids
-        for version in ordered_versions
+        for run_id in eligible_run_ids
+        for version in eligible_versions
     }
     matching = matching_response_jobs(
         db,
@@ -298,13 +316,13 @@ def _prepare_admission(
     found = {pair: matching.get(identity.digest) for pair, identity in dependencies.items()}
     pairs = [
         (run_id, version)
-        for run_id in run_ids
-        for version in ordered_versions
+        for run_id in eligible_run_ids
+        for version in eligible_versions
         if (job := found[run_id, version.id]) is None or JOB_TERMINAL.holds(job.state)
     ]
     if mode == "refresh":
         current = _current_pairs(
-            db, workspace_id, experiment_id, runs, ordered_versions, epoch, plan
+            db, workspace_id, experiment_id, runs, eligible_versions, epoch, plan
         )
         pairs = [
             (run_id, version)
@@ -317,7 +335,7 @@ def _prepare_admission(
             )
         ]
     elif mode == "system":
-        stale = _system_stale_pairs(db, workspace_id, runs, ordered_versions, epoch, plan)
+        stale = _system_stale_pairs(db, workspace_id, runs, eligible_versions, epoch, plan)
         pairs = [
             (run_id, version)
             for run_id, version in pairs
@@ -335,6 +353,7 @@ def _system_job_eligible(job: MatchingResponseJob | None) -> bool:
             job.state == JobState.SUCCEEDED
             or (
                 job.state == JobState.FAILED
+                and job.credential_kind == "system"
                 and system_retryable_response_failure(job.error_code, job.storage_refusal)
             )
         )

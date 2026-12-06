@@ -38,6 +38,11 @@ def experiment_editable(status: str) -> bool:
     return status in _EDITABLE_STATUSES
 
 
+def experiment_allows_system_refresh(status: str) -> bool:
+    """Whether the system may refresh published responses in this lifecycle state."""
+    return experiment_editable(status) or status == ExperimentStatus.COMPLETED
+
+
 class ExperimentType(StrEnum):
     """Study classification; ``unknown`` is what backfilled records carry and cannot be authored."""
 

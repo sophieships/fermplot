@@ -159,23 +159,30 @@ credential that the shared authority helper read. The database keeps all of thes
 
 System refresh accepts the same bounded run and spec version selection as explicit
 recompute, plus a cause identifying the triggering change. It runs under the
-experiment lock in editable experiments. It queues stale published results on their
-current spec version. A definition edit, a matching live or canceled job, or a
-failure tied to the inputs prevents system admission for that pair.
+experiment lock in planned, active and completed experiments. It skips archived and
+legacy experiments, archived runs, removed references and retired responses.
 
-The system retries authority, capability, and certain worker and storage failures.
-For a storage refusal, the recorded reason must identify contention, a lost or
-reused reservation, or a file or source change. Input limits, deadline failures,
-and internal errors require a person's retry or changed inputs.
+The system queues only cells with a published result that is stale for
+`method_changed`, `resolver_changed`, `catalogue_changed`, `plan_changed` or
+`run_changed`. The result must use the newest spec version of its response and the
+active plan must admit that version. The system skips cells with `spec_changed` and
+pairs with a matching live or canceled job.
 
-Each system job gets one claim. A pair can use three attempts for the same inputs.
-Jobs that end because a worker stops or loses its lease do not count toward the
-cap. A person can retry after the cap. Changed inputs start a new budget.
+The same retry rules apply in editable and completed experiments. The system retries
+a matching system job when its authority or capability returns. It also retries
+worker interruptions, contention, `fence_missing` and `publication_fence_failed`.
+A storage refusal qualifies when its reason identifies contention, a lost or reused
+reservation, or a file or source change. Other failures, including input limits,
+deadlines and internal errors, wait for a person's retry or changed inputs.
 
-The receipt key includes the cause, the selection, each pair's current dependencies
-and its most recent matching failed job, if any. A new failure gives a retry a new
-key. Repeating the same request against the same dependencies and failure history
-replays the receipt.
+Each system job gets one claim. The system spends up to three attempts per pair for
+the same inputs. A worker stop, expired lease or lost lease spends no attempt.
+Changed inputs start a new budget.
+
+The receipt key includes the cause, selection and each eligible pair's current
+dependencies. For each pair it also includes a matching live job from a person or
+the most recent matching failed system job. The end of the person's job or a new
+system failure lets the system check the pair again with the same cause.
 
 ## Automatic refresh
 
@@ -183,6 +190,9 @@ When a scientist opens an editable analysis, the screen may ask for a bounded re
 through `POST /api/experiments/{experiment_id}/responses/refresh`. Reads stay read-only;
 the refresh is a separate scientist command. It keeps the command, visibility,
 capability, idempotency and experiment precondition rules of recompute.
+A person's refresh of a completed experiment gives `409 experiment_not_editable`.
+In a completed experiment, the matrix shows the matching system job's refresh
+state and labels the cell `Recomputing` while that job runs.
 
 fermPlot derives each pair's dependencies from the effective specification, the run's
 data revision, the catalog epoch, the plan, the evaluator and the resolver. Under the
@@ -263,10 +273,13 @@ an owner that lost its claim, or whose body outlived its lease, publishes nothin
 retired response refuses with `response_retired`, a newer version with
 `spec_version_stale` and a different plan with `plan_changed`.
 
-A job creates or moves the pointer only while the experiment is editable. It also needs the
-newest version, the current plan, matching run and catalog generations and current
-membership. A job that finishes after the experiment completes can succeed and retain its
-result in history. The table keeps the previous pointer, if it has one.
+A job can create or move the pointer in a planned or active experiment.
+Only a job with the system credential can do so in a completed experiment.
+The database checks the experiment status and job credential on pointer insert and
+update. The job also needs the newest version, the current plan, matching run and
+catalog generations and current membership. A person's job that finishes after
+completion can succeed and retain its result in history. The table keeps the previous
+pointer, if it has one.
 
 The worker sets the pointer's `published_at` from the database clock after
 it checks that the job can publish. The database trigger refuses a move to an older version, data
