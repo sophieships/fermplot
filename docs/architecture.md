@@ -286,6 +286,13 @@ Nothing moves an experiment into `legacy`. A trigger on `experiments` refuses an
 
 Rule: `docs/contracts/study-planning.md`. Reason: ADR-0010.
 
+## Analysis choices
+
+The analysis choice register sits in backend core. The read API exposes the register
+through closed response models. Scientific services apply the choices where they
+calculate results or prepare reads. See the [analysis choices contract](contracts/analysis-choices.md)
+and [ADR-0013](adr/0013-one-register-for-analysis-choices.md).
+
 ## A job changes only along declared moves
 
 A job is `queued`, `running`, `succeeded`, `failed` or `cancelled`. The last three are

@@ -27,6 +27,7 @@ from app.schemas.run_summaries import (
     SPARKLINE_MAX_POINTS,
     RunSummaryAggregation,
     RunSummaryColumn,
+    RunSummaryColumnSelection,
     RunSummaryEntry,
     RunSummaryMetric,
     RunSummaryMetricValue,
@@ -50,9 +51,9 @@ def summary_request_refusal(message: str) -> Refusal:
 
 def parse_summary_columns(
     columns: list[str] | None,
-) -> list[tuple[str, RunSummaryAggregation]]:
+) -> list[RunSummaryColumnSelection]:
     """Parse `metric:<code>:<aggregation>` column specs into (code, aggregation) pairs."""
-    parsed: list[tuple[str, RunSummaryAggregation]] = []
+    parsed: list[RunSummaryColumnSelection] = []
     allowed: tuple[RunSummaryAggregation, ...] = ("last", "mean", "min", "max")
     for spec in columns or []:
         parts = spec.split(":")
@@ -65,7 +66,7 @@ def parse_summary_columns(
             raise summary_request_refusal("columns entries need a metric code")
         if aggregation not in allowed:
             raise summary_request_refusal(f"aggregation must be one of: {', '.join(allowed)}")
-        pair: tuple[str, RunSummaryAggregation] = (code.strip(), aggregation)
+        pair = RunSummaryColumnSelection(code.strip(), aggregation)
         if pair not in parsed:
             parsed.append(pair)
     if len(parsed) > MAX_SUMMARY_COLUMNS:
@@ -297,7 +298,7 @@ def summarize_runs(
     db: Session,
     actor: Principal,
     visible: list[UUID],
-    requested: list[tuple[str, RunSummaryAggregation]],
+    requested: list[RunSummaryColumnSelection],
     candidates: list[str],
 ) -> RunSummaryResponse:
     """Quality counts, the headline trend and every requested metric column for visible runs."""

@@ -284,13 +284,12 @@ remaps update the mapping and reprocess the data source. Rules: `docs/contracts/
 
 ### Analysis
 
-`GET /api/analysis-runs` (filter by `run_id`), `GET /api/analysis-runs/{id}`.
-
-An analysis run is a retained study-response execution: it stores method version, spec,
-input manifest, quality filter, warnings and its scalar result. Run and result `warnings` are lists of
-`{code, message, detail}` entries; a `scientific_scalar` result records one
-`resolver_exclusion` entry per resolver reason that excluded selected records, with the
-`reason` and `count` in `detail`.
+`GET /api/analysis-choices` lists the [global register](../../docs/contracts/analysis-choices.md).
+`GET /api/analysis-runs` (filter by `run_id`) and `GET /api/analysis-runs/{id}` read
+retained response executions. Each execution keeps its method version, spec, input
+manifest, quality filter, warnings and scalar result. Run and result warnings carry
+`{code, message, detail}`. Each `resolver_exclusion` warning on a `scientific_scalar`
+result gives the `reason` and excluded `count` in `detail`.
 
 ### Activity
 

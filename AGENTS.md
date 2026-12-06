@@ -206,7 +206,7 @@ experiment and revision names, and timestamp column defaults.
 Issues live in this repo's GitHub Issues; `docs/agents/issue-tracker.md` has the `gh`
 conventions. Triage labels are `needs-triage`, `needs-info`, `ready-for-agent`,
 `ready-for-human` and `wontfix` (`docs/agents/triage-labels.md`). Domain docs are
-single-context: `GLOSSARY.md` at the root and `docs/adr/` (`docs/agents/domain.md`).
-Each fact has one home: a word in `GLOSSARY.md`, a rule in its contract, the reason for a
-decision in its ADR, and how the parts connect in `docs/architecture.md`
-(`docs/README.md`).
+single-context: `GLOSSARY.md` at the root, `docs/glossary/` and `docs/adr/`
+(`docs/agents/domain.md`). Each fact has one home: a word in the glossary, a rule in its
+contract, the reason for a decision in its ADR, and how the parts connect in
+`docs/architecture.md` (`docs/README.md`).

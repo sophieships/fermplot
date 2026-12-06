@@ -11,7 +11,7 @@ from typing import ClassVar
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, func, select, tuple_
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,7 @@ from app.models.domain import (
     Job,
     MeasurementChannel,
     MeasurementPointOverride,
+    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Run,
@@ -237,7 +238,30 @@ def test_reprocess_replays_then_reverses_current_rows(
     tmp_path: Path,
 ):
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+
+    def raw_readings(db, job_id):
+        return db.execute(
+            select(
+                MeasurementRaw.column_name,
+                func.convert_to(MeasurementRaw.value_raw, "UTF8"),
+                func.float8send(MeasurementRaw.value_numeric),
+            )
+            .where(
+                MeasurementRaw.job_id == job_id,
+                tuple_(MeasurementRaw.column_name, MeasurementRaw.row_index).in_(
+                    [("Glucose (g/L)", 0), ("OD 600", 1)]
+                ),
+            )
+            .order_by(MeasurementRaw.column_name)
+        ).all()
+
+    original_job = UUID(payload["job_id"])
+    expected_raw = [
+        ("Glucose (g/L)", b"13.0", bytes.fromhex("402a000000000000")),
+        ("OD 600", b"0.25", bytes.fromhex("3fd0000000000000")),
+    ]
     with SessionLocal() as db:
+        assert raw_readings(db, original_job) == expected_raw
         service = CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
         invalid_target = _measurement_for_source_cell(
             db,
@@ -268,6 +292,7 @@ def test_reprocess_replays_then_reverses_current_rows(
         )
         action_ids = [invalid_action_id, str(edit_action.id)]
         db.commit()
+        assert raw_readings(db, original_job) == expected_raw
         remap_action = _remap_column(
             payload["data_source_id"], "The third column is a temperature probe"
         )
@@ -279,6 +304,7 @@ def test_reprocess_replays_then_reverses_current_rows(
         db.commit()
 
     with SessionLocal() as db:
+        assert raw_readings(db, replacement_job_id) == expected_raw
         replayed_invalid = _measurement_for_source_cell(
             db,
             source_id=payload["data_source_id"],

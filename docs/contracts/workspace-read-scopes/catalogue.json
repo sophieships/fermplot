@@ -10,6 +10,7 @@
   "GET /api/metric-types/{metric_id}/quality-rules": {"scope": "global", "owner": "metric catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/units": {"scope": "global", "owner": "unit catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/units/{unit_id}": {"scope": "global", "owner": "unit catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
+  "GET /api/analysis-choices": {"scope": "global", "owner": "analysis choice register", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/settings": {"scope": "global", "owner": "system settings", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/settings/timezone/default": {"scope": "global", "owner": "system settings", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/settings/{key}": {"scope": "global", "owner": "system settings", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
