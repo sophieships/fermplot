@@ -1,5 +1,6 @@
 """Load the design, scales, and pinned plan for an Effects read."""
 
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -16,11 +17,12 @@ from app.models.domain import (
     FactorDefinition,
     FactorDefinitionVersion,
     Run,
+    Unit,
 )
 from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.analysis_plans import AnalysisPlanV1, EffectsModel, EffectsModelSuggestion
-from app.schemas.prepared_study import PreparedSelection
+from app.schemas.prepared_study import PreparedRun, PreparedSelection
 from app.schemas.study_effects import StudyEffectsRead
 from app.services.analysis_plans import current_analysis_plan
 from app.services.cohort import resolve_cohort
@@ -44,7 +46,7 @@ def _active_factors(db: Session, workspace_id: UUID, experiment_id: UUID) -> lis
         .scalar_subquery()
     )
     rows = db.execute(
-        select(FactorDefinition.id, FactorDefinition.name, latest)
+        select(FactorDefinition.id, FactorDefinition.name, latest, FactorDefinition.kind)
         .where(
             FactorDefinition.workspace_id == workspace_id,
             FactorDefinition.experiment_id == experiment_id,
@@ -52,7 +54,25 @@ def _active_factors(db: Session, workspace_id: UUID, experiment_id: UUID) -> lis
         )
         .order_by(FactorDefinition.position, FactorDefinition.id)
     ).all()
-    return [ActiveFactor(identity, name, version) for identity, name, version in rows]
+    return [ActiveFactor(identity, name, version, kind) for identity, name, version, kind in rows]
+
+
+def _planned_unit_symbols(db: Session, runs: Sequence[PreparedRun]) -> dict[UUID, str]:
+    ids = {
+        item.unit_id
+        for run in runs
+        if run.unit is not None
+        for item in run.unit.conditions
+        if item.kind == "planned" and item.unit_id is not None
+    }
+    if not ids:
+        return {}
+    return {
+        identity: symbol
+        for identity, symbol in db.execute(
+            select(Unit.id, Unit.symbol).where(Unit.id.in_(ids))
+        ).tuples()
+    }
 
 
 def read_effects_model_suggestion(
@@ -67,7 +87,8 @@ def read_effects_model_suggestion(
     rows = db.execute(query.order_by(Run.id).limit(limit + 1)).mappings().all()
     if len(rows) > limit:
         return None
-    return effects_model_suggestion(prepare_design_runs(db, workspace_id, rows), factors)
+    runs = prepare_design_runs(db, workspace_id, rows)
+    return effects_model_suggestion(runs, factors, _planned_unit_symbols(db, runs))
 
 
 def _model_origin(
@@ -156,4 +177,10 @@ def read_study_effects(
             model,
             _model_origin(db, revision, model) if model is not None else None,
         )
-    return study_effects(study, _active_factors(db, workspace_id, experiment_id), scales, plan)
+    return study_effects(
+        study,
+        _active_factors(db, workspace_id, experiment_id),
+        scales,
+        plan,
+        unit_symbols=_planned_unit_symbols(db, study.rows),
+    )

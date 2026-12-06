@@ -853,6 +853,7 @@
                 "design_blocks_and_factors",
                 "design_levels",
                 "effect_residuals",
+                "factor_kinds",
                 "import_timezone_setting",
                 "metric_kinds",
                 "event_selection",
@@ -5724,6 +5725,7 @@
               "design_blocks_and_factors",
               "design_levels",
               "effect_residuals",
+              "factor_kinds",
               "import_timezone_setting",
               "metric_kinds",
               "event_selection",
@@ -5788,6 +5790,7 @@
                 "design_blocks_and_factors",
                 "design_levels",
                 "effect_residuals",
+                "factor_kinds",
                 "import_timezone_setting",
                 "metric_kinds",
                 "event_selection",
@@ -8353,6 +8356,7 @@
                 "design_blocks_and_factors",
                 "design_levels",
                 "effect_residuals",
+                "factor_kinds",
                 "import_timezone_setting",
                 "metric_kinds",
                 "event_selection",
@@ -9197,7 +9201,14 @@
           },
           "levels": {
             "items": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "maxItems": 2,
             "minItems": 2,
@@ -9213,7 +9224,14 @@
           },
           "with_levels": {
             "items": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "title": "With Levels",
             "type": "array"
@@ -9227,6 +9245,22 @@
           "kind"
         ],
         "title": "EffectsAlias",
+        "type": "object"
+      },
+      "EffectsCategoricalCoding": {
+        "additionalProperties": false,
+        "description": "Treatment coding against the first planned level.",
+        "properties": {
+          "kind": {
+            "const": "categorical",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "EffectsCategoricalCoding",
         "type": "object"
       },
       "EffectsCell": {
@@ -9270,6 +9304,56 @@
           "high"
         ],
         "title": "EffectsCell",
+        "type": "object"
+      },
+      "EffectsDesignPoint": {
+        "additionalProperties": false,
+        "description": "One admitted design unit's factor levels and model coordinates.",
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "coded": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Coded",
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "unit_id": {
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit_id",
+          "block",
+          "levels",
+          "coded"
+        ],
+        "title": "EffectsDesignPoint",
         "type": "object"
       },
       "EffectsEffect": {
@@ -9364,12 +9448,40 @@
             "title": "Comparison Family",
             "type": "string"
           },
+          "design_points": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsDesignPoint"
+            },
+            "title": "Design Points",
+            "type": "array"
+          },
           "effects": {
             "items": {
               "$ref": "#/components/schemas/EffectsEffect"
             },
             "title": "Effects",
             "type": "array"
+          },
+          "factor_coding": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "categorical": "#/components/schemas/EffectsCategoricalCoding",
+                  "numeric": "#/components/schemas/EffectsNumericCoding"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/EffectsNumericCoding"
+                },
+                {
+                  "$ref": "#/components/schemas/EffectsCategoricalCoding"
+                }
+              ]
+            },
+            "title": "Factor Coding",
+            "type": "object"
           },
           "factors": {
             "items": {
@@ -9480,6 +9592,8 @@
           "power",
           "screening",
           "factors",
+          "factor_coding",
+          "design_points",
           "residual_sd",
           "residual_df",
           "residual_sum_of_squares",
@@ -9677,6 +9791,46 @@
         "title": "EffectsNotCurrentRun",
         "type": "object"
       },
+      "EffectsNumericCoding": {
+        "additionalProperties": false,
+        "description": "Center and half-range in the planned levels' natural units.",
+        "properties": {
+          "center": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Center",
+            "type": "string"
+          },
+          "half_range": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Half Range",
+            "type": "string"
+          },
+          "kind": {
+            "const": "numeric",
+            "title": "Kind",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "kind",
+          "center",
+          "half_range",
+          "unit"
+        ],
+        "title": "EffectsNumericCoding",
+        "type": "object"
+      },
       "EffectsOmittedInteraction": {
         "additionalProperties": false,
         "description": "A two-factor interaction assumed absent from a main-effects fit.",
@@ -9818,6 +9972,7 @@
               "analysis_plan_missing",
               "no_factors",
               "replicate_group_inconsistent",
+              "factor_units_differ",
               "undeclared_replicates",
               "non_finite_response",
               "non_positive_response",
@@ -9862,6 +10017,20 @@
               }
             ],
             "title": "Unit Name"
+          },
+          "units": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Units",
+            "type": "array"
           }
         },
         "required": [
@@ -9870,7 +10039,8 @@
           "unit_name",
           "replicate_group",
           "factors",
-          "levels"
+          "levels",
+          "units"
         ],
         "title": "EffectsRefusal",
         "type": "object"

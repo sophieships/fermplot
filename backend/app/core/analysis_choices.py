@@ -34,6 +34,7 @@ FACTS: Mapping[FactName, FactClass] = {
     "event_times": "recorded",
     "growth_readings": "observed",
     "effect_residuals": "observed",
+    "factor_kinds": "declared",
     "observation_times": "recorded",
     "quality_rule_configuration": "declared",
     "reading_source_kind": "recorded",

@@ -5,25 +5,28 @@ from __future__ import annotations
 import math
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cached_property
-from itertools import combinations, product
+from itertools import product
 from typing import Literal
 
 import numpy as np
 
-from app.core.study_levels import ordered_study_levels
 from app.schemas.analysis_plans import EffectsModel
-from app.schemas.study_effects import EffectsOmittedInteraction
+from app.schemas.study_effects import (
+    EffectsCategoricalCoding,
+    EffectsDesignPoint,
+    EffectsNumericCoding,
+    EffectsOmittedInteraction,
+)
 from app.services.study_effects_aliases import omitted_interactions
+from app.services.study_effects_design import EffectsDesign, Level, numeric_coding_from_design
 from app.services.study_effects_ols import ROUNDING, EffectsOLS, unsupported_term
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 5
-
-Level = str | None
+STUDY_MODEL_VERSION = 6
 
 
 class Scale(StrEnum):
@@ -71,6 +74,7 @@ class StudyUnit:
     levels: Mapping[str, str]
     responses: Sequence[float | None]
     replicates_declared: bool
+    center: bool = False
 
     def __post_init__(self) -> None:
         """Store a tuple and a copy; reject a value that is not a number or a non-text level."""
@@ -198,6 +202,8 @@ class StudyEffects:
     power: float
     screening: bool
     factors: tuple[str, ...]
+    factor_coding: dict[str, EffectsNumericCoding | EffectsCategoricalCoding]
+    design_points: tuple[EffectsDesignPoint, ...]
     residual_sd: float
     residual_df: int
     residual_sum_of_squares: float
@@ -209,63 +215,6 @@ class StudyEffects:
     units: tuple[UnitFit, ...]
     left_out: tuple[LeftOutUnit, ...]
     outlier_test: OutlierTest | OutlierUnavailableReason
-
-
-class _Design:
-    """Treatment-coded columns of the block, the factors and their two-factor interactions."""
-
-    def __init__(
-        self, units: Sequence[StudyUnit], factors: tuple[str, ...], *, interactions: bool = True
-    ) -> None:
-        labels = {unit.block for unit in units if unit.block is not None}
-        unblocked: tuple[Level, ...] = (None,) if any(u.block is None for u in units) else ()
-        block_levels = unblocked + ordered_study_levels(labels)
-        self.blocked = len(block_levels) > 1
-        self.offset = int(self.blocked)
-        self.factors = factors
-        self.levels = [
-            ordered_study_levels({unit.levels[name] for unit in units}) for name in factors
-        ]
-        self.variables: list[tuple[Level, ...]] = [block_levels] if self.blocked else []
-        self.variables += self.levels
-        indices = range(self.offset, len(self.variables))
-        self.terms: list[tuple[int, ...]] = [(0,)] if self.blocked else []
-        self.terms += [(index,) for index in indices]
-        if interactions:
-            self.terms += combinations(indices, 2)
-        self.ends, end = [], 1
-        for term in self.terms:
-            end += math.prod(len(self.variables[v]) - 1 for v in term)
-            self.ends.append(end)
-
-    def values(self, unit: StudyUnit) -> tuple[Level, ...]:
-        block = (unit.block,) if self.blocked else ()
-        return block + tuple(unit.levels[name] for name in self.factors)
-
-    def names(self, term: Sequence[int]) -> tuple[str, ...]:
-        return tuple(self.factors[v - self.offset] for v in term if v >= self.offset)
-
-    def factor(self, variable: int) -> str | None:
-        return None if variable < self.offset else self.factors[variable - self.offset]
-
-    def row(self, fixed: Mapping[int, Level], *, through: int | None = None) -> np.ndarray:
-        """Design row with ``fixed`` variables at a level and the rest averaged equally."""
-
-        def weight(variable: int, level: int) -> float:
-            levels = self.variables[variable]
-            if variable not in fixed:
-                return 1 / len(levels)
-            return 1.0 if levels.index(fixed[variable]) == level else 0.0
-
-        values = [1.0]
-        for term in self.terms[:through]:
-            for combo in product(*(range(1, len(self.variables[v])) for v in term)):
-                weights = (weight(v, level) for v, level in zip(term, combo, strict=True))
-                values.append(math.prod(weights))
-        return np.array(values)
-
-    def columns(self, index: int) -> list[int]:
-        return list(range(self.ends[index - 1] if index else 1, self.ends[index]))
 
 
 def _check_call(units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
@@ -299,11 +248,13 @@ def _responses(
     return used, left_out
 
 
-def _design_refusal(design: _Design, cells: list[tuple[Level, ...]]) -> Refusal | None:
+def _design_refusal(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> Refusal | None:
     for index in range(design.offset, len(design.variables)):
         if len(design.variables[index]) < 2:
             return Refusal(RefusalReason.SINGLE_LEVEL_FACTOR, factors=design.names([index]))
     for term in design.terms:
+        if any(v in design.codes for v in term):
+            continue
         seen = {tuple(cell[v] for v in term) for cell in cells}
         for combo in product(*(design.variables[v] for v in term)):
             if combo not in seen:
@@ -311,7 +262,7 @@ def _design_refusal(design: _Design, cells: list[tuple[Level, ...]]) -> Refusal 
     return None
 
 
-def _model_matrix(design: _Design, cells: list[tuple[Level, ...]]) -> np.ndarray | Refusal:
+def _model_matrix(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> np.ndarray | Refusal:
     refusal = _design_refusal(design, cells)
     if refusal is not None:
         return refusal
@@ -325,12 +276,12 @@ def _model_matrix(design: _Design, cells: list[tuple[Level, ...]]) -> np.ndarray
 
 
 def _design_matrix(
-    design: _Design, cells: list[tuple[Level, ...]], *, through: int | None = None
+    design: EffectsDesign, cells: list[tuple[Level, ...]], *, through: int | None = None
 ) -> np.ndarray:
     return np.array([design.row(dict(enumerate(cell)), through=through) for cell in cells])
 
 
-def _interaction_refusal(design: _Design, cells: list[tuple[Level, ...]]) -> Refusal | None:
+def _interaction_refusal(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> Refusal | None:
     first = len(design.variables)
     if first == len(design.terms):
         return None
@@ -355,12 +306,17 @@ class StudyEffectsDesign:
         units: Sequence[StudyUnit],
         factors: Sequence[str],
         model: EffectsModel | None = None,
+        *,
+        numeric_factors: Collection[str] = (),
     ) -> None:
         self.units = sorted(units, key=lambda unit: unit.unit_id)
         names = tuple(factors)
         _check_call(self.units, names)
-        full = _Design(self.units, names)
-        cells = [full.values(unit) for unit in self.units]
+        self.planned = [
+            (unit.block, tuple(unit.levels[name] for name in names)) for unit in self.units
+        ]
+        full = EffectsDesign(self.planned, names, numeric_factors)
+        cells = [full.values(block, levels) for block, levels in self.planned]
         matrix = _model_matrix(full, cells)
         self.screening = isinstance(matrix, Refusal)
         self.suggestion: EffectsModel = (
@@ -373,10 +329,21 @@ class StudyEffectsDesign:
             else None
         )
         self.design = (
-            _Design(self.units, names, interactions=False) if self.model == "main_effects" else full
+            EffectsDesign(self.planned, names, numeric_factors, interactions=False)
+            if self.model == "main_effects"
+            else full
         )
         self.matrix = _model_matrix(self.design, cells) if self.model == "main_effects" else matrix
         self.cells = cells
+
+    @property
+    def estimability_refused(self) -> bool:
+        """Whether the selected model cannot be estimated on the planned points."""
+        return isinstance(self.matrix, Refusal) and self.matrix.reason in (
+            RefusalReason.EMPTY_CELL,
+            RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM,
+            RefusalReason.RANK_DEFICIENT,
+        )
 
     @cached_property
     def aliases(self) -> tuple[EffectsOmittedInteraction, ...]:
@@ -388,16 +355,17 @@ class StudyEffectsDesign:
             self.design.levels,
             [cell[self.design.offset :] for cell in self.cells],
             ROUNDING,
+            codes={index - self.design.offset: codes for index, codes in self.design.codes.items()},
         )
 
 
-def _term_tests(design: _Design, fit: EffectsOLS) -> list[TermTest]:
+def _term_tests(design: EffectsDesign, fit: EffectsOLS) -> list[TermTest]:
     tests = []
     for index, term in enumerate(design.terms):
         reduced = [0] + [
             column
-            for other_index, other in enumerate(design.terms)
-            if not set(term) <= set(other)
+            for other_index, other in enumerate(design.powers)
+            if not design.powers[index] <= other
             for column in design.columns(other_index)
         ]
         columns = design.columns(index)
@@ -417,7 +385,7 @@ def _term_tests(design: _Design, fit: EffectsOLS) -> list[TermTest]:
 
 
 def _margins(
-    design: _Design, fit: EffectsOLS, power: float
+    design: EffectsDesign, fit: EffectsOLS, power: float
 ) -> tuple[list[LevelMean], list[Effect]]:
     margins, effects = [], []
     multiplier = fit.detectable_multiplier(power)
@@ -453,6 +421,7 @@ def fit_study_effects(
     power: float,
     max_cells: int | None = None,
     model: EffectsModel | None = None,
+    declared_numeric: Collection[str] = (),
 ) -> StudyEffects | Refusal:
     """Return the study effects model of one response, or why it gives no number.
 
@@ -463,7 +432,14 @@ def fit_study_effects(
             exactly one level per factor, an invalid scale, or an invalid test level or power.
         CellBudgetExceeded: the fitted design has more cells than ``max_cells`` allows.
     """
-    design = StudyEffectsDesign(units, factors, model)
+    _check_call(units, tuple(factors))
+    numeric = numeric_coding_from_design(
+        factors,
+        [tuple(unit.levels[name] for name in factors) for unit in units if not unit.center],
+        declared_numeric,
+        categorical_refused=lambda: StudyEffectsDesign(units, factors, model).estimability_refused,
+    )
+    design = StudyEffectsDesign(units, factors, model, numeric_factors=numeric)
     return fit_effects_design(
         design,
         [unit.responses for unit in design.units],
@@ -494,11 +470,18 @@ def fit_effects_design(
     if isinstance(responses, Refusal):
         return responses
     used, left_out = responses
-    cells = [design.values(unit) for unit, _, _ in used]
+    missing = {unit.unit_id for unit in left_out}
+    cells = [
+        cell
+        for unit, cell in zip(selection.units, selection.cells, strict=True)
+        if unit.unit_id not in missing
+    ]
     x = _model_matrix(design, cells) if left_out else selection.matrix
     if isinstance(x, Refusal):
         return x
-    if max_cells is not None and math.prod(map(len, design.levels)) > max_cells:
+    categorical = design.categorical
+    cell_levels = [design.levels[i - design.offset] for i in categorical]
+    if max_cells is not None and math.prod(map(len, cell_levels)) > max_cells:
         raise CellBudgetExceeded
     y = np.array([response for _, response, _ in used])
     fit = EffectsOLS(x, y, log_scale=scale is Scale.LOG, test_level=test_level)
@@ -506,14 +489,14 @@ def fit_effects_design(
         UnitFit(unit.unit_id, response, count, fit.standardized(index))
         for index, (unit, response, count) in enumerate(used)
     ]
-    factor_cells = Counter(cell[design.offset :] for cell in cells)
+    factor_cells = Counter(tuple(cell[i] for i in categorical) for cell in cells)
     cell_means = [
         CellMean(
             combo,
             factor_cells[combo],
-            *fit.interval(design.row(dict(enumerate(combo, design.offset)))),
+            *fit.interval(design.row(dict(zip(categorical, combo, strict=True)))),
         )
-        for combo in product(*design.levels)
+        for combo in product(*cell_levels)
     ]
     margins, effects = _margins(design, fit, power)
     return StudyEffects(
@@ -525,6 +508,16 @@ def fit_effects_design(
         power=power,
         screening=selection.screening,
         factors=design.factors,
+        factor_coding=design.coding,
+        design_points=tuple(
+            EffectsDesignPoint(
+                unit_id=unit.unit_id,
+                block=block,
+                levels=list(levels),
+                coded=design.coded_point(levels),
+            )
+            for unit, (block, levels) in zip(selection.units, selection.planned, strict=True)
+        ),
         residual_sd=fit.sd,
         residual_df=fit.df,
         residual_sum_of_squares=fit.rss,

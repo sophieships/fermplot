@@ -60,6 +60,8 @@ const REFUSAL_TEXT: Record<
     `Run ${unit} has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.`,
   replicate_group_inconsistent: (refusal) =>
     `The units in replicate group ${refusal.replicate_group ?? NO_VALUE} do not have the same block and the same planned factor values. In Experiment design, give every unit in the group the same block and the same planned values.`,
+  factor_units_differ: (refusal) =>
+    `${termLabel(refusal.factors)} mixes ${refusal.units.map((unit) => unit ?? 'dimensionless values').join(' and ')} in its planned levels. Use one unit for all planned levels.`,
   no_factors: () => 'The study has no active factor to model. Add a factor to the design.',
   single_level_factor: (refusal) =>
     `${termLabel(refusal.factors)} has only one planned level, so it has no effect to estimate. Plan at least two levels.`,
@@ -167,6 +169,7 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
               'Resolution threshold',
               `Effect detected ${percent(fit.power)} of the time`,
               'Resolution',
+              'Coding',
             ].map((heading) => (
               <th key={heading} scope="col" className="px-3 py-2 font-medium">
                 {heading}
@@ -194,6 +197,9 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
                 {value(effect.detectable_effect)}
               </td>
               <td className="px-3 py-2">{resolution(effect.resolved)}</td>
+              <td className="px-3 py-2 capitalize">
+                {effect.factor === null ? '—' : fit.factor_coding[effect.factor].kind}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -204,6 +210,9 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
 
 function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
   const value = (input: number) => formatMeasurement(input, unit);
+  const categorical = fit.factors.filter(
+    (factor) => fit.factor_coding[factor].kind === 'categorical'
+  );
   return (
     <div
       className="overflow-x-auto rounded-md border bg-card"
@@ -215,7 +224,7 @@ function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; 
         <caption className="border-b px-3 py-2 text-left font-medium">Cell means</caption>
         <thead className="text-muted-foreground border-b text-xs">
           <tr>
-            {fit.factors.map((factor) => (
+            {categorical.map((factor) => (
               <th key={factor} scope="col" className="px-3 py-2 font-medium">
                 {factor}
               </th>
@@ -235,7 +244,7 @@ function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; 
           {fit.cells.map((cell) => (
             <tr key={JSON.stringify(cell.levels)}>
               {cell.levels.map((level, index) => (
-                <td key={fit.factors[index]} className="px-3 py-2">
+                <td key={categorical[index]} className="px-3 py-2">
                   {level}
                 </td>
               ))}
@@ -288,11 +297,13 @@ function OmittedInteractions({
               <ul>
                 {aliases.map(({ levels, with_factors, with_levels, correlation, kind }) => (
                   <li key={JSON.stringify([levels, with_factors, with_levels])}>
-                    {termLabel(factors.map((factor, i) => `${factor} (${levels[i]})`))}
+                    {termLabel(factors.map((factor, i) => `${factor} (${levels[i] ?? 'linear'})`))}
                     {' · '}
                     {kind === 'full' ? 'Fully aliased with' : 'Partially aliased with'}{' '}
-                    {termLabel(with_factors.map((factor, i) => `${factor} (${with_levels[i]})`))} (r
-                    = {formatMeasurementValue(correlation)})
+                    {termLabel(
+                      with_factors.map((factor, i) => `${factor} (${with_levels[i] ?? 'linear'})`)
+                    )}{' '}
+                    (r = {formatMeasurementValue(correlation)})
                   </li>
                 ))}
               </ul>

@@ -30,7 +30,7 @@ export const logResponse: ResponseEffects = {
   },
   outcome: 'fitted',
   fit: {
-    model_version: 5,
+    model_version: 6,
     model: 'two_factor_interactions',
     scale: 'log',
     comparison_family: 'each_effect_alone',
@@ -38,6 +38,11 @@ export const logResponse: ResponseEffects = {
     power: 0.8,
     screening: false,
     factors: ['Temperature', 'IPTG'],
+    factor_coding: {
+      Temperature: { kind: 'categorical' },
+      IPTG: { kind: 'categorical' },
+    },
+    design_points: [],
     residual_sd: 0.04865401042647669,
     residual_df: 11,
     residual_sum_of_squares: 0.02603934003637673,

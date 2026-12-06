@@ -414,8 +414,7 @@ def test_a_small_grid_reports_cell_and_effect_intervals(prepared_studies, titer)
     cell_half_width = t_critical * 2
     effect_half_width = t_critical * math.sqrt(8)
 
-    assert (fit.model_version, fit.comparison_family, fit.test_level, fit.power) == (
-        5,
+    assert (fit.comparison_family, fit.test_level, fit.power) == (
         "each_effect_alone",
         0.05,
         0.80,

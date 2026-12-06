@@ -1,0 +1,61 @@
+"""The Effects read chooses coding on planned units and the selected model."""
+
+from dataclasses import replace
+from uuid import uuid4
+
+from app.schemas.analysis_choice_records import DefaultOrigin
+from app.services.study_effects_read import ActiveFactor, study_effects
+from tests.prepared_study_fixtures import EFFECTS_PLAN
+from tests.prepared_study_fixtures import prepared_studies as prepared_studies
+from tests.test_study_effects_reference import _fixture
+from tests.test_study_effects_units import A, B, _fitted, _square
+
+
+def test_numeric_center_runs_stay_in_the_fit(prepared_studies):
+    titer = prepared_studies.response("Titer")
+    runs = _square(prepared_studies, titer, ("2", "3", "center_point"))
+    entry = _fitted(prepared_studies, titer, runs, (replace(A, kind="numeric"), B))
+    fit = entry.fit
+    center_id = str(runs[-1].unit.id)
+    coding = fit.factor_coding["A"]
+    point = next(point for point in fit.design_points if point.unit_id == center_id)
+
+    assert (coding.kind, coding.center, coding.half_range) == ("numeric", 2, 1)
+    assert point.coded == [0.0, "3"]
+    assert center_id in {unit.unit_id for unit in fit.units}
+    assert [(cell.levels, cell.units) for cell in fit.cells] == [(["1"], 4), (["3"], 5)]
+    choice = next(choice for choice in entry.choices if choice.key == "effects_factor_coding")
+    assert choice.value == {"A": "numeric", "B": "categorical"}
+    assert isinstance(choice.origin, DefaultOrigin)
+    assert any(
+        fact.name == "factor_kinds" and fact.value == choice.value for fact in choice.origin.facts
+    )
+
+
+def test_the_read_codings_follow_the_estimability_of_the_requested_model(prepared_studies):
+    inputs = _fixture("F")["inputs"]
+    factors = [ActiveFactor(uuid4(), factor["name"], 1, "numeric") for factor in inputs["factors"]]
+    titer = prepared_studies.response("Titer")
+    runs = [
+        prepared_studies.run(
+            {titer.id: row["response"]},
+            {factor.id: level for factor, level in zip(factors, row["levels"], strict=True)},
+            design_role=(
+                "center_point" if row["levels"] == ["1.95", "0.35", "3.75"] else "factorial"
+            ),
+        )
+        for row in inputs["units"]
+    ]
+    study = prepared_studies.study([titer], runs)
+    scales = prepared_studies.raw(study)
+
+    (suggested,) = study_effects(study, factors, scales, EFFECTS_PLAN).responses
+    plan = replace(EFFECTS_PLAN, model="two_factor_interactions")
+    (requested,) = study_effects(study, factors, scales, plan).responses
+
+    assert suggested.fit is not None
+    assert suggested.fit.model == "main_effects"
+    assert all(coding.kind == "categorical" for coding in suggested.fit.factor_coding.values())
+    assert requested.fit is not None
+    assert requested.fit.model == "two_factor_interactions"
+    assert all(coding.kind == "numeric" for coding in requested.fit.factor_coding.values())
