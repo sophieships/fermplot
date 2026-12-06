@@ -1,0 +1,156 @@
+'use client';
+
+import { useId, useState } from 'react';
+import { LoadError } from '@/components/load-error';
+import { Badge } from '@/components/ui/badge';
+import type { AnalysisPlanRevision } from '@/lib/api/endpoints/experiment-analysis-plan';
+import { isAccessRefusal } from '@/lib/api/errors';
+import { countLabel } from '@/lib/count-label';
+import { formatTimestamp } from '@/lib/format-timestamp';
+import { useAnalysisPlan } from '../hooks/use-analysis-plan';
+import {
+  firstUseLabel,
+  planChangeLabel,
+  primaryQuestionLabels,
+} from '../lib/analysis-plan-display';
+import { AnalysisPlanRevisionDialog } from './analysis-plan-revision-dialog';
+import { DesignPageNav, DesignUnavailable } from './design-controls';
+
+function RevisionEntry({ revision }: { revision: AnalysisPlanRevision }) {
+  const results = Object.values(revision.results_evidence);
+  const earliest = results.reduce<string | null>((first, { first_result_at }) => {
+    return first === null || Date.parse(first_result_at) < Date.parse(first)
+      ? first_result_at
+      : first;
+  }, null);
+  return (
+    <li className="space-y-1.5 px-3 py-3 text-sm [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-medium">Revision {revision.revision}</span>
+        {revision.after_results && (
+          <Badge variant="status" tone="caution">
+            Changed after results
+          </Badge>
+        )}
+        {revision.correction && <Badge variant="secondary">Correction</Badge>}
+      </div>
+      <p className="text-muted-foreground text-xs">
+        <time dateTime={revision.created_at}>{formatTimestamp(revision.created_at)}</time>
+        {' · '}
+        {revision.actor}
+        {' · '}
+        {revision.cause === 'first_use' ? firstUseLabel(revision.first_use_operation) : 'Revised'}
+      </p>
+      {revision.after_results && earliest && (
+        <p className="text-muted-foreground text-xs">
+          {countLabel(results.length, 'response')} with results · Earliest result{' '}
+          <time dateTime={earliest}>{formatTimestamp(earliest)}</time>
+        </p>
+      )}
+      {revision.changed_fields.length > 0 && (
+        <ul className="space-y-1">
+          {revision.changed_fields.map((field) => (
+            <li key={field.path}>{planChangeLabel(field)}</li>
+          ))}
+        </ul>
+      )}
+      {revision.correction_evidence && <p>Correction evidence: {revision.correction_evidence}</p>}
+      {revision.reason && <p>Reason: {revision.reason}</p>}
+    </li>
+  );
+}
+
+export function DesignAnalysisPlanPanel({
+  experimentId,
+  active,
+  readOnlyReason,
+}: {
+  experimentId: string;
+  active: boolean;
+  readOnlyReason: string | null;
+}) {
+  const heading = useId();
+  const [offset, setOffset] = useState(0);
+  const query = useAnalysisPlan(experimentId, offset, active);
+  const snapshot = query.error ? undefined : query.data;
+  const plan = snapshot?.data;
+  const current = plan?.current;
+  const availableVersion =
+    plan && current && plan.current_convention_version > current.convention_version
+      ? plan.current_convention_version
+      : null;
+  return (
+    <section aria-labelledby={heading} className="min-w-0 space-y-4 border-t pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id={heading} className="text-sm font-medium">
+            Analysis plan
+          </h3>
+          {plan?.missing_declarations.includes('primary_question') && (
+            <Badge variant="status" tone="caution">
+              Primary question not set
+            </Badge>
+          )}
+        </div>
+        <AnalysisPlanRevisionDialog
+          experimentId={experimentId}
+          target={
+            snapshot && current && !readOnlyReason && !query.isPlaceholderData && !query.isFetching
+              ? { etag: snapshot.etag, document: current.document, availableVersion }
+              : undefined
+          }
+        />
+      </div>
+      {isAccessRefusal(query.error) ? (
+        <DesignUnavailable />
+      ) : query.error ? (
+        <LoadError error={query.error} onRetry={() => void query.refetch()} />
+      ) : query.isPending ? (
+        <p role="status" className="text-muted-foreground text-sm">
+          Loading analysis plan…
+        </p>
+      ) : null}
+      {plan && !current && <p className="text-muted-foreground text-sm">Not started</p>}
+      {plan && current && (
+        <>
+          <dl className="grid gap-3 rounded-md border bg-card p-3 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-muted-foreground text-xs">Revision</dt>
+              <dd className="mt-1 font-mono tabular-nums">{current.revision}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground text-xs">Primary question</dt>
+              <dd className="mt-1">
+                {primaryQuestionLabels[current.document.primary_question ?? '']}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground text-xs">Pinned convention</dt>
+              <dd className="mt-1 flex flex-wrap items-center gap-2">
+                Version {current.convention_version}
+                {availableVersion !== null && (
+                  <Badge variant="outline">Version {availableVersion} available</Badge>
+                )}
+              </dd>
+            </div>
+          </dl>
+          <div className="space-y-2" aria-busy={query.isFetching}>
+            <h4 className="text-sm font-medium">History</h4>
+            <ol className="divide-y rounded-md border bg-card">
+              {plan.revisions.map((revision) => (
+                <RevisionEntry key={revision.id} revision={revision} />
+              ))}
+            </ol>
+            <DesignPageNav
+              offset={plan.offset}
+              total={plan.total}
+              disabled={query.isFetching}
+              label="Analysis plan history pages"
+              onChange={setOffset}
+            />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
