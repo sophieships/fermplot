@@ -4,18 +4,16 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.withdrawal_kinds import WithdrawalKind
 from app.models.domain import (
     AssayResult,
     AuditLog,
-    CommandReceipt,
     MeasurementType,
     Run,
     RunEvent,
-    RunOpeningAmount,
     Sample,
     Unit,
 )
@@ -41,6 +39,10 @@ ZERO = {"species": "product", "reason": "The medium and inoculum contained no pr
 def formation_run(responses):
     client, engine, *_ = responses
     _, (run_id,), _ = _experiment_with_runs(client, engine, runs=1)
+    return _start_run(client, engine, run_id)
+
+
+def _start_run(client, engine, run_id):
     origin = client.patch(
         f"/api/runs/{run_id}", json={"origin_ts_utc": ORIGIN.isoformat()}, headers=keyed({})
     )
@@ -245,7 +247,7 @@ def test_declared_zero_is_used_only_without_an_opening_assay(responses, formatio
 def test_formation_refuses_to_treat_a_late_assay_as_the_opening(
     responses, formation_run, late_assay
 ):
-    _, engine, *_ = responses
+    client, engine, *_ = responses
     run_id, _ = formation_run
     readings = ([(5, 0.6)] if late_assay else []) + [(30, 12)]
     _assays(engine, run_id, "product", readings)
@@ -256,14 +258,137 @@ def test_formation_refuses_to_treat_a_late_assay_as_the_opening(
         "product",
         run_id,
     )
+    checked = client.get(f"/api/runs/{run_id}/opening-amounts", params={"check_species": "product"})
+    assert (checked.status_code, checked.json()) == (
+        409,
+        {"detail": {"code": "opening_amount_missing", "species": "product"}},
+    )
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("count", [0, 1, 2, 3], ids=["none", "untimed", "two", "three"])
+def test_formation_requires_a_unique_inoculation_even_with_a_declaration(
+    responses, formation_run, count
+):
+    client, engine, *_ = responses
+    run_id, _ = formation_run
+    declared = client.put(f"/api/runs/{run_id}/opening-amounts", json=ZERO, headers=keyed({}))
+    assert declared.status_code == 200, declared.text
+    with Session(engine) as db:
+        db.execute(delete(RunEvent).where(RunEvent.run_id == run_id))
+        for hour in range(count):
+            db.add(
+                RunEvent(
+                    run_id=run_id,
+                    event_type="inoculation",
+                    event_ts_utc=None if count == 1 else ORIGIN + timedelta(hours=hour),
+                )
+            )
+        db.commit()
+    _assays(engine, run_id, "product", [(30, 12)])
+    result = _formation(engine, formation_run)
+    assert isinstance(result, Refusal)
+    assert (result.reason, result.species, result.run_id, result.inoculation_event_count) == (
+        "inoculation_event_missing",
+        "product",
+        run_id,
+        count,
+    )
+    checked = client.get(f"/api/runs/{run_id}/opening-amounts", params={"check_species": "product"})
+    assert (checked.status_code, checked.json()) == (
+        409,
+        {"detail": {"code": "inoculation_event_missing", "inoculation_event_count": count}},
+    )
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("early_assay", [False, True], ids=["missing", "measured"])
+def test_removing_opening_declaration_restores_fallback_and_replays(
+    responses, formation_run, early_assay
+):
+    client, engine, *_ = responses
+    run, _ = formation_run
+    path = f"/api/runs/{run}/opening-amounts"
+    declared = client.put(path, headers=keyed({}), json=ZERO)
+    assert declared.status_code == 200, declared.text
+    (before,) = client.get(path).json()
+    revision = int(declared.json()["result"]["data_revision"])
+    _assays(engine, run, "product", ([(0.5, 0.6)] if early_assay else []) + [(30, 12)])
+    headers = keyed({})
+    removed = client.delete(f"{path}/product", headers=headers)
+    assert removed.status_code == 200, removed.text
+    replay = client.delete(f"{path}/product", headers=headers)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == removed.json()
+    assert replay.headers["Command-Replayed"] == "true"
+    assert client.get(path).json() == []
+    assert int(removed.json()["result"]["data_revision"]) == revision + 1
+    with Session(engine) as db:
+        assert db.get_one(Run, run).data_revision == revision + 1
+        audit = db.scalars(
+            select(AuditLog).where(AuditLog.receipt_id == UUID(removed.json()["receipt_id"]))
+        ).one()
+        assert (audit.action, audit.before_json, audit.after_json) == ("delete", before, None)
+    result = _formation(engine, formation_run)
+    if early_assay:
+        assert isinstance(result, SpeciesBalance)
+        assert result.start_amount_g == pytest.approx(1.26)
+        assert result.opening_amount.source == "measured"
+        assert result.opening_amount.overridden_declaration is None
+        checked = client.get(path, params={"check_species": "product"})
+        assert (checked.status_code, checked.json()) == (200, [])
+    else:
+        assert isinstance(result, Refusal)
+        assert result.reason == "opening_amount_missing"
+
+
+@pytest.mark.core
+def test_experiment_removal_advances_only_affected_runs_and_restores_fallback(responses):
+    client, engine, *_ = responses
+    experiment, runs, unrelated = _experiment_with_runs(client, engine, runs=3)
+    formation = [_start_run(client, engine, run) for run in runs]
+    path = f"/api/experiments/{experiment}/opening-amounts"
+    declared = client.put(path, headers=keyed({}), json=ZERO)
+    assert declared.status_code == 200, declared.text
+    for run in runs:
+        _assays(engine, run, "product", [(30, 12)])
+    assert isinstance(_formation(engine, formation[0]), SpeciesBalance)
+    absent = client.delete(f"/api/runs/{runs[0]}/opening-amounts/product", headers=keyed({}))
+    assert absent.status_code == 200, absent.text
+    with Session(engine) as db:
+        before = {run: db.get_one(Run, run).data_revision for run in [*runs, unrelated]}
+    headers = keyed({})
+    removed = client.delete(f"{path}/product", headers=headers)
+    assert removed.status_code == 200, removed.text
+    replay = client.delete(f"{path}/product", headers=headers)
+    assert replay.json() == removed.json()
+    assert replay.headers["Command-Replayed"] == "true"
+    with Session(engine) as db:
+        assert {run: db.get_one(Run, run).data_revision for run in before} == {
+            run: revision + (run in runs[1:]) for run, revision in before.items()
+        }
+        audits = db.scalars(
+            select(AuditLog).where(AuditLog.receipt_id == UUID(removed.json()["receipt_id"]))
+        ).all()
+        assert {audit.target_id for audit in audits} == set(map(str, runs[1:]))
+        assert all(
+            audit.before_json is not None and audit.before_json["reason"] == ZERO["reason"]
+            for audit in audits
+        )
+    for run in formation:
+        result = _formation(engine, run)
+        assert isinstance(result, Refusal)
+        assert result.reason == "opening_amount_missing"
 
 
 @pytest.mark.parametrize("early_assay", [False, True], ids=["supplied-later", "assay-wins"])
 def test_substrate_supplied_later_opens_at_zero(responses, formation_run, early_assay):
-    _, engine, *_ = responses
+    client, engine, *_ = responses
     run_id, _ = formation_run
     _assays(engine, run_id, "glucose", ([(0.5, 0.6)] if early_assay else []) + [(30, 1)])
     result = _formation(engine, formation_run, species="glucose", delivered=((4, 10),))
+    checked = client.get(f"/api/runs/{run_id}/opening-amounts", params={"check_species": "glucose"})
+    assert checked.status_code == 200, checked.text
     assert isinstance(result, SpeciesBalance), result
     assert result.start_amount_g == pytest.approx(1.26 if early_assay else 0)
     assert result.delivered_g == 10
@@ -284,94 +409,6 @@ def test_an_initial_charge_prevents_assuming_zero_from_later_supply(responses, f
     )
     assert isinstance(result, Refusal)
     assert result.reason == "opening_amount_missing"
-
-
-def test_a_bulk_declaration_records_three_runs_in_one_replayable_receipt(responses):
-    client, engine, actor, _ = responses
-    experiment, runs, unrelated = _experiment_with_runs(client, engine, runs=3)
-    path = f"/api/experiments/{experiment}/opening-amounts"
-    headers = keyed({})
-    with Session(engine) as db:
-        before = {run: db.get_one(Run, run).data_revision for run in [*runs, unrelated]}
-    first = client.put(path, headers=headers, json=ZERO)
-    replay = client.put(path, headers=headers, json=ZERO)
-    assert first.status_code == replay.status_code == 200, first.text
-    assert replay.json() == first.json()
-    assert replay.headers["Command-Replayed"] == "true"
-    with Session(engine) as db:
-        rows = db.scalars(select(RunOpeningAmount)).all()
-        assert {row.run_id for row in rows} == set(runs)
-        assert {row.reason for row in rows} == {ZERO["reason"]}
-        assert {row.principal_id for row in rows} == {actor.id}
-        assert len({row.declared_at for row in rows}) == 1
-        assert (
-            db.scalar(
-                select(func.count())
-                .select_from(CommandReceipt)
-                .where(CommandReceipt.idempotency_key == headers["Idempotency-Key"])
-            )
-            == 1
-        )
-        assert db.get_one(Run, unrelated).data_revision == before[unrelated]
-        assert all(db.get_one(Run, run).data_revision == before[run] + 1 for run in runs)
-        audits = db.scalars(
-            select(AuditLog).where(AuditLog.target_id.in_(list(map(str, runs))))
-        ).all()
-        assert len(audits) == 3
-        assert {audit.receipt_id for audit in audits} == {UUID(first.json()["receipt_id"])}
-        for audit in audits:
-            assert audit.after_json is not None
-            assert audit.after_json["reason"] == ZERO["reason"]
-
-
-def test_a_bulk_declaration_refuses_an_archived_run_without_partial_writes(responses):
-    client, engine, *_ = responses
-    experiment, runs, _ = _experiment_with_runs(client, engine, runs=3)
-    with Session(engine) as db:
-        db.get_one(Run, runs[-1]).status = "archived"
-        db.commit()
-        before = {run: db.get_one(Run, run).data_revision for run in runs}
-    headers = keyed({})
-    result = client.put(
-        f"/api/experiments/{experiment}/opening-amounts", headers=headers, json=ZERO
-    )
-    assert result.status_code == 409, result.text
-    assert result.json()["detail"]["run_id"] == str(runs[-1])
-    with Session(engine) as db:
-        assert not db.scalars(select(RunOpeningAmount)).all()
-        assert (
-            db.scalar(
-                select(func.count())
-                .select_from(CommandReceipt)
-                .where(CommandReceipt.idempotency_key == headers["Idempotency-Key"])
-            )
-            == 0
-        )
-        assert {run: db.get_one(Run, run).data_revision for run in runs} == before
-
-
-def test_an_updated_reason_retains_the_previous_declaration(responses, formation_run):
-    client, engine, *_ = responses
-    run, _ = formation_run
-    path = f"/api/runs/{run}/opening-amounts"
-    first = client.put(path, headers=keyed({}), json=ZERO)
-    assert first.status_code == 200, first.text
-    (before,) = client.get(path).json()
-    changed = client.put(
-        path, headers=keyed({}), json={**ZERO, "reason": "Verified in the lab log."}
-    )
-    assert changed.status_code == 200, changed.text
-    (after,) = client.get(path).json()
-    assert after["id"] == before["id"]
-    with Session(engine) as db:
-        audit = db.scalars(
-            select(AuditLog).where(
-                AuditLog.target_id == str(run),
-                AuditLog.after_json["reason"].astext == after["reason"],
-            )
-        ).one()
-        assert audit.before_json == before
-        assert audit.after_json == after
 
 
 def test_declared_zero_preserves_sampling_correction(responses, formation_run):

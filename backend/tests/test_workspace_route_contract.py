@@ -104,6 +104,8 @@ def test_every_read_operation_has_one_scope_classification():
         "POST /api/templates/{key}/preview",
         "POST /api/source-files/{source_file_id}/preview",
         "POST /api/source-files/{source_file_id}/series",
+        "DELETE /api/runs/{run_id}/opening-amounts/{species}",
+        "DELETE /api/experiments/{experiment_id}/opening-amounts/{species}",
     }
 
     assert set(read_scopes) == read_operations

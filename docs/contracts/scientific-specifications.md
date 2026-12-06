@@ -434,12 +434,13 @@ time that decided it; `bracket_too_wide` carries the segment's bounds
 
 | Outcome | Reasons |
 | --- | --- |
-| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `opening_amount_missing`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage`, `calibration_missing` |
+| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `inoculation_event_missing`, `opening_amount_missing`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage`, `calibration_missing` |
 | `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input` |
 | `ambiguous` | `repeated_time` |
 
 The input that decided a non-value is a role or an entry key. An
-`opening_amount_missing` result also names the run and species. Formation evidence
+`inoculation_event_missing` result reports the run, species and recorded inoculation
+event count. An `opening_amount_missing` result names the run and species. Formation evidence
 includes the opening measurement, declaration or rule described in
 [Reactor balance](reactor-balance.md#opening-amount-for-run-formation).
 

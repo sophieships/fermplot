@@ -224,6 +224,7 @@ class OpeningContext:
     declarations: Mapping[str, RunOpeningAmountRead] = field(default_factory=dict)
     assay_origins: Mapping[str, Mapping[float, str]] = field(default_factory=dict)
     substrates: frozenset[str] = frozenset()
+    inoculation_event_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)

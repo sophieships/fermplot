@@ -24,6 +24,7 @@ from app.services.reactor_record import (
     DensitySeries,
     DensityValue,
     MeasuredVolume,
+    OpeningContext,
     Pairs,
     ReactorRecord,
     ReconstructedVolume,
@@ -51,6 +52,28 @@ def refuse(
 ) -> BalanceRefused:
     """Wrap a refusal with the input context that decided it."""
     return BalanceRefused(Refusal(reason, channel, species, time, *segment))
+
+
+def require_inoculation(
+    opening: OpeningContext | None,
+    *,
+    channel: Channel | None = None,
+    species: str | None = None,
+) -> float:
+    """Return the unique timed inoculation or refuse with the recorded event count."""
+    if opening is None or opening.inoculation_hours is None:
+        raise BalanceRefused(
+            Refusal(
+                RefusalReason.INOCULATION_EVENT_MISSING,
+                channel=channel,
+                species=species,
+                run_id=opening.run_id if opening is not None else None,
+                inoculation_event_count=opening.inoculation_event_count
+                if opening is not None
+                else 0,
+            )
+        )
+    return opening.inoculation_hours
 
 
 def distinct[S](series: S, channel: Channel, species: str | None = None) -> S:
@@ -329,13 +352,17 @@ def integrate_feed_rate(
     initial_volume = None
     scaled = rate
     if basis != "vessel":
+        inoculation = (
+            require_inoculation(
+                record.opening if record is not None else None, channel=Channel.VOLUME
+            )
+            if basis == "initial_volume"
+            else None
+        )
         volume = record.volume if record is not None else None
         vessel = Vessel(ReactorRecord(volume, {}), max_bracket_gap_hours)
-        if basis == "initial_volume":
-            opening = record.opening if record is not None else None
-            if opening is None or opening.inoculation_hours is None:
-                raise refuse(RefusalReason.OPENING_AMOUNT_MISSING)
-            initial_volume = vessel.volume_at(opening.inoculation_hours)
+        if inoculation is not None:
+            initial_volume = vessel.volume_at(inoculation)
             values = [value * initial_volume for value in rate.values]
         else:
             values = [

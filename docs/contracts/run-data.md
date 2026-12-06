@@ -924,10 +924,23 @@ code. `PUT` on that resource declares zero for one catalogue species with a reas
 1 to 500 characters after trimming. The workspace scientist supplies the species
 and reason. The command records the actor and time.
 
+The form checks a named catalogue species with `GET` and `check_species`. The check
+returns `409 inoculation_event_missing` with the recorded event count when the run
+has no unique timed inoculation on its elapsed clock. Without a declaration or a
+concentration assay in the window, the check returns `409 opening_amount_missing`
+for species outside the supplied-later rule. The
+[formation balance](reactor-balance.md#opening-amount-for-run-formation) determines
+which assays and deliveries it can use for a calculation.
+
 `PUT /api/experiments/{experiment_id}/opening-amounts` applies the same body to every
-run owned by the experiment in one command and receipt. An archived run refuses the
-whole command with `opening_amount_run_archived` and its run ID. Both writes require
-an idempotency key. A changed declaration advances that run's data revision and
-records its before and after values in the run audit. A repeated reason leaves the
-declaration, revision and audit unchanged. The [formation balance](reactor-balance.md#opening-amount-for-run-formation)
-uses these declarations when there is no opening assay.
+run owned by the experiment in one command and receipt. A repeated reason leaves the
+declaration, data revision and audit unchanged.
+
+`DELETE` on either resource with `/{species}` appended removes that species' current
+declarations on the targeted runs. If there is no matching declaration, it returns the
+generic `404 not_found`. Each changed run advances its data revision once and records
+the declaration in the audit before value. An archived target run refuses a write with
+`opening_amount_run_archived` and its run ID. All writes require a workspace scientist
+and an idempotency key. A retry with the same key replays the committed receipt.
+The [formation balance](reactor-balance.md#opening-amount-for-run-formation) uses a zero
+declaration when there is no opening assay.

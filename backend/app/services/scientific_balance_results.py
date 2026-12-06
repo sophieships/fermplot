@@ -42,6 +42,7 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.BRACKET_TOO_WIDE: Outcome.MISSING,
     RefusalReason.INSUFFICIENT_OBSERVATIONS: Outcome.MISSING,
     RefusalReason.NO_SHARED_INTERVAL: Outcome.MISSING,
+    RefusalReason.INOCULATION_EVENT_MISSING: Outcome.MISSING,
     RefusalReason.OPENING_AMOUNT_MISSING: Outcome.MISSING,
     RefusalReason.NON_POSITIVE_AMOUNT: Outcome.MISSING,
     RefusalReason.NO_OFFLINE_BRACKET: Outcome.MISSING,
@@ -115,6 +116,7 @@ class BalanceResult:
     volume_correction: RebuiltVolumeCorrection | None = None
     volume_warning: str | None = None
     species: str | None = None
+    inoculation_event_count: int | None = None
 
 
 def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> BalanceResult:
@@ -127,5 +129,11 @@ def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> Balanc
         time_hours=refusal.time_hours,
         segment_start_hours=refusal.segment_start_hours,
         segment_end_hours=refusal.segment_end_hours,
-        species=refusal.species if refusal.reason is RefusalReason.OPENING_AMOUNT_MISSING else None,
+        species=(
+            refusal.species
+            if refusal.reason
+            in {RefusalReason.OPENING_AMOUNT_MISSING, RefusalReason.INOCULATION_EVENT_MISSING}
+            else None
+        ),
+        inoculation_event_count=refusal.inoculation_event_count,
     )
