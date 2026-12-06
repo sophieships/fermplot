@@ -18,12 +18,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { AnalysisPlanRevise } from '@/lib/api/endpoints/experiment-analysis-plan';
 import type { components } from '@/lib/api/generated/openapi';
+import { effectsModelLabels } from '@/lib/choice-display';
 import { useReviseAnalysisPlan } from '../hooks/use-analysis-plan';
-import {
-  effectsModelLabels,
-  effectsSuggestionLabel,
-  primaryQuestionLabels,
-} from '../lib/analysis-plan-display';
+import { effectsSuggestionLabel, primaryQuestionLabels } from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
 
 const RevisionForm = z

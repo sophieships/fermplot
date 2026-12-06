@@ -1,31 +1,11 @@
 import { FieldList } from '@/components/field-list';
-import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
-import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
+import type { AnalysisChoicesRead, ChoiceRecord } from '@/lib/api/endpoints/analysis-choices';
+import { choiceLabel, choiceOrigin, effectsModelLabels } from '@/lib/choice-display';
+import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
-import { formatTimestamp } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
-import { effectsModelLabels } from '../lib/analysis-plan-display';
 
-type Choice = ResponseEffects['choices'][number];
-
-function choiceOrigin(origin: Choice['origin'], labels?: AnalysisChoicesRead['labels']): string {
-  switch (origin.kind) {
-    case 'convention':
-      return `Convention v${origin.version}`;
-    case 'default':
-      return `Rule ${origin.rule_id} v${origin.rule_version}`;
-    case 'guarantee':
-      return 'Guarantee';
-    case 'person':
-      return [
-        origin.actor,
-        labels?.levels[origin.level] ?? humanizeCode(origin.level),
-        formatTimestamp(origin.time),
-      ].join(' · ');
-  }
-}
-
-function choiceValue(value: Choice['value']): string {
+function choiceValue(value: ChoiceRecord['value']): string {
   if (value === 'main_effects' || value === 'two_factor_interactions')
     return effectsModelLabels[value];
   if (
@@ -48,10 +28,12 @@ export function ChoiceDetails({
   choices,
   register,
   analysisPlanRevision,
+  choicesNotRecorded = 0,
 }: {
-  choices: Choice[];
+  choices: (ChoiceRecord & { value_count?: number })[];
   register?: AnalysisChoicesRead;
   analysisPlanRevision?: number | null;
+  choicesNotRecorded?: number;
 }) {
   return (
     <details className="rounded-md border px-3 py-2 text-sm">
@@ -59,15 +41,27 @@ export function ChoiceDetails({
       {analysisPlanRevision != null && (
         <p className="mt-2 font-medium">Analysis plan revision {analysisPlanRevision}</p>
       )}
+      {choicesNotRecorded > 0 && (
+        <p className="mt-2">Choices not recorded for {countLabel(choicesNotRecorded, 'value')}</p>
+      )}
       <dl className="mt-2 divide-y">
-        {choices.map(({ key, value, origin }) => {
+        {choices.map(({ key, value, origin, value_count }) => {
           const entry = register?.choices[key];
           const rule = entry && 'rule' in entry ? entry.rule : undefined;
           return (
-            <div key={key} className="grid gap-1 py-2 sm:grid-cols-2">
-              <dt className="font-medium">{entry?.label ?? humanizeCode(key)}</dt>
+            <div
+              key={JSON.stringify([key, value, origin])}
+              className="grid gap-1 py-2 sm:grid-cols-2"
+            >
+              <dt className="font-medium">{choiceLabel(key, register)}</dt>
               <dd className="min-w-0 wrap-anywhere">
                 {choiceValue(value)}
+                {value_count !== undefined && (
+                  <span className="text-muted-foreground text-xs">
+                    {' '}
+                    · {countLabel(value_count, 'value')}
+                  </span>
+                )}
                 <div className="text-muted-foreground text-xs">
                   {choiceOrigin(origin, register?.labels)}
                 </div>

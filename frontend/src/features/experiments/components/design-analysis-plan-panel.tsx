@@ -5,11 +5,11 @@ import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
 import type { AnalysisPlanRevision } from '@/lib/api/endpoints/experiment-analysis-plan';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { effectsModelLabels } from '@/lib/choice-display';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import {
-  effectsModelLabels,
   effectsSuggestionLabel,
   firstUseLabel,
   planChangeLabel,

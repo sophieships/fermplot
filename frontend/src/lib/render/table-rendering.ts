@@ -61,6 +61,7 @@ function responseCell(row: PreparedRun, responseId: string): RenderCell {
   return {
     text: display.text,
     value: cell.scalar?.outcome === 'value' ? cell.scalar.value : null,
+    resultId: cell.analysis_result_id ?? undefined,
     detail: display.detail,
     status: cellStatus(cell),
   };
