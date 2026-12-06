@@ -27,7 +27,7 @@ levels, effects, and fact names.
 A default rule carries an ID, a version, a one-line reason for screens, its fact names,
 and a pytest node ID that exercises the rule. Increase the version when the rule
 changes. A declaration can carry a rule that supplies its initial value. A guarantee
-names the pytest nodes that enforce it.
+names the backend or frontend tests that enforce it.
 
 A rule uses the facts named in the register. A declared fact comes from a person or
 source, such as an event source label. A recorded fact comes from the record, such as a
@@ -56,10 +56,11 @@ their origins.
 
 ## Coverage
 
-Guard tests collect the named pytest nodes and check the facts used by rules for
-choices that precede results. The field guard walks scientific scalar specs, response
-definitions, analysis conventions, Compare requests and series queries. It also walks
-KPI specs, run event and operation mode requests, and parsed run-summary columns.
+Guard tests collect named pytest nodes, locate named Vitest cases, and check the facts
+used by rules for choices that precede results. The field guard walks scientific scalar
+specs, response definitions, analysis conventions, Effects fits, Compare requests and
+series queries. It also walks KPI specs, run event and operation mode requests, and
+parsed run-summary columns.
 It includes each union variant in its field paths, even when the variant has only
 a discriminator. Each path belongs to one choice or has a reason for exclusion.
 The API test checks that the read exposes entries and display labels. Test references

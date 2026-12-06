@@ -6,7 +6,7 @@ export const effectsPayload: StudyEffectsRead = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '7',
   context_revision: '3',
-  model_version: 3,
+  model_version: 4,
   active_responses: 4,
   responses: [
     {
@@ -45,10 +45,12 @@ export const effectsPayload: StudyEffectsRead = {
       },
       outcome: 'fitted',
       fit: {
-        model_version: 3,
+        model_version: 4,
         scale: 'raw',
+        comparison_family: 'each_effect_alone',
         test_level: 0.05,
         power: 0.8,
+        screening: false,
         factors: ['Temperature', 'IPTG'],
         residual_sd: 0.23452078799117165,
         residual_df: 11,
@@ -95,6 +97,7 @@ export const effectsPayload: StudyEffectsRead = {
           {
             levels: ['30', '0.1'],
             units: 4,
+            run: true,
             estimate: 4.100000000000001,
             low: 3.8419116129502373,
             high: 4.358088387049766,
@@ -102,6 +105,7 @@ export const effectsPayload: StudyEffectsRead = {
           {
             levels: ['30', '0.5'],
             units: 4,
+            run: true,
             estimate: 5.000000000000001,
             low: 4.741911612950237,
             high: 5.258088387049765,
@@ -109,6 +113,7 @@ export const effectsPayload: StudyEffectsRead = {
           {
             levels: ['37', '0.1'],
             units: 4,
+            run: true,
             estimate: 3.3750000000000013,
             low: 3.116911612950237,
             high: 3.6330883870497654,
@@ -116,6 +121,7 @@ export const effectsPayload: StudyEffectsRead = {
           {
             levels: ['37', '0.5'],
             units: 4,
+            run: true,
             estimate: 6.475000000000001,
             low: 6.216911612950238,
             high: 6.733088387049765,
@@ -173,7 +179,8 @@ export const effectsPayload: StudyEffectsRead = {
             estimate: -0.2500000000000027,
             low: -0.5080883870497669,
             high: 0.008088387049761447,
-            smallest_resolvable: 0.36097306898439235,
+            resolution_threshold: 0.25808838704976417,
+            detectable_effect: 0.36097306898439235,
             resolved: false,
           },
           {
@@ -183,7 +190,8 @@ export const effectsPayload: StudyEffectsRead = {
             estimate: 0.3750000000000002,
             low: 0.11691161295023611,
             high: 0.6330883870497643,
-            smallest_resolvable: 0.36097306898439224,
+            resolution_threshold: 0.2580883870497641,
+            detectable_effect: 0.36097306898439224,
             resolved: true,
           },
           {
@@ -193,7 +201,8 @@ export const effectsPayload: StudyEffectsRead = {
             estimate: 1.9999999999999996,
             low: 1.7419116129502354,
             high: 2.2580883870497637,
-            smallest_resolvable: 0.36097306898439224,
+            resolution_threshold: 0.25808838704976416,
+            detectable_effect: 0.36097306898439224,
             resolved: true,
           },
         ],

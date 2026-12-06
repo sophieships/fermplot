@@ -72,7 +72,7 @@ def _assert_interval(found, estimate, half_width, back=float):
     assert found.high == pytest.approx(back(estimate + half_width), rel=1e-9, abs=EXACT)
 
 
-def test_level_and_power_control_the_interval_and_smallest_resolvable_effect():
+def test_level_and_power_control_the_interval_threshold_and_detectable_effect():
     units = [
         _unit(f"{level}-{index}", {"A": level}, value)
         for level, values in (("a1", (0, 1, 2)), ("a2", (1, 2, 3)))
@@ -84,7 +84,8 @@ def test_level_and_power_control_the_interval_and_smallest_resolvable_effect():
     critical = stats.t.ppf(0.95, 4)
 
     _assert_interval(effect, 1.0, critical * error)
-    noncentrality = effect.smallest_resolvable / error
+    assert effect.resolution_threshold == pytest.approx(critical * error)
+    noncentrality = effect.detectable_effect / error
     achieved_power = stats.nct.sf(critical, 4, noncentrality) + stats.nct.cdf(
         -critical, 4, noncentrality
     )
@@ -107,6 +108,8 @@ def test_balanced_blocked_factorial_matches_the_textbook_two_way_analysis():
         for k, value in enumerate(values, start=1)
     ]
     result = _fit(units)
+    assert result.comparison_family == "each_effect_alone"
+    assert (result.test_level, result.power, result.screening) == (0.05, 0.80, False)
 
     y = {(a, b, k): v for (a, b), vs in BLOCKED.items() for k, v in enumerate(vs, start=1)}
     grand = fmean(y.values())
@@ -155,7 +158,8 @@ def test_balanced_blocked_factorial_matches_the_textbook_two_way_analysis():
             effect = _effect(result, factor, level)
             assert effect.reference == levels[0]
             _assert_interval(effect, difference, t * error)
-            assert effect.smallest_resolvable == pytest.approx(_resolvable(df) * error, rel=1e-7)
+            assert effect.resolution_threshold == pytest.approx(t * error)
+            assert effect.detectable_effect == pytest.approx(_resolvable(df) * error, rel=1e-7)
             assert effect.resolved is bool(abs(difference) > t * error)
 
     leverage = 1 / 3 + 1 / 4 - 1 / 12
@@ -265,7 +269,8 @@ def test_unbalanced_one_way_reports_group_means_and_ratios_on_the_log_scale(scal
         effect = _effect(result, "A", level)
         assert effect.reference == "5"
         _assert_interval(effect, difference, t * error, back)
-        assert effect.smallest_resolvable == pytest.approx(back(_resolvable(df) * error), rel=1e-7)
+        assert effect.resolution_threshold == pytest.approx(back(t * error))
+        assert effect.detectable_effect == pytest.approx(back(_resolvable(df) * error), rel=1e-7)
         assert effect.resolved is bool(abs(difference) > t * error)
     for unit in result.units:
         level, index = unit.unit_id.split("-")
@@ -463,9 +468,6 @@ def _two_by_two(value, block=lambda a, b: "1", replicates=2):
     ]
 
 
-CONFOUNDED = {("a1", "b1"): "1", ("a2", "b2"): "1", ("a1", "b2"): "2", ("a2", "b1"): "2"}
-
-
 @pytest.mark.parametrize(
     ("units", "refused"),
     [
@@ -474,19 +476,19 @@ CONFOUNDED = {("a1", "b1"): "1", ("a2", "b2"): "1", ("a1", "b2"): "2", ("a2", "b
             (R.SINGLE_LEVEL_FACTOR, ("B",), ()),
         ),
         (
-            _two_by_two(lambda a, b, i: None if (a, b) == ("a2", "b2") else 1.0 + i),
-            (R.EMPTY_CELL, ("A", "B"), ("a2", "b2")),
+            _two_by_two(lambda a, b, i: None if b == "b2" else 1.0 + i),
+            (R.EMPTY_CELL, ("B",), ("b2",)),
         ),
         (
-            _two_by_two(lambda a, b, i: 1.0 + len(a + b), replicates=1),
+            _two_by_two(lambda a, b, i: None if (a, b) == ("a2", "b2") else 1.0, replicates=1),
             (R.NO_RESIDUAL_DEGREES_OF_FREEDOM, (), ()),
         ),
         (
-            _two_by_two(lambda a, b, i: 3.0 + i, block=lambda a, b: CONFOUNDED[a, b]),
-            (R.RANK_DEFICIENT, ("A", "B"), ()),
+            _two_by_two(lambda a, b, i: 3.0 + i, block=lambda a, b: a),
+            (R.RANK_DEFICIENT, ("A",), ()),
         ),
     ],
-    ids=["single level", "empty cell", "no residual", "block confounded with A x B"],
+    ids=["single level", "empty level", "no residual", "block confounded with A"],
 )
 def test_a_design_that_cannot_be_fitted_is_refused_by_name(units, refused):
     refusal = _refusal(units)

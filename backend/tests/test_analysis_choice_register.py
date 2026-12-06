@@ -1,6 +1,7 @@
 """Guard the analysis choice register against unsupported rules and unclassified inputs."""
 
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -21,9 +22,67 @@ from app.schemas.run_summaries import RunSummaryColumnSelection
 from app.schemas.runs import RunComparisonRequest, RunEventCreate
 from app.schemas.scientific_queries import SeriesQuery
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.study_effects import EffectsFit
 
 NOT_CHOICES = {
     "AnalysisConventionsV1.schema_version": "Identifies the format of the conventions.",
+    "EffectsFit.model_version": "Identifies the version of the fitted model.",
+    "EffectsFit.scale": "Echoes the scale declared on the response.",
+    "EffectsFit.factors": "Names the fitted factors in order.",
+    "EffectsFit.cells.run": "Reports whether the cell has a fitted unit.",
+    "EffectsFit.effects.resolved": "Reports the significance decision for this contrast.",
+    "EffectsFit.outlier_test[tested].significance_level": "Echoes the fit's test level.",
+    **{
+        f"EffectsFit.{field}": "Reports a value or identifier from the fitted model."
+        for field in (
+            "residual_sd",
+            "residual_df",
+            "residual_sum_of_squares",
+            "terms.factors",
+            "terms.sum_of_squares",
+            "terms.numerator_df",
+            "terms.denominator_df",
+            "terms.f_statistic",
+            "terms.p_value",
+            "terms.resolved",
+            "cells.levels",
+            "cells.units",
+            "cells.estimate",
+            "cells.low",
+            "cells.high",
+            "margins.factor",
+            "margins.level",
+            "margins.estimate",
+            "margins.low",
+            "margins.high",
+            "effects.factor",
+            "effects.level",
+            "effects.reference",
+            "effects.estimate",
+            "effects.low",
+            "effects.high",
+            "units.unit_id",
+            "units.unit_name",
+            "units.run_ids",
+            "units.response",
+            "units.value_count",
+            "units.standardised_residual",
+            "left_out.unit_id",
+            "left_out.unit_name",
+            "left_out.run_ids",
+            "left_out.reason",
+            "outlier_test[tested].kind",
+            "outlier_test[tested].unit_id",
+            "outlier_test[tested].unit_name",
+            "outlier_test[tested].studentized_residual",
+            "outlier_test[tested].df",
+            "outlier_test[tested].p_value",
+            "outlier_test[tested].adjusted_p_value",
+            "outlier_test[tested].flagged",
+            "outlier_test[unavailable].kind",
+            "outlier_test[unavailable].reason",
+        )
+    },
     "RunEventCreate.event_ts_utc": "Records the event timestamp.",
     "RunEventCreate.event_ts_raw": "Preserves the source timestamp.",
     "RunEventCreate.time_source": "Identifies the source of the timestamp.",
@@ -141,6 +200,7 @@ def test_each_choice_bearing_leaf_has_one_classification():
             SeriesQuery,
             KpiSpec,
             AnalysisConventionsV1,
+            EffectsFit,
             RunEventCreate,
             RunEventUpdate,
             RunOperationModeUpdate,
@@ -200,6 +260,11 @@ def test_rule_and_guarantee_evidence_is_collectable():
             assert not entry.enforced_by, key
 
     assert all("::" in node for node in nodes)
+    repo = Path(__file__).resolve().parents[2]
+    frontend = {node for node in nodes if node.startswith("frontend/")}
+    for node in frontend:
+        path, title = node.split("::", 1)
+        assert re.search(rf"\bit\(['\"]{re.escape(title)}['\"]", (repo / path).read_text()), node
     excluded_env = {
         "CORE_ONLY_TEST_PATHS",
         "PYTEST_ADDOPTS",
@@ -216,7 +281,7 @@ def test_rule_and_guarantee_evidence_is_collectable():
             "-qq",
             "-p",
             "no:cacheprovider",
-            *sorted(nodes),
+            *sorted(nodes - frontend),
         ],
         cwd=Path(__file__).resolve().parents[1],
         env={key: value for key, value in os.environ.items() if key not in excluded_env},

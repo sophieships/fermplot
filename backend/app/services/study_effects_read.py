@@ -274,8 +274,10 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
     return EffectsFit(
         model_version=effects.model_version,
         scale=effects.scale.value,
+        comparison_family=effects.comparison_family,
         test_level=effects.test_level,
         power=effects.power,
+        screening=effects.screening,
         factors=list(effects.factors),
         residual_sd=effects.residual_sd,
         residual_df=effects.residual_df,
@@ -296,6 +298,7 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
             EffectsCell(
                 levels=list(cell.levels),
                 units=cell.units,
+                run=cell.run,
                 estimate=cell.estimate,
                 low=cell.low,
                 high=cell.high,
@@ -320,7 +323,8 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
                 estimate=effect.estimate,
                 low=effect.low,
                 high=effect.high,
-                smallest_resolvable=effect.smallest_resolvable,
+                resolution_threshold=effect.resolution_threshold,
+                detectable_effect=effect.detectable_effect,
                 resolved=effect.resolved,
             )
             for effect in effects.effects
@@ -468,7 +472,7 @@ def study_effects(
     facts = _design_facts(study, design, factors)
     min_cell_bytes = len(
         EffectsCell(
-            levels=[""] * len(factors), units=0, estimate=0, low=0, high=0
+            levels=[""] * len(factors), units=1, run=True, estimate=0, low=0, high=0
         ).model_dump_json()
     )
     remaining_cells = PREPARED_BYTES // min_cell_bytes

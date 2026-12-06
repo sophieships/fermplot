@@ -44,20 +44,26 @@ contributed to those units. A run with no value can still appear among its group
 ## The model
 
 Ordinary least squares on the unit responses with an intercept and these terms, in this
-order:
+order when the design supports the full model:
 
 1. the block, when the experiment has more than one;
 2. each factor, as a categorical term at its designed levels;
 3. each two-factor interaction of the declared factors, in factor order.
 
-The terms are fixed by the design: the caller cannot add, drop or reorder them. One factor
-has no interaction. Interactions of three or more factors are not in the model and fall
-into the residual. Columns are treatment-coded against each reference level; no reported
-number depends on the coding.
+Effects chooses the model from the design's units before reading any response values.
+All units supplied to the model count toward rank and residual degrees of freedom at
+this step. If the model with every two-factor interaction lacks full column rank or at
+least one residual degree of freedom, the design is a screening design (`screening: true`)
+and Effects selects only the block and factor terms. Otherwise it selects the full model.
+All responses use that selection. A response whose fitted units cannot support the
+selected model is refused. The caller cannot select individual terms. One factor has
+no interaction. Omitted interactions can contribute to reported terms when their
+columns are correlated on the fitted units. Columns are treatment-coded against each
+reference level.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 3 and is bumped whenever a
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 4 and is bumped whenever a
 change alters a reported number or changes the fit's output.
 
 ## What it reports
@@ -81,12 +87,11 @@ variance table. In an unbalanced design they do not add up to the total sum of s
 The row of an interaction is its nested test, reported with `F`, both degrees of freedom
 and `p` beside the intervals.
 
-**Cell means.** Every combination of the factors' levels, with the number of units used
-in it: the model's estimate averaged with equal weight over the blocks, and its
-interval, estimate ± `t(1 − α/2, n − p)` × standard error, where `α` is the test level.
-With three or more factors,
-the fit can estimate a full combination from its main effects and two-factor terms
-even when that combination has zero units used.
+**Cell means.** Every combination of the factors' levels, with the number of fitted units
+in it, the model's estimate averaged with equal weight over the blocks, and its pointwise
+interval. On the analysis scale the interval is the estimate plus or minus the critical
+value times the standard error. When no fitted unit sits in a cell, it is an extrapolation
+from the fitted terms, with `run: false` in the read and “Predicted, not run” in the tab.
 
 **Margins.** For each level of the block and of each factor, its estimated marginal mean:
 the model's estimate averaged over a grid of every block and every level of every other
@@ -95,10 +100,8 @@ units counts no more than a cell with one. In a balanced design the margin is th
 marginal mean; in an unbalanced design it is not.
 
 **Effects.** For the block and each factor, each level's margin against the reference
-level's: a difference, with its interval, the smallest effect the design resolves and
-the call. Interactions report no effect: a term with several degrees of freedom has no
-single effect or interval, so its nested test is what is shown, for a 2 × 2 interaction
-too.
+level's, with its pointwise interval, resolution threshold, detectable effect and call.
+Interactions report their nested test, including in a 2 × 2 design.
 
 The block is additive, so its effect is one number for the whole design. With two blocks
 and two factors, where every cell has its own mean, it is the average of the cells'
@@ -136,27 +139,29 @@ residual degrees of freedom (`insufficient_residual_df`), a zero residual sum of
 a defined residual (`exact_fit_without_one_unit`), then no unit with a defined residual
 (`no_defined_residuals`).
 
-## Resolved, and the smallest resolvable effect
+## Resolution and power
 
-An effect is **resolved** when its interval excludes no difference, that is when
-`|estimate| > t(1 − α/2, n − p)` × standard error. Otherwise it is **not resolved by this
-design**. A term is resolved when its `p` is below the test level. Each effect and term is judged
-alone; there is no correction across them
-([#2155](https://github.com/sophieships/fermplot/issues/2155)).
+Each fit reports its pinned `test_level` and `power`. Its
+`comparison_family` is `each_effect_alone`. Each interval uses the two-sided Student's
+`t` critical value at the test level and the fit's residual degrees of freedom. The
+`resolution_threshold` is that critical value times the effect's standard error. An
+effect is **resolved** when the absolute estimate on the analysis scale exceeds that
+threshold. Otherwise it is **not resolved by this design**. A term is resolved when
+its `p` is below the test level.
 
-The smallest resolvable effect is `λ` × the effect's standard error, where `λ²` is the
-noncentrality at which a noncentral `F(1, n − p)` exceeds its critical value at level
-`α` with the pinned power. This is also the power of the two-sided `t` test at level `α`. The standard
-error uses the fitted `s`, so the figure is itself an estimate. Its purpose is that "not
-found" and "could not have been found" read differently.
+The `detectable_effect` is `δ` times the effect's standard error, where `δ` is the
+noncentrality for which the two tails of the noncentral `t` outside the critical
+values sum to the pinned power. The standard error uses the fitted residual standard
+deviation, so the detectable effect is itself an estimate.
 
 ## The log scale
 
 Cell means and margins are back-transformed: the exponential of a mean of logarithms, a
 geometric mean, not an arithmetic one. Effects are ratios, the exponential of the
-difference, and their intervals are the exponentials of its bounds. The smallest
-resolvable effect is the ratio `exp(λ × standard error)`; a ratio below its reciprocal is
-resolved as readily. The residual figures are in natural-log units.
+difference, and their intervals are the exponentials of its bounds. The resolution
+threshold and detectable effect are also exponentiated. A ratio below the reciprocal of
+the reported threshold is resolved as readily as a ratio above it. The residual figures
+are in natural-log units.
 
 ## A residual of zero
 
@@ -165,8 +170,8 @@ such errors is not a test statistic. So a sum of squares whose root mean square 
 most 10⁻¹² of the responses' root mean square is zero, and an estimate that small is zero:
 the residual, a term's sum of squares, an effect.
 
-When the residual sum of squares is zero every interval has zero width and every smallest
-resolvable effect is zero, a ratio of one on the log scale. A term with a non-zero sum of
+When the residual sum of squares is zero every interval has zero width. The resolution
+threshold and detectable effect are zero, or one on the log scale. A term with a non-zero sum of
 squares then has `F` infinite and `p` zero, a term with a zero sum of squares has `F` zero
 and `p` one, and no unit has a standardised residual. The experiment read reports every term's
 `F` as null then.
@@ -174,7 +179,7 @@ and `p` one, and no unit has a standardised residual. The experiment read report
 ## Refusals
 
 Checked in this order, each a closed code with the unit or the term and levels that
-decided it:
+decided it. Model refusals apply to the terms selected from the design.
 
 | Code | When |
 | --- | --- |
@@ -182,13 +187,12 @@ decided it:
 | `non_finite_response` | a unit has a NaN or infinite value |
 | `non_positive_response` | on the log scale, a unit has a value at or below zero |
 | `single_level_factor` | a factor has fewer than two designed levels |
-| `empty_cell` | a block, a factor level or a combination of two factors' levels has no unit used; for the block the factors are empty and the level is the block label |
+| `empty_cell` | No fitted unit is present at a block or factor level, or at a pair of factor levels required by the full model. For a block the factors are empty and the level is the block label |
 | `no_residual_degrees_of_freedom` | units used do not exceed the model's columns |
-| `rank_deficient` | the first term, in model order, whose columns depend on earlier ones, such as a block confounded with an interaction |
+| `rank_deficient` | the first term, in model order, whose columns depend on earlier ones, such as a factor confounded with the block |
 
-No column is ever dropped to make a fit possible. A call with no factor, a factor named
-twice, a repeated unit id, a unit without exactly one level per factor, a value that is
-not a number or a level that is not text raises `ValueError`.
+A call with no factor, a factor named twice, a repeated unit id, a unit without exactly
+one level per factor, a nonnumeric value or a nontext level raises `ValueError`.
 
 ## The experiment read
 
@@ -247,8 +251,9 @@ supplies every other eligible unit with complete planned levels to the model. Ea
 response reports the counts of left-out runs under `exclusions`.
 
 The model derives its levels from every unit the read supplies, including units without a
-response. It requires at least one used unit in each block, at each factor level and at
-each combination of levels for every pair of factors.
+response. It requires at least one fitted unit in each block and at each factor level.
+The model with all two-factor interactions also requires a fitted unit at each combination
+of levels for every pair of factors.
 
 **Values.** A unit's values are its runs' retained values of the response. When any of
 them is stale, not yet computed or unreadable the response is withheld as
@@ -294,12 +299,14 @@ unit with that id, as the results matrix names the run.
 
 **The tab.** The experiment's results show the read in an Effects tab: for each response its
 scale, the runs not in the model, the terms with `F`, degrees of freedom, `p` and the
-call, the effects with interval, smallest resolvable effect and the call, the residual
-standard deviation, the units left out and the outlier test result or why it is
-unavailable. If there is no fit, the tab shows the refusal or why the fit is withheld.
-Log-scale effects are shown as ratios. The tab displays the test's significance level
-as a percentage. The Choices disclosure shows the plan revision when available, along
-with choice labels, values, and origins.
+call, the effects with interval, resolution threshold, detectable effect and call, the
+cell means with intervals and fitted unit counts, the residual standard deviation, the
+units left out and the outlier test result or why it is unavailable. The headings give
+the confidence level for judging each factor or effect alone and the power for the
+detectable effect. If there is no fit, the tab shows the refusal or why the fit is withheld.
+Log-scale effects are shown as ratios.
+The Choices disclosure shows the plan revision when available, along with choice
+labels, values, and origins.
 
 ## Evidence
 

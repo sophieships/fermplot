@@ -1,7 +1,7 @@
 """Fit each campaign and count, per reported effect, how often its interval holds each truth.
 
 Fits are kept as plain data on the analysis scale: on the log scale an effect's estimate,
-bounds and smallest resolvable effect are the logarithms of the reported ratios, so an
+bounds and detectable effect are the logarithms of the reported ratios, so an
 interval holds a truth exactly when its back-transformed interval holds the truth's ratio.
 """
 
@@ -56,7 +56,7 @@ def summarize(result: StudyEffects | Refusal) -> Summary:
                 analysis(effect.estimate),
                 analysis(effect.low),
                 analysis(effect.high),
-                analysis(effect.smallest_resolvable),
+                analysis(effect.detectable_effect),
                 effect.resolved,
             ]
             for effect in result.effects
@@ -120,7 +120,7 @@ def tally(
     """Count fits, refusals, covered intervals, resolutions and power over campaigns.
 
     An interval holds a truth when the truth is within it, bounds included. The power
-    count takes the fits whose smallest resolvable effect is at most the size of the
+    count takes the fits whose detectable effect is at most the size of the
     ``expected_estimate`` truth and counts how many of them resolve the effect.
     """
     refusals: Counter[str] = Counter()
@@ -202,7 +202,7 @@ def _effect_row(
         "resolved": count.resolved,
         "truth": truth_rows,
         "power": {
-            "fits_at_or_above_smallest_resolvable": count.powered,
+            "fits_at_or_above_detectable_effect": count.powered,
             "resolved": count.powered_resolved,
         },
     }
