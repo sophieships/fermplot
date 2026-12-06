@@ -90,6 +90,8 @@ def _run(**overrides):
         "duration_hours": 48.0,
         "organism": None,
         "strain": None,
+        "operation_mode": None,
+        "operation_mode_origin": None,
         "run_metadata": {"program": "alpha"},
         "experiment_id": uuid4(),
         "created_at": NOW,
@@ -142,6 +144,14 @@ def test_default_bundle_carries_every_component(principal_factory):
             SimpleNamespace(
                 id=uuid4(),
                 event_type="induction",
+                event_kind="induction",
+                kind_origin={
+                    "kind": "default_rule",
+                    "rule_id": "event_kind_from_label",
+                    "version": 1,
+                    "source_label": "induction",
+                },
+                trigger={"kind": "time"},
                 event_ts_utc=NOW,
                 event_ts_raw="2026-08-16 09:00",
                 time_source="manual",
@@ -222,12 +232,14 @@ def test_default_bundle_carries_every_component(principal_factory):
     assert assay["value"] == ""
     assert (assay["reported_unit"], assay["reported_value"]) == ("g/L", "4.2")
     assert assay["ineligibility_reason"] == "acquisition_unresolved"
-    assert (
-        archive.read("events.csv")
-        .decode()
-        .splitlines()[1]
-        .startswith(f"{db.rows['events'][0].id},induction,2026-08-16 09:00:00+00:00")
+    event = next(csv.DictReader(io.StringIO(archive.read("events.csv").decode())))
+    assert (event["event_type"], event["event_kind"], event["event_ts_utc"]) == (
+        "induction",
+        "induction",
+        "2026-08-16 09:00:00+00:00",
     )
+    assert json.loads(event["kind_origin"])["rule_id"] == "event_kind_from_label"
+    assert json.loads(event["trigger"]) == {"kind": "time"}
     assert "feed" in archive.read("phases.csv").decode()
     manifest = _manifest(archive)
     assert manifest["run"]["id"] == str(run.id)
@@ -275,7 +287,7 @@ def _run_event_session(run_id, event_ids):
             "CREATE TABLE run_events (id CHAR(32), run_id CHAR(32), event_type VARCHAR(50), "
             "event_ts_utc TIMESTAMP, event_ts_raw VARCHAR(100), time_source VARCHAR(20), "
             "timezone VARCHAR(64), description TEXT, metadata TEXT, created_at TIMESTAMP, "
-            "created_by VARCHAR(255))"
+            "created_by VARCHAR(255), event_kind TEXT, kind_origin TEXT, trigger TEXT)"
         )
     )
     db.execute(

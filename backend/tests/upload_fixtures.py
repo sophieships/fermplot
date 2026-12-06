@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
@@ -159,9 +159,13 @@ def _finish_job(engine, job_id):
 
 def ingested_channel_source(db: Session, workspace_id: UUID) -> SimpleNamespace:
     """Flush a run, a timeseries source, its completed job and one parser segment."""
-    run = Run(id=uuid4(), workspace_id=workspace_id, name="Channel run")
-    db.add(run)
-    db.flush()
+    run = SimpleNamespace(id=uuid4(), workspace_id=workspace_id)
+    db.execute(
+        text(
+            "INSERT INTO runs (id, workspace_id, name) VALUES (:id, :workspace_id, 'Channel run')"
+        ),
+        vars(run),
+    )
     source = DataSource(
         id=uuid4(),
         workspace_id=workspace_id,

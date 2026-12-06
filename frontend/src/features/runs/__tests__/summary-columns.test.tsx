@@ -103,13 +103,14 @@ describe('summary columns', () => {
     const headers = screen
       .getAllByRole('columnheader')
       .map((header) => header.textContent?.trim() ?? '');
-    expect(headers).toHaveLength(9);
+    expect(headers).toHaveLength(10);
     expect(headers[3]).toContain('Quality');
     expect(headers[4]).toContain('trend');
-    expect(headers[5]).toContain('Started');
-    expect(headers[6]).toContain('Duration');
-    expect(headers[7]).toContain('Titer');
-    expect(headers[8]).toContain('Row actions');
+    expect(headers[5]).toContain('Operation mode');
+    expect(headers[6]).toContain('Started');
+    expect(headers[7]).toContain('Duration');
+    expect(headers[8]).toContain('Titer');
+    expect(headers[9]).toContain('Row actions');
   });
   it('names the resolved headline metric in the trend header', async () => {
     await renderTable([run(1)], [entry(1)]);

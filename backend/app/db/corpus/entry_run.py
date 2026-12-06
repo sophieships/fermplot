@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.run_status import RunStatus
+from app.db.bulk import insert_models_in_batches
 from app.db.corpus.organisms import corpus_organism
 from app.kernel.refusals import CodedError
-from app.models.domain import DataSource, Run, Workspace
+from app.models.domain import DataSource, ProcessPhase, Run, RunEvent, Workspace
+from app.models.run_events import event_kind_aliases, event_kind_from_label, event_kind_rule_origin
+from app.services.run_data_revisions import bump_run_data_revisions
 
 # A run shared by two corpora (preview, then full) differs in these and is the same run.
 _CORPUS_SCOPED_FIELDS = frozenset(
@@ -67,9 +72,14 @@ def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _operation_mode_origin(mode: str) -> dict[str, str]:
+    return {"kind": "source", "source": "corpus_manifest", "source_label": mode}
+
+
 def build_corpus_run(entry: dict[str, Any], timezone_name: str, workspace: Workspace) -> Run:
     """Build a corpus run from its manifest entry."""
     organism_code, strain = corpus_organism(entry)
+    operation_mode = entry.get("operation_mode")
     return Run(
         id=uuid4(),
         workspace_id=workspace.id,
@@ -80,6 +90,8 @@ def build_corpus_run(entry: dict[str, Any], timezone_name: str, workspace: Works
         organism_code=organism_code,
         strain=strain,
         run_metadata=_run_metadata(entry),
+        operation_mode=operation_mode,
+        operation_mode_origin=_operation_mode_origin(operation_mode) if operation_mode else None,
     )
 
 
@@ -111,3 +123,74 @@ def validate_adopted_run(db: Session, run: Run, entry: dict[str, Any]) -> DataSo
     if changed:
         raise CorpusEntryChangedError(key, changed)
     return assays[0] if assays else None
+
+
+def record_adopted_operation_mode(db: Session, run: Run, entry: dict[str, Any]) -> None:
+    """Publish the manifest mode if the run has no recorded mode or origin."""
+    if run.operation_mode is not None or run.operation_mode_origin is not None:
+        return
+    mode = entry["operation_mode"]
+    changed = db.scalar(
+        update(Run)
+        .where(Run.id == run.id, Run.operation_mode.is_(None), Run.operation_mode_origin.is_(None))
+        .values(operation_mode=mode, operation_mode_origin=_operation_mode_origin(mode))
+        .returning(Run.id)
+    )
+    if changed is not None:
+        bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
+
+
+def create_events_and_phases(
+    db: Session,
+    run: Run,
+    entry: dict[str, Any],
+    timezone_name: str,
+    run_start: datetime,
+    actor: str,
+) -> None:
+    """Store the source events with their classifications and the recorded phases."""
+    source_events = entry.get("events", [])
+    aliases = event_kind_aliases(db.connection()) if source_events else {}
+    events = []
+    for event in source_events:
+        label = event["event_type"]
+        time_h = event.get("time_hours")
+        events.append(
+            RunEvent(
+                id=uuid4(),
+                run_id=run.id,
+                event_type=label,
+                event_kind=event_kind_from_label(label, aliases),
+                kind_origin=event_kind_rule_origin(label),
+                event_ts_utc=run_start + timedelta(hours=float(time_h))
+                if time_h is not None
+                else None,
+                time_source="synthetic",
+                timezone=timezone_name,
+                description=event.get("description"),
+                event_metadata={"synthetic": True},
+                created_by=actor,
+            )
+        )
+
+    phases = []
+    for phase in entry.get("phases", []):
+        start_h = phase.get("start_time_hours")
+        end_h = phase.get("end_time_hours")
+        phases.append(
+            ProcessPhase(
+                id=uuid4(),
+                run_id=run.id,
+                phase_type=phase["phase_type"],
+                start_time_hours=start_h,
+                end_time_hours=end_h,
+                start_ts_utc=run_start + timedelta(hours=float(start_h))
+                if start_h is not None
+                else None,
+                end_ts_utc=run_start + timedelta(hours=float(end_h)) if end_h is not None else None,
+                description=f"Synthetic {phase['phase_type']} phase",
+                phase_metadata={"synthetic": True},
+            )
+        )
+    insert_models_in_batches(db, events)
+    insert_models_in_batches(db, phases)

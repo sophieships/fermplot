@@ -596,6 +596,9 @@ The comparison contract defines [pins, fingerprints and freshness](run-compariso
 - Each row of `timeseries.csv` carries the series descriptor, acquisition ID,
   observation origin and any ineligibility reason. An assay with unresolved
   acquisition can have blank acquisition and descriptor fields and a null origin.
+- Each `events.csv` row keeps the source label in `event_type`. After `created_by`,
+  the row ends with `event_kind`, `kind_origin`, and `trigger` in that order.
+  The origin and trigger contain JSON. A missing trigger is JSON `null`.
 - An assay row keeps its reported value and unit, and `censoring` (`left`, `right` or
   empty). The manifest counts the projections, and `assays.csv` never repeats one.
 - Only an active workspace admin can receive `audit.jsonl`. If another caller requests
@@ -786,3 +789,36 @@ make test-integration TEST_PATHS='tests/test_retained_measurements_property.py t
 make ci-frontend-static
 make test-frontend FRONTEND_TEST_PATHS=src/components/charts/__tests__/run-time-series-options.test.ts
 ```
+
+## Event kinds and operation modes
+
+An event keeps its source label in `event_type` beside its catalog code in
+`event_kind`. The default rule `event_kind_from_label` version 1 case-folds and
+trims the label for lookup against active aliases. A label without a matching
+alias receives `unassigned`. The rule origin records the original label, rule ID,
+and version. A scientist's declaration records their actor, principal ID, and time.
+
+The global catalogs at `GET /api/event-kinds` and `GET /api/operation-modes`
+are available to authenticated readers in position order. Codes are stable
+identities. Retired rows remain readable for existing records, and commands
+refuse them as choices.
+
+Transfer and induction events accept an optional trigger. A time trigger records
+that the event followed a schedule. A measured criterion records a metric ID
+or name, a comparison operator, and a finite numeric threshold. Other event
+kinds require a null trigger.
+
+The run detail read exposes the declared `operation_mode` and its origin.
+The run list and its operation mode filter use the declared code.
+Null means the mode has no current declaration. A mode can come from an
+explicit source declaration or a scientist. Existing source metadata with a
+recognized mode alias carries forward with its original label and a
+`corpus_manifest` source origin. Corpus adoption fills the mode from the manifest
+when the run has no mode or origin. A scientist can clear the mode and retain
+the origin of that decision.
+
+`PATCH /api/runs/{run_id}/events/{event_id}` sets an event's kind and trigger.
+`PUT /api/runs/{run_id}/operation-mode` sets or clears the operation mode.
+Both commands require the scientist role, an `Idempotency-Key`, and an
+`If-Match` value of `"run:<run_id>:<data_revision>"`. Changed declarations
+advance the run data revision.

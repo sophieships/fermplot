@@ -212,8 +212,10 @@ def test_granted_operations_intersect_scopes_and_resource_mode():
     assert reader == [
         "GET /api/artifact-kinds",
         "GET /api/capabilities",
+        "GET /api/event-kinds",
         "GET /api/metrics",
         "GET /api/metrics/{code}",
+        "GET /api/operation-modes",
         "GET /api/organisms",
         "GET /api/organisms/{organism_code}",
         "GET /api/organisms/{organism_code}/dry-weight-factors",

@@ -19,6 +19,8 @@ ChoiceKey = Literal[
     "effects_replicate_mean",
     "effects_run_eligibility",
     "effects_test_level_and_power",
+    "event_kind",
+    "event_trigger",
     "event_type",
     "event_value_matching",
     "event_value_tolerance",
@@ -74,6 +76,7 @@ FactName = Literal[
     "effect_residuals",
     "import_timezone_setting",
     "event_selection",
+    "event_source_label",
     "event_times",
     "growth_readings",
     "observation_times",
@@ -114,8 +117,10 @@ class ChoiceEntry:
 
     def __post_init__(self) -> None:
         """Require evidence that matches the choice kind."""
-        if (self.kind == "default") != (self.rule is not None):
-            raise ValueError("Only defaults require a rule")
+        if self.kind == "default" and self.rule is None:
+            raise ValueError("A default requires a rule")
+        if self.kind == "guarantee" and self.rule is not None:
+            raise ValueError("A guarantee cannot have a default rule")
         if (self.kind == "guarantee") != bool(self.enforced_by):
             raise ValueError("Only guarantees require enforcing tests")
 

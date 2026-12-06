@@ -9,6 +9,8 @@ import { runDataQueryKey, runDataRunKey } from './run-data-query';
  */
 export const runKeys = {
   detail: (scopeKey: string, runId: string) => ['run', scopeKey, runId] as const,
+  factCatalog: (scopeKey: string, catalog: string) =>
+    ['run-fact-catalog', scopeKey, catalog] as const,
   data: runDataQueryKey,
   dataAll: runDataRunKey,
   events: (scopeKey: string, runId: string, dataRevision: DataRevision | undefined) =>

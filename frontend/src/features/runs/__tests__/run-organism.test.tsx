@@ -107,6 +107,8 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     updated_at: '2026-08-17T00:00:00Z',
     metadata: {},
     organism: null,
+    operation_mode: null,
+    operation_mode_origin: null,
     strain: null,
     ...overrides,
   };

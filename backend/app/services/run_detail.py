@@ -28,6 +28,8 @@ def run_detail_read(db: Session, run: Run) -> RunDetail:
         duration_hours=run.duration_hours,
         organism=None if run.organism is None else OrganismRef.model_validate(run.organism),
         strain=run.strain,
+        operation_mode=run.operation_mode,
+        operation_mode_origin=run.operation_mode_origin,
         metadata=run.run_metadata,
         experiment_id=str(run.experiment_id) if run.experiment_id else None,
         created_at=run.created_at,

@@ -131,6 +131,9 @@ EVENTS_HEADER = (
     "description",
     "created_at",
     "created_by",
+    "event_kind",
+    "kind_origin",
+    "trigger",
 )
 PHASES_HEADER = (
     "id",
@@ -829,6 +832,9 @@ def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
             event.description,
             event.created_at,
             event.created_by,
+            event.event_kind,
+            json.dumps(event.kind_origin, sort_keys=True),
+            json.dumps(event.trigger, sort_keys=True),
         )
 
 

@@ -179,12 +179,15 @@ class Probe:
     status: int
     body: Callable[[], dict] | None = None
     keyed: bool = False
+    viewer: bool = False
 
 
 ALLOWED_REQUESTS = {
     "GET /api/capabilities": Probe("get", "/api/capabilities", 200),
+    "GET /api/event-kinds": Probe("get", "/api/event-kinds", 200, viewer=True),
     "GET /api/metrics": Probe("get", "/api/metrics", 200),
     "GET /api/metrics/{code}": Probe("get", f"/api/metrics/{METRIC_CODE}", 200),
+    "GET /api/operation-modes": Probe("get", "/api/operation-modes", 200, viewer=True),
     "GET /api/organisms": Probe("get", "/api/organisms", 200),
     "GET /api/organisms/{organism_code}": Probe("get", "/api/organisms/escherichia_coli", 200),
     "GET /api/organisms/{organism_code}/dry-weight-factors": Probe(
@@ -564,8 +567,10 @@ def test_the_issue_time_ceiling_clamps_a_higher_live_role(delegated):
     assert projected.json()["delegated"]["operations"] == [
         "GET /api/artifact-kinds",
         "GET /api/capabilities",
+        "GET /api/event-kinds",
         "GET /api/metrics",
         "GET /api/metrics/{code}",
+        "GET /api/operation-modes",
         "GET /api/organisms",
         "GET /api/organisms/{organism_code}",
         "GET /api/organisms/{organism_code}/dry-weight-factors",
@@ -746,8 +751,12 @@ def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated, operat
     read of an absent object answers the generic 404, but neither is a delegated refusal.
     """
     client, _ = delegated
-    secret, _ = _mint(client, scopes=EVERY_SCOPE, role_ceiling="scientist")
     probe = ALLOWED_REQUESTS[operation]
+    secret, _ = (
+        _mint(client)
+        if probe.viewer
+        else _mint(client, scopes=EVERY_SCOPE, role_ceiling="scientist")
+    )
     headers = dict(_bearer(secret))
     if probe.keyed:
         headers["Idempotency-Key"] = str(uuid4())

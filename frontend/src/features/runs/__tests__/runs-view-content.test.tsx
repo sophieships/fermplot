@@ -116,6 +116,7 @@ describe('RunsViewContent', () => {
         runListItemFixture({
           id: 'loaded-run',
           name: 'Loaded run',
+          operation_mode: 'fed_batch',
           status: 'completed',
           created_at: '2026-01-01T00:00:00Z',
         }),
@@ -126,6 +127,8 @@ describe('RunsViewContent', () => {
       'href',
       '/runs/loaded-run'
     );
+    expect(screen.getByRole('columnheader', { name: 'Operation mode' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'fed_batch' })).toBeInTheDocument();
   });
 
   it('shows error message when API call fails', async () => {
