@@ -58,6 +58,7 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
+      integration_durations_run: ${{ steps.integration-durations.outputs.run_id }}
       # Set only on a merge-train probe (test_files not empty).
       probe: ${{ steps.probe.outputs.probe }}
       probe_lanes: ${{ steps.probe.outputs.lanes }}
@@ -185,6 +186,28 @@ jobs:
         id: mode
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
+
+      - name: Choose the integration durations run
+        id: integration-durations
+        if: steps.mode.outputs.mode == 'full'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const runs = github.paginate.iterator(github.rest.actions.listWorkflowRuns, {
+              ...context.repo, workflow_id: 'ci.yml', event: 'workflow_dispatch', status: 'success', per_page: 100,
+            });
+            for await (const { data } of runs) {
+              for (const run of data) {
+                if (!run.head_branch?.startsWith('train/')) continue;
+                const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                  ...context.repo, run_id: run.id, per_page: 100,
+                });
+                if (artifacts.some(({ name, expired }) => name.startsWith('integration-durations-') && !expired)) {
+                  core.setOutput('run_id', String(run.id));
+                  return;
+                }
+              }
+            }
 
       - name: Plain-language documents
         if: steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true'
@@ -368,6 +391,9 @@ jobs:
       needs.detect-changes.outputs.probe != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -418,6 +444,28 @@ jobs:
 
       - name: Start scientific comparison report
         run: uv run python -m tests.scientific_regression.report prepare
+
+      - name: Download integration durations
+        id: integration-durations
+        if: needs.detect-changes.outputs.integration_durations_run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: integration-durations-*
+          path: ${{ runner.temp }}/integration-durations
+          merge-multiple: true
+          run-id: ${{ needs.detect-changes.outputs.integration_durations_run }}
+          github-token: ${{ github.token }}
+
+      - name: Merge integration durations
+        if: steps.integration-durations.outcome == 'success'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          records=("$RUNNER_TEMP"/integration-durations/integration-durations-*.json)
+          if (( ${#records[@]} )); then
+            uv run python -m tests.ci_shards merge "${records[@]}"
+          fi
 
       - name: Run integration tests
         env:

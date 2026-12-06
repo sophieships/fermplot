@@ -61,13 +61,16 @@ TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplo
   make ci-integration                            # a private test database
 ```
 
-In CI the full integration suite runs as eight `Backend integration (K)` jobs of whole
-files, three workers each; `CI_SHARD=K/N` selects one locally. The split weighs each file
-by its seconds per case in `backend/tests/integration-durations.json`; a new file weighs
-the mean. `CI success` requires a record from every shard. The records must agree on the
+Full CI splits the integration suite into eight `Backend integration (K)` jobs.
+Each job runs whole files with three workers. The split weighs each file by its
+seconds per case. A new file uses the mean. CI picks the latest successful merge train
+run with duration records. Each shard downloads and merges those records before
+pytest. If the records are unavailable, the shard uses the checked-in durations.
+`CI success` requires a record from every shard. The records must agree on the
 full test collection and the file assignment.
 
-When the jobs drift apart, refresh the durations from a green full run:
+Locally, `CI_SHARD=K/N` selects one shard using `backend/tests/integration-durations.json`.
+To update that file from a green full run:
 
 ```bash
 gh run download <run-id> -p 'integration-durations-*' -D <dir>
