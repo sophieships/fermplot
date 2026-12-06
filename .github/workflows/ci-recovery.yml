@@ -37,7 +37,8 @@ jobs:
             const { owner, repo } = context.repo;
             const PASSING = ['success', 'skipped', 'neutral'];
             // `CI success` fails whenever a job it needs did not succeed, so it never marks a failure of its own.
-            const AGGREGATOR = 'CI success';
+            // A draft's run names it `CI success (draft)`.
+            const isAggregator = (job) => job.name.startsWith('CI success');
             const LABEL = 'main-red';
             const attemptUrl = `${run.html_url}/attempts/${run.run_attempt}`;
 
@@ -114,7 +115,7 @@ jobs:
 
             function failureReport(failed) {
               const lines = failed
-                .filter((job) => job.name !== AGGREGATOR)
+                .filter((job) => !isAggregator(job))
                 .map((job) => {
                   const cause = isUnacquired(job) ? 'no runner acquired it' : job.conclusion;
                   return `- [${job.name}](${job.html_url}): ${cause}`;
@@ -161,7 +162,7 @@ jobs:
 
             async function recoverUnacquired(failed) {
               const unacquired = failed.filter(isUnacquired);
-              const ran = failed.filter((job) => !isUnacquired(job) && job.name !== AGGREGATOR);
+              const ran = failed.filter((job) => !isUnacquired(job) && !isAggregator(job));
               if (ran.length > 0) {
                 core.notice(`Not rerun: ${names(ran)} failed.`);
                 return;

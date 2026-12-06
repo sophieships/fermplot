@@ -10,8 +10,9 @@ needs fixing.
 ## Gates
 
 - Run Makefile targets, not the commands they wrap; `make help` lists them.
-  `make test-changed BASE_REF=origin/main` is the inner loop,
-  `make ci-pr BASE_REF=origin/main` the pull-request gate and `make ci` the full gate.
+  A draft pull request's CI is the inner loop; `make test-changed BASE_REF=origin/main`
+  runs the same selection locally, `make ci-pr BASE_REF=origin/main` the pull-request gate
+  and `make ci` the full gate.
   `make ci-pr` and `make ci` need the compose database (`docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d db`);
   `make ci-fast` needs no services.
 - The test and CI targets run against guarded, disposable test databases. Run and
@@ -49,9 +50,12 @@ needs fixing.
   one) listing the failed jobs, and the next green main run closes it. While that issue
   is open, a fix-forward pull request is the top priority; independent pull requests
   keep merging.
-- Keep a PR draft while iterating with `make test-changed`, then push and mark it ready.
-  Hosted `CI success` is the pre-merge gate. Run `make ci-pr` locally when diagnosing
-  a gate failure or checking a risky change before pushing.
+- Keep a PR draft while iterating: push, then read `gh pr checks` and the failure table
+  in the run's summary instead of running tests on the laptop. A draft runs the same gate
+  under the check `CI success (draft)`, and a new push cancels its older run.
+  `gh workflow run ci.yml --ref <branch>` runs every lane on the branch head. Mark the PR
+  ready once the draft is green; that runs the gate again as `CI success`, the pre-merge
+  gate. Run `make ci-pr` locally when diagnosing a gate failure.
   Once only CI stands before the merge, add the `queue` label
   (`gh pr edit <n> --add-label queue`). The merge train takes the queued pull requests
   whose `CI success` passed, at most five, runs the lanes their combined diff from

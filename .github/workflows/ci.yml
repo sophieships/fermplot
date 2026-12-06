@@ -24,11 +24,11 @@ permissions:
   contents: read
 
 concurrency:
-  # Duplicate events for one head must finish without canceling a required check.
-  # Main keeps the active run and newest pending snapshot.
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.ref }}-${{ github.event.pull_request.head.sha }}
-  cancel-in-progress: false
-  queue: ${{ github.event_name == 'push' && 'single' || 'max' }}
+  # Duplicate events for one ready head must finish without canceling a required check.
+  # Main keeps the active run and newest pending snapshot. A draft keeps only its newest run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.ref }}-${{ github.event.pull_request.draft && 'draft' || github.event.pull_request.head.sha }}
+  cancel-in-progress: ${{ github.event.pull_request.draft == true }}
+  queue: ${{ (github.event_name == 'push' || github.event.pull_request.draft) && 'single' || 'max' }}
 
 jobs:
   detect-changes:
@@ -81,9 +81,9 @@ jobs:
               pull_number: context.payload.pull_request.number,
             });
             const current = pull.data.head.sha === context.payload.pull_request.head.sha;
-            // A draft push queued past ready_for_review would otherwise be a second live run for the head.
-            const ready = !context.payload.pull_request.draft && !pull.data.draft;
-            core.setOutput('active', String(current && ready));
+            // A draft push queued past ready_for_review: the ready_for_review run gates the head.
+            const sameState = context.payload.pull_request.draft === pull.data.draft;
+            core.setOutput('active', String(current && sameState));
 
       # A run for an older head can no longer gate the merge, and its test jobs would hold
       # runners the new head is waiting for. Runs for this head are left alone: a
@@ -716,7 +716,8 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
   ci-success:
-    name: CI success
+    # A draft's run reports under its own name, so it never stands in for the ready head's.
+    name: ${{ github.event.pull_request.draft && 'CI success (draft)' || 'CI success' }}
     # The sole required status check (ruleset protect_main): the per-area jobs are
     # path-gated and cannot resolve on a diff that skips them. EVERY job in this file
     # must be listed in needs; one missing here can fail while this stays green.
