@@ -35,9 +35,8 @@ from tests.response_fixtures import (
     _etag,
     _put_responses,
     _spec,
-    claim_response,
+    publish_next_response,
     publish_under_second_plan,
-    run_claimed,
 )
 from tests.response_fixtures import responses as responses
 from tests.response_fixtures import retained_study as retained_study
@@ -253,8 +252,7 @@ def test_revisions_mark_published_results_corrections_and_convention_adoption(re
     assert invalid.status_code == 422
     assert invalid.json()["detail"]["code"] == "analysis_plan_correction_evidence_required"
 
-    claim = claim_response(study.engine)
-    assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
+    publish_next_response(study)
     publication_time = select(ExperimentResponseResult.published_at).where(
         ExperimentResponseResult.experiment_id == experiment_id
     )

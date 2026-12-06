@@ -12,7 +12,7 @@ from tests.response_fixtures import _put_responses, _versions, publish_next_resp
 from tests.response_fixtures import resolver_without_choices as resolver_without_choices
 from tests.response_fixtures import responses as responses
 from tests.response_fixtures import retained_study as retained_study
-from tests.test_response_history import _admit, _execute, _history
+from tests.test_response_history import _admit, _history
 from tests.test_response_history import history_fixture as history_fixture
 from tests.test_response_history import scalar_fixture as scalar_fixture
 from tests.test_system_recompute import _cell, _check
@@ -85,7 +85,7 @@ def test_rate_definition_and_published_result_retain_choice_origins(
     assert stamps["response_window"]["non_default"]
 
     _admit(fixture, manual=True)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     response = _history(fixture)
     assert response.status_code == 200, response.text
     [entry] = response.json()["entries"]

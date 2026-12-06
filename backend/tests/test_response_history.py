@@ -30,6 +30,8 @@ from tests.response_fixtures import (
     _put_responses,
     _versions,
     claim_response,
+    publish_claimed_response,
+    publish_next_response,
     release_claim,
     run_claimed,
 )
@@ -96,9 +98,9 @@ def _admit(fixture, *, manual=False, retry=False):
     return response
 
 
-def _execute(fixture, claim=None):
-    """Run the next claimed job, or ``claim``, and release it as the loop would; return its refusal."""
-    claim = claim or claim_response(fixture.engine)
+def _execute(fixture):
+    """Run one attempt of the next response job and release it if refused."""
+    claim = claim_response(fixture.engine)
     assert claim is not None
     refused = run_claimed(claim, database_url=fixture.database_url, storage_root=fixture.root)
     if refused is not None:
@@ -117,7 +119,7 @@ def _history(fixture, **params):
 def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scalars(history_fixture):
     fixture = history_fixture
     _admit(fixture)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     first_read = _history(fixture)
     assert first_read.status_code == 200, first_read.text
     before = first_read.json()["entries"][0]
@@ -138,7 +140,7 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
         db.get(Run, fixture.run_id).data_revision += 1
         db.commit()
     _admit(fixture)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     page = _history(fixture).json()
     after = page["entries"][0]
     assert page["total"] == 2 and after["publication"] and not page["entries"][1]["publication"]
@@ -177,7 +179,7 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
 def test_the_published_entry_is_stale_for_the_reasons_the_matrix_gives(history_fixture):
     fixture = history_fixture
     _admit(fixture)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     [published] = _history(fixture).json()["entries"]
     assert published["publication"] == {"freshness_reasons": []}
     with Session(fixture.engine) as db:
@@ -188,7 +190,7 @@ def test_the_published_entry_is_stale_for_the_reasons_the_matrix_gives(history_f
     [stale] = _history(fixture).json()["entries"]
     assert stale["publication"] == {"freshness_reasons": ["run_changed"]}
     _admit(fixture)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     newer, older = _history(fixture).json()["entries"]
     assert newer["publication"] == {"freshness_reasons": []}
     assert older["publication"] is None
@@ -208,10 +210,10 @@ def test_history_names_the_release_that_computed_each_execution(history_fixture,
     fixture = history_fixture
     monkeypatch.delenv("IMAGE_TAG", raising=False)
     _admit(fixture)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     monkeypatch.setenv("IMAGE_TAG", "sha-test")
     _admit(fixture, manual=True)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     newer, older = _history(fixture).json()["entries"]
     assert (newer["metadata"]["release"], older["metadata"]["release"]) == ("sha-test", None)
     compared = fixture.client.get(
@@ -238,7 +240,7 @@ def test_a_manifest_retained_under_the_earlier_plan_identity_still_reads(
 ):
     fixture = history_fixture
     _admit(fixture)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     current = _history(fixture).json()
     bounded = response_history._bounded_rows
 
@@ -262,7 +264,7 @@ def test_a_manifest_retained_under_the_earlier_plan_identity_still_reads(
 def test_history_refuses_a_manifest_with_a_nontext_metric_name(history_fixture, monkeypatch):
     fixture = history_fixture
     _admit(fixture)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     bounded = response_history._bounded_rows
 
     def malformed_metric(db, statement):
@@ -286,14 +288,14 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
 ):
     fixture = history_fixture
     _admit(fixture)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     before = _history(fixture).json()["entries"][0]
     for module in (retained_execution, response_control):
         monkeypatch.setattr(module, "RESOLVER_IMPLEMENTATION_DIGEST", "1" * 64)
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == ["resolver_changed"]
     _admit(fixture)
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     after = _history(fixture).json()["entries"][0]
     assert after["publication"] and before["science"] == after["science"]
 
@@ -346,9 +348,10 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(
         # Durable rows admitted before recompute skipped live pairs can still race.
         unseen.setattr(response_jobs, "matching_response_jobs", lambda *_, **__: {})
         _admit(fixture, manual=True)
-    newer_refused, newer = _execute(fixture)
-    assert newer_refused is None
-    assert _execute(fixture, older)[0] is None
+    newer = publish_next_response(fixture)
+    publish_claimed_response(
+        fixture.engine, older, database_url=fixture.database_url, storage_root=fixture.root
+    )
     entries = _history(fixture).json()["entries"]
     assert len(entries) == 2 and entries[0]["job_id"] == str(newer.job_id)
     assert entries[0]["publication"] and not entries[1]["publication"]
@@ -382,7 +385,7 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(
     snapshot_id = fixture.client.get(root).json()["snapshots"][0]["id"]
     frozen = fixture.client.get(f"{root}/{snapshot_id}").json()
     assert frozen["scalar_pins"]["total"] == 1
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     assert fixture.client.get(f"{root}/{snapshot_id}").json() == frozen
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["refresh"] is None

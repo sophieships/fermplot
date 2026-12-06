@@ -28,13 +28,13 @@ from tests.response_fixtures import (
     response_job,
     response_job_loop,
     response_kind,
-    retained_allowance,
     settled_moves,
     started_thread,
     wait_until,
 )
 from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
+from tests.retained_execution_fixtures import retained_allowance
 
 pytestmark = pytest.mark.integration
 

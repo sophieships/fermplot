@@ -27,8 +27,8 @@ from tests.response_fixtures import (
     _spec,
     _versions,
     claim_response,
+    publish_claimed_response,
     publish_next_response,
-    run_claimed,
     system_refresh,
 )
 from tests.response_fixtures import backdate_attempt as backdate_attempt
@@ -93,7 +93,9 @@ def test_system_recomputes_completed_result_after_release(retained_study, resolv
     assert while_running["analysis_result_id"] == pin["analysis_result_id"]
     assert while_running["refresh"]["status"] == "running"
     assert while_running["refresh"]["job_id"] == str(claim.job_id)
-    assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
+    publish_claimed_response(
+        study.engine, claim, database_url=study.database_url, storage_root=study.root
+    )
 
     pointer = _pointer(study)
     assert pointer.job_id == claim.job_id

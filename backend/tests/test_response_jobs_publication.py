@@ -36,6 +36,8 @@ from tests.response_fixtures import (
     _versions,
     claim_response,
     database_clock,
+    publish_claimed_response,
+    publish_next_response,
     publish_under_second_plan,
     release_claim,
     response_job,
@@ -178,13 +180,11 @@ def test_one_response_version_reports_the_missing_phase_without_fallback(
         )
         assert admitted.status_code == 202, admitted.text
         for _ in selected_runs:
-            assert (
-                run_claimed(
-                    claim_response(engine),
-                    database_url=guarded_database.database_url,
-                    storage_root=tmp_path,
-                )
-                is None
+            publish_claimed_response(
+                engine,
+                claim_response(engine),
+                database_url=guarded_database.database_url,
+                storage_root=tmp_path,
             )
         return version_id
 
@@ -219,7 +219,7 @@ def test_one_response_version_reports_the_missing_phase_without_fallback(
 
 def test_analysis_history_labels_and_groups_retained_response_executions(retained_study):
     study = retained_study
-    assert _run(study, claim_response(study.engine)) is None
+    publish_next_response(study)
     params = {"run_id": str(study.run_id), "limit": 1}
     initial = study.client.get("/api/analysis-runs", params=params)
     assert initial.status_code == 200, initial.text
@@ -267,7 +267,7 @@ def test_a_published_mean_of_unchecked_airflow_becomes_stale(
     legacy_airflow_resolver, retained_study
 ):
     study = retained_study
-    assert _run(study, claim_response(study.engine)) is None
+    publish_next_response(study)
     assert _published(study).cell["freshness"] == "current"
 
     legacy_airflow_resolver.undo()
@@ -413,7 +413,9 @@ def test_a_job_whose_plan_is_switched_away_and_back_publishes_the_current_cell(
         return prepared
 
     monkeypatch.setattr(response_control, "prepare_retained_scalar", switch_plan_away_and_back)
-    assert _run(study, first) is None
+    publish_claimed_response(
+        study.engine, first, database_url=study.database_url, storage_root=study.root
+    )
     job = study.client.get(f"/api/response-jobs/{first.job_id}").json()
     assert job["state"] == "succeeded"
     cell = _published(study).cell
@@ -460,7 +462,7 @@ def test_unpublished_attempts_leave_analysis_plan_revision_unmarked(
             ],
         )
         assert moved.status_code == 200, moved.text
-        assert _run(study, claim_response(study.engine)) is None
+        publish_next_response(study)
         job = client.get(job_path).json()
         assert job["state"] == "succeeded"
         assert job["result"]["analysis_run_id"]

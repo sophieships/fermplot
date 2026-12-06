@@ -152,6 +152,30 @@ def attach_retained_source(db, run, tmp_path, *, coordinate_frame="absolute_utc"
     return path
 
 
+def retained_allowance(engine, storage_root) -> None:
+    """Configure the volume under ``storage_root`` and a sandbox budget so publication can reserve."""
+    with Session(engine) as db:
+        db.add(
+            RetainedStorageCapacity(
+                id=1,
+                volume_device=storage_root.stat().st_dev,
+                minimum_free_bytes=0,
+                reserved_bytes=0,
+                measurement_digest="a" * 64,
+            )
+        )
+        db.add(
+            ScientificStorageBudget(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                retained_limit_bytes=64 * 1024**2,
+                accounted_bytes=0,
+                reserved_bytes=0,
+                measurement_digest="a" * 64,
+            )
+        )
+        db.commit()
+
+
 def _copied(db, row, **changes):
     mapper = inspect(row).mapper
     values = {
