@@ -93,6 +93,11 @@ def test_unit_roles_replicates_blanks_and_references_follow_the_contract():
     studies = {study.key: study for study in build_sidecar().studies}
     ecoli = studies["ecoli-induction-doe"]
     assert {unit.block_label for unit in ecoli.units} == {"1", "2"}
+    pichia = studies["pichia-methanol-setpoint"]
+    weeks = {}
+    for unit in pichia.units:
+        weeks.setdefault(unit.block_label, set()).add(unit.planned["Methanol setpoint"])
+    assert weeks == {f"Week {week}": {0.5, 1.5, 3.0, 5.0} for week in (1, 2, 3)}
     assert sum(unit.design_role == "center_point" for unit in ecoli.units) == 4
     assert all(unit.replicate_kind == "independent" for unit in ecoli.units)
     corners = [u for u in ecoli.units if u.replicate_group in {"T25-I0.1", "T37-I1"}]

@@ -401,6 +401,7 @@ def _pichia_units() -> tuple[UnitSpec, ...]:
                     replicate_kind="independent",
                     replicate_group=f"MeOH-{setpoint:g}",
                     planned={"Methanol setpoint": setpoint},
+                    block_label=f"Week {week + 1}",
                     run_start_day=weekday(week * 7),
                 )
             )
