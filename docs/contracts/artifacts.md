@@ -42,7 +42,8 @@ Parent chains are relational, not advisory.
 - The shape check also requires every identity column a kind does **not** name to be
   null, so a `run` edge cannot carry a response, spec version or scalar-manifest identity
   whose companion columns are null and whose composite foreign key therefore never runs.
-  A dependency read returns only identities its edge's kind actually pins.
+  Only a `run` edge can carry a catalogue scope map, in place of its epoch. A dependency
+  read returns only identities its edge's kind actually pins.
 - A `response_result` edge is checked against the execution it names: the pinned
   execution's `analysis_runs.parameters` must equal the pinned spec version's `spec`, and
   the pinned scalar manifest must belong to the pinned run and workspace. That is the
@@ -90,7 +91,7 @@ downgrade removes every table, trigger and function it added.
 
 | Kind | Definition | Saved evidence |
 | --- | --- | --- |
-| `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and condition and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch |
+| `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and condition and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch at capture, and the plotted metrics' catalogue scopes |
 | `response_table:v1` | A `TableQuery` over the prepared experiment matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
 | `kpi:v1` | One approved summary statistic of one response across the selected study cohort, with optional block and role filters | The named value, its scope and unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
@@ -216,10 +217,17 @@ asset and a callback attribute.
 
 - `data_state` is `fresh`, `stale` or `unavailable`. It compares the frozen edges to the
   current identities: a run's `data_revision`, an experiment's `context_revision`, a cited
-  artifact's state and the catalogue epoch. For a time series with condition pins,
+  artifact's state and the plotted metrics' catalogue scopes. A time series pins a scope
+  digest per plotted metric on its run edges. The digest covers the metric row, the
+  conversion trees of its default, source and plotted units, aliases and competing
+  claims to their symbol keys, and the metric's species and their parts. A changed
+  digest or a missing metric is `catalogue_changed`. Run edges captured with only an
+  epoch keep comparing the epoch until recapture. Experiment edges compare context
+  revisions. For a time series with condition pins,
   `condition_changed` compares each plotted run's frozen condition key with the key it
   would use now. Edits to unplotted runs or to assignments outside the chart's condition
-  keys leave it fresh. A response cell of a table or KPI is judged
+  keys leave it fresh. Tables and KPIs get their catalogue freshness from the cells.
+  A response cell is judged
   by `stale_reasons` (`services/response_dependencies.py`), the function the experiment
   matrix uses, so the artifact is stale exactly when a cell it shows is: `spec_changed`,
   `method_changed`, `resolver_changed`, `run_changed`, `catalogue_changed` or
@@ -240,8 +248,10 @@ asset and a callback attribute.
   input change.
 
 Current-state reads look up the pinned runs, experiments, plotted assignments, response
-versions and result pointers by identity. Response cells recheck their catalogue digest
-after an epoch change. No read scans an observation table, queues work or refreshes evidence.
+versions and result pointers by identity. A time series manifest records the source and
+plotted unit IDs by metric so the reader can recheck each pinned scope once per read.
+Response cells recheck their catalogue digest after an epoch change. No read scans an
+observation table, queues work or refreshes evidence.
 
 Reasons are reported only after the complete dependency chain is authorized, and that
 authorization is relational rather than a second pass of visibility calls. Every edge

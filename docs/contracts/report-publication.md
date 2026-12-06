@@ -49,9 +49,11 @@ as specified in the live board integration amendment below.
 
 `PublicationManifest` in `app/schemas/report_publication.py` is the exact document an
 edition renders. It is closed and self-checking on read as well as on write: every item's frozen payload must
-hash to the item's `payload_hash`, every item's consumed runs, catalogue and experiment
-context must agree with the shared `evidence`, the accepted `counts` must be what the
-items add up to, and the four review subjects must each be acknowledged once.
+hash to the item's `payload_hash`, every item's consumed runs and experiment context
+must agree with the shared `evidence`, the accepted `counts` must be what the items add
+up to, and the four review subjects must each be acknowledged once. A captured catalogue
+epoch may precede the edition's. A time series captured at the edition's epoch must share
+its catalogue fingerprint.
 
 An item carries its position, stable key, kind, exact artifact/version/materialization,
 title, caption, layout, the definition/payload/presentation/input-vector digests, the
@@ -59,8 +61,8 @@ frozen payload, its captured warnings, the renderer profile and build it was cap
 under, its frozen input manifest identity, its author with a `human`/`agent`
 authorship, its resolved citations and, for a response table, the coverage counts
 (cells, cells with a retained result, cells missing). The shared evidence names every
-consumed run at its canonical revision, the catalogue epoch and fingerprint, every experiment
-context revision, the declared condition of every planned run, every response
+consumed run at its canonical revision, the catalogue epoch and fingerprint at publication,
+every experiment context revision, the declared condition of every planned run, every response
 specification version with its digest and method, and every retained source by
 identity and SHA-256. A response table supplies the conditions of its planned rows and a
 time series the sources it parsed. A KPI supplies the role and block each planned
@@ -108,14 +110,17 @@ capability gate and receipt replay:
 6. Enforce the budgets: at most 24 chart panels (one per distinct variable and unit),
    96,000 retained points and 16 MiB of frozen payload (`413 publication_too_large`
    naming the budget).
-7. Compare the frozen dependency edges across items: a run, experiment, response
-   specification or catalogue epoch consumed at two different revisions is
-   `409 publication_items_incoherent`, naming the identity kinds.
+7. Compare the frozen dependency edges across items. A run, experiment or response
+   specification consumed at two different revisions is `409 publication_items_incoherent`,
+   naming the identity kinds. Catalogue scopes conflict when two items pin different digests
+   for the same metric over the same consumed units. Digests over different unit trees are
+   not compared; each item's own freshness judges them. Edges with an epoch alone compare
+   epochs among themselves.
 8. Read the current input vector under the shared fence's share locks — the pinned runs
    and experiments in canonical identity order, each pinned response with its newest spec
    version, every cited artifact, and finally the catalogue epoch. An item whose edges
-   are not fresh is `409 publication_inputs_changed` with its reasons; a moved epoch is
-   the same code with `catalogue_changed`.
+   are not fresh is `409 publication_inputs_changed` with its reasons. Catalogue freshness
+   follows the artifact's run scopes, legacy run epochs or response cells.
 9. Build the manifest, insert the edition, its ordered pins and citation pins, stage the
    strict audit row (`report_publication`, `create`) and commit with the receipt.
 
@@ -137,9 +142,9 @@ accept `biological` and `technical` in their stored payloads. The renderer reads
 `independent` and `grouped`, and restore validation checks hashes against the captured
 spellings.
 
-Every read reports a separate `source_status` computed from bounded indexed lookups
-only: `source_state` is `current`, `newer` (a pinned run, experiment, response cell
-or the catalogue moved, with reasons) or `unavailable` (a pinned run or experiment was
+Every read reports a separate `source_status` from the pinned inputs and their current
+catalogue scopes. `source_state` is `current`, `newer` (a pinned run, experiment, response cell
+or catalogue input changed, with reasons) or `unavailable` (a pinned run or experiment was
 archived or a response retired); `definition_state` is `newer` when any pinned version
 is no longer its artifact's head; `evidence_state` is `newer` when any pinned
 materialization is no longer its artifact's head evidence. The status describes what

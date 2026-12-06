@@ -83,6 +83,7 @@ from app.schemas.reports import (
     SourceState,
 )
 from app.schemas.scientific_queries import QueryRevision
+from app.services.artifact_input_pins import catalogue_scope_pins
 from app.services.artifacts import (
     compare_input_vector,
     payload_is_supported,
@@ -298,14 +299,15 @@ def _citations(item: PinnedItem, by_key: dict[str, PinnedItem]) -> list[Manifest
 
 
 def _assert_coherent(items: list[PinnedItem]) -> None:
-    """Refuse items whose frozen edges disagree about a shared run, study, spec or epoch.
+    """Refuse items whose frozen edges disagree about a shared input.
 
     Raises:
         HTTPException: 409 ``publication_items_incoherent`` naming the identity kinds
             that disagree across items.
     """
-    observed: dict[tuple[str, UUID | None], set] = defaultdict(set)
+    observed: dict[tuple[str, object], set] = defaultdict(set)
     for item in items:
+        units = {item.manifest.id: item.manifest.selection.get("catalogue_units") or {}}
         for edge in item.edges:
             if edge.edge_kind in ("run", "response_result"):
                 observed[("run", edge.run_id)].add(edge.data_revision)
@@ -313,7 +315,10 @@ def _assert_coherent(items: list[PinnedItem]) -> None:
                 observed[("experiment", edge.experiment_id)].add(edge.context_revision)
             if edge.edge_kind == "response_result":
                 observed[("response", edge.response_id)].add(edge.spec_version_id)
-            if edge.catalogue_epoch is not None:
+            if edge.catalogue_scopes is not None:
+                for scope, digest in catalogue_scope_pins(edge, units):
+                    observed[("catalogue", scope)].add(digest)
+            elif edge.catalogue_epoch is not None:
                 observed[("catalogue", None)].add(edge.catalogue_epoch)
     conflicts = sorted({kind for (kind, _), values in observed.items() if len(values) > 1})
     if conflicts:
@@ -427,11 +432,6 @@ def _evidence(
             source_pins.append(SourcePin(data_source_id=source, source_sha256=digest))
     if unverified:
         raise PublicationRefused(409, "publication_source_unverified", data_source_ids=unverified)
-    fingerprints = {
-        item.payload.catalog_fingerprint
-        for item in items
-        if isinstance(item.payload, SeriesPayload)
-    }
     specs = (
         db.scalars(
             select(ExperimentResponseSpecVersion)
@@ -447,9 +447,7 @@ def _evidence(
             for run_id, revision in sorted(runs.items(), key=lambda pair: str(pair[0]))
         ],
         catalogue_epoch=str(catalogue_epoch),
-        catalog_fingerprint=(
-            fingerprints.pop() if len(fingerprints) == 1 else scientific_catalog_fingerprint(db)
-        ),
+        catalog_fingerprint=scientific_catalog_fingerprint(db),
         experiments=[
             ContextPin(experiment_id=experiment_id, context_revision=str(revision))
             for experiment_id, revision in sorted(

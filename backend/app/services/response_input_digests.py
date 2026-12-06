@@ -1,4 +1,4 @@
-"""Content digests for the catalogue and approval consumed by a response result."""
+"""Content digests for consumed catalogue rows and response approvals."""
 
 from collections import defaultdict
 from collections.abc import Iterable
@@ -131,15 +131,31 @@ class ResponseCatalogue:
             if output is not None and spec.calculation.method == "rate:v1"
             else None
         )
-        tree = self._walk_units(
+        return self._digest_rows(
+            metric,
             (
                 approval.canonical_unit_id,
                 *approval.source_unit_ids,
                 output,
                 rate.numerator_unit_id if rate else None,
             ),
-            tree=True,
+            rate,
         )
+
+    def metric_scope(self, metric_id: UUID, unit_ids: Iterable[UUID]) -> str | None:
+        """Hash a plotted metric, its default and consumed unit trees, and its species."""
+        metric = self.db.get(MeasurementType, metric_id, populate_existing=True)
+        if metric is None:
+            return None
+        return self._digest_rows(metric, (metric.default_unit_id, *unit_ids))
+
+    def _digest_rows(
+        self,
+        metric: MeasurementType | None,
+        seeds: Iterable[UUID | None],
+        rate: ScientificRateUnit | None = None,
+    ) -> str:
+        tree = self._walk_units(seeds, tree=True)
         keys = {symbol_lookup_key(self.units[unit_id].symbol) for unit_id in tree}
         keys.update(
             symbol_lookup_key(alias.alias) for alias in self.aliases if alias.unit_id in tree

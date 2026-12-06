@@ -244,7 +244,6 @@ def _prepared_edges(
             "edge_kind": ArtifactEdgeKind.EXPERIMENT.value,
             "experiment_id": study.experiment_id,
             "context_revision": int(study.context_revision),
-            "catalogue_epoch": int(study.catalogue_epoch),
         }
     ]
     revisions = _cohort_revisions(db, workspace_id, study)
@@ -253,7 +252,6 @@ def _prepared_edges(
             "edge_kind": ArtifactEdgeKind.RUN.value,
             "run_id": run_id,
             "data_revision": revisions[run_id],
-            "catalogue_epoch": int(study.catalogue_epoch),
         }
         for run_id in revisions
     )

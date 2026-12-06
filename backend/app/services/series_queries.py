@@ -128,6 +128,7 @@ class PreparedSeries:
     variable_name: str
     variable_display_name: str
     unit: str | None
+    source_unit_ids: frozenset[UUID]
     observation_origins: tuple[dict, ...]
     times: tuple[float, ...]
     source_time_hours: tuple[float, ...]
@@ -691,6 +692,11 @@ def prepare_series(
                 variable_name=variable_name,
                 variable_display_name=item.variable_display_name,
                 unit=identity.unit,
+                source_unit_ids=frozenset(
+                    source.source_unit_id
+                    for source in points.sources
+                    if source.source_unit_id is not None
+                ),
                 observation_origins=tuple(retained[at].observation_origin for at in order),
                 times=tuple(aligned[at] for at in order),
                 source_time_hours=tuple(retained[at].time_hours for at in order),

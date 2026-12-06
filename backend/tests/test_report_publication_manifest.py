@@ -77,7 +77,7 @@ def test_an_item_consuming_a_run_at_another_revision_is_refused():
     _refused(document, "at another revision")
 
 
-def test_items_that_read_different_catalogues_are_refused():
+def test_catalogue_fingerprints_must_agree_at_the_same_epoch():
     document = manifest_document()
     document["evidence"]["catalog_fingerprint"] = "f" * 64
     _refused(document, "read a different catalog")
