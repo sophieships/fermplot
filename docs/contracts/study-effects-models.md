@@ -70,3 +70,8 @@ unique point. A stationary coordinate gives its coded value and its natural valu
 `center + half-range × x` as a decimal string. Each factor reports whether its
 coordinate is within the inclusive planned range, using a tolerance of 10⁻⁹ coded
 units. This check is per factor.
+
+The [surface calibration](../evidence/2026-12-06-effects-surface-calibration.md)
+measures lack-of-fit and curvature calls on known surfaces. The pointwise mean
+interval at the fitted stationary point can understate uncertainty about the
+true maximum because the fitted location is itself uncertain.
