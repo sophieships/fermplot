@@ -1,7 +1,7 @@
 """Two-sided t thresholds and detectable effects."""
 
 from scipy.optimize import brentq
-from scipy.stats import f, ncf, nct, t
+from scipy.stats import ncf, nct, t
 
 
 def _noncentrality(rejection_probability, level, power):
@@ -27,6 +27,6 @@ def t_multipliers(df, level, power):
 
 def f_multipliers(df, level, power):
     """Return the same multipliers using the distribution of the squared t statistic."""
-    critical = f.isf(level, 1, df)
-    delta = _noncentrality(lambda value: ncf.sf(critical, 1, df, value**2), level, power)
-    return critical**0.5, delta
+    critical = t.isf(level / 2, df)
+    delta = _noncentrality(lambda value: ncf.sf(critical**2, 1, df, value**2), level, power)
+    return critical, delta

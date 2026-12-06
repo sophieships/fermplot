@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from scripts.effects_reference import closed_form, least_squares
+from scripts.effects_reference import closed_form, independent_check, least_squares
 from scripts.effects_reference.datasets import datasets
+from scripts.effects_reference.designs import plackett_burman
 
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURES = BACKEND / "tests" / "fixtures" / "effects_reference"
@@ -48,6 +49,8 @@ def test_independent_fits_reproduce_the_reference(name):
         _compare(closed, expected, (key, "closed"))
         _compare(natural, expected, (key, "natural"))
         _compare(natural, closed, (key, "independent"))
+        separate = independent_check.compute(inputs, model)
+        _compare(separate, {field: expected[field] for field in separate}, (key, "from_units"))
         _compare(
             fixture["statsmodels"][key],
             {field: value for field, value in expected.items() if field != "aliases"},
@@ -74,6 +77,98 @@ def test_resolution_threshold_and_detectable_effect_accept_test_level_and_power(
     effect = result["effects"]["A"]
     assert effect["threshold"] < default["threshold"]
     assert effect["detectable"] > same_level["detectable"]
+
+
+@pytest.mark.parametrize("name", ["C12", "C20"])
+def test_plackett_burman_unused_contrasts_follow_factor_settings(name):
+    inputs, _ = DATASETS[name]
+    model = inputs["models"]["main"]
+    reversed_rows = list(reversed(inputs["units"]))
+    reversed_ids = [{**row, "id": f"run-{i:02d}"} for i, row in enumerate(reversed_rows)]
+    fit = closed_form.compute(inputs, model)
+    assert closed_form.compute({**inputs, "units": reversed_rows}, model) == fit
+    _compare(closed_form.compute({**inputs, "units": reversed_ids}, model), fit, ("reindexed",))
+    assert fit["unused_ss"] == pytest.approx(fit["rss"], abs=1e-12)
+
+
+def test_plackett_burman_starts_with_the_published_signs():
+    assert plackett_burman(12)[0].tolist() == [1, 1, -1, 1, 1, 1, -1, -1, -1, 1, -1]
+    assert plackett_burman(20)[0].tolist() == [
+        1,
+        1,
+        -1,
+        -1,
+        1,
+        1,
+        1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        -1,
+        -1,
+        -1,
+        1,
+        1,
+        -1,
+    ]
+
+
+def test_residual_df_refusal_precedes_rank_and_preserves_alias_diagnostic():
+    saturated, _ = DATASETS["Saturated"]
+    fraction, _ = DATASETS["B4"]
+    for compute in (closed_form.compute, least_squares.compute, independent_check.compute):
+        result = compute(saturated, saturated["models"]["two_factor"])
+        assert (result["refusal"], result["n"], result["columns"]) == (
+            "no_residual_degrees_of_freedom",
+            4,
+            4,
+        )
+        result = compute(fraction, fraction["models"]["two_factor"])
+        assert result["refusal"] == "no_residual_degrees_of_freedom"
+        assert result["aliased_interaction"] == "B:C"
+
+
+@pytest.mark.parametrize("name, model", [("J-confounded", "main"), ("Q1-center", "quadratic")])
+def test_curvature_refuses_a_dependent_center_indicator(name, model):
+    inputs, _ = DATASETS[name]
+    for compute in (closed_form.compute, least_squares.compute, independent_check.compute):
+        assert compute(inputs, inputs["models"][model])["curvature"] == {
+            "refusal": "curvature_not_estimable",
+        }
+
+
+def test_curvature_uses_saturated_corners_independently_of_model_terms():
+    inputs, _ = DATASETS["H1"]
+    for compute in (closed_form.compute, least_squares.compute):
+        main = compute(inputs, inputs["models"]["main"])["curvature"]
+        interaction = compute(inputs, inputs["models"]["two_factor"])["curvature"]
+        assert main["ss"] == pytest.approx(interaction["ss"], abs=1e-12)
+        assert main["main_effects_relative_ss"] == pytest.approx(0.7893463020833335)
+        assert main["run_mean_ss"] == pytest.approx(0.589698)
+        assert main["ss"] == pytest.approx(0.7820012820512824)
+
+
+def test_exact_fit_has_zero_error_and_collapsed_intervals():
+    inputs, _ = DATASETS["Exact"]
+    for compute in (closed_form.compute, least_squares.compute):
+        result = compute(inputs, inputs["models"]["two_factor"])
+        assert result["rss"] == result["s"] == 0
+        assert result["effects"]["A"]["interval"] == pytest.approx([0.68, 0.68])
+        assert result["type_ii"]["A"]["p"] == 0
+        assert result["type_ii"]["B"]["p"] == 1
+
+
+def test_three_level_numeric_labels_choose_nine_as_the_reference():
+    inputs, _ = DATASETS["Three-level"]
+    result = least_squares.compute(inputs, inputs["models"]["two_factor"])
+    assert result["effects"]["B[10]"]["estimate"] == pytest.approx(0.38625)
+    assert result["type_ii"]["B"]["df"] == result["type_ii"]["A:B"]["df"] == 2
+    assert result["screening"] is False
+    exact, _ = DATASETS["Saturated"]
+    assert least_squares.compute(exact, exact["models"]["main"])["screening"] is True
 
 
 def test_reference_package_is_independent_of_the_application():

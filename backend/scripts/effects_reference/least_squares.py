@@ -6,6 +6,7 @@ import numpy as np
 from scipy.stats import f
 
 from .designs import Design, alias_rows, divides, monomial_columns
+from .fit_statistics import curvature, effect_result, numerical_zero
 from .power import f_multipliers
 
 
@@ -27,21 +28,18 @@ def affine_map(design):
     )
 
 
-def nested_columns(terms, tested):
-    """Select columns with and without the tested term, excluding its strict multiples."""
-    with_term = [
-        index for index, other in enumerate(terms) if tested == other or not divides(tested, other)
-    ]
-    return with_term, [index for index in with_term if terms[index] != tested]
-
-
 def pure_error_matrix(design):
     """Return the saturated design-point indicators with the additive block columns."""
     point_levels = sorted(set(design.points))
     points = np.array(
         [[point == level for level in point_levels] for point in design.points], float
     )
-    return np.column_stack([points, design.block]) if "block" in design.terms else points
+    return (
+        np.column_stack([points, design.block])
+        if design.blocked
+        and np.linalg.matrix_rank(np.column_stack([points, design.block])) > points.shape[1]
+        else points
+    )
 
 
 def test_result(ss, df, error, error_df):
@@ -64,8 +62,8 @@ def _rss(x, y):
 
 def pure_error_result(ss, df, y):
     """Express numerical zero in the saturated residual on the response's scale."""
-    tolerance = len(y) * np.finfo(float).eps * np.linalg.norm(y)
-    available = df > 0 and ss > tolerance**2
+    ss = numerical_zero(ss, y)
+    available = df > 0 and ss > 0
     return {"ss": ss if available else 0.0, "df": int(df), "available": bool(available)}
 
 
@@ -73,13 +71,18 @@ def _aliases(design, x, mapping):
     pairs = design.alias_pairs()
     if not pairs:
         return {}
-    interactions = monomial_columns(design.coded, design.interactions.values())
+    omitted = (
+        design.interactions | design.squares
+        if design.family == "definitive_screening"
+        else design.interactions
+    )
+    interactions = monomial_columns(design.coded, omitted.values())
     weights = mapping @ np.linalg.lstsq(x, interactions, rcond=None)[0]
-    terms = design.main | design.interactions
+    terms = design.main | omitted
     correlations = np.corrcoef(monomial_columns(design.coded, terms.values()), rowvar=False)
     index = {name: i for i, name in enumerate(terms)}
     fit_index = {name: i for i, name in enumerate(design.terms)}
-    omitted_index = {name: i for i, name in enumerate(design.interactions)}
+    omitted_index = {name: i for i, name in enumerate(omitted)}
     return {
         "correlations": alias_rows(
             {
@@ -92,7 +95,7 @@ def _aliases(design, x, mapping):
             {
                 (a, b): value
                 for a in design.main
-                for b in design.interactions
+                for b in omitted
                 if abs(value := weights[fit_index[a], omitted_index[b]]) > 1e-12
             }
         ),
@@ -105,21 +108,23 @@ def compute(inputs, model):
     y = design.y
     names, terms = list(design.terms), list(design.terms.values())
     x = monomial_columns(design.natural, terms)
-    for count, name in enumerate(names, start=1):
-        if np.linalg.matrix_rank(x[:, :count]) < count:
-            return {"refusal": "rank_deficient", "term": name}
+    status = design.admission(x, np.linalg.matrix_rank)
+    if "refusal" in status:
+        return status
 
     solution, _, rank, _ = np.linalg.lstsq(x, np.column_stack([y, np.eye(len(y))]), rcond=None)
     natural_beta, inverse = solution[:, 0], solution[:, 1:]
     residual = y - x @ natural_beta
-    rss, df = residual @ residual, len(y) - rank
+    rss, df = numerical_zero(residual @ residual, y), len(y) - rank
     s = (rss / df) ** 0.5
     mapping = affine_map(design)
     tests = {}
-    for name, term in list(design.terms.items())[1:]:
-        upper, lower = nested_columns(terms, term)
-        ss = _rss(x[:, lower], y)[0] - _rss(x[:, upper], y)[0]
-        tests[name] = test_result(ss, 1, rss, df)
+    for name in list(design.groups)[1:]:
+        upper, lower, numerator_df = design.comparison(name)
+        ss = numerical_zero(_rss(x[:, lower], y)[0] - _rss(x[:, upper], y)[0], y)
+        tests[name] = test_result(ss, numerator_df, rss, df)
+        if rss == 0:
+            tests[name]["p"] = float(ss == 0)
 
     critical, delta = f_multipliers(df, design.level, design.power)
     effects = {}
@@ -129,29 +134,21 @@ def compute(inputs, model):
         estimate = contrast @ natural_beta
         se = s * np.linalg.norm(contrast @ inverse)
         threshold = critical * se
-        effects[name] = {
-            "estimate": estimate,
-            "se": se,
-            "interval": [estimate - threshold, estimate + threshold],
-            "threshold": threshold,
-            "detectable": delta * se,
-        }
+        effects[name] = effect_result(design, estimate, se, threshold, delta * se)
 
     pe = pure_error_result(*_rss(pure_error_matrix(design), y), y)
     lof_df = df - pe["df"]
     lof = test_result(max(0.0, rss - pe["ss"]) if lof_df else 0.0, lof_df, pe["ss"], pe["df"])
     lof["warn"] = bool(lof["p"] is not None and lof["p"] < design.level)
-    curvature = None
-    if design.curvature:
-        ss = rss - _rss(np.column_stack([x, design.centers]), y)[0]
-        means = np.column_stack([np.ones(len(y)), design.centers])
-        run_mean_ss = _rss(means[:, :1], y)[0] - _rss(means, y)[0]
-        curvature = test_result(ss, 1, pe["ss"], pe["df"]) | {"run_mean_ss": run_mean_ss}
 
-    return {
-        "n": len(y),
+    def extra_ss(basis):
+        return numerical_zero(
+            _rss(basis, y)[0] - _rss(np.column_stack([basis, design.centers]), y)[0], y
+        )
+
+    result = status | {
         "missing": design.missing,
-        "screening": design.family == "plackett_burman",
+        "screening": design.screening(),
         "coefficients": dict(zip(names, mapping @ natural_beta, strict=True)),
         "coefficient_se": dict(
             zip(names, s * np.linalg.norm(mapping @ inverse, axis=1), strict=True)
@@ -163,6 +160,11 @@ def compute(inputs, model):
         "effects": effects,
         "pure_error": pe,
         "lack_of_fit": lof,
-        "curvature": curvature,
+        "curvature": curvature(design, x, pe, extra_ss, test_result),
         "aliases": _aliases(design, x, mapping),
     }
+    if design.family == "plackett_burman":
+        result["unused_ss"] = rss
+    if design.log_scale:
+        result["scale"] = "log"
+    return result

@@ -5,13 +5,14 @@ from collections import defaultdict
 import numpy as np
 from scipy.special import betainc
 
-from .designs import Design, alias_rows, divides, monomial_columns, plackett_burman
+from .designs import Design, alias_rows, monomial_columns, plackett_burman
+from .fit_statistics import curvature, effect_result, numerical_zero
 from .power import t_multipliers
 
 
 def _partial_ss(column, adjustment, y):
     gram = adjustment.T @ adjustment
-    contrast = column - adjustment @ np.linalg.solve(gram, adjustment.T @ column)
+    contrast = column - adjustment @ np.linalg.pinv(gram, hermitian=True) @ (adjustment.T @ column)
     return (contrast @ y) ** 2 / (contrast @ contrast)
 
 
@@ -28,9 +29,8 @@ def _pure_error(design):
     if block.any():
         y -= block * ((block @ y) / (block @ block))
         df -= 1
-    ss = y @ y
-    tolerance = len(y) * np.finfo(float).eps * np.linalg.norm(design.y)
-    available = df > 0 and ss > tolerance**2
+    ss = numerical_zero(y @ y, design.y)
+    available = df > 0 and ss > 0
     return {"ss": ss if available else 0.0, "df": df, "available": bool(available)}
 
 
@@ -48,7 +48,12 @@ def _aliases(design):
     pairs = design.alias_pairs()
     if not pairs:
         return {}
-    terms = design.main | design.interactions
+    omitted = (
+        design.interactions | design.squares
+        if design.family == "definitive_screening"
+        else design.interactions
+    )
+    terms = design.main | omitted
     x = monomial_columns(design.coded, terms.values())
     x -= x.mean(axis=0)
     columns = dict(zip(terms, x.T, strict=True))
@@ -59,7 +64,7 @@ def _aliases(design):
         if abs(cross) > 1e-12:
             key = (left, right)
             correlations[key] = cross / ((a @ a) * (b @ b)) ** 0.5
-            if left in design.main and right in design.interactions:
+            if left in design.main and right in omitted:
                 matrix[key] = cross / (a @ a)
     return {"correlations": alias_rows(correlations), "matrix": alias_rows(matrix)}
 
@@ -71,30 +76,31 @@ def compute(inputs, model):
     terms = list(design.terms.values())
     names = list(design.terms)
     x = monomial_columns(design.coded, terms)
-    gram = x.T @ x
-    for count, name in enumerate(names, start=1):
-        if np.linalg.matrix_rank(gram[:count, :count]) < count:
-            return {"refusal": "rank_deficient", "term": name}
-    covariance_factor = np.linalg.inv(gram)
-    mean = y.mean()
-    centered = y - mean
-    contrasts = x.T @ centered
-    beta = covariance_factor @ contrasts
-    if design.family == "plackett_burman":
-        unused = plackett_burman(len(y))[:, len(design.factors) :]
-        rss = np.sum((unused.T @ centered) ** 2) / len(y)
-    else:
-        rss = centered @ centered - contrasts @ beta
-    beta[0] += mean
+    status = design.admission(x, np.linalg.matrix_rank)
+    if "refusal" in status:
+        return status
+    covariance_factor = np.linalg.inv(x.T @ x)
+    centered = y - y.mean()
+    beta = covariance_factor @ (x.T @ centered)
+    residual = centered - x @ beta
+    rss = numerical_zero(residual @ residual, y)
+    beta[0] += y.mean()
     df = len(y) - len(terms)
     s = (rss / df) ** 0.5
     covariance = s**2 * covariance_factor
     tests = {}
-    for index, (name, term) in enumerate(design.terms.items()):
-        if name != "intercept":
-            keep = [j for j, other in enumerate(terms) if not divides(term, other)]
-            ss = _partial_ss(x[:, index], x[:, keep], centered)
-            tests[name] = _test(ss, 1, rss, df)
+    for name in list(design.groups)[1:]:
+        _, keep, numerator_df = design.comparison(name)
+        tested = design.groups[name][1]
+        target, adjustment = x[:, tested], x[:, keep]
+        partial = target - adjustment @ np.linalg.solve(
+            adjustment.T @ adjustment, adjustment.T @ target
+        )
+        contrast = partial.T @ centered
+        ss = numerical_zero(contrast @ np.linalg.solve(partial.T @ partial, contrast), y)
+        tests[name] = _test(ss, numerator_df, rss, df)
+        if rss == 0:
+            tests[name]["p"] = float(ss == 0)
 
     t_critical, delta = t_multipliers(df, design.level, design.power)
     effects = {}
@@ -104,30 +110,19 @@ def compute(inputs, model):
         estimate = contrast @ beta
         se = (contrast @ covariance @ contrast) ** 0.5
         threshold = t_critical * se
-        effects[name] = {
-            "estimate": estimate,
-            "se": se,
-            "interval": [estimate - threshold, estimate + threshold],
-            "threshold": threshold,
-            "detectable": delta * se,
-        }
+        effects[name] = effect_result(design, estimate, se, threshold, delta * se)
 
     pe = _pure_error(design)
     lof_df = df - pe["df"]
     lof = _test(max(0.0, rss - pe["ss"]) if lof_df else 0.0, lof_df, pe["ss"], pe["df"])
     lof["warn"] = bool(lof["p"] is not None and lof["p"] < design.level)
-    curvature = None
-    if design.curvature:
-        center = design.centers
-        n_center, n_corner = np.count_nonzero(center), np.count_nonzero(~center)
-        run_mean_ss = n_center * n_corner / len(y) * (y[center].mean() - y[~center].mean()) ** 2
-        ss = _partial_ss(center, x, centered)
-        curvature = _test(ss, 1, pe["ss"], pe["df"]) | {"run_mean_ss": run_mean_ss}
 
-    return {
-        "n": len(y),
+    def extra_ss(basis):
+        return numerical_zero(_partial_ss(design.centers, basis, centered), y)
+
+    result = status | {
         "missing": design.missing,
-        "screening": design.family == "plackett_burman",
+        "screening": design.screening(),
         "coefficients": dict(zip(names, beta, strict=True)),
         "coefficient_se": dict(zip(names, np.sqrt(covariance.diagonal()), strict=True)),
         "rss": rss,
@@ -137,6 +132,16 @@ def compute(inputs, model):
         "effects": effects,
         "pure_error": pe,
         "lack_of_fit": lof,
-        "curvature": curvature,
+        "curvature": curvature(design, x, pe, extra_ss, _test),
         "aliases": _aliases(design),
     }
+    if design.family == "plackett_burman":
+        runs = len({tuple(point) for point in design.points})
+        width = len(design.factors)
+        table = plackett_burman(runs)
+        by_point = {tuple(row[:width]): row[width:] for row in table}
+        unused = np.array([by_point[tuple(row)] for row in design.coded])
+        result["unused_ss"] = np.sum((unused.T @ centered) ** 2) / len(y)
+    if design.log_scale:
+        result["scale"] = "log"
+    return result

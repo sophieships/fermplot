@@ -1,6 +1,8 @@
 """Constructed truths, design units and PCG64 response draws."""
 
 from decimal import Decimal
+from itertools import product
+from math import fsum
 from string import ascii_uppercase
 
 import numpy as np
@@ -22,14 +24,64 @@ BASIC_MODELS = {"main": {"terms": "main"}, "two_factor": {"terms": "two_factor"}
 A1_TRUTH = {"intercept": 5.71, "A": 0.43, "B": -0.27, "C": 0.19, "A:B": 0.31, "A^2": -0.52}
 
 
-def _data(rows, truth, seed, sigma, *, models, design="factorial", blocks=None, missing=()):
+Q1_TRUTH = {"intercept": 5.26, "A": 0.035}
+J_TRUTH = {
+    "intercept": 8.37,
+    "A": 0.28,
+    "B": 0.47,
+    "C": -0.33,
+    "A:C": 0.22,
+    "B^2": -0.46,
+    "block": 0.67,
+}
+
+
+def _data(
+    rows,
+    truth,
+    seed,
+    sigma,
+    *,
+    models,
+    design="factorial",
+    blocks=None,
+    missing=(),
+    factor_defs=FACTORS,
+    categorical=None,
+    scale="raw",
+):
     width = rows.shape[1]
-    factors = [
-        {"name": name, "quantity": quantity, "kind": "numeric", "unit": unit, "levels": [lo, hi]}
-        for name, (quantity, unit, lo, hi) in zip(ascii_uppercase[:width], FACTORS, strict=False)
-    ]
+    categorical = categorical or {}
+    factors, level_text, truth_columns = [], [], []
+    for index, ((quantity, unit, lo, hi), name) in enumerate(
+        zip(factor_defs, ascii_uppercase[:width], strict=False)
+    ):
+        steps = sorted(set(rows[:, index]))
+        if name in categorical:
+            levels = dict(enumerate(categorical[name]))
+            axis = 1
+        else:
+            mid, half = (Decimal(lo) + Decimal(hi)) / 2, (Decimal(hi) - Decimal(lo)) / 2
+            levels = {-1: lo, 0: str(mid), 1: hi}
+            levels.update(
+                {step: str(mid + half * Decimal(str(step))) for step in steps if step not in levels}
+            )
+            axis = max(abs(step) for step in steps)
+        factors.append(
+            {
+                "name": name,
+                "quantity": quantity,
+                "kind": "categorical" if name in categorical else "numeric",
+                "unit": unit,
+                "levels": [levels[step] for step in steps],
+            }
+        )
+        level_text.append(levels)
+        truth_columns.append([float(step / axis) for step in rows[:, index]])
+
     blocks = blocks if blocks is not None else ["all"] * len(rows)
-    mean = np.full(len(rows), truth["intercept"])
+    coded = np.array(truth_columns).T
+    contributions = [np.full(len(rows), truth["intercept"])]
     for term, coefficient in truth.items():
         if term == "intercept":
             continue
@@ -38,13 +90,11 @@ def _data(rows, truth, seed, sigma, *, models, design="factorial", blocks=None, 
         else:
             column = np.ones(len(rows))
             for token in term.split(":"):
-                column *= rows[:, ascii_uppercase.index(token[0])] ** (2 if "^2" in token else 1)
-        mean += coefficient * column
+                column *= coded[:, ascii_uppercase.index(token[0])] ** (2 if "^2" in token else 1)
+        contributions.append(coefficient * column)
     noise = np.random.Generator(np.random.PCG64(seed)).normal(0, sigma, len(rows))
-    responses = np.round(mean + noise, 3)
-    level_text = [
-        {-1: lo, 0: str((Decimal(lo) + Decimal(hi)) / 2), 1: hi} for _, _, lo, hi in FACTORS[:width]
-    ]
+    sampled = np.array([fsum(values) for values in zip(*contributions, noise, strict=True)])
+    responses = np.round(np.exp(sampled) if scale == "log" else sampled, 3)
     units = [
         {
             "id": f"run-{index + 1:02d}",
@@ -54,7 +104,10 @@ def _data(rows, truth, seed, sigma, *, models, design="factorial", blocks=None, 
         }
         for index, (row, block, response) in enumerate(zip(rows, blocks, responses, strict=True))
     ]
-    return {"design": design, "factors": factors, "units": units, "models": models}, {
+    inputs = {"design": design, "factors": factors, "units": units, "models": models}
+    if scale == "log":
+        inputs["scale"] = scale
+    return inputs, {
         "coefficients": truth,
         "sigma": sigma,
         "seed": seed,
@@ -87,24 +140,54 @@ def datasets(test_level=0.05, power=0.80):
             {"intercept": 4.26, "A": 0.64, "B": -0.38, "A^2": -0.61},
             47261,
             0.089,
-            models={"main": BASIC_MODELS["main"]},
+            models=BASIC_MODELS,
         ),
-        "I": _data(a, A1_TRUTH, 47123, 0.073, models={"main": BASIC_MODELS["main"]}, missing=(6,)),
-        "J": _data(
+        "I": _data(a, A1_TRUTH, 47123, 0.073, models=BASIC_MODELS, missing=(6,)),
+        "J": _data(j, J_TRUTH, 47293, 0.079, models=BASIC_MODELS, blocks=j_blocks),
+        "J-confounded": _data(
             j,
-            {
-                "intercept": 8.37,
-                "A": 0.28,
-                "B": 0.47,
-                "C": -0.33,
-                "A:C": 0.22,
-                "B^2": -0.46,
-                "block": 0.67,
-            },
-            47293,
+            J_TRUTH,
+            47317,
             0.079,
             models=BASIC_MODELS,
-            blocks=j_blocks,
+            blocks=["early"] * 8 + ["late"] * 4,
+        ),
+        "J-unequal": _data(
+            j,
+            J_TRUTH,
+            47333,
+            0.079,
+            models=BASIC_MODELS,
+            blocks=[*j_blocks[:8], "early", "late", "late", "late"],
+        ),
+        "Q1-center": _data(
+            np.r_[np.tile(factorial(1), (4, 1)), [[0], [0]]],
+            Q1_TRUTH,
+            58231,
+            0.092,
+            models={"quadratic": {"terms": "quadratic"}, "main": BASIC_MODELS["main"]},
+        ),
+        "Saturated": _data(
+            square,
+            {"intercept": 3.61, "A": 0.26, "B": -0.14},
+            47347,
+            0.036,
+            models=BASIC_MODELS,
+        ),
+        "Exact": _data(
+            np.tile(square, (2, 1)),
+            {"intercept": 5.42, "A": 0.34},
+            47351,
+            0,
+            models=BASIC_MODELS,
+        ),
+        "Three-level": _data(
+            np.tile(list(product((-1, 1), (0, 1, 2))), (2, 1)),
+            {"intercept": 6.27, "A": 0.39, "B": 0.31, "A:B": -0.26},
+            47357,
+            0.063,
+            models=BASIC_MODELS,
+            categorical={"B": ("9", "10", "12")},
         ),
     }
 
@@ -153,5 +236,8 @@ def datasets(test_level=0.05, power=0.80):
             design="plackett_burman",
         )
 
+    inputs, truth = data["C12"]
+    data["C12-level-power"] = (inputs | {"test_level": 0.10, "power": 0.90}, truth)
+
     for name, (inputs, truth) in sorted(data.items()):
-        yield name, {**inputs, "test_level": test_level, "power": power}, truth
+        yield name, {"test_level": test_level, "power": power, **inputs}, truth
