@@ -10,7 +10,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-
 NUMBER_RE = re.compile(r"(?a)([+-]?)(\d+)(?:([.,])(\d+))?(?:([eE][+-]?)(\d+))?")
 ATTEMPTS = 60
 
@@ -178,20 +177,29 @@ def shape_placeholder(text: str, rng: random.Random) -> str:
 
 
 class TextColumn(Column):
-    """Placeholders of the same shape for one column."""
+    """Placeholders that keep each input character's shape."""
+
+    def __init__(self, rng: random.Random, exclude: set[str]) -> None:
+        """Start an empty map with distinct replacements."""
+        super().__init__(rng, exclude)
+        self.used: set[str] = set()
 
     def get(self, token: str) -> str:
         """Return the placeholder for `token`, drawing one the first time."""
         if token not in self.mapping:
-            used = set(self.mapping.values())
             candidate = shape_placeholder(token, self.rng)
             attempt = 0
-            while candidate == token or candidate in self.exclude or candidate in used:
+            while candidate == token or candidate in self.exclude or candidate in self.used:
                 attempt += 1
-                candidate = shape_placeholder(token, self.rng) + "".join(
-                    self.rng.choice(string.ascii_lowercase) for _ in range(attempt // ATTEMPTS)
-                )
+                widen = attempt // ATTEMPTS
+                if token.isalnum():
+                    candidate = shape_placeholder(token + token[-1] * widen, self.rng)
+                else:
+                    candidate = shape_placeholder(token, self.rng) + "".join(
+                        self.rng.choice(string.ascii_lowercase) for _ in range(widen)
+                    )
             self.mapping[token] = candidate
+            self.used.add(candidate)
         return self.mapping[token]
 
 

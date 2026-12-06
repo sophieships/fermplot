@@ -1,7 +1,10 @@
 """Write a skeleton of an export: the same layout with every value replaced.
 
-Usage: python3 layout_skeleton.pyz EXPORT.csv [-o OUTPUT] [--mask-headers] [--keep TOKEN]
-[--seed N]
+Usage: python3 layout_skeleton.pyz FILE [FILE ...] [-o OUTPUT] [--mask-headers]
+[--keep TOKEN] [--elapsed-column NAME] [--seed N]
+
+Files share time shifts and replacement labels, including one offset for numbers
+under headers named by --elapsed-column.
 
 `make layout-skeleton` builds layout_skeleton.pyz, the one file a site runs; from a
 checkout, `python3 scripts/layout_skeleton EXPORT.csv` runs the same code. Header cells,
