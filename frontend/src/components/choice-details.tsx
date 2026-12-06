@@ -1,6 +1,11 @@
 import { FieldList } from '@/components/field-list';
 import type { AnalysisChoicesRead, ChoiceRecord } from '@/lib/api/endpoints/analysis-choices';
-import { choiceLabel, choiceOrigin, effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
+import {
+  choiceLabel,
+  choiceOrigin,
+  effectsModelLabels,
+  isEffectsModel,
+} from '@/lib/choice-display';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
