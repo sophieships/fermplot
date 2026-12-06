@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.api.command_routes import no_store_route
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.authorization import require_workspace_viewer
 from app.core.delegated_credentials import assert_workspace_resource_mode
 from app.core.rate_limit import DATA_LIMIT, limiter
@@ -15,12 +16,17 @@ from app.schemas.scientific_queries import (
     REQUEST_BYTES,
     PreparedQuery,
     QueryEstimateResponse,
+    QueryRefusal,
     ScientificQuery,
     ScientificQueryResult,
 )
 from app.services.scientific_queries import estimate_query, run_query
 
 router = APIRouter(route_class=no_store_route("invalid_scientific_query"))
+_BYTE_REFUSAL = coded_refusal(
+    "scientific_query_refused",
+    refusals={"type": "array", "items": QueryRefusal.model_json_schema()},
+)
 
 
 def require_bounded_request(request: Request) -> None:
@@ -58,6 +64,7 @@ def _assert_query_within_grant(actor: Principal, query: ScientificQuery) -> None
     response_model=QueryEstimateResponse,
     operation_id="estimate_scientific_query",
     dependencies=[Depends(require_bounded_request), Depends(require_workspace_viewer)],
+    responses=refusal_responses(413, "The request body exceeds its byte limit", _BYTE_REFUSAL),
 )
 @limiter.limit(DATA_LIMIT)
 def post_estimate(
@@ -76,6 +83,9 @@ def post_estimate(
     response_model=ScientificQueryResult,
     operation_id="run_scientific_query",
     dependencies=[Depends(require_bounded_request), Depends(require_workspace_viewer)],
+    responses=refusal_responses(
+        413, "The request body or serialized result exceeds its byte limit", _BYTE_REFUSAL
+    ),
 )
 @limiter.limit(DATA_LIMIT)
 def post_query(

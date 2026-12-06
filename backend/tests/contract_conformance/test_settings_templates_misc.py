@@ -217,6 +217,30 @@ def test_pin_missing_query_run(operation, series_study, authed_client):
     assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+def test_pin_oversized_query_request(operation, series_study, authed_client):
+    case = json_case(
+        operation,
+        series_study,
+        {
+            "kind": "series",
+            "run_ids": [str(series_study.run_ids[0])],
+            "series_representation": "acquisition-v1",
+            "event_anchor": "a" * 65_536,
+        },
+    )
+    response = check_case(case, authed_client(series_study))
+    assert (response.status_code, response.json()) == (
+        413,
+        {
+            "detail": {
+                "code": "scientific_query_refused",
+                "refusals": [{"limit": "request_bytes", "requested": 65_663, "allowed": 65_536}],
+            }
+        },
+    )
+
+
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
 def test_pin_unknown_template_slot(operation, series_study, authed_client):
     case = template_case(operation, series_study, {"bindings": {"experiment_id": str(uuid4())}})

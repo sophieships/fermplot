@@ -76590,6 +76590,81 @@
             },
             "description": "The request names no workspace, or conflicts with its state"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_query_refused",
+                              "type": "string"
+                            },
+                            "refusals": {
+                              "items": {
+                                "additionalProperties": false,
+                                "description": "One exceeded ceiling, with the requested amount and the effective allowance.",
+                                "properties": {
+                                  "allowed": {
+                                    "title": "Allowed",
+                                    "type": "integer"
+                                  },
+                                  "limit": {
+                                    "enum": [
+                                      "request_bytes",
+                                      "payload_bytes",
+                                      "series_runs",
+                                      "series_metrics",
+                                      "series_acquisitions",
+                                      "series_point_budget",
+                                      "series_discovered",
+                                      "series_retained_points",
+                                      "eligible_observations",
+                                      "prepared_home_runs",
+                                      "prepared_reference_runs",
+                                      "prepared_responses",
+                                      "prepared_page"
+                                    ],
+                                    "title": "Limit",
+                                    "type": "string"
+                                  },
+                                  "requested": {
+                                    "title": "Requested",
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "limit",
+                                  "requested",
+                                  "allowed"
+                                ],
+                                "title": "QueryRefusal",
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "refusals"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request body or serialized result exceeds its byte limit"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -76732,6 +76807,81 @@
               }
             },
             "description": "The request names no workspace, or conflicts with its state"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_query_refused",
+                              "type": "string"
+                            },
+                            "refusals": {
+                              "items": {
+                                "additionalProperties": false,
+                                "description": "One exceeded ceiling, with the requested amount and the effective allowance.",
+                                "properties": {
+                                  "allowed": {
+                                    "title": "Allowed",
+                                    "type": "integer"
+                                  },
+                                  "limit": {
+                                    "enum": [
+                                      "request_bytes",
+                                      "payload_bytes",
+                                      "series_runs",
+                                      "series_metrics",
+                                      "series_acquisitions",
+                                      "series_point_budget",
+                                      "series_discovered",
+                                      "series_retained_points",
+                                      "eligible_observations",
+                                      "prepared_home_runs",
+                                      "prepared_reference_runs",
+                                      "prepared_responses",
+                                      "prepared_page"
+                                    ],
+                                    "title": "Limit",
+                                    "type": "string"
+                                  },
+                                  "requested": {
+                                    "title": "Requested",
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "limit",
+                                  "requested",
+                                  "allowed"
+                                ],
+                                "title": "QueryRefusal",
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "refusals"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request body exceeds its byte limit"
           },
           "422": {
             "content": {
