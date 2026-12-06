@@ -159,7 +159,9 @@ jobs:
 
       - name: Previous integration durations
         id: integration-durations
-        if: steps.mode.outputs.mode == 'full'
+        if: >-
+          steps.mode.outputs.mode == 'full' && steps.changes.outputs.backend == 'true' &&
+          steps.probe.outputs.probe != 'true'
         uses: ./.github/actions/previous-durations
 
       - name: Plain-language documents
