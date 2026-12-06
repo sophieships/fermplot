@@ -36,7 +36,7 @@ author and time.
 
 ## Labels and declarations
 
-A revision is **changed after results** when the experiment has a published response
+A revision is **revised after results were available** when the experiment has a published response
 result pointer. Under the experiment lock, the service counts those pointers and records
 the earliest pointer publication time for each response. The count includes one pointer
 per response and run with a published result. Replacing a pointer also replaces its
