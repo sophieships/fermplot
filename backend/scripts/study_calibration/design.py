@@ -61,6 +61,9 @@ MAX_INDEX = 1_000_000
 SLOTS = 32
 IDENTITY_FIELDS = frozenset({"name", "seed", "run_start_day", "tags"})
 FACTORS = tuple(factor.name for factor in ECOLI_INDUCTION_DOE.factors)
+NUMERIC_FACTORS = frozenset(
+    factor.name for factor in ECOLI_INDUCTION_DOE.factors if factor.kind == "numeric"
+)
 UNUSED_FACTOR = "Unused factor"
 UNUSED_LEVELS = ("A", "B")
 _SERIES = UUID(int=0)

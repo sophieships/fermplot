@@ -1,5 +1,6 @@
 """The study effects read: the effects model of each response, fitted on read and never stored."""
 
+from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -18,6 +19,7 @@ EffectsRefusalReason = Literal[
     "analysis_plan_missing",
     "no_factors",
     "replicate_group_inconsistent",
+    "factor_units_differ",
     "undeclared_replicates",
     "non_finite_response",
     "non_positive_response",
@@ -173,13 +175,13 @@ class EffectsAlias(ClosedStrict):
     """A correlation between an omitted interaction column and another model column."""
 
     levels: Annotated[
-        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
+        list[str | None], NotAChoice("Reports a value or identifier from the fitted model.")
     ] = Field(min_length=2, max_length=2)
     with_factors: Annotated[
         list[str], NotAChoice("Reports a value or identifier from the fitted model.")
     ]
     with_levels: Annotated[
-        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
+        list[str | None], NotAChoice("Reports a value or identifier from the fitted model.")
     ]
     correlation: Annotated[
         FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
@@ -199,6 +201,30 @@ class EffectsOmittedInteraction(ClosedStrict):
     aliases: list[EffectsAlias]
 
 
+class EffectsCategoricalCoding(ClosedStrict):
+    """Treatment coding against the first planned level."""
+
+    kind: Literal["categorical"]
+
+
+class EffectsNumericCoding(ClosedStrict):
+    """Center and half-range in the planned levels' natural units."""
+
+    kind: Literal["numeric"]
+    center: Annotated[Decimal, NotAChoice("Calculated from the planned levels.")]
+    half_range: Annotated[Decimal, NotAChoice("Calculated from the planned levels.")]
+    unit: Annotated[str | None, NotAChoice("Reports the planned levels' unit.")]
+
+
+class EffectsDesignPoint(ClosedStrict):
+    """One admitted design unit's factor levels and model coordinates."""
+
+    unit_id: Annotated[str, NotAChoice("Identifies the design unit.")]
+    block: Annotated[str | None, NotAChoice("Reports the design unit's declared block.")]
+    levels: Annotated[list[str], NotAChoice("Reports planned levels in factor order.")]
+    coded: Annotated[list[FiniteFloat | str], NotAChoice("Reports coordinates in factor order.")]
+
+
 @choice_bearing()
 class EffectsFit(ClosedStrict):
     """The fitted model, with the field names of ``app.services.study_effects``."""
@@ -213,6 +239,10 @@ class EffectsFit(ClosedStrict):
     power: FiniteFloat
     screening: bool
     factors: Annotated[list[str], NotAChoice("Names the fitted factors in order.")]
+    factor_coding: dict[
+        str, Annotated[EffectsNumericCoding | EffectsCategoricalCoding, Field(discriminator="kind")]
+    ]
+    design_points: list[EffectsDesignPoint]
     residual_sd: Annotated[
         FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
     ]
@@ -232,15 +262,28 @@ class EffectsFit(ClosedStrict):
     ]
 
 
+@choice_bearing()
 class EffectsRefusal(ClosedStrict, ResponseModel):
     """Why there is no number, with the unit, replicate group or term and levels that decided it."""
 
-    reason: EffectsRefusalReason
-    unit_id: str | None = None
-    unit_name: str | None = None
-    replicate_group: str | None = None
-    factors: list[str] = Field(default_factory=list)
-    levels: list[str | None] = Field(default_factory=list)
+    reason: Annotated[EffectsRefusalReason, NotAChoice("Reports why the read refused.")]
+    unit_id: Annotated[str | None, NotAChoice("Identifies the unit that decided the refusal.")] = (
+        None
+    )
+    unit_name: Annotated[str | None, NotAChoice("Names the unit that decided the refusal.")] = None
+    replicate_group: Annotated[
+        str | None, NotAChoice("Names the replicate group that decided the refusal.")
+    ] = None
+    factors: Annotated[list[str], NotAChoice("Names the factors that decided the refusal.")] = (
+        Field(default_factory=list)
+    )
+    levels: Annotated[
+        list[str | None], NotAChoice("Reports the levels that decided the refusal.")
+    ] = Field(default_factory=list)
+
+    units: Annotated[list[str | None], NotAChoice("Reports the conflicting planned units.")] = (
+        Field(default_factory=list)
+    )
 
     @model_validator(mode="after")
     def named_unit(self) -> Self:
@@ -292,7 +335,8 @@ class ResponseEffects(ClosedStrict, ResponseModel):
             raise ValueError("a fit withheld for noncurrent cells names their runs")
         reason = self.refusal.reason if self.refusal is not None else None
         if (self.inputs_digest is None) != (
-            reason in ("analysis_plan_missing", "replicate_group_inconsistent")
+            reason
+            in ("analysis_plan_missing", "replicate_group_inconsistent", "factor_units_differ")
         ):
             raise ValueError("the digest requires an analysis plan and a formed design")
         return self

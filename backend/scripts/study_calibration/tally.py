@@ -23,6 +23,7 @@ from app.services.study_effects import (
 )
 from scripts.study_calibration.design import (
     FACTORS,
+    NUMERIC_FACTORS,
     RESPONSES,
     UNUSED_FACTOR,
     DesignUnit,
@@ -83,6 +84,7 @@ def fit_campaign(
                         scale,
                         test_level=CALIBRATION_TEST_LEVEL,
                         power=0.80,
+                        declared_numeric=NUMERIC_FACTORS,
                     )
                 )
                 for scale in SCALES

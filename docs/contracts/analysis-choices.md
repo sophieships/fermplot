@@ -61,7 +61,15 @@ attributes the log scale to the change that created the response. It attributes 
 authored model to the analysis plan revision that set it. With the model unset,
 `effects_terms_suggested_from_design` version 3 uses the design units to suggest the model.
 The scientist can override it at the experiment level. The analysis plan read exposes the
-suggestion with its design-based reason.
+suggestion with its design-based reason. The `effects_factor_coding` choice records
+the coding used for each factor and cites `numeric_coding_from_design` version 1.
+The rule uses the declared `factor_kinds` and the planned design. It assigns numeric
+coding to a declared numeric factor with exactly two non-center levels. For other
+declared numeric factors, incomplete crossings permit numeric coding only if the
+design cannot support the requested or suggested categorical model. Design declarations can come from
+several changes or a backfill. They join the choice records when
+[per-result choice tracking](https://github.com/sophieships/fermplot/issues/414) records
+their origins.
 
 A response spec version records the choices made in its scientific specification.
 An edit preserves the origins of unchanged choices. The result's input manifest adds

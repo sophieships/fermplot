@@ -1,11 +1,14 @@
 """Check production Effects against the independent calculations."""
 
 import json
+from decimal import Decimal, localcontext
 from itertools import product
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from app.services import study_effects
 from app.services.study_effects import (
     Refusal,
     RefusalReason,
@@ -22,8 +25,18 @@ def _fixture(name):
     return json.loads((FIXTURES / f"{name}.json").read_text())
 
 
-def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None):
+def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None, numeric=False):
     factors = [item["name"] for item in inputs["factors"]]
+    declared_numeric = {
+        item["name"] for item in inputs["factors"] if numeric and item["kind"] == "numeric"
+    }
+    with localcontext() as context:
+        context.prec = 40
+        centers = tuple(
+            (Decimal(item["levels"][0]) + Decimal(item["levels"][-1])) / 2
+            for item in inputs["factors"]
+            if item["name"] in declared_numeric
+        )
     units = [
         StudyUnit(
             f"{row['id']}-{index}",
@@ -31,6 +44,13 @@ def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None):
             dict(zip(factors, row["levels"], strict=True)),
             [row["response"]],
             True,
+            center=bool(centers)
+            and centers
+            == tuple(
+                Decimal(level)
+                for factor, level in zip(factors, row["levels"], strict=True)
+                if factor in declared_numeric
+            ),
         )
         for row in inputs["units"]
         for index in range(repetitions)
@@ -42,6 +62,7 @@ def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None):
         test_level=inputs["test_level"],
         power=inputs["power"],
         model=model,
+        declared_numeric=declared_numeric,
     )
     assert isinstance(result, kind), result
     return result
@@ -144,3 +165,169 @@ def test_i_corners_refuse_when_a_missing_response_leaves_no_residual_df():
     result = _fit({**inputs, "units": inputs["units"][:8]}, kind=Refusal)
 
     assert result.reason is RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM
+
+
+@pytest.mark.parametrize(
+    ("name", "reference"),
+    [
+        ("A-corners", "categorical"),
+        ("A-corners", "numeric"),
+        *(
+            (name, reference)
+            for name in ("A1", "A2", "A3", "I")
+            for reference in ("main", "two_factor")
+        ),
+    ],
+)
+def test_centered_fits_match_reference_coefficients_and_intervals(name, reference, monkeypatch):
+    fixture = _fixture(name)
+    inputs = fixture["inputs"]
+    expected = fixture["expected"][reference]
+    fits = []
+    ols = study_effects.EffectsOLS
+
+    def record_fit(*args, **kwargs):
+        fit = ols(*args, **kwargs)
+        fits.append(fit)
+        return fit
+
+    monkeypatch.setattr(study_effects, "EffectsOLS", record_fit)
+    result = _fit(
+        inputs,
+        model="main_effects" if reference == "main" else "two_factor_interactions",
+        numeric=reference != "categorical",
+    )
+    (fit,) = fits
+    columns = ["intercept", *((":".join(term.factors)) for term in result.terms)]
+    assert (len(result.units), result.residual_df) == (expected["n"], expected["df"])
+    observed = {}
+    for label, row in zip(columns, np.eye(len(columns)), strict=True):
+        estimate, se = fit.estimate(row)
+        observed[f"{label} coefficient"] = (estimate, expected["coefficients"][label])
+        observed[f"{label} coefficient SE"] = (se, expected["coefficient_se"][label])
+    endpoints = {factor["name"]: factor["levels"][-1] for factor in inputs["factors"]}
+    effects = {
+        effect.factor: effect
+        for effect in result.effects
+        if effect.level == endpoints[effect.factor]
+    }
+    for factor, ref in expected["effects"].items():
+        effect = effects[factor]
+        for label, actual, value in zip(
+            ("estimate", "low", "high", "threshold", "detectable"),
+            (
+                effect.estimate,
+                effect.low,
+                effect.high,
+                effect.resolution_threshold,
+                effect.detectable_effect,
+            ),
+            (ref["estimate"], *ref["interval"], ref["threshold"], ref["detectable"]),
+            strict=True,
+        ):
+            observed[f"{effect.factor} effect {label}"] = (actual, value)
+        assert effect.resolved == (abs(ref["estimate"]) > ref["threshold"])
+    for label, (actual, value) in observed.items():
+        assert actual == pytest.approx(value, rel=1e-9, abs=1e-12), label
+
+
+def test_two_level_grid_reports_equivalent_numeric_and_categorical_effects():
+    inputs = _fixture("A-corners")["inputs"]
+    numeric, categorical = _fit(inputs, numeric=True), _fit(inputs)
+
+    for coded, treatment in zip(numeric.effects, categorical.effects, strict=True):
+        assert (coded.estimate, coded.low, coded.high) == pytest.approx(
+            (treatment.estimate, treatment.low, treatment.high), rel=1e-9, abs=1e-12
+        )
+        assert coded.resolved == treatment.resolved
+
+
+def test_crossed_multilevel_factor_keeps_its_reference_contrasts():
+    fixture = _fixture("Three-level")
+    inputs = fixture["inputs"]
+    inputs["factors"][1]["kind"] = "numeric"
+    result = _fit(inputs, numeric=True)
+
+    ref = fixture["expected"]["two_factor"]["effects"]
+    assert result.residual_df == 6
+    for effect, key in zip(result.effects, ("A", "B[10]", "B[12]"), strict=True):
+        assert (effect.estimate, effect.low, effect.high) == pytest.approx(
+            (ref[key]["estimate"], *ref[key]["interval"]), rel=1e-9, abs=1e-12
+        )
+
+
+@pytest.mark.parametrize(
+    ("shift", "scale"), [("10000000000000000000000000000000", "1"), ("0", "0.01")]
+)
+def test_effects_and_calls_survive_affine_changes_to_natural_units(shift, scale):
+    fixture = _fixture("I")
+    inputs = fixture["inputs"]
+    with localcontext() as context:
+        context.prec = 40
+
+        def changed(level):
+            return str(Decimal(shift) + Decimal(scale) * Decimal(level))
+
+        inputs["factors"][0]["levels"] = [
+            changed(level) for level in inputs["factors"][0]["levels"]
+        ]
+        for row in inputs["units"]:
+            row["levels"][0] = changed(row["levels"][0])
+    result = _fit(inputs, numeric=True)
+    endpoint = inputs["factors"][0]["levels"][-1]
+    effect = next(
+        effect for effect in result.effects if effect.factor == "A" and effect.level == endpoint
+    )
+    expected = fixture["expected"]["two_factor"]["effects"]["A"]
+    assert (effect.estimate, effect.low, effect.high) == pytest.approx(
+        (expected["estimate"], *expected["interval"]), rel=1e-9, abs=1e-12
+    )
+    assert effect.resolved
+
+
+@pytest.mark.parametrize(
+    ("name", "categorical_refusal", "model", "residual_df"),
+    [
+        ("E", RefusalReason.RANK_DEFICIENT, "two_factor_interactions", 9),
+        ("G", RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM, "main_effects", 6),
+    ],
+)
+def test_numeric_designs_fit_without_crossing_every_pair_of_levels(
+    name, categorical_refusal, model, residual_df
+):
+    inputs = _fixture(name)["inputs"]
+
+    categorical = _fit(inputs, kind=Refusal)
+    result = _fit(inputs, numeric=True)
+
+    assert categorical.reason is categorical_refusal
+    assert (result.model, result.residual_df) == (model, residual_df)
+    assert all(coding.kind == "numeric" for coding in result.factor_coding.values())
+
+
+@pytest.mark.parametrize("model", [None, "main_effects"])
+def test_box_behnken_preserves_the_estimable_categorical_model(model):
+    result = _fit(_fixture("F")["inputs"], numeric=True, model=model)
+
+    assert result.model == "main_effects"
+    assert all(coding.kind == "categorical" for coding in result.factor_coding.values())
+    assert result.residual_df == 8
+    # This fixture has no main-effects reference fit. Pin the numbers from origin/main (731da1efb).
+    assert (result.residual_sd, result.residual_sum_of_squares) == pytest.approx(
+        (0.10125370363596607, 0.0820185000000004), rel=1e-9, abs=1e-12
+    )
+    expected = {
+        ("A", "1.95"): (1.1919999999999993, 1.0450981783596838, 1.3389018216403148),
+        ("A", "3.25"): (1.61925, 1.454146605787411, 1.784353394212589),
+        ("B", "0.35"): (1.1986249999999987, 1.0517231783596832, 1.3455268216403142),
+        ("B", "2.15"): (1.483999999999999, 1.31889660578741, 1.6491033942125881),
+        ("C", "3.75"): (0.9059999999999999, 0.7590981783596844, 1.0529018216403154),
+        ("C", "6.15"): (1.28725, 1.122146605787411, 1.452353394212589),
+    }
+    actual = {
+        (effect.factor, effect.level): (effect.estimate, effect.low, effect.high)
+        for effect in result.effects
+    }
+    assert actual.keys() == expected.keys()
+    for key, interval in expected.items():
+        assert actual[key] == pytest.approx(interval, rel=1e-9, abs=1e-12)

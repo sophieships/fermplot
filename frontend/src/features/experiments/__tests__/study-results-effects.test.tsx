@@ -160,6 +160,7 @@ describe('Study effects', () => {
         unit_id: null,
         unit_name: null,
         replicate_group: null,
+        units: [],
         factors: [],
         levels: [],
       },
@@ -216,6 +217,26 @@ describe('Study effects', () => {
     expect(panel).toHaveTextContent('Left out for no value: Flask 17');
     expect(panel).toHaveTextContent('No outlier at 5% · largest Flask 15, adjusted p 1.0000');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
+  });
+
+  it('labels the coding next to each factor and shows cell levels for categorical factors', async () => {
+    const payload = read();
+    const fit = payload.responses[0].fit!;
+    fit.factor_coding.Temperature = {
+      kind: 'numeric',
+      center: '33.5',
+      half_range: '3.5',
+      unit: '°C',
+    };
+    fit.cells = [{ levels: ['0.1'], units: 8, run: true, estimate: 10, low: 9, high: 11 }];
+
+    const panel = await openEffects(payload);
+    const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
+    expect(row(effects, 'Temperature')).toHaveTextContent('numeric');
+    expect(row(effects, 'IPTG')).toHaveTextContent('categorical');
+    const cells = within(panel).getAllByRole('table', { name: 'Cell means' })[0];
+    expect(within(cells).getByRole('columnheader', { name: 'IPTG' })).toBeVisible();
+    expect(within(cells).getByRole('cell', { name: '0.1' })).toBeVisible();
   });
 
   it('describes an unresolved effect without claiming equivalence', async () => {
@@ -395,6 +416,7 @@ describe('Study effects', () => {
               replicate_group: null,
               levels: [],
               reason: 'undeclared_replicates' as const,
+              units: [],
               unit_id: 'U09',
               unit_name: 'Flask 9',
               factors: [],
