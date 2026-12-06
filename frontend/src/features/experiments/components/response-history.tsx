@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { ChoiceDetails } from '@/components/choice-details';
 import { FieldList } from '@/components/field-list';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -13,6 +14,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
 import {
   experimentResponsesAPI,
   type ResponseFieldChange,
@@ -23,10 +25,8 @@ import { formatTimestamp } from '@/lib/format-timestamp';
 import { FRESHNESS_REASON_LABELS, scalarDisplay, valueChangeDetail } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useAnalysisChoices } from '../hooks/use-study-results';
 import { designSelectClass } from '../lib/design-utils';
 import { previewWindowSummary } from '../lib/preview-display';
-import { ChoiceDetails } from './choice-details';
 import { RateEvidence } from './rate-evidence';
 
 export type ResponseHistoryTarget = {
