@@ -127,7 +127,8 @@ Besides `manifest.jsonl`, the generator writes a `studies.json` sidecar (schema 
 all design units with roles, replicate groups, blocks and notes, the planned values, the
 `recorded` values read back from each run's truth JSON `recorded_conditions` (null for the blank
 and unexecuted units), references, responses by metric code and unit symbol, and the lifecycle
-target. The corpus loader ignores the sidecar; load the manifest with `app.db.load_demo_corpus`
+target. A response event window names its catalog `event_kind`. The corpus loader ignores the
+sidecar; load the manifest with `app.db.load_demo_corpus`
 as usual, first with `--dry-run`.
 
 Then author the experiments through the authenticated command API:

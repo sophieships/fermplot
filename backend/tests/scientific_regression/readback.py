@@ -31,6 +31,7 @@ from app.models.domain import (
 )
 from app.schemas.prepared_study import PreparedCell
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.services import experiment_responses
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_execution import prepare_scalar_preview
 from tests.response_fixtures import _etag, _put_responses, _recompute, _versions
@@ -103,6 +104,21 @@ def _json(response, status=200):
     return response.json()
 
 
+@contextmanager
+def _stored_event_windows():
+    validate = experiment_responses.event_window_authoring_issue
+
+    def allow_stored_spec(db, workspace_id, spec, pointer):
+        window = spec.selection.window
+        if window.kind == "event" and window.event.policy == "unique_event_type:v1":
+            return None
+        return validate(db, workspace_id, spec, pointer)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(experiment_responses, "event_window_authoring_issue", allow_stored_spec)
+        yield
+
+
 def _study(client, name, bindings, specs, refusals):
     created = _json(
         client.post(
@@ -120,24 +136,25 @@ def _study(client, name, bindings, specs, refusals):
             headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)},
         )
     )
-    _json(
-        _put_responses(
-            client,
-            experiment_id,
-            {
-                "responses": [
-                    {
-                        "label": key,
-                        "position": index,
-                        "is_primary": index == 1,
-                        "objective": "maximize",
-                        "spec": spec.model_dump(mode="json"),
-                    }
-                    for index, (key, spec) in enumerate(specs.items(), 1)
-                ]
-            },
+    with _stored_event_windows():
+        _json(
+            _put_responses(
+                client,
+                experiment_id,
+                {
+                    "responses": [
+                        {
+                            "label": key,
+                            "position": index,
+                            "is_primary": index == 1,
+                            "objective": "maximize",
+                            "spec": spec.model_dump(mode="json"),
+                        }
+                        for index, (key, spec) in enumerate(specs.items(), 1)
+                    ]
+                },
+            )
         )
-    )
     versions = _versions(client, experiment_id)
     assert set(versions) == set(specs)
     admission_refusals = {}

@@ -106,6 +106,7 @@ class ResponseEvent(ClosedStrict):
 
     id: UUID
     event_type: str = Field(max_length=EVENT_TYPE_MAX)
+    event_kind: str
     event_ts_utc: datetime | None
     time_source: str = Field(max_length=20)
 

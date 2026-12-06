@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.quality import SelectableQuality
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
-from app.db.corpus.manifest import EventType
+from app.schemas.run_facts import CatalogCode
 
 STUDIES_SCHEMA_VERSION = 1
 SIDECAR_FILENAME = "studies.json"
@@ -130,10 +130,10 @@ class IntervalWindow(_Closed):
 
 
 class EventWindow(_Closed):
-    """The run's single event of this type, for ``event_value:v1``."""
+    """The run's single event of this kind, for ``event_value:v1``."""
 
     kind: Literal["event"]
-    event_type: EventType
+    event_kind: CatalogCode
     selection: Literal["exact", "prior", "next", "nearest"] = "nearest"
     tolerance_hours: float = 0.0
 
@@ -212,7 +212,7 @@ class StudyResponse(_Closed):
         else:
             window = {
                 "kind": "event",
-                "event": {"policy": "unique_event_type:v1", "event_type": self.window.event_type},
+                "event": {"policy": "unique_event_kind:v1", "event_kind": self.window.event_kind},
             }
         calculation: dict[str, Any] = {"method": self.method, "parameters": {}}
         if self.method == "event_value:v1":

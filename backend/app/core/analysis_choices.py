@@ -440,8 +440,11 @@ ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
             f"{_SPEC}.selection.window[event].kind",
             f"{_SPEC}.selection.window[event].event[unique_event_type:v1].policy",
             f"{_SPEC}.selection.window[event].event[unique_event_type:v1].event_type",
+            f"{_SPEC}.selection.window[event].event[unique_event_kind:v1].policy",
+            f"{_SPEC}.selection.window[event].event[unique_event_kind:v1].event_kind",
             f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].policy",
             f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].bindings.event_id",
+            f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].bindings.event_kind",
         ),
     ),
     "result_method_and_version": ChoiceEntry(

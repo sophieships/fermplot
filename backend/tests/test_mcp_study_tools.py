@@ -49,7 +49,7 @@ def _event_response(parameters: dict) -> dict:
             "selection": {
                 "window": {
                     "kind": "event",
-                    "event": {"policy": "unique_event_type:v1", "event_type": "induction"},
+                    "event": {"policy": "unique_event_kind:v1", "event_kind": "induction"},
                 }
             },
             "calculation": {"method": "event_value:v1", "parameters": parameters},
