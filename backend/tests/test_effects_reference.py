@@ -1,0 +1,112 @@
+"""Verify the independently computed Effects reference fixtures."""
+
+import ast
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from scripts.effects_reference import closed_form, least_squares
+from scripts.effects_reference.datasets import datasets
+
+BACKEND = Path(__file__).resolve().parents[1]
+FIXTURES = BACKEND / "tests" / "fixtures" / "effects_reference"
+DATASETS = {name: (inputs, truth) for name, inputs, truth in datasets()}
+
+
+def _compare(actual, expected, path):
+    if isinstance(expected, dict):
+        assert actual.keys() == expected.keys(), path
+        for key, value in expected.items():
+            _compare(actual[key], value, (*path, key))
+    elif isinstance(expected, list):
+        assert len(actual) == len(expected), path
+        for index, (value, reference) in enumerate(zip(actual, expected, strict=True)):
+            _compare(value, reference, (*path, index))
+    elif isinstance(expected, float):
+        relative = 1e-8 if path[-1] == "p" else 1e-9
+        assert actual == pytest.approx(expected, rel=relative, abs=1e-12), path
+    else:
+        assert actual == expected, path
+
+
+@pytest.mark.parametrize("name", sorted(DATASETS))
+def test_independent_fits_reproduce_the_reference(name):
+    fixture = json.loads((FIXTURES / f"{name}.json").read_text())
+    inputs = fixture["inputs"]
+    generated_inputs, truth = DATASETS[name]
+    assert inputs == generated_inputs
+    assert fixture["truth"] == truth
+    assert fixture["provenance"]["seed"] == truth["seed"]
+
+    for key, model in inputs["models"].items():
+        expected = fixture["expected"][key]
+        closed = closed_form.compute(inputs, model)
+        natural = least_squares.compute(inputs, model)
+        _compare(closed, expected, (key, "closed"))
+        _compare(natural, expected, (key, "natural"))
+        _compare(natural, closed, (key, "independent"))
+        _compare(
+            fixture["statsmodels"][key],
+            {field: value for field, value in expected.items() if field != "aliases"},
+            (key, "statsmodels"),
+        )
+
+
+def test_factorial_corner_inference_is_invariant_under_category_coding():
+    inputs, _ = DATASETS["A-corners"]
+    numeric = least_squares.compute(inputs, inputs["models"]["numeric"])
+    categorical = least_squares.compute(inputs, inputs["models"]["categorical"])
+    for key in ("rss", "df", "s", "type_ii", "effects", "pure_error", "lack_of_fit"):
+        _compare(categorical[key], numeric[key], (key,))
+
+
+def test_resolution_threshold_and_detectable_effect_accept_test_level_and_power():
+    inputs, _ = DATASETS["C12"]
+    model = inputs["models"]["main"]
+    selected = {**inputs, "test_level": 0.10, "power": 0.90}
+    result = closed_form.compute(selected, model)
+    _compare(result, least_squares.compute(selected, model), ("custom_level_and_power",))
+    default = closed_form.compute(inputs, model)["effects"]["A"]
+    same_level = closed_form.compute({**selected, "power": 0.80}, model)["effects"]["A"]
+    effect = result["effects"]["A"]
+    assert effect["threshold"] < default["threshold"]
+    assert effect["detectable"] > same_level["detectable"]
+
+
+def test_reference_package_is_independent_of_the_application():
+    package = BACKEND / "scripts" / "effects_reference"
+    for path in package.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                names = [node.module or ""]
+            else:
+                continue
+            assert all(name.split(".")[0] != "app" for name in names), (path, node.lineno)
+
+
+def test_generator_writes_identical_json_on_two_runs(tmp_path):
+    first, second = (tmp_path / name for name in ("first", "second"))
+    commit = json.loads((FIXTURES / "A1.json").read_text())["provenance"]["commit"]
+    for out in (first, second):
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "scripts.effects_reference",
+                "--commit",
+                commit,
+                "--out",
+                str(out),
+            ],
+            cwd=BACKEND,
+            check=True,
+        )
+    assert sorted(path.stem for path in first.glob("*.json")) == sorted(DATASETS)
+    assert sorted(path.stem for path in second.glob("*.json")) == sorted(DATASETS)
+    for path in first.glob("*.json"):
+        assert path.read_bytes() == (second / path.name).read_bytes()
