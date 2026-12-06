@@ -1,5 +1,6 @@
 """Golden-contract requests for run discovery, reads and scoped commands."""
 
+from functools import partial
 from uuid import uuid4
 
 import pytest
@@ -142,19 +143,7 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
             }
     known = _known(identifiers, acquisition_ids)
 
-    def not_found(case, response):
-        return any(
-            _matches_pin(
-                pin,
-                case,
-                response,
-                identifiers["run_id"][1],
-                identifiers["run_id"][0],
-                acquisition_ids,
-            )
-            for pin in PINS
-            if pin.get("status") == 404
-        )
+    not_found = partial(_not_found, identifiers=identifiers, acquisition_ids=acquisition_ids)
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
@@ -206,15 +195,23 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
         invalid()
 
 
-def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisition_ids):
+def _not_found(case, response, *, identifiers, acquisition_ids=()):
+    return any(
+        _matches_pin(pin, case, response, identifiers, acquisition_ids)
+        for pin in PINS
+        if pin.get("status") == 404
+    )
+
+
+def _matches_pin(pin, case, response, identifiers, acquisition_ids):
     if operation_key(case.operation) != pin["method"] + " " + pin["path"]:
         return False
     if response.status_code != pin["status"]:
         return False
-    if pin["missing"] and (case.path_parameters or {}).get("run_id") != missing_run_id:
+    if pin["missing"] and (case.path_parameters or {}).get("run_id") != identifiers["run_id"][1]:
         return False
     if pin.get("missing_acquisition"):
-        if (case.path_parameters or {}).get("run_id") != existing_run_id:
+        if (case.path_parameters or {}).get("run_id") != identifiers["run_id"][0]:
             return False
         selected = (case.query or {}).get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]
@@ -232,12 +229,7 @@ def _known(identifiers, acquisition_ids):
         (
             pin["failure_class"],
             lambda case, response, pin=pin: _matches_pin(
-                pin,
-                case,
-                response,
-                identifiers["run_id"][1],
-                identifiers["run_id"][0],
-                acquisition_ids,
+                pin, case, response, identifiers, acquisition_ids
             ),
         )
         for pin in PINS
@@ -261,7 +253,7 @@ def _known(identifiers, acquisition_ids):
         for pin in PINS
     ],
 )
-def test_pin_runs(pin, series_study, authed_client, principal_factory):
+def test_pin_runs(pin, series_study, authed_client, ids, principal_factory):
     actor = principal_factory(
         "admin",
         id=WORKSPACE_ADMIN_USER_ID,
@@ -270,9 +262,10 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     )
     client = authed_client(series_study, actor)
     headers = {**authorized_headers(actor), "Idempotency-Key": str(uuid4())}
+    identifiers = ids(series_study)
     parameters = {}
     if "{run_id}" in pin["path"]:
-        parameters["run_id"] = str(uuid4() if pin["missing"] else series_study.run_ids[0])
+        parameters["run_id"] = identifiers["run_id"][int(pin["missing"])]
     if pin["method"] == "DELETE" and not pin["missing"]:
         with Session(series_study.engine) as db:
             target = Run(
@@ -304,7 +297,14 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     if pin["body"] is not None:
         kwargs.update(body=pin["body"], media_type="application/json")
     case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
-    response = check_case(case, client, invalid_body=pin in INVALID_BODY_PINS)
+    response = check_case(
+        case,
+        client,
+        invalid_body=pin in INVALID_BODY_PINS,
+        not_found=partial(_not_found, identifiers=identifiers)
+        if pin.get("status") == 404 and "issue" not in pin
+        else None,
+    )
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
     elif "issue" not in pin and pin["id"] == "runs-15":
