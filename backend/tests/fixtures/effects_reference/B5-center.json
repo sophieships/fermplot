@@ -69,6 +69,7 @@
         "df": 1,
         "ss": 0.0003125000000000089
       },
+      "region_kind": "box",
       "rss": 0.39797777499999976,
       "s": 0.3154273985404564,
       "screening": true,
@@ -85,7 +86,8 @@
       "columns": 16,
       "family": "regular_fraction",
       "n": 10,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "inputs": {
@@ -178,6 +180,7 @@
         "df": 1,
         "ss": 0.0003125000000000089
       },
+      "region_kind": "box",
       "rss": 0.39797777499999976,
       "s": 0.3154273985404564,
       "screening": true,
@@ -194,7 +197,8 @@
       "columns": 16,
       "family": "regular_fraction",
       "n": 10,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "truth": {

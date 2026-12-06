@@ -34,6 +34,7 @@
         "df": 4,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.0,
       "s": 0.0,
       "screening": false,
@@ -78,6 +79,7 @@
         "df": 4,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.0,
       "s": 0.0,
       "screening": false,
@@ -156,6 +158,7 @@
         "df": 4,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.0,
       "s": 0.0,
       "screening": false,
@@ -199,6 +202,7 @@
         "df": 4,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.0,
       "s": 0.0,
       "screening": false,

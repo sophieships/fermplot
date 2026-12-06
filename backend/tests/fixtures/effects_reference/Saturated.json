@@ -34,6 +34,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.0003609999999999964,
       "s": 0.018999999999999906,
       "screening": true,
@@ -46,7 +47,8 @@
       "columns": 4,
       "family": "factorial",
       "n": 4,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "inputs": {
@@ -113,6 +115,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.0003609999999999964,
       "s": 0.018999999999999906,
       "screening": true,
@@ -125,7 +128,8 @@
       "columns": 4,
       "family": "factorial",
       "n": 4,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "truth": {

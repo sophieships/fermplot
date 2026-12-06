@@ -49,6 +49,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.019816,
       "s": 0.09953893710503443,
       "screening": true,
@@ -66,6 +67,7 @@
       "family": "regular_fraction",
       "n": 8,
       "refusal": "rank_deficient",
+      "region_kind": "box",
       "term": "C:D"
     },
     "cd": {
@@ -117,6 +119,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.019816,
       "s": 0.09953893710503443,
       "screening": true,
@@ -175,6 +178,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 2.8425039999999986,
       "s": 0.9733968015836774,
       "screening": true,
@@ -190,7 +194,8 @@
       "columns": 11,
       "family": "regular_fraction",
       "n": 8,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "inputs": {
@@ -283,6 +288,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.019816,
       "s": 0.09953893710503443,
       "screening": true,
@@ -300,6 +306,7 @@
       "family": "regular_fraction",
       "n": 8,
       "refusal": "rank_deficient",
+      "region_kind": "box",
       "term": "C:D"
     },
     "cd": {
@@ -343,6 +350,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.019816,
       "s": 0.09953893710503443,
       "screening": true,
@@ -393,6 +401,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 2.8425039999999986,
       "s": 0.9733968015836774,
       "screening": true,
@@ -408,7 +417,8 @@
       "columns": 11,
       "family": "regular_fraction",
       "n": 8,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "truth": {

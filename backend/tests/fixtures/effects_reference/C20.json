@@ -78,6 +78,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 5.3473365,
       "s": 0.731254846137788,
       "screening": true,
@@ -200,6 +201,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 5.347336500000003,
       "s": 0.7312548461377882,
       "screening": true,

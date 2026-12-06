@@ -57,6 +57,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 0.14268040000000012,
       "s": 0.18886529591219248,
       "screening": true,
@@ -74,6 +75,7 @@
       "family": "regular_fraction",
       "n": 10,
       "refusal": "rank_deficient",
+      "region_kind": "box",
       "term": "C:D"
     },
     "cd": {
@@ -133,6 +135,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 0.14268040000000012,
       "s": 0.18886529591219248,
       "screening": true,
@@ -199,6 +202,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 2.9653683999999987,
       "s": 0.7701127709627985,
       "screening": true,
@@ -214,7 +218,8 @@
       "columns": 11,
       "family": "regular_fraction",
       "n": 10,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "inputs": {
@@ -317,6 +322,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 0.14268040000000015,
       "s": 0.1888652959121925,
       "screening": true,
@@ -334,6 +340,7 @@
       "family": "regular_fraction",
       "n": 10,
       "refusal": "rank_deficient",
+      "region_kind": "box",
       "term": "C:D"
     },
     "cd": {
@@ -385,6 +392,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 0.14268040000000015,
       "s": 0.1888652959121925,
       "screening": true,
@@ -443,6 +451,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 2.965368399999999,
       "s": 0.7701127709627985,
       "screening": true,
@@ -458,7 +467,8 @@
       "columns": 11,
       "family": "regular_fraction",
       "n": 10,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "truth": {
