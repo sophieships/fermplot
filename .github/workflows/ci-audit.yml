@@ -39,3 +39,5 @@ jobs:
         with:
           workflow: ci.yml
           runs: "60"
+          # Every event: the backend jobs run on merge-train dispatches and rarely on pull requests.
+          event: ""
