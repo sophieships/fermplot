@@ -364,14 +364,20 @@ describe('Study effects', () => {
     );
   });
 
-  it('names a refusal and a withheld fit in a sentence', async () => {
+  it('names the run, reason, and refresh status of a withheld fit', async () => {
     await openEffects();
     expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
       'Temperature repeats the blocks or another factor, so its effect cannot be separated from theirs.'
     );
-    expect(screen.getByRole('region', { name: 'Effects of Biomass' })).toHaveTextContent(
-      'Some values are not current.'
+    const withheld = within(screen.getByRole('region', { name: 'Effects of Biomass' }));
+    expect(withheld.getByRole('heading', { name: 'Fit withheld' })).toBeVisible();
+    const run = within(withheld.getByRole('listitem'));
+    expect(run.getByRole('link', { name: 'Flask 15' })).toHaveAttribute(
+      'href',
+      '/runs/00000000-0000-0000-0000-00000000100f'
     );
+    expect(run.getByText('Stale: the run data changed')).toBeVisible();
+    expect(run.getByText('Recomputing')).toBeVisible();
   });
 
   it('shows neutral text for an unfamiliar scale, refusal and withheld reason', async () => {

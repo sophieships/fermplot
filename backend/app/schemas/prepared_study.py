@@ -332,11 +332,14 @@ class PreparedEvidence(ClosedStrict):
     resolver_exclusions: dict[ResolverReason, Annotated[int, Field(ge=0)]]
 
 
+RefreshStatus = Literal["current", "needed", "queued", "running", "failed", "cancelled"]
+
+
 class PreparedRefresh(ClosedStrict):
     """Current dependency identity and matching operational state for one bounded refresh."""
 
     dependency_digest: Digest
-    status: Literal["current", "needed", "queued", "running", "failed", "cancelled"]
+    status: RefreshStatus
     job_id: UUID | None
 
 

@@ -255,11 +255,15 @@ response. It requires at least one fitted unit in each block and at each factor 
 The model with all two-factor interactions also requires a fitted unit at each combination
 of levels for every pair of factors.
 
-**Values.** A unit's values are its runs' retained values of the response. When any of
-them is stale, not yet computed or unreadable the response is withheld as
-`responses_not_current`, and when none has a value it is withheld as `no_current_values`.
-A current outcome without a value is a missing value, so a unit with no value is
-`missing_response`.
+**Values.** A unit's values are its runs' retained values of the response. A stale,
+uncomputed, or unreadable cell in an admitted unit withholds that response's entire fit
+as `responses_not_current`. Fitting a subset could change the balance of the design.
+`not_current` lists each blocking run once, with its ID, name, freshness, freshness
+reasons, and refresh status from the results matrix. The status is null when the cell
+has no refresh projection. Other responses use their own cells. A current outcome
+without a value is a missing value, so a unit with no value is `missing_response`.
+When no current cell has a value, the response is withheld as `no_current_values`.
+`not_current` is empty for every other outcome.
 
 **Order.** Without an analysis plan revision, every response is refused as
 `analysis_plan_missing`. With a plan, the read checks `replicate_group_inconsistent`
@@ -304,6 +308,8 @@ cell means with intervals and fitted unit counts, the residual standard deviatio
 units left out and the outlier test result or why it is unavailable. The headings give
 the confidence level for judging each factor or effect alone and the power for the
 detectable effect. If there is no fit, the tab shows the refusal or why the fit is withheld.
+For a withheld fit with blocking runs, it links each run and shows its freshness,
+reasons, and available refresh status.
 Log-scale effects are shown as ratios.
 The Choices disclosure shows the plan revision when available, along with choice
 labels, values, and origins.

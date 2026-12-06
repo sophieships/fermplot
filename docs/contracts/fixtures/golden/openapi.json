@@ -9522,6 +9522,74 @@
         "title": "EffectsMargin",
         "type": "object"
       },
+      "EffectsNotCurrentRun": {
+        "additionalProperties": false,
+        "description": "A run whose response cell keeps the fit withheld.",
+        "properties": {
+          "freshness": {
+            "enum": [
+              "current",
+              "stale",
+              "uncomputed",
+              "unavailable"
+            ],
+            "title": "Freshness",
+            "type": "string"
+          },
+          "freshness_reasons": {
+            "items": {
+              "enum": [
+                "spec_changed",
+                "method_changed",
+                "resolver_changed",
+                "run_changed",
+                "catalogue_changed",
+                "plan_changed"
+              ],
+              "type": "string"
+            },
+            "title": "Freshness Reasons",
+            "type": "array"
+          },
+          "refresh_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "needed",
+                  "queued",
+                  "running",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Status"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_name": {
+            "title": "Run Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_name",
+          "freshness",
+          "freshness_reasons",
+          "refresh_status"
+        ],
+        "title": "EffectsNotCurrentRun",
+        "type": "object"
+      },
       "EffectsOutlierTest": {
         "additionalProperties": false,
         "description": "The test result for the unit with the largest absolute studentized residual.",
@@ -21928,6 +21996,13 @@
             "title": "Label",
             "type": "string"
           },
+          "not_current": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsNotCurrentRun"
+            },
+            "title": "Not Current",
+            "type": "array"
+          },
           "outcome": {
             "enum": [
               "fitted",
@@ -21999,7 +22074,8 @@
           "outcome",
           "fit",
           "refusal",
-          "withheld"
+          "withheld",
+          "not_current"
         ],
         "title": "ResponseEffects",
         "type": "object"

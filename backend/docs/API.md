@@ -231,7 +231,10 @@ plan/context and 403 revoked authority.
 
 `GET /api/experiments/{id}/effects` is a viewer read of the selected active responses.
 The response carries the model version and the fit, refusal, or reason each response
-was withheld. Fits report `comparison_family`, `test_level`, `power`, and `screening`.
+was withheld. For `responses_not_current`, `not_current` lists each blocking run's
+`run_id`, `run_name`, `freshness`, `freshness_reasons`, and `refresh_status` from the
+results matrix. The status can be null. The list is empty for other outcomes.
+Fits report `comparison_family`, `test_level`, `power`, and `screening`.
 Each effect includes its interval, `resolution_threshold`, and `detectable_effect`.
 Cell means include their fitted unit count, with `run: false` when no fitted unit sits
 at those levels. [Effects contract](../../docs/contracts/study-effects.md)

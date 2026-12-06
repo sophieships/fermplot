@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
+from app.schemas.prepared_study import Freshness, FreshnessReason, RefreshStatus
 from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_summary import CohortExclusion
 
@@ -161,6 +162,16 @@ class EffectsRefusal(ClosedStrict, ResponseModel):
         return self
 
 
+class EffectsNotCurrentRun(ClosedStrict):
+    """A run whose response cell keeps the fit withheld."""
+
+    run_id: UUID
+    run_name: str
+    freshness: Freshness
+    freshness_reasons: list[FreshnessReason]
+    refresh_status: RefreshStatus | None
+
+
 class ResponseEffects(ClosedStrict, ResponseModel):
     """One response's outcome: a fit, a refusal, or a fit withheld until its values are current.
 
@@ -181,6 +192,7 @@ class ResponseEffects(ClosedStrict, ResponseModel):
     fit: EffectsFit | None = None
     refusal: EffectsRefusal | None = None
     withheld: WithheldReason | None = None
+    not_current: list[EffectsNotCurrentRun] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def one_outcome(self) -> Self:
@@ -188,6 +200,8 @@ class ResponseEffects(ClosedStrict, ResponseModel):
         details = {"fitted": self.fit, "refused": self.refusal, "withheld": self.withheld}
         if [name for name, detail in details.items() if detail is not None] != [self.outcome]:
             raise ValueError("an outcome carries its own detail and no other")
+        if bool(self.not_current) != (self.withheld == "responses_not_current"):
+            raise ValueError("a fit withheld for noncurrent cells names their runs")
         reason = self.refusal.reason if self.refusal is not None else None
         if (self.inputs_digest is None) != (
             reason in ("analysis_plan_missing", "replicate_group_inconsistent")
