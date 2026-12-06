@@ -45,6 +45,7 @@ from app.services.pilot_catalogue_plans import ActivePlan, active_plan, plan_adm
 from app.services.prepared_study import _responses, _retained, prepared_cell
 from app.services.response_dependencies import (
     CurrentCellInputs,
+    CurrentResponseDigests,
     MatchingResponseJob,
     ResponseDependencies,
     current_response_dependencies,
@@ -470,6 +471,7 @@ def _system_stale_pairs(
     published = published_results(
         db, workspace_id, [version.response_id for version in versions], runs
     )
+    digests = CurrentResponseDigests(db, epoch, plan.registration.id, plan.registration.plan)
     stale = set()
     for version in versions:
         for run_id, run in runs.items():
@@ -483,9 +485,7 @@ def _system_stale_pairs(
                     spec_version=version.version,
                     method=version.method,
                     run_data_revision=run.data_revision,
-                    catalogue_epoch=epoch,
-                    plan_registration_id=plan.registration.id,
-                    plan_digest=plan.registration.plan_digest,
+                    input_digests=digests.inputs(result.consumed),
                 ),
             ):
                 stale.add((run_id, version.id))
@@ -504,6 +504,7 @@ def _current_pairs(
     response_ids = [version.response_id for version in versions]
     _, responses, specs = _responses(db, workspace_id, experiment_id, response_ids)
     retained = _retained(db, workspace_id, experiment_id, list(runs), response_ids)
+    digests = CurrentResponseDigests(db, epoch, plan.registration.id, plan.registration.plan)
     current = set()
     for run_id, run in runs.items():
         for response in responses:
@@ -514,9 +515,7 @@ def _current_pairs(
                 spec,
                 spec,
                 run.data_revision,
-                epoch,
-                plan.registration.id,
-                plan.registration.plan_digest,
+                digests.inputs(found.consumed) if found else None,
                 found,
                 None,
             )

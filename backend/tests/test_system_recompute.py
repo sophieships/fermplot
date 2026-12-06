@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.db import workspace_readiness
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
+    AnalysisResult,
     AuditLog,
     CommandReceipt,
     Job,
@@ -210,13 +211,14 @@ def test_one_check_admits_editable_and_completed_experiments_across_workspaces(
     assert _status(study.client)["pending_cells"] == 1
 
 
-def test_catalogue_platform_write_wakes_a_sweep_and_plan_activation_resumes_it(
+def test_unrelated_catalogue_platform_write_wakes_and_settles_without_admitting_jobs(
     retained_study, responses, api_client
 ):
     study = retained_study
     publish_next_response(study)
     _check(study)
-    assert _status(study.client)["status"] == "settled"
+    previous = _status(study.client)
+    assert previous["status"] == "settled"
 
     listener = JobWake(study.database_url, [WAKE_KIND], retry_seconds=0.05, idle_seconds=0.05)
     stopping = Event()
@@ -241,24 +243,42 @@ def test_catalogue_platform_write_wakes_a_sweep_and_plan_activation_resumes_it(
         written = study.client.post("/api/metrics", json={"display_name": "Recompute notification"})
         assert written.status_code == 201, written.text
         api_client(principal=responses[2], client=study.client)
-        wait_until(lambda: _status(study.client)["blocked_reason"] == "pilot_plan_stale")
-        blocked = _status(study.client)
-        assert (blocked["status"], blocked["pending_experiments"], blocked["pending_cells"]) == (
-            "blocked",
-            1,
-            1,
-        )
-
-        registration = _activate_plan(study.engine, study.catalogue, **study.plan)
-        wait_until(lambda: _status(study.client)["status"] == "sweeping")
-        wait_until(lambda: _cell(study)["refresh"]["status"] == "queued")
-        assert _status(study.client)["generation"]["plan_registration_id"] == str(registration)
+        wait_until(lambda: _status(study.client)["generation"] != previous["generation"])
+        settled = _status(study.client)
+        assert settled == {**previous, "generation": settled["generation"]}
+        assert _cell(study)["freshness"] == "current"
+        with Session(study.engine) as db:
+            assert db.scalar(select(func.count(Job.id)).where(Job.credential_kind == "system")) == 0
     finally:
         stopping.set()
         wake.set()
         running.join(10)
         listening.join(10)
         assert not running.is_alive() and not listening.is_alive()
+
+
+def test_relevant_catalogue_change_waits_for_plan_activation_then_recomputes(retained_study):
+    study = retained_study
+    publish_next_response(study)
+    with Session(study.engine) as db, db.begin():
+        db.get_one(
+            MeasurementType, study.catalogue["metric_id"]
+        ).description = "Revised description"
+    _check(study)
+    blocked = _status(study.client)
+    assert (blocked["status"], blocked["blocked_reason"], blocked["pending_cells"]) == (
+        "blocked",
+        "pilot_plan_stale",
+        1,
+    )
+    assert _cell(study)["freshness_reasons"] == ["catalogue_changed"]
+    _activate_plan(study.engine, study.catalogue, **study.plan)
+    _check(study)
+    assert _cell(study)["refresh"]["status"] == "queued"
+    publish_next_response(study)
+    _check(study)
+    assert _cell(study)["freshness"] == "current"
+    assert _status(study.client)["status"] == "settled"
 
 
 @pytest.mark.parametrize("component", ["evaluator", "resolver"])
@@ -457,3 +477,58 @@ def test_downgrade_discards_the_checkpoint_and_reupgrade_seeds_a_sweep(
         None,
     )
     assert _cell(study)["scalar"]["value"] == 2.0
+
+
+@pytest.mark.core
+def test_digest_migration_keeps_evidence_and_recomputes_legacy_results_once(
+    retained_study, guarded_database
+):
+    study = retained_study
+    publish_next_response(study)
+    _check(study)
+    original = _cell(study)
+    assert original["freshness"] == "current"
+    result_id = UUID(original["analysis_result_id"])
+    with Session(study.engine) as db:
+        result = db.get_one(AnalysisResult, result_id)
+        evidence = result.scalar_outputs
+        assert result.catalogue_digest and result.plan_approval_digest
+
+    previous = _alembic(guarded_database, "downgrade", "system_recompute_20261206_01")
+    assert previous.returncode == 0, previous.stderr
+    with study.engine.connect() as connection:
+        assert (
+            connection.scalar(
+                select(AnalysisResult.scalar_outputs).where(AnalysisResult.id == result_id)
+            )
+            == evidence
+        )
+    for _ in range(2):
+        current = _alembic(guarded_database, "upgrade", "head")
+        assert current.returncode == 0, current.stderr
+        with Session(study.engine) as db:
+            result = db.get_one(AnalysisResult, result_id)
+            assert result.scalar_outputs == evidence
+            assert result.catalogue_digest is None and result.plan_approval_digest is None
+        stale = _cell(study)
+        assert stale["freshness_reasons"] == ["catalogue_changed"]
+        assert stale["scalar"] == original["scalar"]
+        if _ == 0:
+            previous = _alembic(guarded_database, "downgrade", "system_recompute_20261206_01")
+            assert previous.returncode == 0, previous.stderr
+
+    assert _status(study.client)["generation"] is None
+    _check(study)
+    assert _status(study.client)["pending_cells"] == 1
+    publish_next_response(study)
+    _check(study)
+    fresh = _cell(study)
+    assert fresh["freshness"] == "current"
+    assert fresh["scalar"] == original["scalar"]
+    assert fresh["analysis_result_id"] != original["analysis_result_id"]
+    with Session(study.engine) as db:
+        result = db.get_one(AnalysisResult, UUID(fresh["analysis_result_id"]))
+        assert result.catalogue_digest and result.plan_approval_digest
+    assert _status(study.client)["status"] == "settled"
+    _check(study)
+    assert claim_response(study.engine) is None

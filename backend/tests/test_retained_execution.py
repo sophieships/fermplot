@@ -25,7 +25,6 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.db import transaction_budget as budget_module
-from app.db.database import scientific_read_session
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
@@ -43,7 +42,6 @@ from app.models.domain import (
     MeasurementNormalized,
     MeasurementType,
     ProcessPhase,
-    ResponseJob,
     Run,
     RunEvent,
     Sample,
@@ -57,15 +55,12 @@ from app.models.domain import (
     User,
 )
 from app.schemas.analysis_results import AnalysisResultRead
-from app.schemas.prepared_study import PreparedSelection
 from app.schemas.retained_inputs import RetainedNumber, RetainedObservation, RetainedProvenance
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import ManualObservationOrigin
-from app.schemas.study_summary import SummaryOptions
 from app.services import (
     channel_cells,
     completion_responses,
-    prepared_study,
     retained_channels,
     retained_records,
 )
@@ -74,7 +69,6 @@ from app.services import retained_publication as publishing
 from app.services.acquisitions import create_manual_acquisition
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
-from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import (
     RetainedStorageError,
     retained_file_exclusion,
@@ -88,11 +82,10 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import record_assay_unit_evidence
-from app.services.study_summary import read_study_summary
 from app.services.unit_resolution import load_unit_resolver
 from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.planning_fixtures import _transition
-from tests.response_fixtures import _etag, _put_responses, _recompute, _versions
+from tests.response_fixtures import _etag
 from tests.retained_execution_fixtures import (
     SyntheticAttemptGuard,
     prepare,
@@ -102,6 +95,7 @@ from tests.retained_execution_fixtures import (
 from tests.retained_execution_fixtures import (
     scalar_fixture as scalar_fixture,
 )
+from tests.retained_matrix_fixtures import retained_matrix as retained_matrix
 from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
@@ -607,179 +601,6 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
 
 
 @pytest.fixture
-def retained_matrix(scalar_fixture, monkeypatch):
-    fixture = scalar_fixture
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    with Session(fixture.engine) as db:
-        registration, _ = register_pilot_plan(
-            db, plan=fixture.plan, operator="Synthetic matrix test", activate=True
-        )
-        plan_id = registration.id
-        db.commit()
-    app.dependency_overrides[require_auth] = lambda: fixture.actor
-    try:
-        with TestClient(app) as client:
-            created = client.post(
-                "/api/experiments",
-                json={"name": "Retained study", "experiment_type": "optimization"},
-                headers={"Idempotency-Key": str(uuid4())},
-            )
-            assert created.status_code == 201, created.text
-            experiment_id = UUID(created.json()["result"]["id"])
-            bound = client.post(
-                f"/api/experiments/{experiment_id}/runs",
-                json={
-                    "bindings": [
-                        {
-                            "run_id": str(fixture.run_id),
-                            "unit": {"sample_role": "treatment", "block_label": "A"},
-                        }
-                    ]
-                },
-                headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)},
-            )
-            assert bound.status_code == 200, bound.text
-            defined = _put_responses(
-                client,
-                experiment_id,
-                {
-                    "responses": [
-                        {
-                            "label": "Retained mean",
-                            "position": 1,
-                            "is_primary": True,
-                            "spec": fixture.spec.model_dump(mode="json"),
-                        }
-                    ]
-                },
-            )
-            assert defined.status_code == 200, defined.text
-            version = _versions(client, experiment_id)["Retained mean"]["active_spec"]
-            admitted = _recompute(
-                client,
-                experiment_id,
-                {"run_ids": [str(fixture.run_id)], "spec_version_ids": [version["id"]]},
-            )
-            assert admitted.status_code == 202, admitted.text
-    finally:
-        app.dependency_overrides.clear()
-    prepared, guard = prepare(fixture)
-    published = publish(fixture, prepared, guard)
-    with Session(fixture.engine) as db:
-        job = db.scalar(select(ResponseJob).where(ResponseJob.experiment_id == experiment_id))
-        db.add(
-            ExperimentResponseResult(
-                workspace_id=job.workspace_id,
-                experiment_id=experiment_id,
-                response_id=job.response_id,
-                run_id=job.run_id,
-                spec_version_id=job.spec_version_id,
-                spec_version=version["version"],
-                analysis_run_id=published.execution_id,
-                analysis_result_id=published.result_id,
-                input_manifest_id=published.manifest_id,
-                job_id=job.id,
-                method=job.method,
-                implementation_digest=job.implementation_digest,
-                run_data_revision=published.run_revision,
-                catalogue_epoch=published.catalog_epoch,
-                plan_registration_id=plan_id,
-                plan_digest=job.plan_digest,
-            )
-        )
-        db.commit()
-    alternate = publish(fixture, *prepare(fixture))
-    contested, contested_guard = prepare(fixture)
-    app.dependency_overrides[require_auth] = lambda: fixture.actor
-    try:
-        with TestClient(app) as client:
-            other = client.post(
-                "/api/experiments",
-                json={"name": "Alternate study", "experiment_type": "optimization"},
-                headers={"Idempotency-Key": str(uuid4())},
-            )
-            assert other.status_code == 201, other.text
-            other_id = UUID(other.json()["result"]["id"])
-            defined = _put_responses(
-                client,
-                other_id,
-                {
-                    "responses": [
-                        {
-                            "label": "Alternate mean",
-                            "position": 1,
-                            "is_primary": True,
-                            "spec": fixture.spec.model_dump(mode="json"),
-                        }
-                    ]
-                },
-            )
-            assert defined.status_code == 200, defined.text
-            alternate_response = _versions(client, other_id)["Alternate mean"]
-            alternate_response_id = UUID(alternate_response["id"])
-            alternate_spec_version_id = UUID(alternate_response["active_spec"]["id"])
-    finally:
-        app.dependency_overrides.clear()
-    queries = []
-
-    def reject_observations(_conn, _cursor, statement, *_args):
-        lowered = statement.lower()
-        assert not any(
-            f"from {table}" in lowered or f"join {table}" in lowered
-            for table in (
-                "measurements",
-                "measurements_raw",
-                "measurements_normalized",
-                "assay_results",
-                "scientific_manifest_chunks",
-                "scientific_manifest_sources",
-            )
-        )
-        queries.append(lowered)
-
-    def no_evaluation(*_args, **_kwargs):
-        pytest.fail("Prepared reads cannot evaluate or traverse retained input files")
-
-    authenticate_files = publishing.assert_retained_file_unchanged
-    monkeypatch.setattr(execution, "evaluate", no_evaluation)
-    monkeypatch.setattr(publishing, "assert_retained_file_unchanged", no_evaluation)
-
-    def read(summary=False):
-        event.listen(fixture.engine, "before_cursor_execute", reject_observations)
-        try:
-            with scientific_read_session(fixture.engine) as db:
-                if summary:
-                    return read_study_summary(
-                        db,
-                        DEVELOPMENT_SANDBOX_ID,
-                        experiment_id,
-                        PreparedSelection(),
-                        SummaryOptions(),
-                    )
-                return prepared_study.read_study_matrix(
-                    db, DEVELOPMENT_SANDBOX_ID, experiment_id, PreparedSelection()
-                )
-        finally:
-            event.remove(fixture.engine, "before_cursor_execute", reject_observations)
-
-    return SimpleNamespace(
-        fixture=fixture,
-        experiment_id=experiment_id,
-        published=published,
-        alternate=alternate,
-        contested=contested,
-        contested_guard=contested_guard,
-        alternate_response_id=alternate_response_id,
-        alternate_spec_version_id=alternate_spec_version_id,
-        queries=queries,
-        reject_observations=reject_observations,
-        no_evaluation=no_evaluation,
-        authenticate_files=authenticate_files,
-        read=read,
-    )
-
-
-@pytest.fixture
 def completed_retained_matrix(retained_matrix):
     fixture = retained_matrix.fixture
     experiment_id = retained_matrix.experiment_id
@@ -1139,9 +960,7 @@ def test_republished_and_stale_values_preserve_completion_history(
     original_history = completed_retained_matrix.original_history
     history_matrix = completed_retained_matrix.history_matrix
     original_history_csv = completed_retained_matrix.original_history_csv
-    queries.clear()
     cell = read().rows[0].cells[0]
-    baseline_queries = len(queries)
     frozen_symbol = cell.evidence.output_unit.symbol
     reopened = _transition(client, experiment_id, {"action": "reopen", "reason": "Continue"})
     assert reopened.status_code == 200, reopened.text
@@ -1162,6 +981,11 @@ def test_republished_and_stale_values_preserve_completion_history(
     assert client.get(snapshot_path).json() == frozen
     assert frozen["scalar_pins"]["pins"][0]["analysis_run_id"] == str(published.execution_id)
     cell = moved
+    with Session(fixture.engine) as db, db.begin():
+        db.get_one(Unit, fixture.spec.output.unit_id).symbol = "Changed label"
+    queries.clear()
+    assert read().rows[0].cells[0].freshness_reasons == ["catalogue_changed"]
+    baseline_queries = len(queries)
     with Session(fixture.engine) as db:
         for index in range(100):
             db.add(
@@ -1186,7 +1010,6 @@ def test_republished_and_stale_values_preserve_completion_history(
             )
         )
         relabelled.label, relabelled.block_label = "Relabelled after completion", "Z"
-        db.get(Unit, fixture.spec.output.unit_id).symbol = "Changed label"
         db.commit()
     queries.clear()
     stale = read().rows[0].cells[0]

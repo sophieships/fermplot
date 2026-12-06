@@ -3,30 +3,42 @@
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cached_property
 from uuid import UUID
 
-from pydantic import JsonValue
 from sqlalchemy import Row, RowMapping, Select, and_, case, func, select
 from sqlalchemy.orm import Session
 
-from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
 from app.core.job_status import JOB_TERMINAL, JobState
 from app.core.response_job_status import SYSTEM_ATTEMPT_INTERRUPTIONS
 from app.models.domain import (
     ActivePilotCataloguePlan,
+    AnalysisResult,
     Experiment,
     ExperimentResponseResult,
+    ExperimentResponseSpecVersion,
     Job,
     PilotCatalogueRegistration,
     ResponseJob,
     ScientificInputManifest,
 )
 from app.models.experiments import experiment_allows_system_refresh
+from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.prepared_study import FreshnessReason, JobStateName, PreparedResponse, PreparedSpec
-from app.schemas.scientific_specs import MethodName
+from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 from app.services import retained_execution, scientific_methods
-from app.services.pilot_catalogue_plans import current_schema, plan_admission_refusal
+from app.services.pilot_catalogue_plans import (
+    current_schema,
+    plan_admission_refusal,
+    registered_plan,
+)
+from app.services.response_input_digests import (
+    ResponseCatalogue,
+    ResponseInputDigests,
+    plan_approval_digest,
+)
 
 
 @dataclass(frozen=True)
@@ -170,7 +182,7 @@ def current_response_dependencies(
     )
 
 
-def prepared_refresh_plan(db: Session) -> Row[tuple[UUID, str, int, JsonValue]] | None:
+def prepared_refresh_plan(db: Session) -> Row[tuple[UUID, str, int, dict]] | None:
     """Load the active plan identity and the document needed for response admission."""
     plan = db.execute(
         select(
@@ -197,7 +209,7 @@ def prepared_refresh_dependencies(
     responses: Sequence[PreparedResponse],
     specs: dict[UUID, PreparedSpec],
     epoch: int,
-    plan: Row[tuple[UUID, str, int, JsonValue]] | None,
+    plan: Row[tuple[UUID, str, int, dict]] | None,
     references: dict[UUID, Row[tuple[UUID, str, datetime | None]]],
 ) -> dict[tuple[UUID, UUID], ResponseDependencies]:
     """Identify the refresh jobs a prepared cohort can admit for the active plan."""
@@ -250,7 +262,7 @@ class ConsumedDependencies:
     run_data_revision: int
     catalogue_epoch: int
     plan_registration_id: UUID
-    plan_digest: str
+    input_digests: ResponseInputDigests
 
 
 @dataclass(frozen=True)
@@ -261,9 +273,7 @@ class CurrentCellInputs:
     spec_version: int | None
     method: str | None
     run_data_revision: int | None
-    catalogue_epoch: int
-    plan_registration_id: UUID | None
-    plan_digest: str | None
+    input_digests: ResponseInputDigests
     evaluator_implementation_digest: str = field(
         default_factory=lambda: scientific_methods.IMPLEMENTATION_DIGEST
     )
@@ -273,7 +283,9 @@ class CurrentCellInputs:
 
 
 def consumed_dependencies(
-    pointer: ExperimentResponseResult, resolver_implementation_digest: str | None
+    pointer: ExperimentResponseResult,
+    resolver_implementation_digest: str | None,
+    input_digests: ResponseInputDigests,
 ) -> ConsumedDependencies:
     """Return what a published pointer and its retained manifest say the result consumed."""
     return ConsumedDependencies(
@@ -285,8 +297,92 @@ def consumed_dependencies(
         run_data_revision=pointer.run_data_revision,
         catalogue_epoch=pointer.catalogue_epoch,
         plan_registration_id=pointer.plan_registration_id,
-        plan_digest=pointer.plan_digest,
+        input_digests=input_digests,
     )
+
+
+class CurrentResponseDigests:
+    """Recheck consumed inputs with caches scoped to one catalogue and plan read."""
+
+    def __init__(self, db: Session, epoch: int, plan_id: UUID | None, plan: dict | None) -> None:
+        self.db = db
+        self.epoch = epoch
+        self.plan_id = plan_id
+        self.plan = plan
+        self.specs: dict[UUID, ScientificSpecV1] = {}
+        self.registrations: dict[UUID, PilotCataloguePlan] = {}
+        self.catalogue_digests: dict[tuple[UUID, UUID], str] = {}
+        self.approval_digests: dict[UUID, str | None] = {}
+
+    @cached_property
+    def catalogue(self) -> ResponseCatalogue:
+        """Load unit definitions at most once per read, only across an epoch change."""
+        return ResponseCatalogue.load(self.db)
+
+    @cached_property
+    def active(self) -> PilotCataloguePlan | None:
+        """Load the current-schema approval document, even if its epoch is older."""
+        return (
+            PilotCataloguePlan.model_validate_json(canonical_bytes(self.plan, ASCII_COMPACT_FINITE))
+            if self.plan is not None
+            else None
+        )
+
+    def inputs(self, consumed: ConsumedDependencies) -> ResponseInputDigests:
+        """Compute current content using the spec and catalogue scope the result consumed."""
+        digests = consumed.input_digests
+        if digests.catalogue is None:
+            return ResponseInputDigests(None, None)
+        spec_id, registration_id = consumed.spec_version_id, consumed.plan_registration_id
+        same_plan = self.plan_id == registration_id
+        same_catalogue = consumed.catalogue_epoch == self.epoch
+        if same_plan and same_catalogue:
+            return digests
+        if spec_id not in self.specs:
+            version = self.db.get_one(ExperimentResponseSpecVersion, spec_id)
+            self.specs[spec_id] = ScientificSpecV1.model_validate(version.spec)
+        spec = self.specs[spec_id]
+        catalogue = digests.catalogue
+        if not same_catalogue:
+            key = (spec_id, registration_id)
+            if key not in self.catalogue_digests:
+                if registration_id not in self.registrations:
+                    self.registrations[registration_id] = registered_plan(
+                        self.db.get_one(PilotCatalogueRegistration, registration_id)
+                    )
+                approval = next(
+                    item
+                    for item in self.registrations[registration_id].metrics
+                    if item.metric_id == spec.input.metric_id
+                )
+                self.catalogue_digests[key] = self.catalogue.digest(spec, approval)
+            catalogue = self.catalogue_digests[key]
+        if same_plan:
+            return ResponseInputDigests(catalogue, digests.approval)
+        if spec_id not in self.approval_digests:
+            active = self.active
+            approval = (
+                next(
+                    (item for item in active.metrics if item.metric_id == spec.input.metric_id),
+                    None,
+                )
+                if active
+                else None
+            )
+            rate = (
+                next(
+                    (
+                        pin
+                        for pin in active.rate_units or ()
+                        if pin.output_unit_id == spec.output.unit_id
+                    ),
+                    None,
+                )
+                if active
+                else None
+            )
+            self.approval_digests[spec_id] = plan_approval_digest(spec, approval, rate)
+        return ResponseInputDigests(catalogue, self.approval_digests[spec_id])
 
 
 def stale_reasons(
@@ -312,12 +408,10 @@ def stale_reasons(
         reasons.append("resolver_changed")
     if consumed.run_data_revision != current.run_data_revision:
         reasons.append("run_changed")
-    if consumed.catalogue_epoch != current.catalogue_epoch:
+    previous, now = consumed.input_digests, current.input_digests
+    if previous.catalogue is None or previous.catalogue != now.catalogue:
         reasons.append("catalogue_changed")
-    if (
-        consumed.plan_registration_id != current.plan_registration_id
-        or consumed.plan_digest != current.plan_digest
-    ):
+    if previous.approval is not None and previous.approval != now.approval:
         reasons.append("plan_changed")
     return reasons
 
@@ -336,19 +430,33 @@ class PublishedResult:
     consumed: ConsumedDependencies
 
 
-def published_response_dependencies() -> Select[tuple[ExperimentResponseResult, str | None]]:
-    """Select pointers with the resolver identity retained in their input manifest."""
+def published_response_dependencies() -> Select[
+    tuple[ExperimentResponseResult, str | None, str | None, str | None]
+]:
+    """Select pointers with the resolver and content identities of their result."""
     pointer, manifest = ExperimentResponseResult, ScientificInputManifest
-    return select(
-        pointer,
-        manifest.context["resolver_implementation_digest"].astext.label("resolver"),
-    ).outerjoin(
-        manifest,
-        and_(
-            manifest.id == pointer.input_manifest_id,
-            manifest.workspace_id == pointer.workspace_id,
-            manifest.run_id == pointer.run_id,
-        ),
+    return (
+        select(
+            pointer,
+            manifest.context["resolver_implementation_digest"].astext.label("resolver"),
+            AnalysisResult.catalogue_digest,
+            AnalysisResult.plan_approval_digest,
+        )
+        .outerjoin(
+            AnalysisResult,
+            and_(
+                AnalysisResult.id == pointer.analysis_result_id,
+                AnalysisResult.analysis_run_id == pointer.analysis_run_id,
+            ),
+        )
+        .outerjoin(
+            manifest,
+            and_(
+                manifest.id == pointer.input_manifest_id,
+                manifest.workspace_id == pointer.workspace_id,
+                manifest.run_id == pointer.run_id,
+            ),
+        )
     )
 
 
@@ -365,9 +473,11 @@ def published_results(
         )
     )
     return {
-        (row[0].response_id, row[0].run_id): PublishedResult(
-            analysis_result_id=row[0].analysis_result_id,
-            consumed=consumed_dependencies(row[0], row.resolver),
+        (pointer.response_id, pointer.run_id): PublishedResult(
+            analysis_result_id=pointer.analysis_result_id,
+            consumed=consumed_dependencies(
+                pointer, resolver, ResponseInputDigests(catalogue, approval)
+            ),
         )
-        for row in rows
+        for pointer, resolver, catalogue, approval in rows
     }

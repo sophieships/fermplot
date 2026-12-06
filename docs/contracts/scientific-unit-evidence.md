@@ -88,8 +88,9 @@ source rather than rewriting an older record's version label.
 The separate `scientific_rate_units` relation leaves Unit columns, the observation
 fingerprint algorithm and legacy MeasurementType/Unit/UnitAlias catalogue snapshots
 unchanged. An empty relation migration changes none of their bytes or the epoch.
-Relation writes advance the existing global epoch, making active registrations/results
-stale under existing rules; no rate exception bypasses freshness or provenance.
+Relation writes advance the global epoch, making active registrations stale. A response
+result includes its output's rate relation in its
+[catalogue digest](scientific-specifications.md#response-result-input-digests).
 Creating a new inverse-hour Unit still changes fingerprints and full catalogue digests
 and requires the canonical reviewed readiness/repair and plan transition. No migration
 seeds catalogue facts, invents provenance or repurposes dimensionless/concentration rows.

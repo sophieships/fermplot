@@ -254,6 +254,29 @@ those results read as stale once and refresh through the existing path. Any dige
 to the running one marks a result stale and refuses a queued job with
 `implementation_changed`, as before.
 
+## Response result input digests
+
+Each published scalar stores two SHA-256 digests. The catalogue digest covers the
+metric row and the conversion trees rooted at its approved canonical, approved source
+and output units. A rate result also includes its output's rate relation and the tree
+of its numerator, when present. The digest includes aliases on those trees and other
+symbols or aliases with the same normalized lookup keys, with the colliding units'
+base chains. It includes the metric's species and reported-as species, the parts they
+give and their definitions, following the parts recursively. The digest uses every
+column of the selected rows, ordered by primary key, with UTC timestamps and canonical
+JSON.
+
+The approval digest covers that metric's canonical and source unit ids, absent-unit
+rule, rationale and conversion fixtures. A rate result also includes the exact fit and
+basis approval for its output and the reviewed numerator pin. Source ids and fixtures
+are ordered before hashing. Reviewer, review time and approvals for other results do
+not enter the digest.
+
+The result reads as `catalogue_changed` when the same catalogue scope gives a different
+digest and as `plan_changed` when the active plan gives a different approval digest or
+omits the approval. The catalogue epoch fences publication and keys cached comparisons.
+The full plan identity still fences response admission and publication.
+
 ## Event window type matching (2026-10-22)
 
 A `unique_event_type:v1` window matches a run event whose `event_type`, trimmed of
