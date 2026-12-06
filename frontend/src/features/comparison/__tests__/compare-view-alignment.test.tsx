@@ -19,6 +19,7 @@ vi.mock(
 );
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import CompareView from '../compare-view';
 import {
   comparison,
@@ -41,9 +42,9 @@ describe('CompareView event alignment', () => {
         [RUN_A, RUN_B].map((runId) =>
           series(runId, {
             frame: 'anchor_relative',
-            anchor_event_type: body.event_anchor,
+            anchor_event_type: body.event_anchor_kind ?? null,
             times: series(runId).times.map(
-              (hours) => hours - (body.event_anchor === 'induction' ? 6 : 0)
+              (hours) => hours - (body.event_anchor_kind === 'induction' ? 6 : 0)
             ),
           })
         )
@@ -52,6 +53,7 @@ describe('CompareView event alignment', () => {
         [RUN_A]: ['inoculation', 'induction'].map((event_type) => ({
           id: event_type,
           event_type,
+          event_kind: event_type,
           event_ts_utc: '2026-08-18T00:00:00Z',
           time_source: 'manual',
           created_at: '2026-08-18T00:00:00Z',
@@ -65,19 +67,20 @@ describe('CompareView event alignment', () => {
     expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h');
 
     await user.click(screen.getByTestId('alignment-select'));
-    await user.click(await screen.findByRole('option', { name: /Align to induction/ }));
+    await user.click(await screen.findByRole('option', { name: /Induction or production start/ }));
 
     expect((await followUrl(view)).get('align')).toBe('induction');
     await waitFor(() =>
       expect(runsAPI.compare).toHaveBeenCalledWith(
-        expect.objectContaining({ alignment: 'relative', event_anchor: 'induction' }),
+        expect.objectContaining({ alignment: 'relative', event_anchor_kind: 'induction' }),
         expect.anything()
       )
     );
     await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('-6–18 h'));
+    expect(screen.queryByRole('combobox', { name: 'Event occurrence' })).toBeNull();
 
     await user.click(screen.getByTestId('alignment-select'));
-    await user.click(await screen.findByRole('option', { name: /Align to inoculation/ }));
+    await user.click(await screen.findByRole('option', { name: 'Automatic' }));
 
     expect((await followUrl(view)).has('align')).toBe(false);
     await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h'));
@@ -88,6 +91,7 @@ describe('CompareView event alignment', () => {
     const first = {
       id: '11a11111-1111-4111-8111-111111111111',
       event_type: ' Temperature_Shift ',
+      event_kind: 'temperature_shift',
       event_ts_utc: '2026-08-25T00:00:00Z',
       time_source: 'manual',
       created_at: '2026-08-25T00:00:00Z',
@@ -101,7 +105,7 @@ describe('CompareView event alignment', () => {
       event_ts_utc: null,
     };
     vi.mocked(runsAPI.compare).mockImplementation(async (body) => {
-      const shifted = body.event_anchor === 'temperature_shift';
+      const shifted = body.event_anchor_kind === 'temperature_shift';
       const base = comparison(
         shifted ? [series(RUN_A, { times: [0, 12] })] : [series(RUN_A), series(RUN_B)]
       );
@@ -140,7 +144,7 @@ describe('CompareView event alignment', () => {
 
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(
-      await screen.findByRole('option', { name: 'Align to temperature shift · 2 runs, 1 timed' })
+      await screen.findByRole('option', { name: 'Align to Temperature shift · 2 runs, 1 timed' })
     );
 
     expect((await followUrl(view)).get('align')).toBe('event:temperature_shift');
@@ -152,9 +156,76 @@ describe('CompareView event alignment', () => {
     expect(run).toHaveAccessibleDescription('No anchor');
   });
 
+  it('offers an occurrence for a repeated kind and labels the resulting chart', async () => {
+    const user = fakeTimerUser();
+    const feed = {
+      id: 'feed-1',
+      event_type: 'Addition A',
+      event_kind: 'feed',
+      event_ts_utc: '2026-08-18T00:00:00Z',
+      time_source: 'manual',
+      created_at: '2026-08-18T00:00:00Z',
+      created_by: null,
+      description: null,
+    };
+    vi.mocked(runsAPI.compare).mockImplementation(async (body) => {
+      const separation = body.occurrence === 'second' ? 3 : 0;
+      const anchor = body.event_anchor_kind === 'feed';
+      const descriptor = fixtureDescriptor(RUN_A);
+      const response = comparison([
+        series(RUN_A, {
+          ...(anchor && {
+            times: [-separation, 24 - separation],
+            frame: 'anchor_relative',
+            anchor_event_type: 'feed',
+            descriptor: {
+              ...descriptor,
+              view: { ...descriptor.view, frame: 'anchor_relative', anchor_event_type: 'feed' },
+            },
+          }),
+        }),
+      ]);
+      return {
+        ...response,
+        events: { [RUN_A]: [feed, { ...feed, id: 'feed-2', event_type: 'Addition B' }] },
+        event_alignment: anchor
+          ? {
+              rule: 'event_kind_occurrence',
+              event_kind: 'feed',
+              occurrence: body.occurrence ?? 'first',
+              label: separation ? 'Second feed' : 'First feed',
+              anchors: [],
+            }
+          : null,
+      };
+    });
+    const view = await renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    expect(screen.queryByRole('combobox', { name: 'Event occurrence' })).toBeNull();
+    await user.click(screen.getByTestId('alignment-select'));
+    await user.click(await screen.findByRole('option', { name: /Align to Feed/ }));
+    await user.click(await screen.findByRole('combobox', { name: 'Event occurrence' }));
+    await user.click(await screen.findByRole('option', { name: 'Second' }));
+    expect((await followUrl(view)).get('occurrence')).toBe('second');
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenLastCalledWith(
+        expect.objectContaining({ event_anchor_kind: 'feed', occurrence: 'second' }),
+        expect.anything()
+      );
+      expect(screen.getByTestId('compare-window')).toHaveTextContent('-3–21 h');
+      expect(screen.getByRole('img', { name: /Hours from Second feed/i })).toBeVisible();
+    });
+  });
+
   it('explains an excluded run in the axis note instead of calling it failed', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue({
       ...comparison([series(RUN_A)]),
+      event_alignment: {
+        rule: 'event_kind_occurrence',
+        event_kind: 'inoculation',
+        label: 'Inoculation',
+        anchors: [],
+      },
       missing_series: [
         {
           descriptor: null,

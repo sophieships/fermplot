@@ -391,7 +391,7 @@ class TestRunSchemas:
             run_ids=[f" {RUN_A_ID.upper()} ", RUN_B_ID],
             metrics=["OD600", " pH ", "OD600"],
             quality=["good", "suspect", "good"],
-            event_anchor=" inoculation ",
+            event_anchor_kind="inoculation",
             phase_filter=" Production ",
             requested_unit=" g/L ",
         )
@@ -399,7 +399,7 @@ class TestRunSchemas:
         assert request.run_ids == [RUN_A_ID, RUN_B_ID]
         assert request.metrics == ["OD600", "pH"]
         assert request.quality == ["good", "suspect"]
-        assert request.event_anchor == "inoculation"
+        assert request.event_anchor_kind == "inoculation"
         assert request.phase_filter == "production"
         assert request.requested_unit == "g/L"
 
@@ -502,7 +502,7 @@ class TestRunSchemas:
     def test_run_comparison_request_rejects_empty_context_fields(self):
         with pytest.raises(ValidationError, match="comparison context fields"):
             RunComparisonRequest(
-                series_representation="acquisition-v1", run_ids=[RUN_A_ID], event_anchor=" "
+                series_representation="acquisition-v1", run_ids=[RUN_A_ID], phase_filter=" "
             )
 
     def test_run_comparison_alignment_rejects_inconsistent_x_field(self):
@@ -562,7 +562,9 @@ class TestRunEndpointsWithMocks:
     def _mock_retained_selector(self, monkeypatch: pytest.MonkeyPatch):
         """Make endpoint unit tests consume bounded seam results, not SQLAlchemy internals."""
         self._retained_source_rows = []
-        monkeypatch.setattr("app.api.endpoints.runs.read_cohort_events", lambda db, run_ids: {})
+        monkeypatch.setattr(
+            "app.api.endpoints.runs.read_cohort_events", lambda db, run_ids, project: {}
+        )
         for module in ("app.api.endpoints.runs", "app.services.series_queries"):
             monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
             monkeypatch.setattr(f"{module}.read_catalog_epoch", lambda db: 0)
@@ -1790,6 +1792,7 @@ class TestRunEndpointsWithMocks:
             event_ts_utc=datetime(2026, 1, 1, 13, tzinfo=timezone.utc),
         )
         event.run_id = RUN_A_ID
+        mock_db.get.return_value.label = "Inoculation"
         event_query = MagicMock()
         event_query.filter.return_value.order_by.return_value.all.return_value = [event]
         measurements = [
@@ -1816,7 +1819,7 @@ class TestRunEndpointsWithMocks:
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 alignment=alignment,
-                event_anchor="inoculation",
+                event_anchor_kind="inoculation",
                 compatibility_mode=compatibility_mode,
             ),
             actor=self.actor,

@@ -23,6 +23,7 @@ FACTS: Mapping[FactName, FactClass] = {
     "design_blocks_and_factors": "declared",
     "design_levels": "declared",
     "import_timezone_setting": "declared",
+    "metric_kinds": "declared",
     "event_selection": "declared",
     "event_source_label": "declared",
     "event_times": "recorded",

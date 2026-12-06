@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
+from pydantic.experimental.missing_sentinel import MISSING
 from sqlalchemy import (
     union_all,
 )
@@ -108,6 +109,7 @@ from app.services.audit_snapshots import (
 )
 from app.services.command_receipts import command_body
 from app.services.comparison_at_time import ComparisonAtTimes, comparison_assay_metrics
+from app.services.event_anchors import comparison_anchor_origins
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
     visible_run,
@@ -127,7 +129,13 @@ from app.services.run_commands import (
 from app.services.run_commands import (
     update_run_phase as update_run_phase_command,
 )
-from app.services.run_companions import read_run_companions
+from app.services.run_companions import (
+    comparison_event_summary,
+    process_phase_read,
+    read_cohort_events,
+    read_run_companions,
+    run_event_summary,
+)
 from app.services.run_detail import run_detail_read
 from app.services.run_discovery import (
     DEFAULT_RUN_SORT,
@@ -167,10 +175,7 @@ from app.services.series_queries import (
     SeriesSelection,
     no_curated_measurement_diagnostics,
     prepare_series,
-    process_phase_read,
-    read_cohort_events,
     resolve_series_scope,
-    run_event_summary,
 )
 
 logger = logging.getLogger(__name__)
@@ -522,12 +527,17 @@ def compare_runs(
         "input_revisions": [item.model_dump(mode="json") for item in input_revisions],
         "catalog_fingerprint": catalog_fingerprint,
     }
-    fingerprint = canonical_digest(identity, ASCII_COMPACT)
-
     at_times = ComparisonAtTimes(comparison.at_times) if comparison.at_times else None
     metric_codes = tuple(comparison.metrics) if comparison.metrics else None
 
     with performance_phase("db_fetch") as phase:
+        definitions = scientific_metric_definitions(db)
+        anchor_kind = comparison.event_anchor_kind
+        growth_metric_codes = (
+            frozenset(item["code"] for item in definitions if item["analysis_role"] == "biomass")
+            if anchor_kind is MISSING and comparison.alignment == "relative"
+            else frozenset()
+        )
         prepared = prepare_series(
             db,
             actor,
@@ -540,11 +550,13 @@ def compare_runs(
                 point_budget=comparison.max_points_per_series,
                 metric_codes=metric_codes,
                 alignment=comparison.alignment,
-                event_anchor=comparison.event_anchor,
+                event_anchor_kind=None if anchor_kind is MISSING else anchor_kind,
+                occurrence=comparison.occurrence or "first",
                 phase_filter=comparison.phase_filter,
                 requested_unit=comparison.requested_unit,
             ),
             at_times=at_times,
+            growth_metric_codes=growth_metric_codes,
         )
         assay_metrics = []
         if metric_codes is None:
@@ -556,9 +568,16 @@ def compare_runs(
         phase.annotate(measurement_row_count=prepared.hydrated_measurement_count)
 
     transformation = performance_phase("python_transform")
-    metric_categories = {
-        item["code"]: item["measurement_category"] for item in scientific_metric_definitions(db)
-    }
+    metric_categories = {item["code"]: item["measurement_category"] for item in definitions}
+    anchor_origin = occurrence_origin = None
+    if prepared.event_alignment is not None:
+        identity["event_alignment"] = prepared.event_alignment.model_dump(mode="json")
+        anchor_origin, occurrence_origin = comparison_anchor_origins(
+            prepared.growth_anchor_metrics, comparison.occurrence
+        )
+        identity["anchor_origin"] = anchor_origin.model_dump(mode="json")
+        identity["occurrence_origin"] = occurrence_origin.model_dump(mode="json")
+    fingerprint = canonical_digest(identity, ASCII_COMPACT)
     warnings = [RunComparisonWarning(**vars(item)) for item in prepared.diagnostics]
     transformation.annotate(
         input_row_count=prepared.hydrated_measurement_count,
@@ -594,8 +613,10 @@ def compare_runs(
         response = RunComparisonResponse(
             series_representation=SERIES_REPRESENTATION,
             request=comparison,
-            events=read_cohort_events(db, comparison.run_ids),
+            events=read_cohort_events(db, comparison.run_ids, comparison_event_summary),
             event_alignment=prepared.event_alignment,
+            anchor_origin=anchor_origin,
+            occurrence_origin=occurrence_origin,
             fingerprint=fingerprint,
             catalog_fingerprint=catalog_fingerprint,
             input_revisions=input_revisions,

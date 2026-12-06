@@ -144,7 +144,7 @@ describe('the first load', () => {
       run_ids: [RUN_A],
       metrics: ['ph'],
       alignment: 'relative',
-      event_anchor: 'inoculation',
+      event_anchor_kind: 'inoculation',
     });
   });
 
@@ -186,7 +186,7 @@ describe('the first load', () => {
     await waitFor(() => expect(result.current.comparison).not.toBeNull());
     const [request] = vi.mocked(runsAPI.compare).mock.calls[0];
     expect(request).toMatchObject({ alignment: 'relative' });
-    expect(request).not.toHaveProperty('event_anchor');
+    expect(request.event_anchor_kind).toBeNull();
     expect(result.current.comparison?.series.map((series) => series.run_id)).toEqual([
       RUN_A,
       RUN_B,
@@ -327,7 +327,7 @@ describe('the clock-time fallback', () => {
     expect(vi.mocked(runsAPI.compare).mock.calls[0][0]).toMatchObject({ alignment: 'absolute' });
     expect(vi.mocked(runsAPI.compare).mock.calls[1][0]).toMatchObject({
       alignment: 'relative',
-      event_anchor: 'inoculation',
+      event_anchor_kind: 'inoculation',
     });
     expect(onFallback).toHaveBeenCalledWith('inoculation');
   });
@@ -355,7 +355,7 @@ describe('the clock-time fallback', () => {
     );
     expect(vi.mocked(runsAPI.compare).mock.calls[1][0]).toMatchObject({
       alignment: 'relative',
-      event_anchor: 'inoculation',
+      event_anchor_kind: 'inoculation',
     });
     expect(onFallback).toHaveBeenCalledWith('inoculation');
   });

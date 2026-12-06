@@ -11,9 +11,11 @@ from sqlalchemy.orm import Session
 
 from app.main import app
 from app.models.domain import RunEvent
+from app.models.run_events import EventKind
 from tests.scientific_query_fixtures import (
     ANCHOR,
     BASE_TS,
+    METRIC_CODE,
     ComparisonFrameCohort,
     compare_cohort,
     seed_comparison_cohort,
@@ -120,6 +122,108 @@ def test_a_run_without_the_anchor_is_excluded_with_a_reason(guarded_database, co
     assert [series["run_id"] for series in body["series"]] == [cohort.anchored]
     assert _missing(body) == [(cohort.no_anchor, "missing_anchor")]
     assert [warning["code"] for warning in body["warnings"]] == ["missing_anchor"]
+
+
+@pytest.mark.integration
+def test_induction_kind_aligns_runs_with_different_source_labels(guarded_database, compare_env):
+    url = guarded_database.database_url
+    run_a, _ = seed_comparison_event_run(url, [("Induction", 1)], [3.0, 7.0])
+    run_b, _ = seed_comparison_event_run(url, [("production_start", 4)], [3.0, 7.0])
+    missing, _ = seed_comparison_event_run(url, [("inoculation", 1)], [3.0])
+    with TestClient(app) as client:
+        response = compare_cohort(client, [run_a, run_b, missing], event_anchor_kind="induction")
+        legacy = compare_cohort(client, [run_a], event_anchor="Induction")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [(entry["run_id"], entry["times"]) for entry in body["series"]] == [
+        (run_a, [2.0, 6.0]),
+        (run_b, [-1.0, 3.0]),
+    ]
+    assert body["anchor_origin"] == {"kind": "request"}
+    assert body["event_alignment"]["label"] == "Induction or production start"
+    assert _missing(body) == [(missing, "missing_anchor")]
+    assert legacy.status_code == 422
+    assert "event_anchor_kind" in legacy.text
+
+
+@pytest.mark.integration
+def test_repeated_feed_selects_and_names_occurrences(guarded_database, compare_env):
+    url = guarded_database.database_url
+    run, (last_id, first_id, second_id) = seed_comparison_event_run(
+        url, [("third addition", 6), ("first addition", 1), ("second addition", 3)], [2.0, 5.0]
+    )
+    singleton, (single_id,) = seed_comparison_event_run(url, [("one addition", 2)], [2.0, 5.0])
+    engine = create_engine(url)
+    try:
+        with Session(engine) as db:
+            db.add(EventKind(code="feed", label="Feed", position=90, aliases=[]))
+            db.flush()
+            for event in db.query(RunEvent).filter(RunEvent.run_id.in_([run, singleton])):
+                event.event_kind = "feed"
+            db.commit()
+    finally:
+        engine.dispose()
+    with TestClient(app) as client:
+        for occurrence, event_id, times, label in [
+            (None, first_id, [1.0, 4.0], "First feed"),
+            ("second", second_id, [-1.0, 2.0], "Second feed"),
+            ("last", last_id, [-4.0, -1.0], "Last feed"),
+        ]:
+            response = compare_cohort(
+                client, [run, singleton], event_anchor_kind="feed", occurrence=occurrence
+            )
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["series"][0]["times"] == times
+            assert body["event_alignment"]["label"] == label
+            first, single = body["event_alignment"]["anchors"]
+            assert first["event_id"] == str(event_id)
+            assert first["label"] == label
+            if occurrence == "second":
+                assert _missing(body) == [(singleton, "missing_anchor")]
+            else:
+                assert (single["event_id"], single["label"]) == (str(single_id), "Feed")
+            if occurrence is None:
+                assert body["occurrence_origin"]["rule_id"] == "compare_event_occurrence_label"
+            else:
+                assert body["occurrence_origin"] == {"kind": "request"}
+
+
+@pytest.mark.integration
+def test_growth_defaults_to_inoculation(guarded_database, compare_env):
+    url = guarded_database.database_url
+    events: list[tuple[str, float | None]] = [("inoculation", 2), ("production_start", 4)]
+    growth, _ = seed_comparison_event_run(url, events, [3.0, 5.0], metric_code="od_600")
+    other, _ = seed_comparison_event_run(url, events, [3.0, 5.0])
+    with TestClient(app) as client:
+
+        def read(run_id, **options):
+            response = client.post(
+                "/api/runs/compare",
+                json={
+                    "series_representation": "acquisition-v1",
+                    "run_ids": [run_id],
+                    **options,
+                },
+            )
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        body = read(growth, metrics=["od_600"])
+        assert body["series"][0]["times"] == [1.0, 3.0]
+        assert body["event_alignment"]["event_kind"] == "inoculation"
+        assert body["anchor_origin"] == {
+            "kind": "default",
+            "rule_id": "growth_anchor_inoculation",
+            "rule_version": 1,
+            "facts": [{"name": "metric_kinds", "value": {"od_600": "biomass"}}],
+        }
+        assert read(growth)["series"][0]["times"] == [1.0, 3.0]
+        assert read(growth, event_anchor_kind=None)["series"][0]["times"] == [3.0, 5.0]
+        assert read(growth, event_anchor_kind="induction")["series"][0]["times"] == [-1.0, 1.0]
+        other_read = read(other, metrics=[METRIC_CODE])
+        assert other_read["event_alignment"] is None
+        assert other_read["series"][0]["times"] == [3.0, 5.0]
 
 
 @pytest.mark.integration
@@ -237,7 +341,7 @@ def test_temperature_shift_uses_the_first_timed_event_and_breaks_exact_ties_by_i
         [168.0, 180.0],
     )
     with TestClient(app) as client:
-        response = compare_cohort(client, [run_id], event_anchor="temperature_shift")
+        response = compare_cohort(client, [run_id], event_anchor_kind="temperature_shift")
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -245,7 +349,10 @@ def test_temperature_shift_uses_the_first_timed_event_and_breaks_exact_ties_by_i
     assert series["times"] == [0.0, 12.0]
     assert series["source_time_hours"] == [168.0, 180.0]
     assert body["event_alignment"] == {
-        "rule": "earliest_timed_event",
+        "rule": "event_kind_occurrence",
+        "event_kind": "temperature_shift",
+        "occurrence": "first",
+        "label": "First temperature shift",
         "anchors": [
             {
                 "run_id": run_id,
@@ -253,6 +360,7 @@ def test_temperature_shift_uses_the_first_timed_event_and_breaks_exact_ties_by_i
                 "status": "found",
                 "event_id": str(min(first, second)),
                 "event_ts_utc": "2026-05-08T12:00:00Z",
+                "label": "First temperature shift",
             }
         ],
     }

@@ -17,11 +17,16 @@ import {
   type CompareAlignment,
   compareAlignmentChoices,
   compareAlignmentOption,
+  eventAlignmentId,
+  occurrenceChoices,
   parseCompareAlignment,
+  parseEventOccurrence,
 } from '@/features/comparison/lib/compare-alignment';
-import { MetricPresetControl } from '@/features/runs';
+import { MetricPresetControl, useRunFactCatalog } from '@/features/runs';
 import type { MetricPresetId } from '@/features/runs/lib/metric-presets';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { humanizeCode } from '@/lib/status';
+import type { EventOccurrence } from '@/lib/validation/series.schema';
 
 interface CompareControlsProps {
   showInvalidated: boolean;
@@ -30,8 +35,10 @@ interface CompareControlsProps {
   availableCodes: readonly string[];
   onPresetChange: (preset: MetricPresetId) => void;
   alignment: CompareAlignment;
+  appliedKind: string | null;
+  occurrence?: EventOccurrence;
   events: RunComparisonResponse['events'];
-  onAlignmentChange: (alignment: CompareAlignment) => void;
+  onAlignmentChange: (alignment: CompareAlignment, occurrence?: EventOccurrence) => void;
   units: UnitReconciliation;
   onUnitsChange: (units: UnitReconciliation) => void;
   viewMode: ComparisonViewMode;
@@ -45,6 +52,8 @@ export function CompareControls({
   availableCodes,
   onPresetChange,
   alignment,
+  appliedKind,
+  occurrence,
   events,
   onAlignmentChange,
   units,
@@ -52,6 +61,11 @@ export function CompareControls({
   viewMode,
   onViewModeChange,
 }: CompareControlsProps) {
+  const activeKind =
+    alignment === 'auto' ? appliedKind : compareAlignmentOption(alignment).eventAnchor;
+  const { data: kinds = [] } = useRunFactCatalog('eventKinds', Object.keys(events).length > 0);
+  const currentLabel = kinds.find(({ code }) => code === activeKind)?.label;
+  const occurrences = occurrenceChoices(activeKind, events);
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-2.5 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-0.5"
@@ -69,16 +83,36 @@ export function CompareControls({
       >
         <SelectTrigger size="compact" aria-label="Time alignment" data-testid="alignment-select">
           <IconClock aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          <SelectValue>{compareAlignmentOption(alignment).label}</SelectValue>
+          <SelectValue>{compareAlignmentOption(alignment, currentLabel).label}</SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {compareAlignmentChoices(alignment, events).map((option) => (
+          {compareAlignmentChoices(alignment, events, kinds).map((option) => (
             <SelectItem key={option.id} value={option.id}>
               {option.label}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
+
+      {activeKind !== null && occurrences.length > 0 && (
+        <Select
+          value={String(occurrence ?? 'first')}
+          onValueChange={(value) =>
+            onAlignmentChange(eventAlignmentId(activeKind), parseEventOccurrence(value))
+          }
+        >
+          <SelectTrigger size="compact" aria-label="Event occurrence">
+            <SelectValue placeholder="Occurrence" />
+          </SelectTrigger>
+          <SelectContent>
+            {occurrences.map((option) => (
+              <SelectItem key={option} value={String(option)}>
+                {typeof option === 'number' ? `Occurrence ${option}` : humanizeCode(option)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
 
       <span className="flex items-center gap-1.5">
         <span className="text-xs text-muted-foreground">Mixed units</span>

@@ -58,6 +58,14 @@ can come from several changes or a backfill. They join the choice records when
 [per-result choice tracking](https://github.com/sophieships/fermplot/issues/414) records
 their origins.
 
+Compare records an explicit selection as a live `request` origin. Its default
+origins use the same rule ID, version, and facts as a choice record.
+`growth_anchor_inoculation` version 1 reads declared metric kinds from the catalog
+and anchors relative growth comparisons on inoculation to preserve growth lag.
+`compare_event_occurrence_label` version 1 selects the first occurrence by default
+and names it in the chart label when the kind repeats. The comparison read includes
+the effective kind and occurrence beside their origins.
+
 ## Coverage
 
 Guard tests collect named pytest nodes, locate named Vitest cases, and check the facts

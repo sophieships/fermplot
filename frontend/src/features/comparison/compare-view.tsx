@@ -33,7 +33,7 @@ import { useComparisonParams } from './hooks/use-comparison-params';
 import { useRunColorSlots } from './hooks/use-run-color-slots';
 import { useRunHighlight } from './hooks/use-run-highlight';
 import { useRunLibrary } from './hooks/use-run-library';
-import { alignmentRequestFields } from './lib/compare-alignment';
+import { eventAlignmentId } from './lib/compare-alignment';
 import { compareEvidenceDraft } from './lib/compare-evidence';
 import { comparisonSeriesCounts, defaultSummaryColumns } from './lib/compare-summary';
 import { comparisonShareUrl, comparisonSnapshot } from './lib/comparison-provenance';
@@ -63,6 +63,7 @@ export default function CompareView() {
     showInvalidated,
     setShowInvalidated,
     alignment,
+    occurrence,
     viewMode,
     units,
     columns,
@@ -74,7 +75,6 @@ export default function CompareView() {
   const [recent, setRecent] = useState<readonly RecentCohort[]>([]);
 
   const library = useRunLibrary();
-  const { event_anchor: eventAnchor } = alignmentRequestFields(alignment);
 
   const runSlots = useRunColorSlots(selectedRunIds);
   const slotColor = useSlotColor();
@@ -86,6 +86,7 @@ export default function CompareView() {
     preset,
     showAll,
     alignment,
+    occurrence,
     units,
     runSlots,
     runCache: library.cache,
@@ -122,6 +123,7 @@ export default function CompareView() {
     metricsError,
     reloadMetrics,
   } = cohortData;
+  const appliedKind = comparison?.event_alignment?.event_kind ?? null;
 
   const summaryColumns = useMemo(
     () => (columns.length > 0 ? columns : defaultSummaryColumns(plottedCodes)),
@@ -168,11 +170,12 @@ export default function CompareView() {
         metrics: selectedMetrics ? [...selectedMetrics] : null,
         preset,
         alignment,
+        occurrence,
         openedAt: Date.now(),
         ...recentEntryRef.current,
       })
     );
-  }, [comparison, selectedRunIds, selectedMetrics, preset, alignment, scopeKey]);
+  }, [comparison, selectedRunIds, selectedMetrics, preset, alignment, occurrence, scopeKey]);
 
   const [shareError, setShareError] = useState<string | null>(null);
   const provenance = useMemo(
@@ -195,7 +198,7 @@ export default function CompareView() {
     panels,
     xDomain,
     eventBands,
-    alignment,
+    alignment: appliedKind ? eventAlignmentId(appliedKind) : alignment,
     cohortName,
     provenance,
   });
@@ -208,6 +211,7 @@ export default function CompareView() {
         // A stored preset the presets no longer recognise falls back to the default.
         preset: parseMetricPreset(cohortEntry.preset),
         alignment: cohortEntry.alignment,
+        occurrence: cohortEntry.occurrence,
       }),
     [params]
   );
@@ -355,6 +359,8 @@ export default function CompareView() {
           availableCodes={availableCodes}
           onPresetChange={params.setPreset}
           alignment={alignment}
+          appliedKind={appliedKind}
+          occurrence={occurrence}
           events={events}
           onAlignmentChange={params.setAlignment}
           units={units}
@@ -456,7 +462,7 @@ export default function CompareView() {
       {xDomain && panels.length > 0 && (
         <CompareAxisNote
           exclusions={exclusions}
-          eventAnchor={eventAnchor ?? null}
+          eventAnchor={comparison?.event_alignment?.label ?? appliedKind}
           runNames={runNames}
           diagnostics={diagnostics}
           cappedOut={cappedOut}

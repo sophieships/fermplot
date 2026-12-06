@@ -14,6 +14,23 @@ SeriesRepresentation = Literal["acquisition-v1"]
 SeriesFrame = Literal["anchor_relative", "run_relative", "absolute"]
 TerminalGapReason = Literal["source_unavailable"]
 SeriesGapReason = Literal["cadence", "source_unavailable"]
+EventKindCode = Annotated[str, Field(min_length=1, max_length=120)]
+EventOccurrence = (
+    Literal[
+        "first",
+        "second",
+        "third",
+        "fourth",
+        "fifth",
+        "sixth",
+        "seventh",
+        "eighth",
+        "ninth",
+        "tenth",
+        "last",
+    ]
+    | Annotated[int, Field(strict=True, ge=11, le=999_999_999)]
+)
 
 
 class EventAnchorResolution(Closed):
@@ -24,13 +41,17 @@ class EventAnchorResolution(Closed):
     status: Literal["found", "missing", "missing_timestamp"]
     event_id: UUID | None
     event_ts_utc: datetime | None
+    label: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class EventAlignment(Closed):
     """The event selection rule and its outcome for each run, in cohort order."""
 
-    rule: Literal["earliest_timed_event"]
+    rule: Literal["earliest_timed_event", "event_kind_occurrence"]
     anchors: list[EventAnchorResolution]
+    event_kind: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    occurrence: EventOccurrence | None = Field(default=None, exclude_if=lambda value: value is None)
+    label: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AbsoluteOrigin(Closed):

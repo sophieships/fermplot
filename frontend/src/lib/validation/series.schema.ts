@@ -4,6 +4,24 @@ import { CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
 export const SERIES_REPRESENTATION = 'acquisition-v1' as const;
 export const SeriesRepresentationSchema = z.literal(SERIES_REPRESENTATION);
 export const SeriesIdSchema = z.string().regex(/^acquisition-v1:[0-9a-f]{64}$/);
+export const EventKindCodeSchema = z.string().min(1).max(120);
+export const EVENT_ORDINALS = [
+  'first',
+  'second',
+  'third',
+  'fourth',
+  'fifth',
+  'sixth',
+  'seventh',
+  'eighth',
+  'ninth',
+  'tenth',
+] as const;
+export const EventOccurrenceSchema = z.union([
+  z.enum([...EVENT_ORDINALS, 'last']),
+  z.number().int().min(11).max(999_999_999),
+]);
+export type EventOccurrence = z.infer<typeof EventOccurrenceSchema>;
 
 const NativeOriginSchema = z.discriminatedUnion('kind', [
   z.object({ schema_version: z.literal(1), kind: z.literal('absolute_utc') }),

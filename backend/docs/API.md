@@ -188,7 +188,7 @@ state changes.
 
 `POST /api/runs/compare` takes `run_ids` (at most 12), optional `metrics`, `alignment`
 (`relative` on `times`, `absolute` on `timestamps` with warnings for points that only
-have relative time), `max_points_per_series`, `quality`, `event_anchor`, `phase_filter`,
+have relative time), `max_points_per_series`, `quality`, `event_anchor_kind`, `occurrence`, `phase_filter`,
 `requested_unit` and `compatibility_mode`. It does not interpolate, convert units or
 synthesise missing points.
 
