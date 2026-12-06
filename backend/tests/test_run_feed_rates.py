@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, Run, RunEvent
@@ -168,3 +168,29 @@ def test_a_rate_volume_gap_names_the_feed(client, feed_run):
         "Pump A",
     )
     assert (result.segment_start_hours, result.segment_end_hours) == (1, 11)
+
+
+@pytest.mark.core
+def test_rate_per_initial_litre_needs_inoculation_and_names_the_solution(client, feed_run):
+    run_id, metrics, _ = feed_run
+    code = "feed_volume_rate_per_liter"
+    declared = _declare(client, feed_run, code, rate_basis="initial_volume")
+    assert declared.status_code == 201, declared.text
+    with SessionLocal() as db:
+        db.execute(delete(RunEvent).where(RunEvent.run_id == run_id))
+        db.commit()
+        result = with_run_balance_inputs(
+            db,
+            run_id,
+            ReactorRecord(None, {}),
+            {metrics[code]: Series([1, 6, 11], [2, 2, 2])},
+            assay_origins={},
+            max_bracket_gap_hours=6,
+        )
+    assert isinstance(result, Refusal)
+    assert (result.reason, result.run_id, result.solution, result.inoculation_event_count) == (
+        "inoculation_event_missing",
+        run_id,
+        "Pump A",
+        0,
+    )

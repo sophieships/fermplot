@@ -17,6 +17,10 @@ export const runKeys = {
     ['run-events', scopeKey, runId, dataRevision] as const,
   samples: (scopeKey: string, runId: string) => ['run-samples', scopeKey, runId] as const,
   solutions: (scopeKey: string, runId: string) => ['run-solutions', scopeKey, runId] as const,
+  openingAmounts: (scopeKey: string, runId: string) =>
+    ['run-opening-amounts', scopeKey, runId] as const,
+  openingAmountCheck: (scopeKey: string, runId: string, species: string) =>
+    [...runKeys.openingAmounts(scopeKey, runId), species] as const,
   calibrations: (scopeKey: string, runId: string) => ['run-calibrations', scopeKey, runId] as const,
   calibrationStudyRuns: (scopeKey: string, studyId: string | null | undefined) =>
     ['run-calibration-study-runs', scopeKey, studyId] as const,

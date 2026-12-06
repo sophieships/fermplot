@@ -15,6 +15,7 @@ class RefusalReason(StrEnum):
     BRACKET_TOO_WIDE = "bracket_too_wide"
     INSUFFICIENT_OBSERVATIONS = "insufficient_observations"
     NO_SHARED_INTERVAL = "no_shared_interval"
+    INOCULATION_EVENT_MISSING = "inoculation_event_missing"
     OPENING_AMOUNT_MISSING = "opening_amount_missing"
     NON_POSITIVE_CONSUMPTION = "non_positive_consumption"
     NON_POSITIVE_AMOUNT = "non_positive_amount"
@@ -58,3 +59,4 @@ class Refusal:
     segment_end_hours: float | None = None
     run_id: UUID | None = None
     solution: str | None = None
+    inoculation_event_count: int | None = None

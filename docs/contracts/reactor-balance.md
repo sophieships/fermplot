@@ -140,7 +140,8 @@ strength converts that delivery to cumulative grams of each species. The balance
 adds those grams to the species' other deliveries and reports the solution name,
 the rate basis, and the liters used for an initial-volume basis. A failed volume
 lookup gives the existing volume refusal with the solution's name. An initial-volume
-rate without an inoculation time gives `opening_amount_missing` with the solution's name.
+rate without a unique inoculation on the run clock gives `inoculation_event_missing`
+with the solution's name and the recorded inoculation event count.
 
 ### Counters
 
@@ -182,7 +183,8 @@ zero was established at inoculation.
   interval. Evidence identifies the assay, the elapsed time, its distance from
   inoculation and any zero declaration it overrode.
 - **Declared zero.** A declaration supplies zero at inoculation. The result retains the
-  declaration with its reason, actor and time. See [Run data](run-data.md#opening-amount-declarations).
+  declaration with its reason, actor and time. Removing it restores opening resolution
+  from the remaining evidence. See [Run data](run-data.md#opening-amount-declarations).
 - **Supplied later.** `opening_substrate_supplied_later:v1` supplies zero at inoculation
   for a substrate the catalogue marks as used by cells when the record shows its first
   supply strictly later and there is no opening assay or zero declaration. A positive
@@ -195,9 +197,11 @@ withdrawal interpolation. The supplied-later rule also anchors it at zero immedi
 before the first supply when that precedes the first assay. Sampling and harvests
 follow the same event order and mass accounting as other intervals.
 
-A missing opening is `opening_amount_missing`, with the run and species. Later assays
-can give a closing amount or contribute to withdrawal accounting. Opening assays
-outside the window cannot supply opening inventory.
+Without a unique inoculation on the run clock, formation refuses
+`inoculation_event_missing` with the run, species and recorded inoculation event count.
+With an inoculation time, it refuses `opening_amount_missing` with the run and species
+when no assay in the window, zero declaration or supplied-later rule establishes the
+opening. Later assays can give a closing amount or contribute to withdrawal accounting.
 
 **Net formation over the interval.**
 
@@ -280,7 +284,7 @@ few usable observations gives `insufficient_observations`.
 
 Every way of not answering is a closed code with the channel, species and time that
 decided it where known: `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`,
-`insufficient_observations`, `no_shared_interval`, `opening_amount_missing`,
+`insufficient_observations`, `no_shared_interval`, `inoculation_event_missing`, `opening_amount_missing`,
 `non_positive_consumption`,
 `non_positive_amount`, `non_positive_volume`, `repeated_time`, `decreasing_counter`,
 `gassed_level`, `no_offline_bracket`, `out_of_range`. `bracket_too_wide` names the bounds

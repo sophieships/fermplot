@@ -578,3 +578,14 @@ def test_formation_without_an_opening_names_the_run_and_species():
         RUN,
         "product",
     )
+
+
+def test_formation_evidence_distinguishes_missing_inoculation():
+    result = _evaluate(NET, _vessel() | {"concentration": [(5, 2), (10, 4)]}, inoculation=None)
+    assert (result.outcome, result.reason, result.run_id, result.species) == (
+        Outcome.MISSING,
+        "inoculation_event_missing",
+        RUN,
+        "product",
+    )
+    assert result.inoculation_event_count == 0

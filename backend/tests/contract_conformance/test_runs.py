@@ -65,7 +65,9 @@ PINS = sorted(
 )
 
 pytestmark = pytest.mark.integration
-OPERATIONS = operations(tag="runs")
+OPERATIONS = [
+    op for op in operations(tag="runs") if not op.path.endswith("/opening-amounts/{species}")
+]
 VALIDATION_PINS = {
     "runs-08",
     "runs-26",

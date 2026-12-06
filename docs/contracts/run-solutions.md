@@ -126,7 +126,9 @@ and cumulative weighed amounts in grams, and cumulative pumped amounts in liters
 A rate channel uses its metric's canonical unit. The run reader converts it to a
 rate in grams or liters per hour, with the litre denominator retained for a
 per-litre rate. It scales and integrates the readings as described in
-[reactor balance](reactor-balance.md#rate-deliveries).
+[reactor balance](reactor-balance.md#rate-deliveries). An `initial_volume` rate needs
+one timed inoculation on the run clock. Otherwise the balance refuses
+`inoculation_event_missing` and names the solution and inoculation event count.
 
 A bottle scale counts mass lost since its first reading. At the first reading at
 or after a stated change, the delivered amount holds and that reading becomes the

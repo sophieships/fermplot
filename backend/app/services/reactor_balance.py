@@ -47,6 +47,7 @@ from app.services.reactor_vessel import (
     offline,
     online,
     refuse,
+    require_inoculation,
 )
 
 MIN_BALANCE_OBSERVATIONS = 2
@@ -279,12 +280,12 @@ def _formation_balance(
     record: ReactorRecord, context: OpeningContext, species: str, end: float, gap: float
 ) -> SpeciesBalance | Refusal:
     try:
+        inoculation = require_inoculation(context, species=species)
         vessel = Vessel(record, gap)
         reader = _Species(vessel, record, species)
         if record.final_harvest_hours is not None:
             end = min(end, record.final_harvest_hours)
-        inoculation = context.inoculation_hours
-        opening = None if inoculation is None else _opening(reader, context, inoculation, end)
+        opening = _opening(reader, context, inoculation, end)
         if opening is None:
             return Refusal(
                 RefusalReason.OPENING_AMOUNT_MISSING, species=species, run_id=context.run_id

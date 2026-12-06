@@ -5,6 +5,7 @@ import {
   IconDna,
   IconDots,
   IconFlask,
+  IconListDetails,
   IconPencil,
   IconRepeat,
   IconRulerMeasure,
@@ -48,6 +49,7 @@ import {
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { RunCalibrationsDialog } from './run-calibrations-dialog';
 import { RunFactDialog } from './run-fact-dialog';
+import { RunOpeningAmountsDialog } from './run-opening-amounts-dialog';
 import { RunOrganismDialog } from './run-organism-dialog';
 import { RunSolutionsDialog } from './run-solutions-dialog';
 import { RunVolumeDialog } from './run-volume-dialog';
@@ -75,6 +77,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const [organismOpen, setOrganismOpen] = useState(false);
   const [solutionsOpen, setSolutionsOpen] = useState(false);
   const [calibrationsOpen, setCalibrationsOpen] = useState(false);
+  const [openingAmountsOpen, setOpeningAmountsOpen] = useState(false);
   const [gasOpen, setGasOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [name, setName] = useState(run.name);
@@ -232,6 +235,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconRulerMeasure aria-hidden="true" />
               Calibrations
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setOpeningAmountsOpen(true)}>
+              <IconListDetails aria-hidden="true" />
+              Opening amounts
+            </DropdownMenuItem>
             {canArchive && (
               <DropdownMenuItem
                 // The default select behaviour would close the menu.
@@ -328,6 +335,13 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
       <RunVolumeDialog runId={run.id} open={volumeOpen} onOpenChange={setVolumeOpen} />
       <RunSolutionsDialog runId={run.id} open={solutionsOpen} onOpenChange={setSolutionsOpen} />
       <RunCalibrationsDialog run={run} open={calibrationsOpen} onOpenChange={setCalibrationsOpen} />
+      {openingAmountsOpen && (
+        <RunOpeningAmountsDialog
+          runId={run.id}
+          canEdit={canRename && run.status !== RunStatus.ARCHIVED}
+          onClose={() => setOpeningAmountsOpen(false)}
+        />
+      )}
     </>
   );
 }

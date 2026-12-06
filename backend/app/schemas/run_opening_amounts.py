@@ -30,6 +30,26 @@ class RunOpeningAmountRead(BaseModel):
 
 
 @choice_bearing()
+class OpeningInoculationMissing(BaseModel):
+    """A run has no unique timed inoculation on its elapsed clock."""
+
+    code: Annotated[
+        Literal["inoculation_event_missing"], NotAChoice("Names the missing prerequisite.")
+    ]
+    inoculation_event_count: Annotated[int, NotAChoice("Counts recorded inoculation events.")]
+
+
+@choice_bearing()
+class OpeningAmountMissing(BaseModel):
+    """A species has no recorded opening amount."""
+
+    code: Annotated[
+        Literal["opening_amount_missing"], NotAChoice("Names the missing prerequisite.")
+    ]
+    species: Annotated[str, NotAChoice("Identifies the species whose opening is missing.")]
+
+
+@choice_bearing()
 class OpeningAmountEvidence(BaseModel):
     """The evidence establishing an opening amount for run formation."""
 
