@@ -315,7 +315,7 @@ def test_plan_activation_waits_at_the_control_row(responses):
                 register_pilot_plan(
                     db, plan=_plan(db, catalogue), operator="test-operator", activate=True
                 )
-            assert caught.value.orig.sqlstate in {"55P03", "57014"}
+            assert caught.value.orig.sqlstate == "55P03"
             db.rollback()
             assert db.query(PilotCatalogueRegistration).count() == 0
 
