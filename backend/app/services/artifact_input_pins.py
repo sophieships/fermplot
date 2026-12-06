@@ -1,6 +1,6 @@
 """Frozen artifact dependency identities and manifest selections."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -11,6 +11,8 @@ from app.models.domain import ArtifactDependency, ArtifactInputManifest, Artifac
 
 type Cell = tuple[UUID, UUID]
 type ConditionKeys = dict[str, str | None]
+type CatalogueUnits = dict[str, list[str]]
+type CatalogueScope = tuple[str, tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -32,14 +34,17 @@ class FrozenEdge:
     data_revision: int | None = None
     context_revision: int | None = None
     catalogue_epoch: int | None = None
+    catalogue_scopes: dict[str, str] | None = None
+    catalogue_units: CatalogueUnits | None = None
     condition_pin: tuple[str, str | None] | None = None
 
 
 type Edges = Sequence[ArtifactDependency | FrozenEdge]
 
 
-def frozen_edge(edge: dict, conditions: ConditionKeys) -> FrozenEdge:
+def frozen_edge(edge: dict, selection: dict) -> FrozenEdge:
     """Return the comparable identity of one prepared edge."""
+    conditions = selection.get("run_condition_keys", {})
     run = str(edge.get("run_id"))
     return FrozenEdge(
         edge_kind=edge["edge_kind"],
@@ -51,6 +56,8 @@ def frozen_edge(edge: dict, conditions: ConditionKeys) -> FrozenEdge:
         data_revision=edge.get("data_revision"),
         context_revision=edge.get("context_revision"),
         catalogue_epoch=edge.get("catalogue_epoch"),
+        catalogue_scopes=edge.get("catalogue_scopes"),
+        catalogue_units=selection.get("catalogue_units"),
         condition_pin=(run, conditions[run]) if run in conditions else None,
     )
 
@@ -66,12 +73,23 @@ def condition_pin(
     return (run, keys[run]) if run in keys else None
 
 
+def catalogue_scope_pins(
+    edge: ArtifactDependency | FrozenEdge, units: dict[UUID, CatalogueUnits]
+) -> Iterator[tuple[CatalogueScope, str]]:
+    """Pair each pinned digest with the metric and frozen unit IDs it scopes."""
+    if edge.edge_kind != "run" or not edge.catalogue_scopes:
+        return
+    seeds = edge.catalogue_units if isinstance(edge, FrozenEdge) else units.get(edge.manifest_id)
+    for metric_id, digest in edge.catalogue_scopes.items():
+        yield (metric_id, tuple((seeds or {}).get(metric_id, ()))), digest
+
+
 def read_manifest_pins(
     db: Session, workspace_id: UUID, ids: Collection[UUID]
-) -> tuple[dict[UUID, tuple[Cell, ...]], dict[UUID, ConditionKeys]]:
-    """Read empty response cells and plotted run condition keys in one batch."""
+) -> tuple[dict[UUID, tuple[Cell, ...]], dict[UUID, ConditionKeys], dict[UUID, CatalogueUnits]]:
+    """Read empty cells, plotted conditions and consumed unit IDs in one batch."""
     if not ids:
-        return {}, {}
+        return {}, {}, {}
     manifest = ArtifactInputManifest
     rows = db.execute(
         select(
@@ -79,10 +97,11 @@ def read_manifest_pins(
             manifest.manifest_kind,
             manifest.selection["uncomputed_cells"],
             manifest.selection["run_condition_keys"],
+            manifest.selection["catalogue_units"],
         ).where(manifest.id.in_(ids), manifest.workspace_id == workspace_id)
     ).tuples()
-    uncomputed, conditions = {}, {}
-    for manifest_id, kind, cells, keys in rows:
+    uncomputed, conditions, units = {}, {}, {}
+    for manifest_id, kind, cells, keys, unit_ids in rows:
         if cells:
             uncomputed[manifest_id] = tuple(
                 (UUID(group["response_id"]), UUID(run_id))
@@ -91,4 +110,6 @@ def read_manifest_pins(
             )
         if kind == ArtifactManifestKind.SERIES_SELECTION and keys is not None:
             conditions[manifest_id] = keys
-    return uncomputed, conditions
+        if unit_ids:
+            units[manifest_id] = unit_ids
+    return uncomputed, conditions, units

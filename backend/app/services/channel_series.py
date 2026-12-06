@@ -78,6 +78,7 @@ class ChannelSource:
     ingestion_job_id: UUID
     data_source_id: UUID
     column_name: str
+    source_unit_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -460,6 +461,7 @@ def read_channel_series(
                 ingestion_job_id=channel.ingestion_job_id,
                 data_source_id=channel.data_source_id,
                 column_name=channel.column_name,
+                source_unit_id=channel.source_unit_id,
             )
         )
 

@@ -63,10 +63,13 @@ from app.schemas.scientific_queries import CompareCapture
 from app.services.artifact_choices import read_artifact_choices
 from app.services.artifact_errors import CompareCaptureChanged
 from app.services.artifact_input_pins import (
+    CatalogueScope,
+    CatalogueUnits,
     Cell,
     ConditionKeys,
     Edges,
     FrozenEdge,
+    catalogue_scope_pins,
     condition_pin,
     frozen_edge,
     read_manifest_pins,
@@ -152,6 +155,8 @@ class InputVector:
     retired_responses: frozenset[UUID]
     archived_citations: frozenset[UUID]
     catalogue_epoch: int
+    catalogue_units: dict[UUID, CatalogueUnits]
+    catalogue_scopes: dict[CatalogueScope, str | None]
     result_digests: dict[Cell, ResponseInputDigests]
     results: dict[Cell, PublishedResult]
     uncomputed: dict[UUID, tuple[Cell, ...]]
@@ -173,7 +178,9 @@ def read_input_vector(
     Lock studies before runs, including the current homes of chart runs, to match
     condition and membership writers. Response specs and the catalog epoch follow.
     """
-    uncomputed, condition_pins = read_manifest_pins(db, workspace_id, _pinned(edges, "manifest_id"))
+    uncomputed, condition_pins, catalogue_units = read_manifest_pins(
+        db, workspace_id, _pinned(edges, "manifest_id")
+    )
     condition_runs = {
         edge.run_id
         for edge in edges
@@ -267,6 +274,11 @@ def read_input_vector(
         db, epoch, plan.registration.id if plan else None, plan.registration.plan if plan else None
     )
     result_digests = {cell: digests.inputs(result.consumed) for cell, result in results.items()}
+    scopes = {key for edge in edges for key, _ in catalogue_scope_pins(edge, catalogue_units)}
+    catalogue_scopes = {
+        (metric_id, units): digests.catalogue.metric_scope(UUID(metric_id), map(UUID, units))
+        for metric_id, units in scopes
+    }
     if lock and locked_catalog_epoch(db) != epoch:
         raise InputsChanged()
     return InputVector(
@@ -278,6 +290,8 @@ def read_input_vector(
         retired_responses=frozenset(retired),
         archived_citations=frozenset(archived_citations),
         catalogue_epoch=epoch,
+        catalogue_units=catalogue_units,
+        catalogue_scopes=catalogue_scopes,
         result_digests=result_digests,
         results=results,
         uncomputed=uncomputed,
@@ -335,7 +349,15 @@ def compare_input_vector(
                 run, key = pin
                 if run in current.unlocked_condition_runs or current.condition_keys.get(run) != key:
                     reasons.add("condition_changed")
-            if edge.catalogue_epoch != current.catalogue_epoch:
+            if edge.catalogue_scopes is not None:
+                if any(
+                    current.catalogue_scopes[key] != digest
+                    for key, digest in catalogue_scope_pins(edge, current.catalogue_units)
+                ):
+                    reasons.add("catalogue_changed")
+            elif (
+                edge.catalogue_epoch is not None and edge.catalogue_epoch != current.catalogue_epoch
+            ):
                 reasons.add("catalogue_changed")
         elif edge.edge_kind == "experiment" and edge.manifest_id not in current.condition_pins:
             if edge.experiment_id in current.archived_experiments:
@@ -343,8 +365,6 @@ def compare_input_vector(
                 reasons.add("experiment_archived")
             elif current.experiment_revisions.get(edge.experiment_id) != edge.context_revision:
                 reasons.add("context_changed")
-            if edge.catalogue_epoch != current.catalogue_epoch:
-                reasons.add("catalogue_changed")
         elif (
             edge.edge_kind == "response_result"
             and edge.response_id is not None
@@ -770,12 +790,12 @@ def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedA
     What refuses is a cell whose result or whose reasons differ from the prepared ones.
 
     Raises:
-        InputsChanged: A pinned run, study, response cell or the catalogue epoch moved
+        InputsChanged: A pinned run, study, response cell or catalogue scope changed
             between preparation and this transaction. Nothing is published.
     """
     cells = [cell for item in prepared for cell in item.cells]
     frozen = [
-        frozen_edge(edge, item.selection.get("run_condition_keys", {}))
+        frozen_edge(edge, item.selection)
         for item in prepared
         for edge in item.edges
         if edge["edge_kind"] != ArtifactEdgeKind.RESPONSE_RESULT

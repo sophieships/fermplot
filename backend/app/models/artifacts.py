@@ -535,6 +535,7 @@ class ArtifactDependency(Base):
         data_revision: Run scientific revision frozen at capture.
         context_revision: Experiment context revision frozen at capture.
         catalogue_epoch: Catalogue epoch frozen at capture.
+        catalogue_scopes: Digests of the plotted metrics' catalogue inputs, keyed by metric ID.
         digest: Frozen payload hash of a cited materialization.
     """
 
@@ -545,6 +546,11 @@ class ArtifactDependency(Base):
         ),
         CheckConstraint("ordinal BETWEEN 0 AND 4095", name="chk_artifact_dep_ordinal"),
         CheckConstraint(_ARTIFACT_EDGE_SHAPE, name="chk_artifact_dep_shape"),
+        CheckConstraint(
+            "catalogue_scopes IS NULL OR (edge_kind = 'run' AND catalogue_epoch IS NULL "
+            "AND jsonb_typeof(catalogue_scopes) = 'object')",
+            name="chk_artifact_dep_catalogue_scope_shape",
+        ),
         CheckConstraint(
             "(source_sha256 IS NULL OR source_sha256 ~ '^[0-9a-f]{64}$') "
             "AND (digest IS NULL OR digest ~ '^[0-9a-f]{64}$') "
@@ -660,6 +666,9 @@ class ArtifactDependency(Base):
     data_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     context_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     catalogue_epoch: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    catalogue_scopes: Mapped[dict[str, str] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 

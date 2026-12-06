@@ -22,6 +22,7 @@ from app.models.domain import (
     ReportPublicationItem,
     Role,
     ServicePrincipal,
+    UnitAlias,
     UserSession,
     WorkspaceMembership,
 )
@@ -218,7 +219,9 @@ def test_a_concurrent_source_change_publishes_nothing(study, monkeypatch, mutati
                     other, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[study.run_ids[1]]
                 )
             else:
-                other.execute(text("UPDATE scientific_catalog_epoch SET revision = revision + 1"))
+                other.add(
+                    UnitAlias(unit_id=study.catalogue["unit_id"], alias="titer mass per volume")
+                )
             other.commit()
         return resolved
 

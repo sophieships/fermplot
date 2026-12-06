@@ -53,7 +53,7 @@ from app.schemas.scientific_queries import (
     TableQuery,
     TableQueryResult,
 )
-from app.schemas.series import SERIES_REPRESENTATION, EventAlignment
+from app.schemas.series import SERIES_REPRESENTATION
 from app.services.artifact_errors import CompareCaptureChanged
 from app.services.channel_discovery import (
     DiscoveredSeriesCounts,
@@ -469,8 +469,8 @@ def build_series_result(
     query: SeriesQuery,
     *,
     expected_capture: CompareCapture | None = None,
-) -> tuple[SeriesQueryResult, EventAlignment | None]:
-    """Extract a bounded series payload and the event alignment it used."""
+) -> tuple[SeriesQueryResult, PreparedSeriesRead]:
+    """Extract a bounded series payload and the evidence used to prepare it."""
     admission = admit_series(db, actor, query)
     revisions = [
         QueryRevision(run_id=item.run_id, data_revision=str(item.data_revision))
@@ -551,7 +551,7 @@ def build_series_result(
             else None
         ),
     )
-    return result, prepared.event_alignment
+    return result, prepared
 
 
 def run_series_query(db: Session, actor: Principal, query: SeriesQuery) -> Response:

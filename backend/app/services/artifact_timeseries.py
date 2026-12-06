@@ -1,5 +1,6 @@
 """Preparation of bounded time series artifacts and their source dependencies."""
 
+from collections import defaultdict
 from collections.abc import Collection
 from itertools import batched
 from uuid import UUID
@@ -27,15 +28,18 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedCondition
-from app.schemas.scientific_queries import SERIES_RUN_LIMIT, CompareCapture, SeriesQueryResult
+from app.schemas.scientific_queries import SERIES_RUN_LIMIT, CompareCapture
 from app.services.artifact_errors import ArtifactPreparationError
+from app.services.artifact_input_pins import CatalogueUnits
 from app.services.prepared_study import read_unit_conditions
+from app.services.response_input_digests import ResponseCatalogue
 from app.services.scientific_queries import build_series_result
+from app.services.series_queries import PreparedSeriesRead
 
 
 def _series_edges(
-    db: Session, workspace_id: UUID, result: SeriesQueryResult
-) -> tuple[list[dict], list[dict]]:
+    db: Session, workspace_id: UUID, prepared: PreparedSeriesRead
+) -> tuple[list[dict], list[dict], CatalogueUnits]:
     """Pin every consumed run, its acquisitions and the sources those acquisitions parse.
 
     A pinned source always carries its retained checksum: a source-backed series whose
@@ -46,19 +50,40 @@ def _series_edges(
     Raises:
         ArtifactPreparationError: A consumed source has no retained checksum.
     """
+    metric_units: dict[UUID, set[UUID]] = defaultdict(set)
+    run_metrics: dict[UUID, set[UUID]] = defaultdict(set)
+    for series in prepared.series:
+        metric_id = series.descriptor.metric_id
+        run_metrics[UUID(series.run_id)].add(metric_id)
+        units = metric_units[metric_id]
+        units.update(series.source_unit_ids)
+        if series.descriptor.unit_id is not None:
+            units.add(series.descriptor.unit_id)
+    scopes = {}
+    if metric_units:
+        catalogue = ResponseCatalogue.load(db)
+        for metric_id, units in metric_units.items():
+            digest = catalogue.metric_scope(metric_id, units)
+            assert digest is not None
+            scopes[metric_id] = digest
+    catalogue_units = {
+        str(metric_id): sorted(map(str, units)) for metric_id, units in metric_units.items()
+    }
     edges = [
         {
             "edge_kind": ArtifactEdgeKind.RUN.value,
-            "run_id": UUID(str(revision.run_id)),
-            "data_revision": int(revision.data_revision),
-            "catalogue_epoch": int(result.catalogue_epoch),
+            "run_id": revision.run_id,
+            "data_revision": revision.data_revision,
+            "catalogue_scopes": {
+                str(metric_id): scopes[metric_id] for metric_id in run_metrics[revision.run_id]
+            },
         }
-        for revision in result.input_revisions
+        for revision in prepared.input_revisions
     ]
     acquisitions = sorted(
         {
             (series.descriptor.acquisition.id, series.descriptor.acquisition.run_id)
-            for series in result.series
+            for series in prepared.series
         },
         key=lambda pair: str(pair[0]),
     )
@@ -71,7 +96,7 @@ def _series_edges(
         for acquisition_id, run_id in acquisitions
     )
     if not acquisitions:
-        return edges, []
+        return edges, [], catalogue_units
     sources = db.execute(
         select(DataSource.id, DataSource.checksum)
         .join(
@@ -97,9 +122,11 @@ def _series_edges(
         }
         for source_id, checksum in sources
     )
-    return edges, [
-        {"data_source_id": source_id, "sha256": checksum} for source_id, checksum in sources
-    ]
+    return (
+        edges,
+        [{"data_source_id": source_id, "sha256": checksum} for source_id, checksum in sources],
+        catalogue_units,
+    )
 
 
 def _run_condition(
@@ -179,7 +206,7 @@ def prepare_timeseries(
 ) -> tuple[dict, list[dict], dict, dict]:
     """Prepare sparse series evidence and the inputs it pins."""
     workspace_id = active_workspace(actor).id
-    result, event_alignment = build_series_result(
+    result, prepared = build_series_result(
         db,
         actor,
         spec.query,
@@ -189,12 +216,12 @@ def prepare_timeseries(
         CompareCapture(
             input_revisions=result.input_revisions,
             catalog_fingerprint=result.catalog_fingerprint,
-            event_alignment=event_alignment,
+            event_alignment=prepared.event_alignment,
         )
-        if event_alignment is not None
+        if prepared.event_alignment is not None
         else None
     )
-    edges, sources = _series_edges(db, workspace_id, result)
+    edges, sources, catalogue_units = _series_edges(db, workspace_id, prepared)
     plotted_runs = {item.run_id for item in result.series}
     labels = dict(
         db.execute(
@@ -244,6 +271,7 @@ def prepare_timeseries(
             "quality_filter": result.quality_filter,
             "reduction_algorithm": result.reduction_algorithm,
             "reduction_version": result.reduction_version,
+            "catalogue_units": catalogue_units,
             "run_condition_keys": {
                 str(run_id): conditions[run_id].key if run_id in conditions else None
                 for run_id in sorted(plotted_runs)

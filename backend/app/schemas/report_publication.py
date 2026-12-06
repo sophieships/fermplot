@@ -157,7 +157,7 @@ class SourcePin(Closed):
 
 
 class PublicationEvidence(Closed):
-    """The resolved cohort, context, conditions, methods and sources shared by every item."""
+    """The catalogue at publication and the resolved evidence dependencies of the edition."""
 
     runs: list[QueryRevision] = Field(max_length=512)
     catalogue_epoch: Revision
@@ -250,22 +250,28 @@ class PublicationManifest(Closed):
 
     @model_validator(mode="after")
     def _shared_dependencies_agree(self) -> "PublicationManifest":
-        """Every item's runs, revisions and catalogue must be the evidence's."""
+        """Check the pinned runs and contexts and the chronology of catalogue snapshots."""
         evidence = self.evidence
         for item in self.items:
             payload = item.payload
             consumed: list[tuple[UUID, str]] = []
             if isinstance(payload, SeriesPayload):
                 if (
-                    payload.catalogue_epoch != evidence.catalogue_epoch
-                    or payload.catalog_fingerprint != evidence.catalog_fingerprint
+                    payload.catalogue_epoch == evidence.catalogue_epoch
+                    and payload.catalog_fingerprint != evidence.catalog_fingerprint
                 ):
                     raise ValueError(f"Item {item.item_key} read a different catalog")
+                if int(payload.catalogue_epoch) > int(evidence.catalogue_epoch):
+                    raise ValueError(
+                        f"Item {item.item_key} was captured at a later catalogue epoch"
+                    )
                 consumed = [(pin.run_id, pin.data_revision) for pin in payload.input_revisions]
             elif isinstance(payload, ResponseTablePayload):
                 matrix = payload.matrix
-                if matrix.catalogue_epoch != evidence.catalogue_epoch:
-                    raise ValueError(f"Item {item.item_key} read a different catalog")
+                if int(matrix.catalogue_epoch) > int(evidence.catalogue_epoch):
+                    raise ValueError(
+                        f"Item {item.item_key} was captured at a later catalogue epoch"
+                    )
                 if not any(
                     pin.experiment_id == matrix.experiment_id
                     and pin.context_revision == matrix.context_revision
