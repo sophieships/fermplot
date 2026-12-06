@@ -63,13 +63,16 @@ from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.prepared_matrix_values import filter_rows, order_runs
 from app.services.response_dependencies import (
+    ConsumedDependencies,
     CurrentCellInputs,
+    CurrentResponseDigests,
     consumed_dependencies,
     matching_response_jobs,
     prepared_refresh_dependencies,
     prepared_refresh_plan,
     stale_reasons,
 )
+from app.services.response_input_digests import ResponseInputDigests
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_methods import REASON_OUTCOME, Outcome
 
@@ -86,6 +89,12 @@ class RetainedProjection:
     manifest_epoch: str | None
     manifest_plan: str | None
     manifest_resolver: str | None = None
+    input_digests: ResponseInputDigests = ResponseInputDigests(None, None)
+
+    @property
+    def consumed(self) -> ConsumedDependencies:
+        """Return the inputs that produced the projected result."""
+        return consumed_dependencies(self.pointer, self.manifest_resolver, self.input_digests)
 
 
 def _decimal(value: Decimal | None) -> str | None:
@@ -358,6 +367,8 @@ def _retained(
             context["catalogue_epoch"].astext.label("manifest_epoch"),
             context["plan"]["plan_digest"].astext.label("manifest_plan"),
             context["resolver_implementation_digest"].astext.label("manifest_resolver"),
+            AnalysisResult.catalogue_digest,
+            AnalysisResult.plan_approval_digest,
         )
         .outerjoin(
             AnalysisResult,
@@ -394,6 +405,7 @@ def _retained(
             manifest_epoch=row.manifest_epoch,
             manifest_plan=row.manifest_plan,
             manifest_resolver=row.manifest_resolver,
+            input_digests=ResponseInputDigests(row.catalogue_digest, row.plan_approval_digest),
         )
         for row in _bounded_rows(db, query)
     }
@@ -473,9 +485,7 @@ def prepared_cell(
     active_spec: PreparedSpec,
     consumed_spec: PreparedSpec | None,
     run_revision: int,
-    epoch: int,
-    plan_id: UUID | None,
-    plan_digest: str | None,
+    input_digests: ResponseInputDigests | None,
     retained: RetainedProjection | None,
     job: PreparedJob | None,
 ) -> PreparedCell:
@@ -488,6 +498,7 @@ def prepared_cell(
             resolver_implementation_digest=None,
             refresh=None,
         )
+    assert input_digests is not None
     pointer = retained.pointer
     identities: dict[str, Any] = dict(
         response_id=response.id,
@@ -506,15 +517,13 @@ def prepared_cell(
         latest_job=job,
     )
     reasons = stale_reasons(
-        consumed_dependencies(pointer, retained.manifest_resolver),
+        retained.consumed,
         CurrentCellInputs(
             spec_version_id=active_spec.id,
             spec_version=active_spec.version,
             method=active_spec.spec.calculation.method,
             run_data_revision=run_revision,
-            catalogue_epoch=epoch,
-            plan_registration_id=plan_id,
-            plan_digest=plan_digest,
+            input_digests=input_digests,
         ),
     )
     try:
@@ -845,6 +854,7 @@ def prepare_cohort(
     epoch = read_catalog_epoch(db)
     plan = prepared_refresh_plan(db)
     plan_id, plan_digest = (plan.id, plan.plan_digest) if plan is not None else (None, None)
+    digests = CurrentResponseDigests(db, epoch, plan_id, plan.plan if plan else None)
     query, references = resolve_cohort(db, workspace_id, experiment_id, selection)
     totals = _totals(db, query, workspace_id, experiment_id, total_responses)
     over_capacity = totals.home_runs > PLANNING_LIMITS["home_runs"]
@@ -910,9 +920,7 @@ def prepare_cohort(
                 active_specs[response.id],
                 consumed,
                 row["data_revision"],
-                epoch,
-                plan_id,
-                plan_digest,
+                digests.inputs(found.consumed) if found else None,
                 found,
                 jobs.get((row["id"], response.id)),
             )

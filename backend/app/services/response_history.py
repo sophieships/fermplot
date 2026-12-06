@@ -51,6 +51,7 @@ from app.services.experiments import visible_experiment
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_dependencies import (
     CurrentCellInputs,
+    CurrentResponseDigests,
     published_results,
     stale_reasons,
 )
@@ -400,6 +401,12 @@ def _published(
         )
     ).one()
     plan = active_plan(db)
+    digests = CurrentResponseDigests(
+        db,
+        read_catalog_epoch(db),
+        plan.registration.id if plan else None,
+        plan.registration.plan if plan else None,
+    )
     reasons = stale_reasons(
         published.consumed,
         CurrentCellInputs(
@@ -412,9 +419,7 @@ def _published(
                     Run.workspace_id == workspace_id,
                 )
             ),
-            catalogue_epoch=read_catalog_epoch(db),
-            plan_registration_id=plan.registration.id if plan else None,
-            plan_digest=plan.registration.plan_digest if plan else None,
+            input_digests=digests.inputs(published.consumed),
         ),
     )
     return {published.analysis_result_id: ResponsePublication(freshness_reasons=reasons)}

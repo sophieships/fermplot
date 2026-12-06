@@ -37,6 +37,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.auth import Principal
+from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedChunkReference,
@@ -49,6 +50,11 @@ from app.schemas.retained_inputs import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import AnalysisWarning, AnalysisWarningCode
+from app.services.response_input_digests import (
+    ResponseCatalogue,
+    ResponseInputDigests,
+    plan_approval_digest,
+)
 from app.services.retained_input_files import (
     MAX_CHUNK_BYTES,
     MAX_CHUNKS,
@@ -112,6 +118,7 @@ class PublishedScalarExecution:
     generation_matches: bool
     scalar: RetainedScalarResult
     resolver_implementation_digest: str
+    input_digests: ResponseInputDigests
 
 
 @dataclass(frozen=True, slots=True)
@@ -319,6 +326,15 @@ def publish_retained_scalar(
     if revision is None:
         raise workspace_not_found()
     attempt_guard.fence_publication(db)
+    approval = context.plan.consumed_approval
+    input_digests = ResponseInputDigests(
+        catalogue=ResponseCatalogue.load(db).digest(context.spec, approval),
+        approval=plan_approval_digest(
+            context.spec,
+            approval if isinstance(approval, PilotMetricApproval) else None,
+            context.rate.relation if context.rate is not None else None,
+        ),
+    )
     fence_catalog_epoch(db, context.catalogue_epoch)
     for proof in prepared.file_proofs:
         attempt_guard.check_active()
@@ -392,6 +408,8 @@ def publish_retained_scalar(
             scalar_outputs=context.result.model_dump(mode="json"),
             window_outputs=null(),
             warnings=resolver_exclusion_warnings(context.resolver_exclusions),
+            catalogue_digest=input_digests.catalogue,
+            plan_approval_digest=input_digests.approval,
         )
     )
     remaining = publication.reservation.remaining_bytes
@@ -427,4 +445,5 @@ def publish_retained_scalar(
         generation_matches=str(revision) == context.run_revision,
         scalar=context.result,
         resolver_implementation_digest=context.resolver_implementation_digest,
+        input_digests=input_digests,
     )

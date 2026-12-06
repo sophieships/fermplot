@@ -125,6 +125,8 @@ class AnalysisResult(Base):
         series_outputs: JSONB time-series result values.
         window_outputs: JSONB selected analysis windows.
         warnings: JSONB result-specific warnings.
+        catalogue_digest: Content digest of the catalogue rows a scalar result consumed.
+        plan_approval_digest: Content digest of the approval a scalar result consumed.
         created_at: Timestamp of result creation.
     """
 
@@ -151,6 +153,8 @@ class AnalysisResult(Base):
     series_outputs: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     window_outputs: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     warnings: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    catalogue_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    plan_approval_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),

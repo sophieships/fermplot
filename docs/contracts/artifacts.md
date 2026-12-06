@@ -226,10 +226,9 @@ asset and a callback attribute.
   build and read-time payload validation. Renderer compatibility is not a scientific
   input change.
 
-Every current-state read uses bounded indexed lookups keyed by identity — runs, experiments,
-plotted run assignments, response spec versions, the result pointers of the pinned cells,
-the active plan and the single-row catalogue epoch. Nothing scans an observation
-table, and no read enqueues work or refreshes anything.
+Current-state reads look up the pinned runs, experiments, plotted assignments, response
+versions and result pointers by identity. Response cells recheck their catalogue digest
+after an epoch change. No read scans an observation table, queues work or refreshes evidence.
 
 Reasons are reported only after the complete dependency chain is authorized, and that
 authorization is relational rather than a second pass of visibility calls. Every edge

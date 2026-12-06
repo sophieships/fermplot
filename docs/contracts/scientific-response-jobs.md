@@ -73,9 +73,8 @@ current catalog epoch, or when its plan schema is older than the release admits.
 withheld unit evidence and does not depend on the plan.
 
 A retained manifest records the consumed approval in plan identity schema version 2.
-Manifests from version 1, with `dimensionless`, stay readable in history and diffs. A
-changed `absent_unit` changes the plan digest, so retained results report `plan_changed`
-until a scientist recomputes them.
+Manifests from version 1, with `dimensionless`, stay readable in history and diffs.
+Changing an approval's `absent_unit` makes results that used it stale for `plan_changed`.
 
 ## Response definitions
 
@@ -211,11 +210,12 @@ waits for the next check.
 
 Recompute settles when the generation has no queued or running system job and
 no eligible stale cell remains. The worker counts stale cells with terminal jobs
-it cannot retry as failed and settles without them. An unavailable plan, disabled
-responses capability or inactive system identity blocks recompute until the
-condition clears. `GET /api/catalogue-status` reports recompute status,
-generation and blocked reason, plus the caller's active workspace counts
-from the last check.
+it cannot retry as failed and settles without them. A catalogue write that touches
+no result inputs can trigger a check that settles with zero admissions. An unavailable
+plan blocks stale cells that need it. A disabled responses capability or inactive
+system identity blocks recompute until the condition clears. `GET /api/catalogue-status`
+reports recompute status, generation and blocked reason, plus the caller's active
+workspace counts from the last check.
 
 ## Automatic refresh
 
@@ -330,10 +330,10 @@ When a pointer moves within the same spec version, the worker compares the outco
 reason and exact retained value. If any differ, it appends an immutable value change in
 the same transaction. The row records both outcomes, job and result identities, the
 release tag and the time. Each changed evaluator or resolver digest gives `release`.
-A changed catalog epoch gives `catalogue`, a plan registration or digest gives `plan`,
-and a run data revision gives `data`. A change can have several causes. The worker
-refuses to move the pointer when the outcomes differ under identical pins. It writes
-no change for a first result, a new spec version or an equal outcome, reason and value.
+A changed result catalogue digest gives `catalogue`, a changed approval digest gives
+`plan`, and a changed run data revision gives `data`. A change can have several causes.
+The worker refuses to move the pointer when the outcomes differ under identical pins.
+It writes no change for a first result, a new spec version or an equal outcome, reason and value.
 Deleting the experiment deletes its change records by cascade.
 
 Each audit entry that a job writes carries `request_id` `worker:<job id>`. It also carries
@@ -422,9 +422,10 @@ disjoint counts by role, block, archive state and membership. `unexecuted_units`
 active planned units without a run, and no empty planned unit makes a run.
 
 A cell is current when it consumed the active specification, version and method and
-resolver implementations. It must also have consumed the run's data revision, the
-catalog epoch and the active plan id and digest. `stale_reasons`
-(`services/response_dependencies.py`) is the one comparison. A saved table or KPI
+resolver implementations and the current run data revision. Its catalogue and approval
+digests must match the [current content of the inputs it used](scientific-specifications.md#response-result-input-digests).
+Earlier results without digests read as `catalogue_changed` until recomputed.
+`stale_reasons` (`services/response_dependencies.py`) is the one comparison. A saved table or KPI
 artifact judges its cells with it ([artifacts](artifacts.md)). An experiment context or name
 edit never makes an unchanged number stale.
 

@@ -45,12 +45,14 @@ from app.services.pilot_catalogue_plans import (
 )
 from app.services.response_dependencies import (
     CurrentCellInputs,
+    CurrentResponseDigests,
     consumed_dependencies,
     current_response_dependencies,
     matching_response_jobs,
     published_response_dependencies,
     system_result_is_stale,
 )
+from app.services.response_input_digests import ResponseInputDigests
 from app.services.response_jobs import system_job_eligible
 from app.services.scientific_admission import system_queue_available
 from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
@@ -96,13 +98,13 @@ def _older_code(generation: RecomputeGeneration, previous: dict | None) -> bool:
 def _plan_refusal(plan: PilotCatalogueRegistration | None, epoch: int) -> str | None:
     if plan is None:
         return "pilot_plan_inactive"
-    if plan.catalogue_epoch != epoch or not current_schema(plan.plan):
+    if not current_schema(plan.plan):
         return "pilot_plan_stale"
     try:
         registered_plan(plan)
     except ValidationError:
         return "pilot_plan_invalid"
-    return None
+    return "pilot_plan_stale" if plan.catalogue_epoch != epoch else None
 
 
 def _system_refusal(db: Session) -> str | None:
@@ -117,7 +119,7 @@ def _system_refusal(db: Session) -> str | None:
 
 
 def _stale_cells(
-    db: Session, generation: RecomputeGeneration, plan: PilotCatalogueRegistration | None
+    db: Session, digests: CurrentResponseDigests, admitting_plan: PilotCatalogueRegistration | None
 ) -> Iterator[tuple[Scope, ExperimentResponseResult, ExperimentResponseSpecVersion, int]]:
     pointer = ExperimentResponseResult
     spec = aliased(ExperimentResponseSpecVersion, latest_spec_versions().subquery())
@@ -153,25 +155,26 @@ def _stale_cells(
         .execution_options(yield_per=512)
     )
     approvals: dict[UUID, bool] = {}
-    for result, resolver, version, data_revision in rows:
+    for result, resolver, catalogue, approval, version, data_revision in rows:
+        consumed = consumed_dependencies(
+            result, resolver, ResponseInputDigests(catalogue, approval)
+        )
         if not system_result_is_stale(
-            consumed_dependencies(result, resolver),
+            consumed,
             CurrentCellInputs(
                 spec_version_id=version.id,
                 spec_version=version.version,
                 method=version.method,
                 run_data_revision=data_revision,
-                catalogue_epoch=int(generation.catalogue_epoch),
-                plan_registration_id=generation.plan_registration_id,
-                plan_digest=generation.plan_digest,
+                input_digests=digests.inputs(consumed),
             ),
         ):
             continue
-        if plan is not None:
+        if admitting_plan is not None:
             if result.spec_version_id not in approvals:
                 approvals[result.spec_version_id] = (
                     plan_admission_refusal(
-                        plan.plan, spec=ScientificSpecV1.model_validate(version.spec)
+                        admitting_plan.plan, spec=ScientificSpecV1.model_validate(version.spec)
                     )
                     is None
                 )
@@ -206,18 +209,18 @@ def _live_generation_jobs(db: Session, generation: RecomputeGeneration) -> bool:
 
 
 def _progress(
-    db: Session, generation: RecomputeGeneration, plan: PilotCatalogueRegistration | None
+    db: Session, digests: CurrentResponseDigests, plan: PilotCatalogueRegistration | None
 ) -> tuple[dict[str, Counter[str]], dict[Scope, RunsBySpec]]:
     progress: dict[str, Counter[str]] = defaultdict(Counter)
     requests: dict[Scope, RunsBySpec] = {}
-    for scope, rows in groupby(_stale_cells(db, generation, plan), key=lambda row: row[0]):
+    for scope, rows in groupby(_stale_cells(db, digests, plan), key=lambda row: row[0]):
         workspace_id, experiment_id = scope
         cells = list(rows)
         counts = progress[str(workspace_id)]
         if plan is None:
             counts.update(pending_experiments=1, pending_cells=len(cells))
             continue
-        digests = [
+        job_digests = [
             current_response_dependencies(
                 workspace_id=workspace_id,
                 experiment_id=experiment_id,
@@ -227,16 +230,18 @@ def _progress(
                 spec_digest=version.spec_digest,
                 method=version.method,
                 run_data_revision=data_revision,
-                catalogue_epoch=int(generation.catalogue_epoch),
+                catalogue_epoch=digests.epoch,
                 plan_registration_id=plan.id,
                 plan_digest=plan.plan_digest,
             ).digest
             for _, result, version, data_revision in cells
         ]
-        matching = matching_response_jobs(db, workspace_id, experiment_id, digests, for_system=True)
+        matching = matching_response_jobs(
+            db, workspace_id, experiment_id, job_digests, for_system=True
+        )
         runs: RunsBySpec = defaultdict(list)
         pending = 0
-        for (_, result, _, _), digest in zip(cells, digests, strict=True):
+        for (_, result, _, _), digest in zip(cells, job_digests, strict=True):
             job = matching.get(digest)
             if system_job_eligible(job):
                 runs[result.spec_version_id].append(result.run_id)
@@ -266,9 +271,18 @@ def _checkpoint(db: Session) -> dict[Scope, RunsBySpec]:
     if state.status == "settled" and state.swept_generation == payload:
         return {}
 
-    plan_refusal = _plan_refusal(plan, int(generation.catalogue_epoch))
-    reason = plan_refusal or _system_refusal(db)
-    progress, requests = _progress(db, generation, plan if plan_refusal is None else None)
+    epoch = int(generation.catalogue_epoch)
+    plan_refusal = _plan_refusal(plan, epoch)
+    selected = (
+        plan
+        if plan is not None and plan_refusal != "pilot_plan_invalid" and current_schema(plan.plan)
+        else None
+    )
+    digests = CurrentResponseDigests(
+        db, epoch, selected.id if selected else None, selected.plan if selected else None
+    )
+    progress, requests = _progress(db, digests, plan if plan_refusal is None else None)
+    reason = (plan_refusal if progress else None) or _system_refusal(db)
     pending = reason is None and (
         any(counts["pending_cells"] for counts in progress.values())
         or _live_generation_jobs(db, generation)

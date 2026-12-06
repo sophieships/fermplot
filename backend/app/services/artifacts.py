@@ -80,10 +80,12 @@ from app.services.initiating_authority import initiating_authority_fields
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_dependencies import (
     CurrentCellInputs,
+    CurrentResponseDigests,
     PublishedResult,
     published_results,
     stale_reasons,
 )
+from app.services.response_input_digests import ResponseInputDigests
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 
 # A freshness filter is computed, not indexed, so one request examines a bounded
@@ -149,7 +151,7 @@ class InputVector:
     retired_responses: frozenset[UUID]
     archived_citations: frozenset[UUID]
     catalogue_epoch: int
-    plan: tuple[UUID, str] | None
+    result_digests: dict[Cell, ResponseInputDigests]
     results: dict[Cell, PublishedResult]
     uncomputed: dict[UUID, tuple[Cell, ...]]
     condition_pins: dict[UUID, ConditionKeys]
@@ -243,9 +245,7 @@ def read_input_vector(
             active[response_id] = ActiveSpec(spec_version_id, version, method)
             if retired_at is not None:
                 retired.add(response_id)
-        admitting = active_plan(db)
-        if admitting is not None:
-            plan = (admitting.registration.id, admitting.registration.plan_digest)
+        plan = active_plan(db)
         results = published_results(db, workspace_id, responses, runs)
     archived_citations: set[UUID] = set()
     if citations:
@@ -261,6 +261,13 @@ def read_input_vector(
                 .order_by(ArtifactMaterialization.id)
             ).all()
         )
+    epoch = read_catalog_epoch(db)
+    digests = CurrentResponseDigests(
+        db, epoch, plan.registration.id if plan else None, plan.registration.plan if plan else None
+    )
+    result_digests = {cell: digests.inputs(result.consumed) for cell, result in results.items()}
+    if lock and locked_catalog_epoch(db) != epoch:
+        raise InputsChanged()
     return InputVector(
         run_revisions={row[0]: int(row[1]) for row in run_rows},
         archived_runs=frozenset(row[0] for row in run_rows if row[2] == ARCHIVED_RUN_STATUS),
@@ -269,8 +276,8 @@ def read_input_vector(
         active_specs=active,
         retired_responses=frozenset(retired),
         archived_citations=frozenset(archived_citations),
-        catalogue_epoch=locked_catalog_epoch(db) if lock else read_catalog_epoch(db),
-        plan=plan,
+        catalogue_epoch=epoch,
+        result_digests=result_digests,
         results=results,
         uncomputed=uncomputed,
         condition_pins=condition_pins,
@@ -296,7 +303,6 @@ def cell_reasons(
     if published is None:
         return set()
     active = current.active_specs.get(response_id)
-    plan_id, plan_digest = current.plan or (None, None)
     return set(
         stale_reasons(
             published.consumed,
@@ -305,9 +311,7 @@ def cell_reasons(
                 spec_version=active.version if active else None,
                 method=active.method if active else None,
                 run_data_revision=current.run_revisions.get(run_id),
-                catalogue_epoch=current.catalogue_epoch,
-                plan_registration_id=plan_id,
-                plan_digest=plan_digest,
+                input_digests=current.result_digests[response_id, run_id],
             ),
         )
     )

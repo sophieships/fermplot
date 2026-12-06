@@ -243,6 +243,7 @@ def _prepared_fixture():
     from app.schemas.prepared_study import PreparedResponse, PreparedSpec
     from app.schemas.scientific_specs import ScientificSpecV1
     from app.services.prepared_study import RetainedProjection
+    from app.services.response_input_digests import ResponseInputDigests
     from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
     from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 
@@ -332,6 +333,7 @@ def _prepared_fixture():
         manifest_epoch="3",
         manifest_plan="b" * 64,
         manifest_resolver=RESOLVER_IMPLEMENTATION_DIGEST,
+        input_digests=ResponseInputDigests("d" * 64, "e" * 64),
     )
     return response, spec, stored
 
@@ -347,9 +349,7 @@ def test_resolver_change_stales_retained_science_without_changing_its_outcome():
         spec,
         spec,
         7,
-        3,
-        stored.pointer.plan_registration_id,
-        stored.pointer.plan_digest,
+        stored.input_digests,
         replace(stored, manifest_resolver="0" * 64),
         None,
     )
@@ -426,13 +426,14 @@ def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, 
         control_revision="9007199254740993",
         created_at=datetime.now(timezone.utc),
     )
-    args = (response, spec, spec, 7, 3, stored.pointer.plan_registration_id, "b" * 64, stored, job)
+    args = (response, spec, spec, 7, stored.input_digests, stored, job)
     current = prepared_cell(*args)
     assert current.freshness == "current"
     assert current.scalar.outcome == outcome
     assert current.latest_job == job
     assert current_value(current) == (13.5 if outcome == "value" else None)
-    stale = prepared_cell(response, spec, spec, 8, 4, None, None, stored, job)
+    changed_digests = replace(stored.input_digests, catalogue="0" * 64, approval=None)
+    stale = prepared_cell(response, spec, spec, 8, changed_digests, stored, job)
     assert stale.freshness == "stale"
     assert stale.freshness_reasons == ["run_changed", "catalogue_changed", "plan_changed"]
     assert stale.scalar == current.scalar and stale.latest_job == job
@@ -448,17 +449,13 @@ def test_prepared_context_edits_preserve_execution_but_spec_and_implementation_s
     changed = response.model_copy(
         update={"label": "Renamed", "objective": ResponseObjective.MINIMIZE}
     )
-    current = prepared_cell(
-        changed, spec, spec, 7, 3, stored.pointer.plan_registration_id, "b" * 64, stored, None
-    )
+    current = prepared_cell(changed, spec, spec, 7, stored.input_digests, stored, None)
     assert current.freshness == "current"
     assert current.analysis_run_id == stored.pointer.analysis_run_id
     new_spec = spec.model_copy(update={"id": uuid4(), "version": 2})
     stored.pointer.implementation_digest = "c" * 64
     stored.scalar["implementation_digest"] = "c" * 64
-    stale = prepared_cell(
-        changed, new_spec, spec, 7, 3, stored.pointer.plan_registration_id, "b" * 64, stored, None
-    )
+    stale = prepared_cell(changed, new_spec, spec, 7, stored.input_digests, stored, None)
     assert stale.freshness == "stale"
     assert stale.freshness_reasons == ["spec_changed", "method_changed"]
     assert stale.spec_version_id == spec.id
@@ -482,13 +479,11 @@ def test_unusable_prepared_payload_is_unavailable_without_inventing_missing_scie
 
     response, spec, stored = _prepared_fixture()
     broken = replace(stored, scalar={**stored.scalar, **change})
-    cell = prepared_cell(
-        response, spec, spec, 7, 3, stored.pointer.plan_registration_id, "b" * 64, broken, None
-    )
+    cell = prepared_cell(response, spec, spec, 7, stored.input_digests, broken, None)
     assert cell.freshness == "unavailable"
     assert cell.scalar is None and cell.unavailable_reason == "retained_payload_unavailable"
     assert cell.analysis_result_id == stored.pointer.analysis_result_id
-    empty = prepared_cell(response, spec, None, 7, 3, None, None, None, None)
+    empty = prepared_cell(response, spec, None, 7, None, None, None)
     assert empty.freshness == "uncomputed" and empty.analysis_result_id is None
 
 
@@ -500,9 +495,7 @@ def test_prepared_current_value_order_nulls_last_uuid_ties_and_explicit_selectio
     from app.services.prepared_study import prepared_cell
 
     response, spec, stored = _prepared_fixture()
-    current = prepared_cell(
-        response, spec, spec, 7, 3, stored.pointer.plan_registration_id, "b" * 64, stored, None
-    )
+    current = prepared_cell(response, spec, spec, 7, stored.input_digests, stored, None)
     rows = [
         PreparedRun(
             id=UUID(int=index),
@@ -636,9 +629,7 @@ def _summary_fixture():
         spec,
         spec,
         7,
-        3,
-        stored.pointer.plan_registration_id,
-        stored.pointer.plan_digest,
+        stored.input_digests,
         stored,
         None,
     )
@@ -1496,9 +1487,7 @@ def test_a_version_bump_invalidates_dependencies_and_freshness(monkeypatch, comp
         spec,
         spec,
         7,
-        3,
-        stored.pointer.plan_registration_id,
-        stored.pointer.plan_digest,
+        stored.input_digests,
         stored,
         None,
     )
@@ -1519,9 +1508,7 @@ def test_a_version_bump_invalidates_dependencies_and_freshness(monkeypatch, comp
         spec,
         spec,
         7,
-        3,
-        stored.pointer.plan_registration_id,
-        stored.pointer.plan_digest,
+        stored.input_digests,
         stored,
         None,
     )
@@ -1542,9 +1529,7 @@ def _table_study(count=60, **controls):
     from app.services.prepared_study import prepared_cell
 
     response, spec, stored = _prepared_fixture()
-    cell = prepared_cell(
-        response, spec, spec, 7, 3, stored.pointer.plan_registration_id, "b" * 64, stored, None
-    )
+    cell = prepared_cell(response, spec, spec, 7, stored.input_digests, stored, None)
     conditions = [
         PreparedCondition(
             id=UUID(int=1000 + index),

@@ -163,7 +163,7 @@ def test_changed_run_records_data_cause(retained_study, release, other_pins_chan
         rewrite_run_channels(db, study.run_id)
         db.get_one(Run, study.run_id).data_revision += 1
         if other_pins_changed:
-            db.add(Unit(symbol="extra-test-unit", name="Extra test unit", unit_type="test"))
+            db.get_one(Unit, study.catalogue["unit_id"]).name = "Renamed result unit"
         db.commit()
 
     if other_pins_changed:

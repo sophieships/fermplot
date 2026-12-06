@@ -48,6 +48,7 @@ from app.services.response_dependencies import (
     consumed_dependencies,
     stale_reasons,
 )
+from app.services.response_input_digests import ResponseInputDigests
 from app.services.result_values import same_value
 from app.services.retained_publication import PublishedScalarExecution
 from app.workers import job_queue
@@ -155,9 +156,12 @@ def _record_value_change(
     if pointer.spec_version_id != subject.spec_version_id:
         return
     manifest = ScientificInputManifest
-    scalar, resolver = db.execute(
+    scalar, resolver, catalogue, approval = db.execute(
         select(
-            AnalysisResult.scalar_outputs, manifest.context["resolver_implementation_digest"].astext
+            AnalysisResult.scalar_outputs,
+            manifest.context["resolver_implementation_digest"].astext,
+            AnalysisResult.catalogue_digest,
+            AnalysisResult.plan_approval_digest,
         )
         .join_from(
             AnalysisResult,
@@ -175,15 +179,13 @@ def _record_value_change(
     if same_value(previous, published.scalar):
         return
     reasons = stale_reasons(
-        consumed_dependencies(pointer, resolver),
+        consumed_dependencies(pointer, resolver, ResponseInputDigests(catalogue, approval)),
         CurrentCellInputs(
             spec_version_id=subject.spec_version_id,
             spec_version=pointer.spec_version,
             method=subject.method,
             run_data_revision=int(published.run_revision),
-            catalogue_epoch=published.catalog_epoch,
-            plan_registration_id=subject.plan_registration_id,
-            plan_digest=subject.plan_digest,
+            input_digests=published.input_digests,
             evaluator_implementation_digest=published.scalar.implementation_digest,
             resolver_implementation_digest=published.resolver_implementation_digest,
         ),
