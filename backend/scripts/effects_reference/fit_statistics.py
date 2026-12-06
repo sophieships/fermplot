@@ -64,3 +64,15 @@ def curvature(design, x, pe, extra_ss, test):
         "main_effects_relative_ss": extra_ss(x[:, main_columns]),
         "run_mean_ss": run_mean_ss,
     }
+
+
+def analysis_scale(design, result):
+    """Label each block of fitted quantities on the log scale."""
+    if design.log_scale:
+        result["scale"] = "log"
+        for name in ("coefficients", "coefficient_se", "pure_error", "lack_of_fit", "curvature"):
+            if result[name] is not None:
+                result[name]["scale"] = "log"
+        for row in result["type_ii"].values():
+            row["scale"] = "log"
+    return result

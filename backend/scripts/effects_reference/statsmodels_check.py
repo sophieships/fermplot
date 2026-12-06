@@ -1,15 +1,18 @@
 """Optional coded-coordinate OLS, nested fits and linear contrasts in statsmodels."""
 
 import numpy as np
+from scipy.stats import t
 from statsmodels.regression.linear_model import OLS
+from statsmodels.stats.weightstats import ttost_ind
 
+from . import equivalence, predictions
 from .designs import Design, monomial_columns
-from .fit_statistics import curvature, effect_result, numerical_zero
+from .fit_statistics import analysis_scale, curvature, effect_result, numerical_zero
 from .least_squares import pure_error_matrix, pure_error_result, test_result
 from .power import f_multipliers
 
 
-def compute(inputs, model):
+def compute(inputs, model, *, reference=None):
     """Compute a third set of fixture fits using statsmodels."""
     design = Design(inputs, model)
     y = design.y
@@ -19,7 +22,9 @@ def compute(inputs, model):
     def fit(columns):
         return OLS(y, columns).fit()
 
-    status = design.admission(x, np.linalg.matrix_rank)
+    status = design.admission(x, np.linalg.matrix_rank) | {
+        "region_kind": predictions.region_kind(design, model),
+    }
     if "refusal" in status:
         return status
 
@@ -67,6 +72,49 @@ def compute(inputs, model):
     }
     if design.family == "plackett_burman":
         result["unused_ss"] = rss
-    if design.log_scale:
-        result["scale"] = "log"
-    return result
+    if "probes" in inputs:
+
+        def predict(points, one_sided=False):
+            rows = design.prediction_rows(points)
+            mean = full.get_prediction(rows.mean(axis=0))
+            alpha = 2 * design.level if one_sided else design.level
+            bands = np.stack(
+                [full.get_prediction(row).conf_int(obs=True, alpha=alpha) for row in rows]
+            )
+            return [
+                predictions.display(design, value, ci, pi)
+                for value, ci, pi in zip(
+                    mean.predicted_mean,
+                    mean.conf_int(alpha=design.level),
+                    bands.swapaxes(0, 1),
+                    strict=True,
+                )
+            ]
+
+        result |= predictions.evaluate(
+            inputs,
+            model,
+            design,
+            predict,
+            coefficients=result["coefficients"],
+            reference=reference,
+        )
+    if "equivalence_margins" in inputs:
+        margins = inputs["equivalence_margins"]
+        lower, upper = equivalence.bounds(design, margins)
+        _, endpoints = next(design.effect_points())
+        low, high = monomial_columns(endpoints, terms)
+        weights = high - low
+        contrast = full.t_test(weights)
+        estimate, se = contrast.effect.item(), contrast.sd.item()
+        interval = contrast.conf_int(alpha=2 * design.level)[0]
+        groups = equivalence.endpoint_groups(design)
+        if groups is None:
+            above = full.t_test((weights, lower)).tvalue.item()
+            below = full.t_test((weights, upper)).tvalue.item()
+            p = max(t.sf(above, df), t.cdf(below, df))
+        else:
+            low_group, high_group = groups
+            p = ttost_ind(high_group, low_group, lower, upper, usevar="pooled")[0]
+        result["equivalence"] = equivalence.result(design, margins, estimate, se, df, interval, p)
+    return analysis_scale(design, result)

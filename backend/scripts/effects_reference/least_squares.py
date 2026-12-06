@@ -5,8 +5,9 @@ from math import comb, prod
 import numpy as np
 from scipy.stats import f
 
+from . import equivalence, predictions
 from .designs import Design, alias_rows, divides, monomial_columns
-from .fit_statistics import curvature, effect_result, numerical_zero
+from .fit_statistics import analysis_scale, curvature, effect_result, numerical_zero
 from .power import f_multipliers
 
 
@@ -107,7 +108,9 @@ def compute(inputs, model):
     y = design.y
     names, terms = list(design.terms), list(design.terms.values())
     x = monomial_columns(design.natural, terms)
-    status = design.admission(x, np.linalg.matrix_rank)
+    status = design.admission(x, np.linalg.matrix_rank) | {
+        "region_kind": predictions.region_kind(design, model),
+    }
     if "refusal" in status:
         return status
 
@@ -164,6 +167,31 @@ def compute(inputs, model):
     }
     if design.family == "plackett_burman":
         result["unused_ss"] = rss
-    if design.log_scale:
-        result["scale"] = "log"
-    return result
+    if "probes" in inputs:
+
+        def predict(points, one_sided=False):
+            rows = design.prediction_rows(points, natural=True)
+            return predictions.intervals(
+                design,
+                rows,
+                lambda r: r @ natural_beta,
+                lambda r: s * np.linalg.norm(r @ inverse, axis=-1),
+                s,
+                df,
+                one_sided,
+            )
+
+        result |= predictions.evaluate(
+            inputs,
+            model,
+            design,
+            predict,
+            values=lambda points: (
+                design.prediction_rows(points, natural=True).mean(axis=0) @ natural_beta
+            ),
+        )
+    if "equivalence_margins" in inputs:
+        result["equivalence"] = equivalence.contrast(
+            design, inputs["equivalence_margins"], effects["A"], df
+        )
+    return analysis_scale(design, result)

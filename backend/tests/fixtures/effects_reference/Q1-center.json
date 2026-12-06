@@ -24,6 +24,15 @@
       "effects": {
         "A": {"detectable": 0.1593317339177354,"estimate": 0.04674999999999985,"interval": [-0.06803564838027319,0.1615356483802729],"se": 0.049776861466950616,"threshold": 0.11478564838027304}
       },
+      "equivalence": {
+        "df": 8,
+        "estimate": 0.04674999999999985,
+        "interval": [-0.04581246505491458,0.1393124650549143],
+        "p": 3.46891460028073e-05,
+        "scale": "difference",
+        "se": 0.049776861466950616,
+        "verdict": "equivalent"
+      },
       "family": "factorial",
       "lack_of_fit": {
         "df": 1,
@@ -39,6 +48,7 @@
         "df": 7,
         "ss": 0.03806874999999992
       },
+      "region_kind": "box",
       "rss": 0.039643774999999895,
       "s": 0.07039511257892828,
       "screening": false,
@@ -67,6 +77,15 @@
       "effects": {
         "A": {"detectable": 0.17050461799820965,"estimate": 0.04674999999999985,"interval": [-0.07655549471772466,0.17005549471772435],"se": 0.05214591478314887,"threshold": 0.1233054947177245}
       },
+      "equivalence": {
+        "df": 7,
+        "estimate": 0.04674999999999985,
+        "interval": [-0.05204453448950404,0.14554453448950372],
+        "p": 9.20507379755245e-05,
+        "scale": "difference",
+        "se": 0.05214591478314887,
+        "verdict": "equivalent"
+      },
       "family": "factorial",
       "lack_of_fit": {
         "df": 0,
@@ -82,6 +101,7 @@
         "df": 7,
         "ss": 0.03806874999999992
       },
+      "region_kind": "convex_hull",
       "rss": 0.03806874999999993,
       "s": 0.0737454599086808,
       "screening": false,
@@ -93,6 +113,8 @@
   },
   "inputs": {
     "design": "factorial",
+    "equivalence_margin_scale": "difference",
+    "equivalence_margins": [-0.36,0.42],
     "factors": [
       {"kind": "numeric","levels": ["30","32","34"],"name": "A","quantity": "temperature","unit": "\u00b0C"}
     ],
@@ -120,7 +142,7 @@
     ]
   },
   "provenance": {
-    "commit": "16693c231cc0808b07488a0094499006d4e057ed",
+    "commit": "9113b2954b9177561e73ae2768f1acc03ac096c1",
     "numpy": "2.3.5",
     "scipy": "1.16.3",
     "seed": 58231,
@@ -150,6 +172,15 @@
       "effects": {
         "A": {"detectable": 0.15933173391773542,"estimate": 0.04675000000000118,"interval": [-0.06803564838027187,0.16153564838027423],"se": 0.04977686146695062,"threshold": 0.11478564838027305}
       },
+      "equivalence": {
+        "df": 8,
+        "estimate": 0.04675000000000118,
+        "interval": [-0.04581246505491324,0.1393124650549156],
+        "p": 3.468914600280817e-05,
+        "scale": "difference",
+        "se": 0.04977686146695062,
+        "verdict": "equivalent"
+      },
       "family": "factorial",
       "lack_of_fit": {
         "df": 1,
@@ -165,6 +196,7 @@
         "df": 7,
         "ss": 0.03806874999999992
       },
+      "region_kind": "box",
       "rss": 0.039643774999999895,
       "s": 0.07039511257892828,
       "screening": false,
@@ -192,6 +224,15 @@
       "effects": {
         "A": {"detectable": 0.1705046179982108,"estimate": 0.04675000000000029,"interval": [-0.0765554947177242,0.1700554947177248],"se": 0.05214591478314886,"threshold": 0.12330549471772449}
       },
+      "equivalence": {
+        "df": 7,
+        "estimate": 0.04675000000000029,
+        "interval": [-0.05204453448950355,0.14554453448950413],
+        "p": 9.205073797552498e-05,
+        "scale": "difference",
+        "se": 0.05214591478314886,
+        "verdict": "equivalent"
+      },
       "family": "factorial",
       "lack_of_fit": {
         "df": 0,
@@ -207,6 +248,7 @@
         "df": 7,
         "ss": 0.03806874999999992
       },
+      "region_kind": "convex_hull",
       "rss": 0.03806874999999992,
       "s": 0.07374545990868078,
       "screening": false,

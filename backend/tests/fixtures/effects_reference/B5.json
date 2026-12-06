@@ -61,6 +61,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.011346249999999915,
       "s": 0.07532015002640367,
       "screening": true,
@@ -77,7 +78,8 @@
       "columns": 16,
       "family": "regular_fraction",
       "n": 8,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "inputs": {
@@ -111,7 +113,7 @@
     ]
   },
   "provenance": {
-    "commit": "16693c231cc0808b07488a0094499006d4e057ed",
+    "commit": "9113b2954b9177561e73ae2768f1acc03ac096c1",
     "numpy": "2.3.5",
     "scipy": "1.16.3",
     "seed": 47159,
@@ -160,6 +162,7 @@
         "df": 0,
         "ss": 0.0
       },
+      "region_kind": "box",
       "rss": 0.011346249999999915,
       "s": 0.07532015002640367,
       "screening": true,
@@ -176,7 +179,8 @@
       "columns": 16,
       "family": "regular_fraction",
       "n": 8,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "truth": {

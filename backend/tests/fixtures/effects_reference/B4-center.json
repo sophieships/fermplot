@@ -57,6 +57,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 0.14268040000000012,
       "s": 0.18886529591219248,
       "screening": true,
@@ -74,6 +75,7 @@
       "family": "regular_fraction",
       "n": 10,
       "refusal": "rank_deficient",
+      "region_kind": "box",
       "term": "C:D"
     },
     "cd": {
@@ -133,6 +135,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 0.14268040000000012,
       "s": 0.18886529591219248,
       "screening": true,
@@ -199,6 +202,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 2.9653683999999987,
       "s": 0.7701127709627985,
       "screening": true,
@@ -214,7 +218,8 @@
       "columns": 11,
       "family": "regular_fraction",
       "n": 10,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "inputs": {
@@ -261,7 +266,7 @@
     ]
   },
   "provenance": {
-    "commit": "16693c231cc0808b07488a0094499006d4e057ed",
+    "commit": "9113b2954b9177561e73ae2768f1acc03ac096c1",
     "numpy": "2.3.5",
     "scipy": "1.16.3",
     "seed": 47147,
@@ -317,6 +322,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 0.14268040000000015,
       "s": 0.1888652959121925,
       "screening": true,
@@ -334,6 +340,7 @@
       "family": "regular_fraction",
       "n": 10,
       "refusal": "rank_deficient",
+      "region_kind": "box",
       "term": "C:D"
     },
     "cd": {
@@ -385,6 +392,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 0.14268040000000015,
       "s": 0.1888652959121925,
       "screening": true,
@@ -443,6 +451,7 @@
         "df": 1,
         "ss": 9.800000000000328e-05
       },
+      "region_kind": "box",
       "rss": 2.965368399999999,
       "s": 0.7701127709627985,
       "screening": true,
@@ -458,7 +467,8 @@
       "columns": 11,
       "family": "regular_fraction",
       "n": 10,
-      "refusal": "no_residual_degrees_of_freedom"
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
     }
   },
   "truth": {
