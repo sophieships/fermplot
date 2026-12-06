@@ -56,9 +56,19 @@ name must start with `test` or `fermplot_test` and use only lowercase alphanumer
 suffixes; pytest derives `fermplot_test_gw0` and `fermplot_test_gw0_template` per worker.
 
 ```bash
-make ci-integration CI_INTEGRATION_WORKERS=2     # default 6 xdist workers; hosted runner uses 2
+make ci-integration CI_INTEGRATION_WORKERS=2     # default 6 xdist workers
 TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_mine' \
   make ci-integration                            # a private test database
+```
+
+In CI the full integration suite runs as eight `Backend integration (K/8)` jobs of whole
+files, three workers each; `CI_SHARD=K/N` selects one locally. The split weighs each file
+by its seconds per case in `backend/tests/integration-durations.json`; a new file weighs
+the mean. When the jobs drift apart, refresh it from a green full run:
+
+```bash
+gh run download <run-id> -p 'integration-durations-*' -D <dir>
+cd backend && uv run python -m tests.ci_shards merge <dir>/*/*.json
 ```
 
 `CI_UNIT_WORKERS` (default 4) and `CI_VITEST_WORKERS` (default 4) size the unit and Vitest
@@ -180,7 +190,7 @@ input until the train's `targeted-input` setting names it.
 
 Each job specifies a GitHub-hosted runner, either `ubuntu-24.04` or `ubuntu-latest`.
 In `ci.yml`, the browser journey uses `ubuntu-latest` and the other jobs use
-`ubuntu-24.04`. This also applies to merge-train runs. The Backend job uses
+`ubuntu-24.04`. This also applies to merge-train runs. The backend jobs use
 `ubuntu-24.04` for compiler compatibility with `pygraphviz` 1.14.
 
 Maintainer approval applies to a new contributor's first workflow run. A fork pull
