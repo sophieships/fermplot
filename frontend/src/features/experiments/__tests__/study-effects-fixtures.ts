@@ -6,7 +6,7 @@ export const effectsPayload: StudyEffectsRead = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '7',
   context_revision: '3',
-  model_version: 5,
+  model_version: 6,
   active_responses: 4,
   responses: [
     {
@@ -45,7 +45,7 @@ export const effectsPayload: StudyEffectsRead = {
       },
       outcome: 'fitted',
       fit: {
-        model_version: 5,
+        model_version: 6,
         model: 'two_factor_interactions',
         scale: 'raw',
         comparison_family: 'each_effect_alone',
@@ -53,6 +53,11 @@ export const effectsPayload: StudyEffectsRead = {
         power: 0.8,
         screening: false,
         factors: ['Temperature', 'IPTG'],
+        factor_coding: {
+          Temperature: { kind: 'categorical' },
+          IPTG: { kind: 'categorical' },
+        },
+        design_points: [],
         residual_sd: 0.23452078799117165,
         residual_df: 11,
         residual_sum_of_squares: 0.6050000000000009,
@@ -388,6 +393,7 @@ export const effectsPayload: StudyEffectsRead = {
         unit_id: null,
         unit_name: null,
         replicate_group: null,
+        units: [],
         factors: ['Temperature'],
         levels: [],
       },

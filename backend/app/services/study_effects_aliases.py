@@ -1,7 +1,9 @@
 """Correlations between omitted interaction and model contrast columns."""
 
+import math
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from fractions import Fraction
 from itertools import combinations
 
 import numpy as np
@@ -15,33 +17,54 @@ def _normalize(matrix: np.ndarray) -> np.ndarray:
     return np.divide(centered, norms, out=np.zeros_like(centered), where=np.ptp(matrix, axis=0) > 0)
 
 
+def _numeric_contrast(values: Sequence[str]) -> np.ndarray:
+    numbers = list(map(Fraction, values))
+    twice_center = min(numbers) + max(numbers)
+    centered = [2 * number - twice_center for number in numbers]
+    denominator = math.lcm(*(value.denominator for value in centered))
+    return np.array([[int(value * denominator)] for value in centered], dtype=object)
+
+
 def omitted_interactions(
     names: tuple[str, ...],
     levels: Sequence[tuple[str, ...]],
     cells: Sequence[tuple[str | None, ...]],
     tolerance: float,
+    *,
+    codes: Mapping[int, Mapping[str, float]],
 ) -> tuple[EffectsOmittedInteraction, ...]:
     """Report main-effect correlations and exact aliases between omitted interactions."""
     if len(names) < 2:
         return ()
     factors = np.array(cells)
-    contrasts = [
-        (factors[:, index, None] == values[1:]) * len(values) - 1
-        for index, values in enumerate(levels)
-    ]
+    exact, contrasts, labels = [], [], []
+    for index, values in enumerate(levels):
+        if index in codes:
+            at_rows = [str(cell[index]) for cell in cells]
+            exact.append(_numeric_contrast(at_rows))
+            contrasts.append(np.array([[codes[index][level]] for level in at_rows]))
+            labels.append((None,))
+        else:
+            indicators = (factors[:, index, None] == values[1:]) * len(values) - 1
+            exact.append(indicators)
+            contrasts.append(indicators)
+            labels.append(values[1:])
     main = _normalize(np.column_stack(contrasts))
     main_labels = [
-        (name, level) for name, values in zip(names, levels, strict=True) for level in values[1:]
+        (name, level) for name, values in zip(names, labels, strict=True) for level in values
     ]
-    groups: dict[bytes, list[tuple[EffectsOmittedInteraction, list[str], int]]] = defaultdict(list)
+    groups: dict[tuple[int, ...], list[tuple[EffectsOmittedInteraction, list[str | None], int]]] = (
+        defaultdict(list)
+    )
     omitted = []
     for a, b in combinations(range(len(names)), 2):
         interaction = EffectsOmittedInteraction(factors=[names[a], names[b]], aliases=[])
         omitted.append(interaction)
-        for i, level_a in enumerate(levels[a][1:]):
+        for i, level_a in enumerate(labels[a]):
             products = contrasts[a][:, i, None] * contrasts[b]
             correlations = main.T @ _normalize(products)
-            for j, level_b in enumerate(levels[b][1:]):
+            exact_products = exact[a][:, i, None] * exact[b]
+            for j, level_b in enumerate(labels[b]):
                 pair = [level_a, level_b]
                 for index in np.flatnonzero(np.abs(correlations[:, j]) > tolerance):
                     name, level = main_labels[index]
@@ -56,14 +79,13 @@ def omitted_interactions(
                             kind="full" if full else "partial",
                         )
                     )
-                column = products[:, j]
-                # Integer centering keeps exact aliases independent of rounding.
+                column = exact_products[:, j]
                 centered = len(column) * column - column.sum()
                 nonzero = np.flatnonzero(centered)
                 if nonzero.size == 0:
                     continue
                 sign = int(np.sign(centered[nonzero[0]]))
-                key = (centered // (sign * np.gcd.reduce(centered))).tobytes()
+                key = tuple(centered // (sign * math.gcd(*centered)))
                 for other, other_pair, other_sign in groups[key]:
                     if other.factors != interaction.factors:
                         other.aliases.append(
