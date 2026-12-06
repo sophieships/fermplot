@@ -14,6 +14,11 @@ literal `legacy`, becomes compatibility state `legacy` with its original value i
 classification, reopening and restoration are lifecycle transitions
 (`POST /experiments/{id}/transitions`); metadata PATCH refuses those states.
 
+The first design edit, response edit, execution binding or move, start, or analysis plan
+edit pins the current conventions. A duplicate pins current conventions for the new
+experiment and copies the source's analysis declarations. An experiment created without
+design stays unpinned until first use. See the [analysis plan contract](analysis-plan.md).
+
 Metadata edits change record_revision once when a supplied value actually changes.
 They never change context_revision or Run.data_revision. A no-op retains a receipt
 without adding authored history or audit. Revisions are decimal strings on the wire;

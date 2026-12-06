@@ -17,6 +17,7 @@ from app.models.domain import (
     ExperimentUnitBinding,
     FactorDefinition,
 )
+from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -252,6 +253,8 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
     for _, replacement in changes:
         if replacement is not None:
             db.add(replacement)
+    if after:
+        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
     return publish_experiment_change(
         db,
         context,

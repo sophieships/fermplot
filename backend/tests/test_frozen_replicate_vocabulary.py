@@ -22,7 +22,7 @@ from scripts.retained_restore_rehearsal import release_evidence
 from tests.artifact_fixtures import _table_spec
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, remove_analysis_plans_for_historical_fixture
 from tests.planning_fixtures import _planning_role, _transition
 from tests.report_publication_fixtures import _artifact, _pin, _place, _published
 from tests.report_publication_fixtures import study as study
@@ -59,6 +59,7 @@ def frozen_evidence(study, guarded_database):
         study.client.get(f"{study_path}/completion-snapshots").json()["snapshots"][0]["id"]
     )
 
+    remove_analysis_plans_for_historical_fixture(guarded_database)
     downgrade = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
     assert downgrade.returncode == 0, downgrade.stderr
     # Seed retained JSON from the old writer while keeping the real pin relationships.

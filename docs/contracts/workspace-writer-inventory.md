@@ -123,6 +123,12 @@ are stale. `data_source.channel_rules.apply` (`app/api/channel_rules_commands.py
 share-locks the revision's profile the same way, moves the source's rules pin and queues
 a reprocess through `run_queue_command`.
 
+`PUT /api/experiments/{experiment_id}/analysis-plan` runs through
+`experiment_command_response` with the planning capability and scientist role.
+The revision and its experiment change commit under the same receipt. Commands that
+first use analysis conventions write the first-use pin with their existing experiment
+change. See the [analysis plan contract](analysis-plan.md).
+
 ## Platform commands
 
 Global writes (settings, units, metrics, organisms, species, user administration and

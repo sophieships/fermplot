@@ -11,6 +11,7 @@ from app.db.database import get_db
 from app.kernel.refusals import NotVisible
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.schemas.analysis_conventions import AnalysisConventionVersionRead
+from app.services.analysis_conventions import current_analysis_convention
 
 router = APIRouter(prefix="/analysis-conventions", dependencies=[Depends(require_auth)])
 
@@ -21,12 +22,9 @@ def get_current_analysis_conventions(
     request: Request, db: Session = Depends(get_db)
 ) -> AnalysisConventionVersionRead:
     """Get the highest analysis convention version."""
-    row = db.scalars(
-        select(AnalysisConventionVersion)
-        .order_by(AnalysisConventionVersion.version.desc())
-        .limit(1)
-    ).one()
-    return AnalysisConventionVersionRead.model_validate(row, from_attributes=True)
+    return AnalysisConventionVersionRead.model_validate(
+        current_analysis_convention(db), from_attributes=True
+    )
 
 
 @router.get(

@@ -1,0 +1,55 @@
+# Experiment analysis plan
+
+An analysis plan keeps an experiment's analysis declarations and a pin to one
+[analysis convention version](analysis-conventions.md). Each immutable revision holds a
+full document, its canonical SHA-256 digest and its convention version.
+The revision counter starts at 1 independently of the experiment's other counters.
+
+## First use and revisions
+
+Creating an experiment leaves it unpinned. The first changed factor, planned
+unit, condition or response write, run binding, run move or explicit start pins the current
+convention version. A move pins each experiment whose membership changes. A duplicate
+starts its own analysis plan at revision 1 with the source's current document, if any,
+and the current convention version. The source keeps its history and pin.
+
+An authored revision can be the first use. In that case the same command writes the
+initial pin and the authored revision, both linked to the experiment change. A migration
+pins version 1 for existing experiments with factors, units, conditions, response definitions,
+or home runs. Those pins record `backfill` as the first-use operation and have system attribution.
+
+`PUT /api/experiments/{experiment_id}/analysis-plan` takes the full document, an
+optional convention version, and optional correction and reason fields. It requires
+scientist access, the planning capability, an idempotency key, and the current experiment
+ETag. A completed experiment can be edited after it is reopened. The supplied convention
+version must be the current organization version. Omitting the version keeps the pin.
+If the document and pin match, the command returns a receipt without adding a revision
+or audit. Pinning requires an experiment change, so a no-op leaves an experiment with
+no revision unpinned. Every authored revision advances the experiment's record and context
+revision and retains the before and after analysis plan in the experiment change.
+
+`GET /api/experiments/{experiment_id}/analysis-plan` returns the current revision or null,
+the current organization convention version and missing declarations. Its `revisions` page
+uses `limit` and `offset` and is ordered by decreasing revision. Each revision carries the
+changed fields as JSON Pointers with before and after values, its labels, evidence, reason,
+author and time.
+
+## Labels and declarations
+
+A revision is **changed after results** when the experiment has a published response
+result pointer. Under the experiment lock, the service counts those pointers and records
+the earliest pointer publication time for each response. The count includes one pointer
+per response and run with a published result. Replacing a pointer also replaces its
+publication time.
+A scientist can mark a revision as a **correction** by providing evidence. Both labels can
+apply to the same revision.
+
+The primary question is missing when an active control unit exists, the active primary
+response maximizes or minimizes, and the analysis plan has no declaration. The choices
+are `difference_from_control` and `best_condition`. A missing declaration never blocks a
+calculation. Saving it uses the same after-results rule as any other edit.
+
+New experiment-wide fields can be optional document keys. Unset keys stay out of
+canonical JSON so adding a field preserves existing document digests. Fields that
+reference runs, responses, or levels belong in child tables keyed by analysis plan
+revision, with composite foreign keys that enforce the same workspace.

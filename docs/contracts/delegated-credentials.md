@@ -148,6 +148,8 @@ These are the only operations open to a delegated credential:
 | `GET /api/experiments` | `experiments:read` | workspace |
 | `POST /api/experiments` | `experiments:draft` | workspace |
 | `GET /api/experiments/{experiment_id}` | `experiments:read` | workspace |
+| `GET /api/experiments/{experiment_id}/analysis-plan` | `experiments:read` | workspace |
+| `PUT /api/experiments/{experiment_id}/analysis-plan` | `experiments:draft` | workspace |
 | `GET /api/experiments/{experiment_id}/conditions` | `experiments:read` | workspace |
 | `PUT /api/experiments/{experiment_id}/conditions` | `experiments:draft` | workspace |
 | `GET /api/experiments/{experiment_id}/design-units` | `experiments:read` | workspace |
@@ -222,7 +224,7 @@ preparation is closed.
 `experiments:draft` lets a credential draft a designed experiment while the experiment is `planned`.
 A person reviews the draft in the app and moves it forward; no credential does.
 
-The scope opens five commands, workspace mode only:
+The scope opens six commands, workspace mode only:
 
 - `POST /api/experiments`, which always creates a `planned` experiment. The request body
   carries no status, so there is nothing else to ask for. A delegated credential may set
@@ -230,7 +232,8 @@ The scope opens five commands, workspace mode only:
   experiment a draft follows is part of designing it. The draft's owner is the credential
   holder's membership; a body that names any owner is `403 delegated_study_owner_fixed`
   and nothing is created (`create_experiment`, `backend/app/services/experiments.py`).
-- `PUT …/factors`, `PUT …/design-units`, `PUT …/conditions` and `PUT …/responses`.
+- `PUT …/factors`, `PUT …/design-units`, `PUT …/conditions`, `PUT …/responses`, and
+  `PUT …/analysis-plan`.
 
 Each `PUT` handler takes the experiment row `FOR UPDATE` inside its command transaction and
 then reads the status (`assert_delegated_draft`, `backend/app/services/experiments.py`).
@@ -249,9 +252,10 @@ the credential is minted.
 already opened: `GET …/factors`, `GET …/design-units`, `GET …/conditions` and
 `GET …/responses`. They return the authored design the matrix is prepared from. Beyond
 the matrix they return retired items, and the conditions read returns each assignment's
-author name (`actor`) and `actor_principal_id`. A
-credential holding only `experiments:draft` writes a draft without reading it back: each
-receipt carries the experiment's new `ETag` for the next `If-Match`.
+author name (`actor`) and `actor_principal_id`. The scope also opens `GET …/analysis-plan`
+with revision history. A credential holding only `experiments:draft` writes a draft
+without reading it back. Each receipt carries the experiment's new `ETag` for the next
+`If-Match`.
 
 These experiment operations stay denied to every delegated credential, whatever its scopes:
 

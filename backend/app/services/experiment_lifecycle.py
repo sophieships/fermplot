@@ -16,6 +16,7 @@ from app.core.experiment_status import (
 from app.core.state_machine import MoveRefused, transition
 from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
 from app.models.domain import Experiment, ExperimentCompletionSnapshot
+from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.completion_responses import completion_scalar_pins, freeze_completion_responses
 from app.services.experiment_context import capture_experiment_context, encoded_context
@@ -153,6 +154,8 @@ def transition_experiment(
     change_id = uuid4()
     before, after = apply_transition(db, experiment, body)
     experiment.record_revision += 1
+    if body["action"] == "start":
+        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
     if body["action"] == "complete":
         after.update(_record_completion(db, context, experiment, body, change_id))
     record_experiment_change(

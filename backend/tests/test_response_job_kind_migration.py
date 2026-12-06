@@ -12,7 +12,12 @@ from app.models.domain import Run
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers import job_queue
 from app.workers.job_queue import transact
-from tests.migration_fixtures import _alembic, legacy_execution, stored_response_job
+from tests.migration_fixtures import (
+    _alembic,
+    legacy_execution,
+    remove_analysis_plans_for_historical_fixture,
+    stored_response_job,
+)
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.migration_fixtures import version_1_chunks as version_1_chunks
 from tests.response_fixtures import (
@@ -218,6 +223,7 @@ def test_each_stored_job_moves_onto_the_job_its_state_maps_to(
     client = api_client(principal=scalar_fixture.actor)
     experiment_id, version_id = _study(scalar_fixture, client)
     published = publish(scalar_fixture, *prepare(scalar_fixture))
+    remove_analysis_plans_for_historical_fixture(guarded_database)
     downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
     assert downgraded.returncode == 0, downgraded.stderr
     seeded, before = _seed(migrated_engine, version_id, scalar_fixture.run_id, published)

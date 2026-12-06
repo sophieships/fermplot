@@ -11,3 +11,6 @@ its canonical JSON document, the reason for the version, its author, and its cre
 Signed-in users can read the current version at `GET /api/analysis-conventions` or a
 specific version at `GET /api/analysis-conventions/{version}`. An unknown version
 returns `404`.
+
+An experiment pins the current version in its first [analysis plan revision](analysis-plan.md).
+The pin changes only when an authored revision adopts the current version.

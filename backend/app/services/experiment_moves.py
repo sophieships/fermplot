@@ -20,6 +20,7 @@ from app.models.domain import (
     ExperimentUnitBinding,
     Run,
 )
+from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import (
     CommandContext,
     CommandResult,
@@ -310,6 +311,9 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
         }
     for parent_id, parent in parents.items():
         if after[parent_id]:
+            ensure_analysis_plan(
+                db, parent, context.request.operation, change_id=change_ids[parent_id]
+            )
             parent.record_revision += 1
             parent.context_revision += 1
     db.flush()

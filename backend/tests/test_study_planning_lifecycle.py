@@ -14,6 +14,7 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Experiment, Run, Unit
 from app.services import completion_responses
 from app.services.scientific_catalog import CatalogueEpochChanged
+from tests.migration_fixtures import remove_analysis_plans_for_historical_fixture
 from tests.planning_fixtures import (
     _binding_command,
     _counts,
@@ -320,6 +321,7 @@ def test_completion_pin_upgrade_preserves_populated_unavailable_snapshot(
         )
         assert result.returncode == 0, result.stdout + result.stderr
 
+    remove_analysis_plans_for_historical_fixture(guarded_database)
     alembic("downgrade", "storage_ops_20260905_01")
     alembic("upgrade", "head")
     alembic("check")

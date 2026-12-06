@@ -259,7 +259,7 @@ def test_refresh_downgrade_without_admissions_drops_its_sequence_and_upgrades_ag
 ):
     from sqlalchemy import text
 
-    from tests.migration_fixtures import _alembic
+    from tests.migration_fixtures import _alembic, remove_analysis_plans_for_historical_fixture
 
     engine = responses[1]
     _setup(responses, runs=1)
@@ -273,6 +273,7 @@ def test_refresh_downgrade_without_admissions_drops_its_sequence_and_upgrades_ag
             .scalars()
             .all()
         )
+    remove_analysis_plans_for_historical_fixture(guarded_database)
     downgraded = _alembic(guarded_database, "downgrade", "report_publication_20260906_01")
     assert downgraded.returncode == 0, downgraded.stderr
     with engine.connect() as connection:

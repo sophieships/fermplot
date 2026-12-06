@@ -7,7 +7,11 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from tests.migration_fixtures import _alembic, alembic_config
+from tests.migration_fixtures import (
+    _alembic,
+    alembic_config,
+    remove_analysis_plans_for_historical_fixture,
+)
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.migration_fixtures import version_1_chunks as version_1_chunks
 from tests.response_fixtures import (
@@ -85,6 +89,7 @@ def test_an_earlier_admission_takes_the_pointer_only_while_it_runs_under_the_act
     )
     assert _refusal(migrated_engine, running) is None
 
+    remove_analysis_plans_for_historical_fixture(guarded_database)
     downgraded = _alembic(guarded_database, "downgrade", previous)
     assert downgraded.returncode == 0, downgraded.stderr
     assert _refusal(migrated_engine, running) == (

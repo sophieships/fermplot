@@ -317,6 +317,15 @@ A set of runs that a scientist plans and compares. An experiment has a design: i
 its planned units and their factor values. Older text may say "study".
 _Avoid_: campaign, project
 
+**Analysis plan**:
+An experiment's analysis declarations and pinned conventions.
+
+**Changed after results**:
+A revision a scientist saves after fermPlot publishes a response result.
+
+**Correction**:
+A revision marked by its author with evidence.
+
 **Factor**:
 A process input that an experiment changes on purpose. A factor is numeric, such as
 temperature or feed rate, or categorical, such as strain.

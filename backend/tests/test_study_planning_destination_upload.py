@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event, text
@@ -49,6 +49,7 @@ from app.workers.ingestion import IngestionWorker
 from tests.factories.users import lapse_family, revoke_family
 from tests.planning_fixtures import (
     _counts,
+    _create,
     _design_edit,
     _destination_fixture,
     _destination_upload,
@@ -95,6 +96,38 @@ def test_upload_sync_failure_removes_uncommitted_files(
             assert db.query(model).count() == 0
     assert _row_counts(engine, (Run, DataSource)) == before
     assert not list(tmp_path.rglob("*.csv*"))
+
+
+def test_destination_upload_pins_when_worker_binds_the_run(planning, monkeypatch, tmp_path):
+    client, engine, _ = planning
+    monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    created = _create(client)
+    assert created.status_code == 201, created.text
+    experiment_id, unit_id = created.json()["result"]["id"], uuid4()
+    analysis_plan_path = f"/api/experiments/{experiment_id}/analysis-plan"
+    with Session(engine) as db, db.begin():
+        db.add(
+            ExperimentDesignUnit(
+                id=unit_id,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                experiment_id=UUID(experiment_id),
+                position=1,
+                sample_role="control",
+            )
+        )
+    queued = _destination_upload(client, experiment_id, str(unit_id))
+    assert queued.status_code == 202, queued.text
+    assert client.get(analysis_plan_path).json()["current"] is None
+
+    with Session(engine) as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+
+    analysis_plan = client.get(analysis_plan_path).json()
+    assert analysis_plan["total"] == 1
+    assert analysis_plan["current"]["revision"] == 1
+    assert analysis_plan["current"]["convention_version"] == 1
+    assert analysis_plan["current"]["first_use_operation"] == "experiments.upload_destination"
 
 
 @pytest.mark.parametrize("file_kind", ["timeseries", "assay"])

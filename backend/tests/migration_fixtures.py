@@ -61,6 +61,16 @@ def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def remove_analysis_plans_for_historical_fixture(guarded_database):
+    """Remove first-use pins that the current API adds when building a pre-pin fixture."""
+    owner = create_engine(guarded_database.migration_database_url)
+    try:
+        with owner.begin() as connection:
+            connection.execute(text("TRUNCATE experiment_analysis_plan_revisions"))
+    finally:
+        owner.dispose()
+
+
 def write_below_head(target, engine, revision: str, statement: str, parameters: dict) -> None:
     """Downgrade to `revision`, commit `statement` there, and upgrade back to head."""
     downgraded = _alembic(target, "downgrade", revision)

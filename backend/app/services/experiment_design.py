@@ -20,6 +20,7 @@ from app.models.domain import (
     FactorDefinitionVersion,
     Unit,
 )
+from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import (
     assert_delegated_draft,
@@ -268,6 +269,8 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
             )
             db.add(version)
         after[str(row.id)] = {**content, "position": position, "version_id": str(version.id)}
+    if after:
+        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
     return publish_experiment_change(
         db,
         context,
@@ -368,6 +371,14 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
                 setattr(row, field, value)
             db.add(row)
             after[str(row.id)] = content
+    change_id = uuid4()
+    if after:
+        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
     return publish_experiment_change(
-        db, context, experiment, {"units": before}, {"units": after} if after else {}
+        db,
+        context,
+        experiment,
+        {"units": before},
+        {"units": after} if after else {},
+        change_id=change_id,
     )
