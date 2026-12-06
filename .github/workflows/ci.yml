@@ -395,20 +395,13 @@ jobs:
       - name: Wait for the backend dependency audit
         wait: audit
 
-      - name: Summarize unit test failures
-        id: failure-summary
+      - name: Report unit test failures
         if: failure()
-        run: >-
-          python3 ../scripts/ci_failure_summary.py report backend "$RUNNER_TEMP/backend.xml"
-          "$RUNNER_TEMP/backend-$GITHUB_RUN_ATTEMPT.json" --rerun "$RUNNER_TEMP/backend-rerun.xml"
-
-      - name: Upload unit test failure summary
-        if: failure() && steps.failure-summary.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/ci-failure-report
         with:
-          name: ci-failures-backend
-          path: ${{ runner.temp }}/backend-${{ github.run_attempt }}.json
-          overwrite: true
+          job: backend
+          junit: ${{ runner.temp }}/backend.xml
+          rerun: ${{ runner.temp }}/backend-rerun.xml
 
   # Whole test files split into balanced shards by tests/ci_shards.py. Change the shard
   # count in the matrix, CI_SHARD and CI_SHARD_COUNT together, and the budgets in .repo-gates.toml.
@@ -561,22 +554,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Summarize integration test failures
-        id: failure-summary
+      - name: Report integration test failures
         if: failure()
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: >-
-          python3 ../scripts/ci_failure_summary.py report "backend-integration-$SHARD" "$RUNNER_TEMP/integration.xml"
-          "$RUNNER_TEMP/integration-$SHARD-$GITHUB_RUN_ATTEMPT.json" --rerun "$RUNNER_TEMP/integration-rerun.xml"
-
-      - name: Upload integration test failure summary
-        if: failure() && steps.failure-summary.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/ci-failure-report
         with:
-          name: ci-failures-backend-integration-${{ matrix.shard }}
-          path: ${{ runner.temp }}/integration-${{ matrix.shard }}-${{ github.run_attempt }}.json
-          overwrite: true
+          job: backend-integration-${{ matrix.shard }}
+          junit: ${{ runner.temp }}/integration.xml
+          rerun: ${{ runner.temp }}/integration-rerun.xml
 
   frontend:
     name: Frontend (lint, typecheck, unit tests, build)
@@ -630,20 +614,12 @@ jobs:
       - name: Wait for unit tests
         wait: unit-tests
 
-      - name: Summarize frontend test failures
-        id: failure-summary
+      - name: Report frontend test failures
         if: failure()
-        run: >-
-          python3 ../scripts/ci_failure_summary.py report frontend "$RUNNER_TEMP/frontend.xml"
-          "$RUNNER_TEMP/frontend-$GITHUB_RUN_ATTEMPT.json"
-
-      - name: Upload frontend test failure summary
-        if: failure() && steps.failure-summary.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/ci-failure-report
         with:
-          name: ci-failures-frontend
-          path: ${{ runner.temp }}/frontend-${{ github.run_attempt }}.json
-          overwrite: true
+          job: frontend
+          junit: ${{ runner.temp }}/frontend.xml
 
   browser-journey:
     name: Browser journey (production build)
@@ -793,6 +769,14 @@ jobs:
       contents: read
       issues: write
     steps:
+      - name: Checkout the CI scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            scripts
+
       - name: Fail if change detection did not succeed
         if: needs.detect-changes.result != 'success'
         env:
@@ -843,26 +827,7 @@ jobs:
         shell: bash
         run: |
           gh run download "$GITHUB_RUN_ID" -p 'integration-split-*' -D "$RUNNER_TEMP/integration-splits"
-          python3 - <<'PY'
-          import json, os, sys
-          from pathlib import Path
-
-          root = Path(os.environ["RUNNER_TEMP"], "integration-splits")
-          count = int(os.environ["CI_SHARD_COUNT"])
-          names = {path.name for path in root.iterdir()}
-          expected = {f"integration-split-{index}" for index in range(1, count + 1)}
-          if names != expected:
-              sys.exit(f"Expected {count} integration splits, found: {', '.join(sorted(names))}")
-          records = {name: (root / name / f"{name}.json").read_bytes() for name in sorted(names)}
-          if len(set(records.values())) != 1:
-              for name, record in records.items():
-                  print(name, record.decode().strip())
-              sys.exit("Integration shards disagree on the test collection or file assignment.")
-          record = json.loads(next(iter(records.values())))
-          if record["shard_count"] != count:
-              sys.exit(f"Expected a split for {count} shards, got {record['shard_count']}.")
-          print(f"All {count} shards agree on the split of {record['test_count']} tests.")
-          PY
+          python3 scripts/check_integration_splits.py "$RUNNER_TEMP/integration-splits" "$CI_SHARD_COUNT"
 
       # ci-recovery.yml opens a main-red issue when a main run fails twice. Closing it is
       # bookkeeping, so an API error here must not turn a green main red.
@@ -897,15 +862,8 @@ jobs:
               core.notice(`Main is green; closed #${issue.number}.`);
             }
 
-      - name: Checkout failure summary code
-        id: failure-summary-checkout
-        if: failure() && !cancelled()
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Publish the CI test failure summary
-        if: failure() && !cancelled() && steps.failure-summary-checkout.outcome == 'success'
+        if: failure() && !cancelled()
         uses: ./.github/actions/ci-failure-summary
 
   # GitHub starts no workflow_run for a run the merge train dispatched, so a train's run

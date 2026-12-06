@@ -130,3 +130,33 @@ def test_merged_records_give_each_file_its_mean_seconds_per_test_over_every_run(
 def test_a_shard_outside_one_to_its_count_is_refused(value):
     with pytest.raises(ValueError, match="CI_SHARD"):
         parse_shard(value)
+
+
+def _check_splits(root, count):
+    script = BACKEND.parent / "scripts" / "check_integration_splits.py"
+    return subprocess.run(
+        [sys.executable, str(script), str(root), str(count)],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+    )
+
+
+def _write_split(root, index, record):
+    folder = root / f"integration-split-{index}"
+    folder.mkdir(parents=True)
+    (folder / f"integration-split-{index}.json").write_text(json.dumps(record) + "\n")
+
+
+def test_ci_success_accepts_only_one_identical_split_from_every_shard(tmp_path):
+    record = {"shard_count": 2, "test_count": 5, "collection_sha256": "a", "assignment_sha256": "b"}
+    _write_split(tmp_path / "same", 1, record)
+    _write_split(tmp_path / "same", 2, record)
+    _write_split(tmp_path / "differ", 1, record)
+    _write_split(tmp_path / "differ", 2, record | {"assignment_sha256": "c"})
+    _write_split(tmp_path / "missing", 1, record)
+
+    assert _check_splits(tmp_path / "same", 2).returncode == 0
+    assert "disagree" in _check_splits(tmp_path / "differ", 2).stderr
+    assert "Expected 2 integration splits" in _check_splits(tmp_path / "missing", 2).stderr
