@@ -1,0 +1,220 @@
+{
+  "expected": {
+    "main": {
+      "aliases": {},
+      "coefficient_se": {
+        "A": 0.0,
+        "B": 0.0,
+        "intercept": 0.0
+      },
+      "coefficients": {
+        "A": 0.33999999999999986,
+        "B": 0.0,
+        "intercept": 5.42
+      },
+      "columns": 3,
+      "curvature": null,
+      "df": 5,
+      "effects": {
+        "A": {"detectable": 0.0,"estimate": 0.6799999999999997,"interval": [0.6799999999999997,0.6799999999999997],"se": 0.0,"threshold": 0.0},
+        "B": {"detectable": 0.0,"estimate": 0.0,"interval": [0.0,0.0],"se": 0.0,"threshold": 0.0}
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 1,
+        "f": null,
+        "p": null,
+        "ss": 0.0,
+        "warn": false
+      },
+      "missing": [],
+      "n": 8,
+      "pure_error": {
+        "available": false,
+        "df": 4,
+        "ss": 0.0
+      },
+      "rss": 0.0,
+      "s": 0.0,
+      "screening": false,
+      "type_ii": {
+        "A": {"df": 1,"f": null,"p": 0.0,"ss": 0.9247999999999992},
+        "B": {"df": 1,"f": null,"p": 1.0,"ss": 0.0}
+      }
+    },
+    "two_factor": {
+      "aliases": {},
+      "coefficient_se": {
+        "A": 0.0,
+        "A:B": 0.0,
+        "B": 0.0,
+        "intercept": 0.0
+      },
+      "coefficients": {
+        "A": 0.33999999999999986,
+        "A:B": 0.0,
+        "B": 0.0,
+        "intercept": 5.42
+      },
+      "columns": 4,
+      "curvature": null,
+      "df": 4,
+      "effects": {
+        "A": {"detectable": 0.0,"estimate": 0.6799999999999997,"interval": [0.6799999999999997,0.6799999999999997],"se": 0.0,"threshold": 0.0},
+        "B": {"detectable": 0.0,"estimate": 0.0,"interval": [0.0,0.0],"se": 0.0,"threshold": 0.0}
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 0,
+        "f": null,
+        "p": null,
+        "ss": 0.0,
+        "warn": false
+      },
+      "missing": [],
+      "n": 8,
+      "pure_error": {
+        "available": false,
+        "df": 4,
+        "ss": 0.0
+      },
+      "rss": 0.0,
+      "s": 0.0,
+      "screening": false,
+      "type_ii": {
+        "A": {"df": 1,"f": null,"p": 0.0,"ss": 0.9247999999999992},
+        "A:B": {"df": 1,"f": null,"p": 1.0,"ss": 0.0},
+        "B": {"df": 1,"f": null,"p": 1.0,"ss": 0.0}
+      }
+    }
+  },
+  "inputs": {
+    "design": "factorial",
+    "factors": [
+      {"kind": "numeric","levels": ["30","34"],"name": "A","quantity": "temperature","unit": "\u00b0C"},
+      {"kind": "numeric","levels": ["6.4","7.0"],"name": "B","quantity": "pH","unit": "1"}
+    ],
+    "models": {
+      "main": {
+        "terms": "main"
+      },
+      "two_factor": {
+        "terms": "two_factor"
+      }
+    },
+    "power": 0.8,
+    "test_level": 0.05,
+    "units": [
+      {"block": "all","id": "run-01","levels": ["30","6.4"],"response": 5.08},
+      {"block": "all","id": "run-02","levels": ["30","7.0"],"response": 5.08},
+      {"block": "all","id": "run-03","levels": ["34","6.4"],"response": 5.76},
+      {"block": "all","id": "run-04","levels": ["34","7.0"],"response": 5.76},
+      {"block": "all","id": "run-05","levels": ["30","6.4"],"response": 5.08},
+      {"block": "all","id": "run-06","levels": ["30","7.0"],"response": 5.08},
+      {"block": "all","id": "run-07","levels": ["34","6.4"],"response": 5.76},
+      {"block": "all","id": "run-08","levels": ["34","7.0"],"response": 5.76}
+    ]
+  },
+  "provenance": {
+    "commit": "5ff87d4e7c36efc580fea6f11875feb40336541e",
+    "numpy": "2.3.5",
+    "scipy": "1.16.3",
+    "seed": 47351,
+    "statsmodels": "0.15.0"
+  },
+  "statsmodels": {
+    "main": {
+      "coefficient_se": {
+        "A": 0.0,
+        "B": 0.0,
+        "intercept": 0.0
+      },
+      "coefficients": {
+        "A": 0.3400000000000005,
+        "B": 8.881784197001252e-16,
+        "intercept": 5.419999999999999
+      },
+      "columns": 3,
+      "curvature": null,
+      "df": 5,
+      "effects": {
+        "A": {"detectable": 0.0,"estimate": 0.680000000000001,"interval": [0.680000000000001,0.680000000000001],"se": 0.0,"threshold": 0.0},
+        "B": {"detectable": 0.0,"estimate": 1.7763568394002505e-15,"interval": [1.7763568394002505e-15,1.7763568394002505e-15],"se": 0.0,"threshold": 0.0}
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 1,
+        "f": null,
+        "p": null,
+        "ss": 0.0,
+        "warn": false
+      },
+      "missing": [],
+      "n": 8,
+      "pure_error": {
+        "available": false,
+        "df": 4,
+        "ss": 0.0
+      },
+      "rss": 0.0,
+      "s": 0.0,
+      "screening": false,
+      "type_ii": {
+        "A": {"df": 1,"f": null,"p": 0.0,"ss": 0.9247999999999992},
+        "B": {"df": 1,"f": null,"p": 1.0,"ss": 0.0}
+      }
+    },
+    "two_factor": {
+      "coefficient_se": {
+        "A": 0.0,
+        "A:B": 0.0,
+        "B": 0.0,
+        "intercept": 0.0
+      },
+      "coefficients": {
+        "A": 0.33999999999999997,
+        "A:B": 0.0,
+        "B": 4.440892098500626e-16,
+        "intercept": 5.419999999999999
+      },
+      "columns": 4,
+      "curvature": null,
+      "df": 4,
+      "effects": {
+        "A": {"detectable": 0.0,"estimate": 0.6799999999999999,"interval": [0.6799999999999999,0.6799999999999999],"se": 0.0,"threshold": 0.0},
+        "B": {"detectable": 0.0,"estimate": 8.881784197001252e-16,"interval": [8.881784197001252e-16,8.881784197001252e-16],"se": 0.0,"threshold": 0.0}
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 0,
+        "f": null,
+        "p": null,
+        "ss": 0.0,
+        "warn": false
+      },
+      "missing": [],
+      "n": 8,
+      "pure_error": {
+        "available": false,
+        "df": 4,
+        "ss": 0.0
+      },
+      "rss": 0.0,
+      "s": 0.0,
+      "screening": false,
+      "type_ii": {
+        "A": {"df": 1,"f": null,"p": 0.0,"ss": 0.9247999999999992},
+        "A:B": {"df": 1,"f": null,"p": 1.0,"ss": 0.0},
+        "B": {"df": 1,"f": null,"p": 1.0,"ss": 0.0}
+      }
+    }
+  },
+  "truth": {
+    "coefficients": {
+      "A": 0.34,
+      "intercept": 5.42
+    },
+    "seed": 47351,
+    "sigma": 0
+  }
+}
