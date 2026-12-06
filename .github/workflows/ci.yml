@@ -126,10 +126,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A merge-train probe runs only the test files the train names. Each is relative to
-      # where the failing job ran its runner: backend/ for pytest, frontend/ for Vitest,
-      # frontend/e2e/ for Playwright. A file this tree does not have is dropped: the pull
-      # request under test cannot fail it. A probe whose files all dropped runs no lane.
+      # scripts/ci_probe_files.py says what a probe runs.
       - name: Read the merge train probe's test files
         id: probe
         if: >-
@@ -137,34 +134,7 @@ jobs:
           inputs.test_files != ''
         env:
           TEST_FILES: ${{ inputs.test_files }}
-        run: |
-          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
-          import json, os, shlex, sys
-          from pathlib import Path, PurePosixPath
-
-          files = json.loads(os.environ["TEST_FILES"])
-          if not isinstance(files, list) or not all(isinstance(f, str) and f for f in files):
-              sys.exit("test_files must be a JSON array of paths")
-          for f in files:
-              path = PurePosixPath(f)
-              if path.is_absolute() or ".." in path.parts or f.startswith("-") or "\n" in f:
-                  sys.exit(f"test_files: refusing {f!r}")
-
-          def under(root, suffixes):
-              return [f for f in files if f.endswith(suffixes) and Path(root, f).is_file()]
-
-          backend = under("backend", (".py",))
-          frontend = under("frontend", (".test.ts", ".test.tsx", ".test.mjs"))
-          browser = under("frontend/e2e", (".spec.ts",)) + under("frontend", (".spec.ts",))
-          for f in sorted(set(files) - set(backend + frontend + browser)):
-              print(f"probe: {f} is not in this tree; no lane runs it", file=sys.stderr)
-          lanes = (["test-unit", "test-integration"] if backend else []) + (["test-frontend"] if frontend else [])
-          print("probe=true")
-          print("lanes=" + " ".join(lanes))
-          print("backend=" + " ".join(map(shlex.quote, backend)))
-          print("frontend=" + " ".join(map(shlex.quote, frontend)))
-          print("browser=" + ("true" if browser else ""))
-          PY
+        run: python3 scripts/ci_probe_files.py | tee -a "$GITHUB_OUTPUT"
 
       - name: Classify changed files
         id: changes
@@ -187,27 +157,12 @@ jobs:
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
-      - name: Choose the integration durations run
+      - name: Previous integration durations
         id: integration-durations
-        if: steps.mode.outputs.mode == 'full'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const runs = github.paginate.iterator(github.rest.actions.listWorkflowRuns, {
-              ...context.repo, workflow_id: 'ci.yml', event: 'workflow_dispatch', status: 'success', per_page: 100,
-            });
-            for await (const { data } of runs) {
-              for (const run of data) {
-                if (!run.head_branch?.startsWith('train/')) continue;
-                const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
-                  ...context.repo, run_id: run.id, per_page: 100,
-                });
-                if (artifacts.some(({ name, expired }) => name.startsWith('integration-durations-') && !expired)) {
-                  core.setOutput('run_id', String(run.id));
-                  return;
-                }
-              }
-            }
+        if: >-
+          steps.mode.outputs.mode == 'full' && steps.changes.outputs.backend == 'true' &&
+          steps.probe.outputs.probe != 'true'
+        uses: ./.github/actions/previous-durations
 
       - name: Plain-language documents
         if: steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true'
@@ -436,9 +391,6 @@ jobs:
       needs.detect-changes.outputs.probe != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -451,6 +403,8 @@ jobs:
     env:
       CI_SHARD_COUNT: &integration-shard-count "8"
       UV_NO_SYNC: "1"
+      # `make mcp-serve` in the tests would otherwise sync the docs group, which needs Graphviz.
+      CI_ENV_READY: "1"
       CI_SHARD: ${{ matrix.shard }}/8
       PYTEST_MARKERS: integration and not scale and not conformance_sweep
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
@@ -465,11 +419,6 @@ jobs:
 
       - name: Install dependencies (base + test)
         run: uv sync --locked --no-dev --group test --group lint
-
-      # The integration tests run `make mcp-serve`, whose dependency sync includes the docs
-      # group (eralchemy2 -> pygraphviz builds from source).
-      - name: Install Graphviz
-        run: *install-graphviz
 
       - name: Export integration database environment
         run: |
@@ -498,11 +447,8 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: integration-durations-*
+          name: previous-integration-durations
           path: ${{ runner.temp }}/integration-durations
-          merge-multiple: true
-          run-id: ${{ needs.detect-changes.outputs.integration_durations_run }}
-          github-token: ${{ github.token }}
 
       - name: Merge integration durations
         if: steps.integration-durations.outcome == 'success'
@@ -842,16 +788,18 @@ jobs:
             for (const job of bad) core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
             if (bad.length) core.setFailed(`${bad.length} matrix job(s) did not succeed.`);
 
+      - name: Download the integration splits
+        if: always() && needs.backend-integration.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: integration-split-*
+          path: ${{ runner.temp }}/integration-splits
+
       - name: Require identical integration splits
         if: always() && needs.backend-integration.result != 'skipped'
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
           CI_SHARD_COUNT: *integration-shard-count
-        shell: bash
-        run: |
-          gh run download "$GITHUB_RUN_ID" -p 'integration-split-*' -D "$RUNNER_TEMP/integration-splits"
-          python3 scripts/check_integration_splits.py "$RUNNER_TEMP/integration-splits" "$CI_SHARD_COUNT"
+        run: python3 scripts/check_integration_splits.py "$RUNNER_TEMP/integration-splits" "$CI_SHARD_COUNT"
 
       # ci-recovery.yml opens a main-red issue when a main run fails twice. Closing it is
       # bookkeeping, so an API error here must not turn a green main red.
