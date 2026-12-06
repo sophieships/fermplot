@@ -401,6 +401,8 @@ jobs:
     env:
       CI_SHARD_COUNT: &integration-shard-count "8"
       UV_NO_SYNC: "1"
+      # `make mcp-serve` in the tests would otherwise sync the docs group, which needs Graphviz.
+      CI_ENV_READY: "1"
       CI_SHARD: ${{ matrix.shard }}/8
       PYTEST_MARKERS: integration and not scale and not conformance_sweep
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
@@ -415,11 +417,6 @@ jobs:
 
       - name: Install dependencies (base + test)
         run: uv sync --locked --no-dev --group test --group lint
-
-      # The integration tests run `make mcp-serve`, whose dependency sync includes the docs
-      # group (eralchemy2 -> pygraphviz builds from source).
-      - name: Install Graphviz
-        run: *install-graphviz
 
       - name: Export integration database environment
         run: |
