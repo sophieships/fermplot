@@ -1,0 +1,99 @@
+"""CI shards split whole test files so that together they run every test exactly once."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests import ci_shards
+from tests.ci_shards import ANCHORED, assign, parse_shard
+
+BACKEND = Path(__file__).resolve().parents[1]
+FILES = ["tests/test_assay_csv.py", "tests/test_core_selection.py", "tests/test_ci_shards.py"]
+
+
+def _pytest(*args, **env):
+    clean = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"TEST_DATABASE_URL", "TEST_MIGRATION_DATABASE_URL", "PYTEST_ADDOPTS"}
+        and not key.startswith(("PYTEST_XDIST", "CI_SHARD"))
+    }
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", *args],
+        cwd=BACKEND,
+        env={**clean, **env},
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=120,
+    ).stdout
+
+
+def _collected(**env):
+    return [line for line in _pytest("--collect-only", *FILES, **env).splitlines() if "::" in line]
+
+
+def test_the_shards_together_collect_every_test_once_and_never_split_a_file():
+    shards = [_collected(CI_SHARD=f"{index}/2") for index in (1, 2)]
+
+    assert sorted(shards[0] + shards[1]) == sorted(_collected())
+    files = [{nodeid.split("::")[0] for nodeid in shard} for shard in shards]
+    assert files[0] and files[1] and not files[0] & files[1]
+
+
+def test_a_shard_records_the_seconds_and_tests_of_each_file_it_ran(tmp_path):
+    target = tmp_path / "durations.json"
+    summary = _pytest(FILES[0], CI_SHARD_DURATIONS_OUT=str(target)).splitlines()[-1]
+
+    record = json.loads(target.read_text())
+    assert list(record) == [FILES[0]]
+    assert summary.startswith(f"{record[FILES[0]]['tests']} passed")
+    assert record[FILES[0]]["seconds"] > 0
+
+
+def test_the_split_balances_recorded_seconds_and_keeps_the_scientific_files_on_the_first_shard():
+    seconds_per_test = {
+        "tests/test_slow.py": 30.0,
+        "tests/test_grown.py": 1.0,
+        **{f"tests/test_quick_{n}.py": 1.0 for n in range(4)},
+    }
+    tests = dict.fromkeys(seconds_per_test, 10) | dict.fromkeys(ANCHORED, 1)
+    tests["tests/test_slow.py"] = 3
+    tests["tests/test_grown.py"] = 80
+    tests["tests/test_unrecorded.py"] = 2
+
+    shards = assign(tests, seconds_per_test, 3)
+
+    def alone(path):
+        return [other for other, shard in shards.items() if shard == shards[path]] == [path]
+
+    assert {shards[path] for path in ANCHORED} == {1}
+    assert alone("tests/test_slow.py")
+    assert alone("tests/test_grown.py")
+    assert assign(tests, seconds_per_test, 3) == shards
+
+
+def test_merged_records_give_each_file_its_seconds_per_test(tmp_path, monkeypatch):
+    monkeypatch.setattr(ci_shards, "DURATIONS", tmp_path / "durations.json")
+    first, second = tmp_path / "1.json", tmp_path / "2.json"
+    first.write_text(json.dumps({"tests/test_a.py": {"seconds": 6.0, "tests": 4}}))
+    second.write_text(
+        json.dumps({"tests/contract_conformance/test_b.py": {"seconds": 1.0, "tests": 1}})
+    )
+
+    ci_shards.merge([first, second])
+
+    assert ci_shards._recorded() == {
+        "tests/test_a.py": 1.5,
+        "tests/contract_conformance/test_b.py": 1.0,
+    }
+
+
+@pytest.mark.parametrize("value", ["0/3", "4/3", "1", "a/3", "1/0"])
+def test_a_shard_outside_one_to_its_count_is_refused(value):
+    with pytest.raises(ValueError, match="CI_SHARD"):
+        parse_shard(value)
