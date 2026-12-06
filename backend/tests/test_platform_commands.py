@@ -47,7 +47,7 @@ def platform(guarded_database, monkeypatch):
 
 def _outcome(db, actor, handler, **options):
     try:
-        run_platform_command(db, actor, handler=handler, **options)
+        run_platform_command(db, actor, operation="user.update", handler=handler, **options)
     except HTTPException as exc:
         return exc.status_code, exc.detail, exc.headers
     except Refusal as exc:
@@ -79,7 +79,10 @@ def test_platform_command_commits_the_handler_and_returns_its_result(platform):
     engine, first, second = platform
     with Session(engine) as db:
         result = run_platform_command(
-            db, first, handler=lambda deadline: _rename(db, second.id, "renamed") or "done"
+            db,
+            first,
+            operation="user.update",
+            handler=lambda deadline: _rename(db, second.id, "renamed") or "done",
         )
     assert result == "done"
     assert _name(engine, second.id) == "renamed"

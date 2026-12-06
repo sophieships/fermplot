@@ -28,7 +28,7 @@ PACKAGE = "backend/app"
 ALLOWLIST = "backend/session-commit-allowlist.txt"
 RUNNERS = frozenset({
     "backend/app/services/command_receipts.py::_execute_command",
-    "backend/app/services/platform_commands.py::execute_bounded_command",
+    "backend/app/services/command_transactions.py::execute_bounded_command",
 })
 
 

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.authorization import (
     active_workspace,
+    assert_live_response_authority,
     assert_live_workspace_authority,
     workspace_not_found,
 )
@@ -815,7 +816,7 @@ def prepare_retained_scalar(
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as authority_db:
-        assert_live_workspace_authority(authority_db, actor, "scientist")
+        assert_live_response_authority(authority_db, actor)
     deadline = monotonic() + RETAINED_BUDGET.wall_seconds
 
     def checkpoint() -> None:
@@ -923,7 +924,7 @@ def begin_retained_publication(
         raise workspace_not_found()
     if prepared.root_sha256 != _root_digest(prepared.context, prepared.chunks, prepared.sources):
         raise RetainedStorageError("retained_manifest_digest_mismatch")
-    assert_live_workspace_authority(db, actor, "scientist")
+    assert_live_response_authority(db, actor)
     capacity, budget, reservation = lock_scientific_reservation(
         db, workspace_id, prepared.context.reservation_id, storage_root=storage_root
     )

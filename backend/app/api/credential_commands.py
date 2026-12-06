@@ -9,8 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.identity_reads import AuthServiceBusy, auth_service_unavailable
-from app.services.command_receipts import CommandBusyError
-from app.services.platform_commands import execute_bounded_command
+from app.services.command_transactions import CommandBusyError, execute_bounded_command
 
 logger = logging.getLogger(__name__)
 

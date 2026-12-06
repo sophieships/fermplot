@@ -14,6 +14,7 @@ from app.core.delegated_credentials import (
     delegated_credential_is_live,
     restrict_delegated_resources,
 )
+from app.core.system_identity import is_system_principal
 from app.db.database import get_db
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import WORKSPACE_ID_HEADER
@@ -59,6 +60,7 @@ def require_workspace_role(
     def dependency(
         principal: Principal = Depends(get_authorization_context),
     ) -> Principal:
+        reject_system_principal(principal)
         workspace = _active_workspace(principal)
         if not role_at_least(workspace.role, minimum_role):
             raise HTTPException(
@@ -81,6 +83,7 @@ def require_platform_admin(
     principal: Principal = Depends(require_auth),
 ) -> Principal:
     """Require the platform-admin role."""
+    reject_system_principal(principal)
     if not principal.registered or "admin" not in principal.platform_roles:
         raise _platform_admin_required()
     return principal
@@ -103,6 +106,7 @@ def scope_workspace_query(
     principal: Principal,
 ) -> Query:
     """Constrain a direct-owner query to the authorized active workspace and resource grant."""
+    reject_system_principal(principal)
     scoped = query.filter(workspace_column == active_workspace(principal).id)
     return restrict_delegated_resources(scoped, workspace_column, principal)
 
@@ -110,6 +114,17 @@ def scope_workspace_query(
 def workspace_not_found() -> HTTPException:
     """Hide scoped object existence."""
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "not_found"})
+
+
+def system_scope_refused() -> HTTPException:
+    """Refuse use of the reserved system authority outside response work."""
+    return HTTPException(status_code=403, detail={"code": "system_scope_refused"})
+
+
+def reject_system_principal(principal: Principal) -> None:
+    """Require an identity other than the reserved system actor."""
+    if is_system_principal(principal):
+        raise system_scope_refused()
 
 
 def parse_id_or_not_found(object_id: str | UUID) -> UUID:
@@ -154,16 +169,9 @@ def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID 
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
 
 
-def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
-    """Protect live workspace, identity, credential and membership authority until commit.
+def _lock_active_workspace(db: Session, workspace_id: UUID) -> None:
+    from app.models.domain import Workspace
 
-    A delegated credential locks its own row where a human session locks its session row,
-    so the command holds the same three-step order and a revocation racing a command waits
-    for the commit rather than landing inside it.
-    """
-    from app.models.domain import Role, Workspace, WorkspaceMembership
-
-    workspace_id = active_workspace(principal).id
     workspace = (
         db.query(Workspace.status)
         .filter(Workspace.id == workspace_id)
@@ -172,6 +180,50 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
     )
     if workspace is None or workspace.status != "active":
         raise workspace_not_found()
+
+
+def assert_live_system_authority(db: Session, principal: Principal) -> None:
+    """Share-lock the active workspace and system identity until the transaction ends."""
+    from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
+    from app.models.domain import ServicePrincipal
+
+    if (
+        principal.id != SYSTEM_PRINCIPAL_ID
+        or principal.credential_type != "system"
+        or principal.principal_type != "service"
+    ):
+        raise system_scope_refused()
+    _lock_active_workspace(db, active_workspace(principal).id)
+    active = (
+        db.query(ServicePrincipal.is_active)
+        .filter(ServicePrincipal.id == principal.id, ServicePrincipal.kind == "system")
+        .with_for_update(read=True)
+        .scalar()
+    )
+    if not active:
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+
+
+def assert_live_response_authority(db: Session, principal: Principal) -> None:
+    """Protect authority for the preparation, storage and publication of a response job."""
+    if is_system_principal(principal):
+        assert_live_system_authority(db, principal)
+    else:
+        assert_live_workspace_authority(db, principal, "scientist")
+
+
+def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
+    """Protect live workspace, identity, credential and membership authority until commit.
+
+    A delegated credential locks its own row where a human session locks its session row,
+    so the command holds the same three-step order and a revocation racing a command waits
+    for the commit rather than landing inside it.
+    """
+    from app.models.domain import Role, WorkspaceMembership
+
+    reject_system_principal(principal)
+    workspace_id = active_workspace(principal).id
+    _lock_active_workspace(db, workspace_id)
     _lock_live_credential(db, principal, workspace_id)
     principal_column = (
         WorkspaceMembership.user_id
@@ -204,6 +256,7 @@ def assert_live_platform_admin(db: Session, principal: Principal) -> None:
     """
     from app.models.domain import Role, ServicePrincipalRole, UserRole
 
+    reject_system_principal(principal)
     if principal.credential_type == "delegated":
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     _lock_live_credential(db, principal, None)

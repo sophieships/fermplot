@@ -95,7 +95,7 @@ def test_a_runner_commit_passes_unlisted(tmp_path):
     root = _tree(
         tmp_path,
         {
-            "backend/app/services/platform_commands.py": (
+            "backend/app/services/command_transactions.py": (
                 "def execute_bounded_command(db, handler):\n    handler()\n    db.commit()\n"
             )
         },
@@ -109,7 +109,7 @@ def test_a_commit_nested_in_a_runner_is_keyed_by_its_own_function(tmp_path, caps
     root = _tree(
         tmp_path,
         {
-            "backend/app/services/platform_commands.py": (
+            "backend/app/services/command_transactions.py": (
                 "def execute_bounded_command(db, handler):\n"
                 "    def inner():\n"
                 "        db.commit()\n"

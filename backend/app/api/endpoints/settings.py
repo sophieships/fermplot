@@ -110,7 +110,7 @@ def update_setting(
             key=setting.key, value=setting.value, description=setting.description
         )
 
-    return run_platform_command(db, actor, handler=handler)
+    return run_platform_command(db, actor, operation="setting.update", handler=handler)
 
 
 @router.get("/settings/timezone/default")

@@ -19,7 +19,7 @@ from sqlalchemy import Connection, Engine, exists, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace, assert_live_workspace_authority
+from app.core.authorization import active_workspace, assert_live_response_authority
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.clock import clock_time, transaction_time
 from app.core.digests import sha256_hex
@@ -239,7 +239,7 @@ def reserve_scientific_storage(
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     with retained_file_exclusion(storage_root), storage_transaction(bind) as db:
-        assert_live_workspace_authority(db, actor, "scientist")
+        assert_live_response_authority(db, actor)
         capacity = _capacity(db, storage_root)
         budget = db.scalar(
             select(ScientificStorageBudget)

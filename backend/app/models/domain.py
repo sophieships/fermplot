@@ -139,6 +139,12 @@ from app.models.artifacts import (
 from app.models.artifacts import (
     _artifact_edge_shape as _artifact_edge_shape,
 )
+from app.models.audit_vocabulary import (
+    AuditAction as AuditAction,
+)
+from app.models.audit_vocabulary import (
+    TargetType as TargetType,
+)
 from app.models.base import Base as Base
 from app.models.boards import (
     _BOARD_TEMPLATE_PROVENANCE as _BOARD_TEMPLATE_PROVENANCE,
@@ -208,9 +214,6 @@ from app.models.core import (
     AssayResult as AssayResult,
 )
 from app.models.core import (
-    AuditAction as AuditAction,
-)
-from app.models.core import (
     AuditIdempotencyKey as AuditIdempotencyKey,
 )
 from app.models.core import (
@@ -275,9 +278,6 @@ from app.models.core import (
 )
 from app.models.core import (
     SessionRevocationReason as SessionRevocationReason,
-)
-from app.models.core import (
-    TargetType as TargetType,
 )
 from app.models.core import (
     Unit as Unit,

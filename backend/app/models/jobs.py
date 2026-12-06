@@ -21,11 +21,19 @@ from sqlalchemy.sql import text
 
 from app.core.job_status import JOB, JobState, JobStateName
 from app.core.state_machine import guard_state_column
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
 from app.models.base import Base
 from app.models.core import vocabulary_check
 from app.models.responses import INITIATING_AUTHORITY_CHECK
 
 _TIME = TIMESTAMP(timezone=True)
+
+JOB_AUTHORITY_CHECK = (
+    f"(principal_id <> '{SYSTEM_PRINCIPAL_ID}' AND ({INITIATING_AUTHORITY_CHECK})) OR "
+    f"(principal_id = '{SYSTEM_PRINCIPAL_ID}' AND credential_kind = 'system' "
+    "AND principal_type = 'service' AND kind = 'response' AND receipt_id IS NOT NULL "
+    "AND session_id IS NULL AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL)"
+)
 
 
 class Job(Base):
@@ -62,7 +70,7 @@ class Job(Base):
         principal_id: Server-derived initiating identity.
         principal_type: Human or service identity discriminator.
         actor_name: Initiating display name.
-        credential_kind: Session, API key or registered development authentication.
+        credential_kind: Session, API key, development or system credential.
         session_id: Session family to recheck, when session-authenticated.
         credential_expires_at: Signed expiry the publication rechecks.
         api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
@@ -121,7 +129,7 @@ class Job(Base):
             name="chk_jobs_error_detail",
         ),
         CheckConstraint("principal_type IN ('user','service')", name="chk_jobs_principal"),
-        CheckConstraint(INITIATING_AUTHORITY_CHECK, name="chk_jobs_authority"),
+        CheckConstraint(JOB_AUTHORITY_CHECK, name="chk_jobs_authority"),
         ForeignKeyConstraint(
             ["receipt_id", "workspace_id"],
             ["command_receipts.id", "command_receipts.workspace_id"],

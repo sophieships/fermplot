@@ -3895,7 +3895,8 @@
           "review",
           "upload",
           "ingest",
-          "verify"
+          "verify",
+          "refuse"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -35290,6 +35291,7 @@
           "scientific_rate_unit",
           "source_profile",
           "species",
+          "system_command",
           "system_setting",
           "unit",
           "upload",

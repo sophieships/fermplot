@@ -326,6 +326,7 @@ def run_platform_command[ResultT](
     db: Session,
     actor: Principal,
     *,
+    operation: str,
     handler: Callable[[float], ResultT],
     serializer: Callable[[], None] | None = None,
     errors: AbstractContextManager[object] = nullcontext(),
@@ -335,15 +336,21 @@ def run_platform_command[ResultT](
     ``errors`` wraps the whole command, so a translated refusal leaves nothing staged.
     """
     with errors:
-        return execute_platform_command(db, actor=actor, handler=handler, serializer=serializer)
+        return execute_platform_command(
+            db, actor=actor, operation=operation, handler=handler, serializer=serializer
+        )
 
 
 def run_catalog_command[ResultT](
-    db: Session, actor: Principal, lock_key: int, stage: Callable[[], ResultT]
+    db: Session, actor: Principal, lock_key: int, stage: Callable[[], ResultT], *, operation: str
 ) -> ResultT:
     """Run a platform command on one global catalogue under that catalogue's lock."""
     return run_platform_command(
-        db, actor, handler=lambda _deadline: stage(), serializer=lambda: lock_catalog(db, lock_key)
+        db,
+        actor,
+        operation=operation,
+        handler=lambda _deadline: stage(),
+        serializer=lambda: lock_catalog(db, lock_key),
     )
 
 

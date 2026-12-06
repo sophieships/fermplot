@@ -16,12 +16,12 @@ from app.models.domain import CommandReceipt
 from app.schemas.artifacts import ArtifactReceiptRead, ArtifactResultRead
 from app.services.artifacts import InputsChanged
 from app.services.command_receipts import (
-    CommandBusyError,
     CommandOutcome,
     IdempotencyKeyMismatchError,
     PreconditionFailedError,
     PreconditionRequiredError,
 )
+from app.services.command_transactions import CommandBusyError
 from app.services.scientific_catalog import CatalogueEpochChanged
 
 

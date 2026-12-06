@@ -30,6 +30,7 @@ from sqlalchemy.sql import text
 
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
 from app.core.response_objective import ResponseObjective
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
 from app.models.base import Base
 from app.models.core import vocabulary_check
 from app.schemas.scientific_specs import MethodName
@@ -451,7 +452,7 @@ class ResponseJobBatch(Base):
         run_ids: Ordered unique selected run identities.
         spec_version_ids: Ordered unique selected active spec version identities.
         job_count: Number of newly admitted jobs.
-        admission_kind: Explicit recompute or dependency-deduplicated refresh.
+        admission_kind: Explicit recompute, human refresh, or system refresh.
         expected_record_revision: Experiment record revision the requester named.
         expected_context_revision: Experiment context revision at admission.
         principal_id: Requesting principal.
@@ -470,10 +471,14 @@ class ResponseJobBatch(Base):
         CheckConstraint(
             "cardinality(run_ids) BETWEEN 1 AND 512 "
             "AND cardinality(spec_version_ids) BETWEEN 1 AND 12 "
-            "AND admission_kind IN ('recompute', 'refresh') "
+            "AND admission_kind IN ('recompute', 'refresh', 'system') "
             "AND job_count BETWEEN 0 AND 6144 "
             "AND job_count <= cardinality(run_ids) * cardinality(spec_version_ids)",
             name="chk_response_job_batches_selection",
+        ),
+        CheckConstraint(
+            f"(admission_kind = 'system') = (principal_id = '{SYSTEM_PRINCIPAL_ID}')",
+            name="chk_response_job_batches_system_principal",
         ),
         CheckConstraint(
             "expected_record_revision >= 0 AND expected_context_revision >= 0",

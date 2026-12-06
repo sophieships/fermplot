@@ -45,6 +45,7 @@ from app.core.run_event_limits import (
     TIMEZONE_MAX,
 )
 from app.core.state_machine import guard_state_column
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
 from app.models.base import Base
 from app.models.source_profiles import (
     CHANNEL_IGNORE_REASONS,
@@ -66,61 +67,6 @@ def no_infinity_check(column: str, *, nullable: bool) -> str:
 def vocabulary_check(column: str, values: Iterable[str]) -> str:
     """Build the CHECK expression restricting ``column`` to a closed set of strings."""
     return "%s IN (%s)" % (column, ", ".join(f"'{value}'" for value in values))
-
-
-class AuditAction(StrEnum):
-    """Allowed audit action identifiers used by log_event and validated by API schemas."""
-
-    CREATE = "create"
-    UPDATE = "update"
-    DELETE = "delete"
-    REVIEW = "review"
-    UPLOAD = "upload"
-    INGEST = "ingest"
-    VERIFY = "verify"
-
-
-class TargetType(StrEnum):
-    """Allowed audit target identifiers used by log_event and API schemas.
-
-    The identity targets (``access_request``, ``user``) are global events:
-    their rows carry no ``workspace_id`` even when the event created one.
-    """
-
-    ACCESS_REQUEST = "access_request"
-    ARTIFACT = "artifact"
-    ARTIFACT_REQUEST = "artifact_request"
-    ASSAY_RESULT = "assay_result"
-    BOARD = "board"
-    CURATION_ACTION = "curation_action"
-    DATA_SOURCE = "data_source"
-    DELEGATED_CREDENTIAL = "delegated_credential"
-    EXPERIMENT = "experiment"
-    INGESTION_JOB = "ingestion_job"
-    MEASUREMENT = "measurement"
-    METRIC = "metric"
-    METRIC_QUALITY_RULES = "metric_quality_rules"
-    METRIC_MAPPING = "metric_mapping"
-    ORGANISM = "organism"
-    PILOT_CATALOGUE_PLAN = "pilot_catalogue_plan"
-    PROCESS_PHASE = "process_phase"
-    REPORT_PUBLICATION = "report_publication"
-    RESPONSE_JOB = "response_job"
-    RETAINED_STORAGE = "retained_storage"
-    RUN = "run"
-    RUN_EVENT = "run_event"
-    RUN_VOLUME_SOURCE = "run_volume_source"
-    RUN_SOLUTION = "run_solution"
-    RUN_SOLUTION_ADDITION = "run_solution_addition"
-    RUN_CALIBRATION = "run_calibration"
-    SAMPLE = "sample"
-    SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
-    SOURCE_PROFILE = "source_profile"
-    SPECIES = "species"
-    SYSTEM_SETTING = "system_setting"
-    UNIT = "unit"
-    UPLOAD = "upload"
-    USER = "user"
 
 
 class UnitResolutionState(StrEnum):
@@ -553,23 +499,33 @@ class UserRole(Base):
 
 
 class ServicePrincipal(Base):
-    """Non-human actor used for API-key authentication and automation.
+    """Non-human actor for an integration or internal response work.
 
     Attributes:
         id: Primary key UUID, auto-generated.
         name: Human-readable identifier for the service or integration.
-        api_key_hash: Stored SHA256 hash for API key authentication lookup.
-        is_active: Whether the principal can still authenticate.
+        kind: Integration or the reserved system identity.
+        api_key_hash: SHA-256 hash for an integration's API key, null for the system.
+        is_active: Whether the principal can still act.
         created_at: Timestamp of record creation.
     """
 
     __tablename__ = "service_principals"
+    __table_args__ = (
+        CheckConstraint(
+            f"(id = '{SYSTEM_PRINCIPAL_ID}' AND kind = 'system' AND api_key_hash IS NULL) OR "
+            f"(id <> '{SYSTEM_PRINCIPAL_ID}' AND kind = 'integration' "
+            "AND api_key_hash IS NOT NULL)",
+            name="chk_service_principals_kind_key",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    api_key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    kind: Mapped[str] = mapped_column(String(11), nullable=False, server_default="integration")
+    api_key_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -595,7 +551,13 @@ class ServicePrincipalRole(Base):
     """
 
     __tablename__ = "service_principal_roles"
-    __table_args__ = (Index("idx_service_principal_roles_role_id", "role_id"),)
+    __table_args__ = (
+        CheckConstraint(
+            f"service_principal_id <> '{SYSTEM_PRINCIPAL_ID}'",
+            name="chk_service_principal_roles_no_system",
+        ),
+        Index("idx_service_principal_roles_role_id", "role_id"),
+    )
 
     service_principal_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -635,6 +597,12 @@ class WorkspaceMembership(Base):
             "(user_id IS NOT NULL AND service_principal_id IS NULL) OR "
             "(user_id IS NULL AND service_principal_id IS NOT NULL)",
             name="chk_workspace_memberships_one_principal",
+        ),
+        CheckConstraint(
+            f"service_principal_id IS DISTINCT FROM '{SYSTEM_PRINCIPAL_ID}'::uuid "
+            f"AND user_id IS DISTINCT FROM "
+            f"'{SYSTEM_PRINCIPAL_ID}'::uuid",
+            name="chk_workspace_memberships_no_system",
         ),
         UniqueConstraint(
             "workspace_id",

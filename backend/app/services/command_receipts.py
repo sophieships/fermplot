@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -12,25 +11,29 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
     active_workspace,
     assert_command_credential_current,
+    assert_live_system_authority,
     assert_live_workspace_authority,
+    system_scope_refused,
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
 from app.core.digests import canonical_request_hash, signed_lock_key
-from app.core.env import env_int
-from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
-from app.kernel.database_waits import is_bounded_wait_error
+from app.core.system_identity import is_system_principal, system_principal
 from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.system_identity import SYSTEM_REFRESH_OPERATION
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
 from app.services.audit_context import AuditContext
+from app.services.command_transactions import command_budget
+from app.services.system_command_audit import audit_system_refusal
+
+SYSTEM_OPERATIONS = frozenset({SYSTEM_REFRESH_OPERATION})
 
 UNGATED_OPERATIONS = frozenset(
     {
@@ -82,18 +85,6 @@ UNGATED_OPERATIONS = frozenset(
         "ingestion.reprocess",
     }
 )
-DEFAULT_LOCK_TIMEOUT_MS = 5_000
-DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
-_DEADLOCK_SQLSTATE = "40P01"
-
-
-class CommandBusyError(Refusal):
-    """The command hit its lock or statement timeout, or lost a deadlock, and was rolled back."""
-
-    def __init__(self, message: str | None = None) -> None:
-        super().__init__(
-            RefusalKind.BUSY, "command_busy", text=message, headers={"Retry-After": "1"}
-        )
 
 
 class IdempotencyKeyMismatchError(Refusal):
@@ -125,30 +116,6 @@ class PreconditionFailedError(Refusal):
         self.etag = etag
 
 
-def command_lock_timeout_ms() -> int:
-    """Return the per-command ``lock_timeout`` from ``COMMAND_LOCK_TIMEOUT_MS``."""
-    return env_int(
-        "COMMAND_LOCK_TIMEOUT_MS",
-        default=DEFAULT_LOCK_TIMEOUT_MS,
-        minimum=0,
-        blank="default",
-        invalid="must be an integer number of milliseconds",
-        below_minimum="must be positive",
-    )
-
-
-def command_statement_timeout_ms() -> int:
-    """Return the total command budget from ``COMMAND_STATEMENT_TIMEOUT_MS``."""
-    return env_int(
-        "COMMAND_STATEMENT_TIMEOUT_MS",
-        default=DEFAULT_STATEMENT_TIMEOUT_MS,
-        minimum=0,
-        blank="default",
-        invalid="must be an integer number of milliseconds",
-        below_minimum="must be positive",
-    )
-
-
 def command_body(body: BaseModel, *, partial: bool = False) -> dict[str, Any]:
     """Return a validated body in the form its receipt hashes, so equal requests hash equally.
 
@@ -173,15 +140,6 @@ def advisory_lock_key(*parts: object) -> int:
     # Length-prefixed so ("a|b", "c") and ("a", "b|c") cannot collide as a joined string would.
     payload = "".join(f"{len(part)}:{part}" for part in (str(item) for item in parts))
     return signed_lock_key(payload.encode())
-
-
-def is_command_busy_error(exc: BaseException) -> bool:
-    """Return whether a failure is one the command budget answers as ``command_busy``."""
-    if isinstance(exc, TransactionBudgetExceeded):
-        return True
-    return isinstance(exc, DBAPIError) and (
-        is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE
-    )
 
 
 @dataclass(frozen=True)
@@ -246,6 +204,10 @@ class CommandOutcome:
     experiments: tuple[ExperimentResultReference, ...] = ()
 
 
+type CommandHandler = Callable[[CommandContext], CommandResult]
+type SystemCommandPreparation = Callable[[], tuple[str, CommandHandler]]
+
+
 def receipt_experiment_references(
     db: Session, receipt: CommandReceipt
 ) -> tuple[ExperimentResultReference, ...]:
@@ -297,6 +259,23 @@ def _committed_receipt(
     return existing
 
 
+def _assert_command_scope(
+    actor: Principal, operation: str, capability: CapabilityName | None
+) -> None:
+    system = is_system_principal(actor)
+    if system != (operation in SYSTEM_OPERATIONS) or (system and capability != "responses"):
+        raise system_scope_refused()
+    if capability is None and operation not in UNGATED_OPERATIONS:
+        raise ValueError(f"{operation} must name its capability gate")
+
+
+def _assert_command_authority(db: Session, actor: Principal, minimum_role: str) -> None:
+    if is_system_principal(actor):
+        assert_live_system_authority(db, actor)
+    else:
+        assert_live_workspace_authority(db, actor, minimum_role)
+
+
 def replay_command(
     db: Session,
     *,
@@ -322,22 +301,22 @@ def replay_command(
         HTTPException: Live authority no longer covers the command (403/404), the target
             is not visible (404), or the capability is disabled (404).
     """
-    if capability is None and request.operation not in UNGATED_OPERATIONS:
-        raise ValueError(f"{request.operation} must name its capability gate")
-    workspace = active_workspace(actor)
-    try:
-        with command_budget(db, request.operation):
-            assert_live_workspace_authority(db, actor, minimum_role)
-            check_visibility()
-            if capability is not None:
-                require_capability_enabled(capability)
-            existing = _committed_receipt(db, workspace.id, actor, request)
-            if existing is None:
-                return None
-            references = receipt_experiment_references(db, existing)
-            db.expunge(existing)
-    finally:
-        db.rollback()
+    with audit_system_refusal(db, actor, request.operation, cause=request.body.get("cause")):
+        try:
+            _assert_command_scope(actor, request.operation, capability)
+            workspace = active_workspace(actor)
+            with command_budget(db, request.operation):
+                _assert_command_authority(db, actor, minimum_role)
+                check_visibility()
+                if capability is not None:
+                    require_capability_enabled(capability)
+                existing = _committed_receipt(db, workspace.id, actor, request)
+                if existing is None:
+                    return None
+                references = receipt_experiment_references(db, existing)
+                db.expunge(existing)
+        finally:
+            db.rollback()
     return CommandOutcome(receipt=existing, replayed=True, experiments=references)
 
 
@@ -363,19 +342,21 @@ def replay_retry(
         HTTPException: Live authority no longer covers the command (403/404), the target
             is not visible (404), or the capability is disabled (404).
     """
-    try:
-        committed = (
-            db.query(CommandReceipt.request_hash)
-            .filter(
-                CommandReceipt.workspace_id == active_workspace(actor).id,
-                CommandReceipt.principal_id == actor.id,
-                CommandReceipt.operation == operation,
-                CommandReceipt.idempotency_key == idempotency_key,
+    with audit_system_refusal(db, actor, operation):
+        try:
+            _assert_command_scope(actor, operation, capability)
+            committed = (
+                db.query(CommandReceipt.request_hash)
+                .filter(
+                    CommandReceipt.workspace_id == active_workspace(actor).id,
+                    CommandReceipt.principal_id == actor.id,
+                    CommandReceipt.operation == operation,
+                    CommandReceipt.idempotency_key == idempotency_key,
+                )
+                .scalar()
             )
-            .scalar()
-        )
-    finally:
-        db.rollback()
+        finally:
+            db.rollback()
     if committed is None:
         return None
     retried = request()
@@ -391,36 +372,25 @@ def replay_retry(
     )
 
 
-@contextmanager
-def command_budget(db: Session, operation: str | None) -> Generator[float]:
-    """Bound one command transaction by the command budget and yield its deadline.
-
-    Every failure rolls the transaction back; a lock or statement timeout, a deadlock or
-    an exhausted budget is re-raised as ``command_busy``.
-
-    No statement starts after the deadline. One already running may outlast it by a tenth
-    of the budget, at most a second, so the limits are not sent before every statement.
-
-    Raises:
-        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
-    """
-    budget_ms = command_statement_timeout_ms()
-    try:
-        with transaction_budget(
-            db.connection(),
-            timeout_ms=budget_ms,
-            lock_timeout_ms=command_lock_timeout_ms(),
-            max_overrun_ms=min(budget_ms // 10, 1_000),
-        ) as deadline:
-            yield deadline
-    except (DBAPIError, TransactionBudgetExceeded) as exc:
-        db.rollback()
-        if is_command_busy_error(exc):
-            raise CommandBusyError(operation) from exc
-        raise
-    except BaseException:
-        db.rollback()
-        raise
+def run_system_command(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    request: CommandRequest,
+    prepare: SystemCommandPreparation,
+    check_visibility: Callable[[], object],
+) -> CommandOutcome:
+    """Run a system command whose locked preparation determines its receipt key."""
+    return _execute_command(
+        db,
+        actor=system_principal(workspace_id),
+        audit=AuditContext.system(),
+        minimum_role="scientist",
+        capability="responses",
+        request=replace(request, idempotency_key=request.request_hash),
+        check_visibility=check_visibility,
+        prepare=prepare,
+    )
 
 
 def _execute_command(
@@ -431,8 +401,9 @@ def _execute_command(
     minimum_role: str,
     capability: CapabilityName | None,
     request: CommandRequest,
-    handler: Callable[[CommandContext], CommandResult],
     check_visibility: Callable[[], object],
+    handler: CommandHandler | None = None,
+    prepare: SystemCommandPreparation | None = None,
 ) -> CommandOutcome:
     """Run ``handler`` exactly once per scoped key and commit it with its receipt.
 
@@ -455,12 +426,14 @@ def _execute_command(
         CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
         HTTPException: Live authority no longer covers the command (403/404).
     """
-    if capability is None and request.operation not in UNGATED_OPERATIONS:
-        raise ValueError(f"{request.operation} must name its capability gate")
     if request.idempotency_key is None:
         request = replace(request, idempotency_key=str(uuid4()))
-    workspace = active_workspace(actor)
-    with command_budget(db, request.operation) as deadline:
+    with (
+        audit_system_refusal(db, actor, request.operation, cause=request.body.get("cause")),
+        command_budget(db, request.operation) as deadline,
+    ):
+        _assert_command_scope(actor, request.operation, capability)
+        workspace = active_workspace(actor)
         db.execute(
             text("SELECT pg_advisory_xact_lock(:key)"),
             {
@@ -469,10 +442,15 @@ def _execute_command(
                 )
             },
         )
-        assert_live_workspace_authority(db, actor, minimum_role)
+        _assert_command_authority(db, actor, minimum_role)
         check_visibility()
         if capability is not None:
             require_capability_enabled(capability)
+        if prepare is not None:
+            idempotency_key, handler = prepare()
+            request = replace(request, idempotency_key=idempotency_key)
+        if handler is None:
+            raise ValueError(f"{request.operation} must name its handler")
         existing = _committed_receipt(db, workspace.id, actor, request)
         if existing is not None:
             references = receipt_experiment_references(db, existing)

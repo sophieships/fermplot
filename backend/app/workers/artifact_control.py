@@ -49,7 +49,8 @@ from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
 from app.services.artifact_requests import MATERIALIZATION_KIND, public_revision
 from app.services.audit import log_event, stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandBusyError, CommandContext, CommandRequest
+from app.services.command_receipts import CommandContext, CommandRequest
+from app.services.command_transactions import CommandBusyError
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.initiating_authority import initiating_actor
 from app.services.scientific_admission import admit_job, release_job

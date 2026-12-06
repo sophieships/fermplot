@@ -129,6 +129,23 @@ The revision and its experiment change commit under the same receipt. Commands t
 first use analysis conventions write the first-use pin with their existing experiment
 change. See the [analysis plan contract](analysis-plan.md).
 
+## System commands
+
+`execute_system_command` in `app/services/system_commands.py` uses the workspace
+runner for `experiment.responses.system_refresh`. This operation alone accepts
+the system identity. The runner share-locks the active workspace and the active
+identity on admission and replay, and applies the regular visibility and responses
+capability checks. Workspace role checks and the platform runner refuse the identity.
+The database excludes it from memberships and platform role grants and limits its
+receipts to this operation.
+
+An admission commits the system's receipt and a response-job audit row with the
+cause. A refused system command rolls back, then the bounded runner commits a
+`refuse` audit row targeting `system_command` and naming the attempted operation.
+The audit transaction retries once on `command_busy`. If the audit still fails,
+the caller receives the original refusal with an audit failure note, and the
+server logs the audit error.
+
 ## Platform commands
 
 Global writes (settings, units, metrics, organisms, species, user administration and
