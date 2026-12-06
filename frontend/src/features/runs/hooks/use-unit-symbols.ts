@@ -15,6 +15,7 @@ const unitsQuery = {
 interface UnitCatalogue {
   symbols: ReadonlyMap<string, string>;
   error: unknown;
+  loading: boolean;
   refetch: () => void;
 }
 
@@ -23,11 +24,11 @@ export function useUnitList() {
 }
 
 export function useUnitCatalogue(): UnitCatalogue {
-  const { data, error, refetch } = useQuery({
+  const { data, error, isPending, refetch } = useQuery({
     ...unitsQuery,
     select: (units) => new Map(units.map((unit) => [unit.id, unit.symbol])),
   });
-  return { symbols: data ?? NO_SYMBOLS, error, refetch: () => void refetch() };
+  return { symbols: data ?? NO_SYMBOLS, error, loading: isPending, refetch: () => void refetch() };
 }
 
 export function useUnitSymbols(): ReadonlyMap<string, string> {

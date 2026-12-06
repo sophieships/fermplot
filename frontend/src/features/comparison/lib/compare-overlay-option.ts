@@ -38,7 +38,7 @@ import {
 } from '@/lib/numeric-extent';
 import { overlayRunLineWidth } from '@/lib/run-styles';
 import { formatUnitSymbol } from '@/lib/units';
-import { type CohortPanel, cohortPanelXAxisName, cohortXDomain } from './compare-cohort';
+import { type CohortPlot, cohortPanelXAxisName, cohortXDomain } from './compare-cohort';
 import { bandsNarrowerThanHalf } from './compare-events';
 
 export type CompareOverlayOption = ComposeOption<
@@ -80,7 +80,7 @@ function plottablePointCount(points: readonly [number, number | null][]): number
 }
 
 export interface CompareOverlayInput {
-  panels: readonly CohortPanel[];
+  panels: readonly CohortPlot[];
   xDomain: [number, number];
   xMode: 'relative' | 'clock';
   clockOriginMs: number | null;
@@ -101,7 +101,7 @@ export function overlayMetricDash(metricIndex: number): [number, number] | null 
  * The first two metrics on the first metric's x axis, on one y axis when they share a unit.
  * Given the user's chosen metrics, that is all of them.
  */
-export function overlayAxisGroup(panels: readonly CohortPanel[]): CohortPanel[][] {
+export function overlayAxisGroup(panels: readonly CohortPlot[]): CohortPlot[][] {
   const origin = panels[0]?.coordinateKey;
   const plotted = panels
     .filter((panel) => panel.coordinateKey === origin)
@@ -109,7 +109,7 @@ export function overlayAxisGroup(panels: readonly CohortPanel[]): CohortPanel[][
   if (plotted.length === 0) return [];
   if (
     plotted.length === 2 &&
-    plotted[0].series[0]?.descriptor.unit_id === plotted[1].series[0]?.descriptor.unit_id &&
+    plotted[0].series[0]?.descriptor?.unit_id === plotted[1].series[0]?.descriptor?.unit_id &&
     (formatUnitSymbol(plotted[0].unit) ?? '') === (formatUnitSymbol(plotted[1].unit) ?? '')
   ) {
     return [plotted];
@@ -122,9 +122,9 @@ export function overlayAxisGroup(panels: readonly CohortPanel[]): CohortPanel[][
  * on one x axis, otherwise the first two on the first metric's x axis.
  */
 export function overlayChosenPanels(
-  panels: readonly CohortPanel[],
+  panels: readonly CohortPlot[],
   chosenCodes: readonly string[] | null
-): CohortPanel[] {
+): CohortPlot[] {
   const chosen = panels.filter((panel) => chosenCodes?.includes(panel.code));
   const kept = chosen
     .filter((panel) => panel.coordinateKey === chosen[0].coordinateKey)
@@ -133,7 +133,7 @@ export function overlayChosenPanels(
 }
 
 export interface OverlayMetricChoice {
-  panel: CohortPanel;
+  panel: CohortPlot;
   chosen: boolean;
   /**
    * Why the toggle cannot change: the last chosen metric, the limit reached, or a metric on
@@ -144,8 +144,8 @@ export interface OverlayMetricChoice {
 
 /** One toggle per metric in the Overlay picker. */
 export function overlayMetricChoices(
-  panels: readonly CohortPanel[],
-  chosen: readonly CohortPanel[]
+  panels: readonly CohortPlot[],
+  chosen: readonly CohortPlot[]
 ): OverlayMetricChoice[] {
   const axis = chosen[0]?.coordinateKey;
   return panels.map((panel) => {
@@ -269,7 +269,7 @@ function gapMarkArea(
  * Each axis covers its panels' union with headroom, on round steps; the second axis takes
  * as many steps as the first, so its ticks fall on the first axis's gridlines.
  */
-function alignedAxisExtents(axes: readonly CohortPanel[][]): (NiceAxisExtent | null)[] {
+function alignedAxisExtents(axes: readonly CohortPlot[][]): (NiceAxisExtent | null)[] {
   const unions = axes.map((group) =>
     numericExtent(group.flatMap((panel) => (panel.yDomain ? [...panel.yDomain] : [])))
   );

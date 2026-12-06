@@ -7,7 +7,8 @@ import type { Quality } from '@/lib/validation/common.schema';
 export interface FlaggedPoint {
   hours: number;
   value: number;
-  quality: Quality;
+  quality?: Quality;
+  flag?: string;
 }
 
 export const FLAGGED_MARKER_RADIUS_PX = 3.2;
@@ -78,7 +79,7 @@ export function flaggedPointSeries(
   color: string,
   seriesId: string = name
 ): FlaggedMarkerSeries[] {
-  return FLAGGED_MARKER_SYMBOLS.flatMap(({ quality, symbol, label }) => {
+  const markers = FLAGGED_MARKER_SYMBOLS.flatMap(({ quality, symbol, label }) => {
     const matching = points.filter((point) => point.quality === quality);
     if (matching.length === 0) return [];
     return [
@@ -91,6 +92,19 @@ export function flaggedPointSeries(
       ),
     ];
   });
+  const flagged = points.filter((point) => point.flag);
+  if (flagged.length > 0) {
+    markers.push(
+      flaggedMarkers(
+        flaggedMarkerSeriesId(seriesId, 'basis'),
+        `${name} (basis)`,
+        flagged.map((point) => [point.hours, point.value]),
+        color,
+        'triangle'
+      )
+    );
+  }
+  return markers;
 }
 
 /** `flaggedPointSeries` for assay results, ringed outside the larger good assay point. */

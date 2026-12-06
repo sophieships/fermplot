@@ -26,6 +26,7 @@ export interface MetricHoverRow {
   /** The condition the row's run belongs to; consecutive rows of one condition share a heading. */
   group?: string;
   quality?: Quality;
+  pointNote?: string | null;
   censoring?: Censoring;
   /** An assay result's value and unit as reported, when `value` is a converted one. */
   reported?: { value: number; unit: string | null };
@@ -198,23 +199,25 @@ export function MetricHoverCard({
           const quality = row.nearby && row.quality ? QUALITY_META[row.quality] : null;
           const observationTime =
             row.observationHours === null ? null : `@ ${timeLabel(row.observationHours)}`;
-          const detail = compact
-            ? null
-            : row.nearby
-              ? [
-                  row.observation ?? null,
-                  row.value !== null && observationTime !== `@ ${timeLabel(hours)}`
-                    ? observationTime
-                    : null,
-                  reportedLabel,
-                ]
-                  .filter((part) => part !== null)
-                  .join(' · ')
-              : `no nearby observation · ${
-                  observationTime === null
-                    ? 'no observations in series'
-                    : `nearest ${observationTime}`
-                }`;
+          const detail =
+            row.pointNote ??
+            (compact
+              ? null
+              : row.nearby
+                ? [
+                    row.observation ?? null,
+                    row.value !== null && observationTime !== `@ ${timeLabel(hours)}`
+                      ? observationTime
+                      : null,
+                    reportedLabel,
+                  ]
+                    .filter((part) => part !== null)
+                    .join(' · ')
+                : `no nearby observation · ${
+                    observationTime === null
+                      ? 'no observations in series'
+                      : `nearest ${observationTime}`
+                  }`);
           return (
             <div key={row.code} className="contents">
               {heading && (

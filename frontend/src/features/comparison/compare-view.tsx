@@ -6,6 +6,13 @@ import { EligibilityExclusionNotice } from '@/components/charts/eligibility-excl
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
@@ -52,6 +59,11 @@ const CompareOverlay = dynamic(
   { loading: () => <Skeleton className="h-[340px] w-full" /> }
 );
 
+const CompareGasSeries = dynamic(
+  () => import('./components/compare-gas-series').then((module) => module.CompareGasSeries),
+  { loading: () => <CompareSkeleton panelCount={1} /> }
+);
+
 export default function CompareView() {
   const params = useComparisonParams();
   const { scopeKey, isWorkspaceReady } = useCurrentUser();
@@ -71,6 +83,7 @@ export default function CompareView() {
 
   const [addRunsOpen, setAddRunsOpen] = useState(false);
   const [cohortSheetOpen, setCohortSheetOpen] = useState(false);
+  const [gasMetric, setGasMetric] = useState('none');
   const [tableCode, setTableCode] = useState<string | null>(null);
   const [recent, setRecent] = useState<readonly RecentCohort[]>([]);
 
@@ -369,6 +382,34 @@ export default function CompareView() {
           onViewModeChange={params.setViewMode}
         />
       </div>
+
+      <div className="mt-3">
+        <Select value={gasMetric} onValueChange={setGasMetric}>
+          <SelectTrigger size="compact" aria-label="Off-gas series">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Off-gas series</SelectItem>
+            <SelectItem value="vessel_our">OUR (whole vessel)</SelectItem>
+            <SelectItem value="vessel_cer">CER (whole vessel)</SelectItem>
+            <SelectItem value="our">OUR (volume-normalized)</SelectItem>
+            <SelectItem value="cer">CER (volume-normalized)</SelectItem>
+            <SelectItem value="rq">RQ</SelectItem>
+            <SelectItem value="o2_uptake_total">Cumulative O₂ uptake</SelectItem>
+            <SelectItem value="co2_release_total">Cumulative CO₂ release</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      {gasMetric !== 'none' && (
+        <CompareGasSeries
+          runIds={selectedRunIds}
+          revisions={runsById}
+          cohort={cohort}
+          metric={gasMetric}
+          slotColor={slotColor}
+          highlightRunId={highlight.runId}
+        />
+      )}
 
       {shareError && <output className="mt-2 block text-sm text-destructive">{shareError}</output>}
       {exportError && (

@@ -23,6 +23,9 @@ export const runKeys = {
   solutionSourceRuns: (scopeKey: string, search: string, offset: number) =>
     ['run-solution-source-runs', scopeKey, search, offset] as const,
   solutionSpecies: (search: string) => ['run-solution-species', search] as const,
+  gasSeriesAll: (scopeKey: string, runId: string) => ['run-gas-series', scopeKey, runId] as const,
+  gasSeries: (scopeKey: string, runId: string, revision?: DataRevision) =>
+    [...runKeys.gasSeriesAll(scopeKey, runId), revision] as const,
   volumeSource: (scopeKey: string, runId: string) =>
     ['run-volume-source', scopeKey, runId] as const,
   volumeMetrics: (scopeKey: string) => ['run-volume-metrics', scopeKey] as const,

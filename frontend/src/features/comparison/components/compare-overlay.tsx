@@ -15,7 +15,7 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from '
 import { EChart } from '@/components/charts/echart';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { type CohortPanel, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
+import { type CohortPlot, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
 import {
   buildCompareOverlayOption,
   MAX_OVERLAY_METRICS,
@@ -58,7 +58,7 @@ const AXIS_SIDES = ['left', 'right'] as const;
 const OVERLAY_FALLBACK_WIDTH_PX = 900;
 
 interface CompareOverlayProps {
-  panels: readonly CohortPanel[];
+  panels: readonly CohortPlot[];
   cohortRunCount: number;
   xDomain: [number, number];
   xMode: 'relative' | 'clock';

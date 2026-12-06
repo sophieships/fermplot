@@ -73,9 +73,12 @@ The upload rules and refusal codes are in [`backend/docs/UPLOAD.md`](backend/doc
 
 - **Overlay offline assays on online data.** The run's Data tab plots assay results on the
   same time axis as the online channels.
+- **Plot off-gas rates.** Declare the gas source from the run actions menu. The Data tab
+  shows derived OUR, CER, RQ and cumulative exchange beside reported controller readings.
 - **Compare runs.** Overlay a channel across runs, aligned to inoculation, to induction, to
   each run's start or on clock time. A summary table gives the last, maximum, minimum or
-  mean value, or the value at a time.
+  mean value, or the value at a time. The Off-gas series picker overlays a derived series
+  across the selected runs on an elapsed-hour axis.
 - **Curate with history.** Mark a reading suspect or invalid, change a value, change a
   channel's metric or add a deviation note. Each curation is a recorded action that you can
   reverse. The raw and normalized values stay as ingested. When a source is reprocessed,
