@@ -15,6 +15,7 @@ from itertools import pairwise
 from typing import Annotated, ClassVar, TypedDict
 from uuid import UUID
 
+from app.core.feed_rates import RateBasis
 from app.core.sample_order import DEFAULT_SAMPLE_ORDER
 from app.core.sample_order import SampleOrder as SampleOrder
 from app.schemas.choice_coverage import NotAChoice
@@ -226,6 +227,23 @@ class OpeningContext:
 
 
 @dataclass(frozen=True, slots=True)
+class RateDeliveryEvidence:
+    """The basis of a solution's integrated rate and initial volume used, if any."""
+
+    solution: str
+    rate_basis: RateBasis
+    initial_volume_l: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RateDelivery:
+    """Cumulative grams of a species from rate channels and their evidence."""
+
+    grams: Series
+    evidence: tuple[RateDeliveryEvidence, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ReactorRecord:
     """Everything one run contributes to a balance, keyed by the caller's species identity.
 
@@ -259,6 +277,7 @@ class ReactorRecord:
     ] = None
 
     opening: OpeningContext | None = None
+    rate_deliveries: Mapping[str, RateDelivery] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Store pairs in time order, normalize enum values and reject contradictions.

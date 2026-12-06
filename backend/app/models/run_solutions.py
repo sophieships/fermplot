@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.feed_rates import RateBasis
 from app.models.base import Base
 from app.models.core import Unit
 from app.models.metrics import MeasurementType
@@ -39,6 +40,7 @@ class RunSolution(Base):
         run_id: Run that owns the declaration.
         name: Name unique within the run, ignoring case.
         channel_metric_id: Metric whose channel records delivery or bottle weight.
+        rate_basis: Stated basis for a feed rate channel.
         density_g_per_l: Declared density of this solution in g/L.
         density_source: Source of the solution's density.
         lot: Optional lab lot text.
@@ -63,6 +65,11 @@ class RunSolution(Base):
         ),
         Index("uq_run_solutions_run_name", "run_id", text("lower(name)"), unique=True),
         CheckConstraint("length(btrim(name)) > 0", name="chk_run_solutions_name"),
+        CheckConstraint(
+            "rate_basis IS NULL OR (channel_metric_id IS NOT NULL "
+            "AND rate_basis IN ('vessel', 'current_volume', 'initial_volume'))",
+            name="chk_run_solutions_rate_basis",
+        ),
         CheckConstraint(_DENSITY, name="chk_run_solutions_density"),
         CheckConstraint(_DENSITY_SOURCE, name="chk_run_solutions_density_source"),
         CheckConstraint("lot IS NULL OR length(btrim(lot)) > 0", name="chk_run_solutions_lot"),
@@ -89,6 +96,7 @@ class RunSolution(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     name: Mapped[str] = mapped_column(String(200))
     channel_metric_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("measurement_types.id"))
+    rate_basis: Mapped[RateBasis | None] = mapped_column(String(20))
     density_g_per_l: Mapped[float | None] = mapped_column(Float)
     density_source: Mapped[str | None] = mapped_column(Text)
     lot: Mapped[str | None] = mapped_column(String(200))

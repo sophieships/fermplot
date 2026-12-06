@@ -178,10 +178,8 @@ def test_update_unit_refuses_a_changed_gas_reference_factor(admin):
 def test_update_unit_refuses_moving_milliliters_per_hour_under_molar_flow(admin):
     with SessionLocal() as db:
         molar_flow_id = db.scalar(select(Unit.id).where(Unit.symbol == "mol/h"))
-    liters_per_hour = create_unit("L/h", unit_type="volumetric_flow")
-    unit_id = create_unit(
-        "mL/h", unit_type="volumetric_flow", base=liters_per_hour, factor=Fraction(1, 1000)
-    )
+        liters_per_hour = db.scalars(select(Unit.id).where(Unit.symbol == "L/h")).one()
+        unit_id = db.scalars(select(Unit.id).where(Unit.symbol == "mL/h")).one()
 
     response = admin.put(f"/api/units/{unit_id}", json={"base_unit_id": str(molar_flow_id)})
 

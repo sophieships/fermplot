@@ -17,6 +17,7 @@ from app.schemas.run_solutions import (
 )
 from app.schemas.run_volumes import DensityFromConstant
 from app.services.species import SpeciesNumbers, numbers
+from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import UnitResolver
 
 
@@ -86,6 +87,17 @@ def recipe_catalogs(
     return units, catalog
 
 
+def rate_units(
+    resolver: UnitResolver, unit_id: UUID | None, target_symbol: str
+) -> tuple[Unit, Unit] | None:
+    """Return a rate's configured and calculation units when compatible."""
+    unit = resolver.binding_by_id(unit_id)
+    target = resolver.resolve(target_symbol).unit
+    if unit is not None and target is not None and units_share_dimension(unit, target):
+        return unit, target
+    return None
+
+
 def _density(value: float | None, source: str | None) -> DensityFromConstant | None:
     if value is None:
         return None
@@ -121,6 +133,7 @@ def solution_declaration(row: RunSolution) -> RunSolutionDeclare:
     return RunSolutionDeclare(
         name=row.name,
         channel_metric_id=row.channel_metric_id,
+        rate_basis=row.rate_basis,
         lines=lines,
         density=_density(row.density_g_per_l, row.density_source),
         lot=row.lot,

@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.domain import RunSolution, Workspace
+from app.models.domain import Workspace
 from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = pytest.mark.integration
@@ -45,17 +45,20 @@ def _recipe(engine):
             ),
             {"workspace": workspace_id},
         )
-        solution = RunSolution(
-            id=uuid4(),
-            workspace_id=workspace_id,
-            run_id=run_id,
-            name="Batch medium",
-            principal_id=uuid4(),
-            actor_name="Lab technician",
-            declared_at=datetime(2026, 1, 1, tzinfo=UTC),
+        solution_id = db.scalar(
+            text(
+                "INSERT INTO run_solutions "
+                "(workspace_id, run_id, name, principal_id, actor_name, declared_at) "
+                "VALUES (:workspace, :run, 'Batch medium', :principal, 'Lab technician', :time) "
+                "RETURNING id"
+            ),
+            {
+                "workspace": workspace_id,
+                "run": run_id,
+                "principal": uuid4(),
+                "time": datetime(2026, 1, 1, tzinfo=UTC),
+            },
         )
-        db.add(solution)
-        solution_id = solution.id
         db.commit()
     return run_id, solution_id
 

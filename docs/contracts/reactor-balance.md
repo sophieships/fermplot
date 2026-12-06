@@ -126,7 +126,25 @@ channel and the segment's bounds. The segments used are:
 `F(t1) − F(t0)` and `R(t1) − R(t0)` interpolate only at their two ends, so the segments
 between them are not capped.
 
-**Counters.** `Vs` and every delivered amount are cumulative, so neither may fall inside
+### Rate deliveries
+
+The run reader scales each feed rate before applying the trapezoid rule on its
+reading times. A `vessel` rate uses its logged whole-vessel value. A `current_volume`
+rate is multiplied by the working volume at each rate reading. An `initial_volume`
+rate is multiplied by the working volume at the run's unique inoculation event.
+Each volume lookup uses the run's declared source and the balance gap cap.
+The gap cap also applies to the rate segments used by the integral.
+
+The cumulative delivery starts at zero at the first rate reading. The solution's
+strength converts that delivery to cumulative grams of each species. The balance
+adds those grams to the species' other deliveries and reports the solution name,
+the rate basis, and the liters used for an initial-volume basis. A failed volume
+lookup gives the existing volume refusal with the solution's name. An initial-volume
+rate without an inoculation time gives `opening_amount_missing` with the solution's name.
+
+### Counters
+
+`Vs` and every delivered amount are cumulative, so neither may fall inside
 the interval the balance reads it over. A reading below the one before it, on any segment
 that overlaps that interval, is `decreasing_counter` with the channel and the time of the
 reading it falls from; a listed sample or addition below 0 falls at its own time. An

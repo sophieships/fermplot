@@ -57,3 +57,4 @@ class Refusal:
     segment_start_hours: float | None = None
     segment_end_hours: float | None = None
     run_id: UUID | None = None
+    solution: str | None = None

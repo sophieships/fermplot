@@ -74,6 +74,9 @@ const metrics = [
   metricFixture('pump_volume', 'Pump volume', { quantity_kind: 'cumulative_volume_delivered' }),
   metricFixture('bottle', 'Bottle weight', { quantity_kind: 'bottle_mass' }),
   metricFixture('vessel_mass', 'Vessel mass', { quantity_kind: 'vessel_mass' }),
+  metricFixture('feed_volume_rate_per_liter', 'Feed volume rate per liter', {
+    quantity_kind: 'broth_volume_feed_rate',
+  }),
 ];
 const receipt = {
   receipt_id: 'receipt',
@@ -105,7 +108,7 @@ async function chooseSpecies(user: ReturnType<typeof userEvent.setup>) {
 describe('SolutionForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics, total: 4 });
+    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics, total: metrics.length });
     vi.mocked(runSolutionsAPI.declare).mockResolvedValue(receipt);
     vi.mocked(runSolutionsAPI.replace).mockResolvedValue({
       ...receipt,
@@ -146,6 +149,33 @@ describe('SolutionForm', () => {
     expect(units('Per mass')).toEqual(['g/kg', '% w/w']);
     expect(units('Volume fraction (v/v)')).toEqual(['mL/L', '% v/v']);
     expect(screen.getAllByRole('option')).toHaveLength(9);
+  });
+
+  it('requires a rate basis and sends the selected interpretation', async () => {
+    const user = await open();
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Feed pump');
+    await chooseOption(
+      screen.getByLabelText('Delivery channel'),
+      'Feed volume rate per liter',
+      user
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    const basis = screen.getByRole('combobox', { name: 'Rate basis' });
+    expect(basis).toHaveAccessibleDescription('Choose a rate basis.');
+    expect(runSolutionsAPI.declare).not.toHaveBeenCalled();
+    await chooseOption(basis, 'Per liter of initial broth volume', user);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(runSolutionsAPI.declare).toHaveBeenCalledWith(
+        runId,
+        expect.objectContaining({
+          channel_metric_id: 'id-feed_volume_rate_per_liter',
+          rate_basis: 'initial_volume',
+        }),
+        expect.any(String)
+      )
+    );
   });
 
   it('asks for solution density when the line and delivery channel use different bases', async () => {
@@ -205,6 +235,7 @@ describe('SolutionForm', () => {
       'Feed mass',
       'Pump volume',
       'Bottle weight',
+      'Feed volume rate per liter',
     ]);
     await user.click(screen.getByRole('option', { name: 'Bottle weight' }));
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Feed B');

@@ -27,6 +27,7 @@ from app.services.reactor_record import (
     DensitySeries,
     DensityValue,
     MeasuredVolume,
+    OpeningContext,
     ReactorRecord,
     Series,
     VolumeReading,
@@ -38,6 +39,33 @@ from app.services.reactor_volume_inputs import working_volume
 from app.services.solution_strengths import SolutionRefused, Strengths
 
 HOURS = [float(t) for t in range(11)]
+
+
+@pytest.mark.parametrize(
+    ("kind", "basis", "rate", "delivered_ml"),
+    [
+        ("broth_volume_feed_rate", "initial_volume", 0.002, 30),
+        ("broth_volume_feed_rate", "current_volume", 0.002, 33),
+        ("vessel_volume_feed_rate", "vessel", 0.003, 30),
+    ],
+)
+def test_volumetric_feed_integration_on_each_basis(kind, basis, rate, delivered_ml):
+    volume = ControllerVolume(Series([-2, 0, 10], [1.5, 1.5, 1.8]))
+    record = ReactorRecord(
+        volume,
+        {},
+        opening=OpeningContext(uuid4(), inoculation_hours=-2),
+    )
+    feed = delivery(
+        RunSolutionDeclare(name="Pump", rate_basis=basis, lines=[]),
+        kind,
+        Series([0, 5, 10], [rate] * 3),
+        record=record if basis != "vessel" else None,
+        max_bracket_gap_hours=10,
+    )
+    assert [amount * 1000 for amount in feed.amount.values] == pytest.approx(
+        [0, 15.75 if basis == "current_volume" else 15, delivered_ml]
+    )
 
 
 def _sample(code: str, hours: float | None, volume_ml: float | None) -> Sample:

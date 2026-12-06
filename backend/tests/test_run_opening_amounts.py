@@ -23,9 +23,9 @@ from app.services.reactor_balance import species_balance
 from app.services.reactor_balance_results import SpeciesBalance
 from app.services.reactor_gas import gas_totals_from_totals
 from app.services.reactor_gas_record import ControllerTotal, GasTotals, Sign
-from app.services.reactor_inputs import with_run_balance_inputs
 from app.services.reactor_record import ReactorRecord, Series
 from app.services.reactor_refusals import Refusal
+from app.services.run_balance_inputs import with_run_balance_inputs
 from app.services.sample_writes import create_sample
 from tests.response_fixtures import _experiment_with_runs
 from tests.response_fixtures import responses as responses
@@ -146,7 +146,9 @@ def _formation(
             else {volume_id: Series([1, 1.5, 31, 32], [2.0, 2.1, 2.4, 3.0])},
             assay_origins={species: {time: str(assay_id) for time, _, assay_id in assays}},
             gas_totals=gas_totals,
+            max_bracket_gap_hours=31,
         )
+    assert isinstance(record, ReactorRecord), record
     return species_balance(record, species, 0, 33, max_bracket_gap_hours=31)
 
 

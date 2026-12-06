@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
+import { SelectItem } from '@/components/ui/select';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import {
@@ -20,6 +21,7 @@ import {
   MetricSelect,
   NumberField,
   readFieldRefusal,
+  SelectField,
   statedNumber,
   TextField,
   text,
@@ -36,7 +38,18 @@ import {
 } from './solution-line-fields';
 
 const NO_CHANNEL = '__none__';
-const CHANNEL_KINDS = ['cumulative_mass_delivered', 'cumulative_volume_delivered', 'bottle_mass'];
+const MASS_RATE_KINDS = ['vessel_mass_feed_rate', 'broth_mass_feed_rate'];
+const VOLUME_RATE_KINDS = ['vessel_volume_feed_rate', 'broth_volume_feed_rate'];
+const CHANNEL_KINDS = [
+  'cumulative_mass_delivered',
+  'cumulative_volume_delivered',
+  'bottle_mass',
+  ...MASS_RATE_KINDS,
+  ...VOLUME_RATE_KINDS,
+];
+const rateBasis = z.enum(['vessel', 'current_volume', 'initial_volume'], {
+  error: 'Choose a rate basis.',
+});
 const density = z.object({
   form: z.literal('constant'),
   g_per_l: statedNumber('Enter a density in g/L.'),
@@ -53,6 +66,7 @@ const declaration = z.object({
     .trim()
     .transform((lot) => lot || undefined),
   channel_metric_id: z.string().optional(),
+  rate_basis: rateBasis.optional(),
   density: density.optional(),
   bottle: z
     .object({
@@ -88,6 +102,7 @@ function draftFrom(solution?: SolutionDeclaration, unresolvedStocks?: ReadonlyMa
     name: solution?.name ?? '',
     lot: solution?.lot ?? '',
     channel_metric_id: solution?.channel_metric_id ?? NO_CHANNEL,
+    rate_basis: solution?.rate_basis ?? '',
     density: densityDraft(solution?.density),
     resolution_g: text(solution?.bottle?.resolution_g),
     change_hours: solution?.bottle?.change_hours?.join(', ') ?? '',
@@ -148,8 +163,13 @@ export function SolutionForm({
     (metric) => metric.id === draft.channel_metric_id
   )?.quantity_kind;
   const bottle = channelKind === 'bottle_mass';
-  const massChannel = bottle || channelKind === 'cumulative_mass_delivered';
-  const volumeChannel = channelKind === 'cumulative_volume_delivered';
+  const massRate = MASS_RATE_KINDS.some((kind) => kind === channelKind);
+  const volumeRate = VOLUME_RATE_KINDS.some((kind) => kind === channelKind);
+  const rateChannel = massRate || volumeRate;
+  const perLiter =
+    channelKind === 'broth_mass_feed_rate' || channelKind === 'broth_volume_feed_rate';
+  const massChannel = bottle || massRate || channelKind === 'cumulative_mass_delivered';
+  const volumeChannel = volumeRate || channelKind === 'cumulative_volume_delivered';
   const densityRequired = draft.lines.some(
     ({ unit }) => unit && (MASS_UNITS.includes(unit) ? volumeChannel : massChannel)
   );
@@ -181,6 +201,7 @@ export function SolutionForm({
       lot: draft.lot,
       channel_metric_id:
         draft.channel_metric_id === NO_CHANNEL ? undefined : draft.channel_metric_id,
+      rate_basis: rateChannel ? draft.rate_basis : undefined,
       density: hasDensity ? draft.density : undefined,
       bottle: bottle
         ? { resolution_g: draft.resolution_g, change_hours: draft.change_hours }
@@ -223,6 +244,7 @@ export function SolutionForm({
           <TextField {...field('name', 'Name')} autoFocus required maxLength={200} />
           <MetricSelect
             {...field('channel_metric_id', 'Delivery channel')}
+            onChange={(channel_metric_id) => update({ channel_metric_id, rate_basis: '' })}
             id="solution-channel"
             metrics={channels}
             noneValue={NO_CHANNEL}
@@ -231,6 +253,22 @@ export function SolutionForm({
               hasAdditions ? 'Remove the stated additions to name a channel.' : undefined
             }
           />
+          {rateChannel && (
+            <SelectField
+              {...field('rate_basis', 'Rate basis')}
+              placeholder="Choose a rate basis"
+              required
+            >
+              {perLiter ? (
+                <>
+                  <SelectItem value="current_volume">Per liter of current broth volume</SelectItem>
+                  <SelectItem value="initial_volume">Per liter of initial broth volume</SelectItem>
+                </>
+              ) : (
+                <SelectItem value="vessel">Whole vessel</SelectItem>
+              )}
+            </SelectField>
+          )}
           {bottle && (
             <div className="grid gap-3 sm:grid-cols-2">
               <NumberField

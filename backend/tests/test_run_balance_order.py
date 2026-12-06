@@ -8,8 +8,8 @@ from sqlalchemy import select
 from app.db.database import SessionLocal
 from app.models.domain import AssayResult, Measurement, MeasurementType, Sample
 from app.services.reactor_balance import species_balances
-from app.services.reactor_inputs import with_run_balance_inputs
 from app.services.reactor_record import ReactorRecord, Series
+from app.services.run_balance_inputs import with_run_balance_inputs
 from tests.channel_rules_fixtures import apply, source_state, uploaded
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document, value
 from tests.unit_resolution_support import keyed
@@ -109,7 +109,9 @@ def _balance(run_id, metric_id):
             ),
             {metric_id: Series(*zip(*volumes, strict=True))},
             assay_origins={},
+            max_bracket_gap_hours=22,
         )
+    assert isinstance(record, ReactorRecord), record
     balances = species_balances(record, ["glucose"], 0, 20, max_bracket_gap_hours=22)
     assert isinstance(balances, dict), balances
     return balances["glucose"], record.sample_order_assumption
