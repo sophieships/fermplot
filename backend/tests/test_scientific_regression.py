@@ -64,6 +64,7 @@ def test_real_quality_decision_drift_reaches_detector(
             flags.append(
                 {
                     "point": 0,
+                    "removes_reading": True,
                     "flag": build_validation_flag(
                         rule="regression_probe",
                         severity="warn",

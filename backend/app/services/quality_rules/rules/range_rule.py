@@ -5,9 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from app.core.quality import build_validation_flag
 from app.models.domain import MeasurementType
-from app.services.quality_rules.base import RuleEvaluation, RulePoints, reject_unknown_params
+from app.services.quality_rules.base import (
+    RuleEvaluation,
+    RulePoints,
+    evaluate_bounds,
+    reject_unknown_params,
+)
 
 
 class RangeRule:
@@ -28,42 +32,15 @@ class RangeRule:
     ) -> list[RuleEvaluation]:
         """Return below_range and above_range flags."""
         self.validate_config(params)
-        results: list[RuleEvaluation] = []
-        values = points.value.tolist()
-        for point in points.with_value():
-            value = values[point]
-            if metric_type.valid_range_min is not None and value < float(
-                metric_type.valid_range_min
-            ):
-                results.append(
-                    {
-                        "point": point,
-                        "flag": build_validation_flag(
-                            rule="below_range",
-                            severity=severity,
-                            message="Value fell below the configured minimum",
-                            params={
-                                "value": value,
-                                "min": float(metric_type.valid_range_min),
-                            },
-                        ),
-                    }
-                )
-            if metric_type.valid_range_max is not None and value > float(
-                metric_type.valid_range_max
-            ):
-                results.append(
-                    {
-                        "point": point,
-                        "flag": build_validation_flag(
-                            rule="above_range",
-                            severity=severity,
-                            message="Value exceeds the configured maximum",
-                            params={
-                                "value": value,
-                                "max": float(metric_type.valid_range_max),
-                            },
-                        ),
-                    }
-                )
-        return results
+        minimum, maximum = metric_type.valid_range_min, metric_type.valid_range_max
+        return evaluate_bounds(
+            points,
+            minimum=float(minimum) if minimum is not None else None,
+            maximum=float(maximum) if maximum is not None else None,
+            kind=self.code,
+            severity=severity,
+            messages=(
+                "Value fell below the configured minimum",
+                "Value exceeds the configured maximum",
+            ),
+        )

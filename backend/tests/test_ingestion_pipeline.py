@@ -376,7 +376,7 @@ class TestStepValidate:
 
         IngestionPipeline(db)._step_validate(job)
 
-        assert all(row.quality == "suspect" for row in rows)
+        assert all(row.quality == "good" for row in rows)
         assert [[flag["rule"] for flag in row.validation_flags] for row in rows] == [
             ["flatline"] for _ in rows
         ]
@@ -459,7 +459,7 @@ class TestStepValidate:
         assert norm.validation_flags is None
         assert job.step_details["validate"]["rows_flagged"] == 0
 
-    def test_validate_uses_configured_quality_rules(self):
+    def test_validate_stores_a_spike_with_default_info_severity(self):
         mt = MeasurementType(
             id=uuid4(),
             code="do_percent",
@@ -468,7 +468,6 @@ class TestStepValidate:
                 {
                     "rule": "spike",
                     "params": {"window": 5, "threshold_sigma": 4.0},
-                    "severity": "warn",
                 }
             ],
         )
@@ -509,33 +508,54 @@ class TestStepValidate:
 
         pipeline._step_validate(job)
 
-        assert norms[5].quality == "suspect"
+        assert norms[5].quality == "good"
         assert norms[5].validation_flags is not None
         assert norms[5].validation_flags[0]["rule"] == "spike"
+        assert norms[5].validation_flags[0]["severity"] == "info"
         assert job.step_details["validate"]["rows_flagged"] == 1
 
     @pytest.mark.parametrize(
-        ("fixture_name", "metric_name", "metric_code", "flagged"),
+        ("fixture_name", "metric_name", "metric_code", "flagged", "suspect_times"),
         [
-            ("run_1002_do_probe_spike.csv", "DO (%)", "do", {(7.75, "spike"), (12.5, "spike")}),
+            (
+                "run_1002_do_probe_spike.csv",
+                "DO (%)",
+                "do",
+                {(7.75, "spike"), (12.5, "spike")},
+                set(),
+            ),
             (
                 "run_1003_ph_probe_flatline.csv",
                 "pH",
                 "ph",
                 {(round(24.0 + index * 0.25, 2), "flatline") for index in range(97)},
+                set(),
             ),
-            ("run_1004_temp_warmup.csv", "Temperature (C)", "temperature", {(0.0, "warmup")}),
-            ("run_1005_negative_glucose.csv", "Glucose (g/L)", "glucose", {(12.05, "impossible")}),
+            (
+                "run_1004_temp_warmup.csv",
+                "Temperature (C)",
+                "temperature",
+                {(0.0, "warmup")},
+                set(),
+            ),
+            (
+                "run_1005_negative_glucose.csv",
+                "Glucose (g/L)",
+                "glucose",
+                {(12.05, "impossible")},
+                {12.05},
+            ),
             (
                 "run_1006_range_excursion.csv",
                 "Temperature (C)",
                 "temperature",
-                {(round(30.0 + index * 0.25, 2), "above_range") for index in range(21)},
+                set(),
+                set(),
             ),
         ],
     )
-    def test_seeded_default_rules_flag_each_v2_pathology_fixture(
-        self, fixture_name, metric_name, metric_code, flagged
+    def test_seeded_rules_distinguish_advisories_from_impossible_values(
+        self, fixture_name, metric_name, metric_code, flagged, suspect_times
     ):
         data_source_id = uuid4()
         job_id = uuid4()
@@ -562,7 +582,9 @@ class TestStepValidate:
             for row in flagged_rows
             for flag in row.validation_flags
         } == {(time_hours, rule, "warn") for time_hours, rule in flagged}
-        assert all(row.quality == "suspect" for row in flagged_rows)
+        assert {
+            round(float(row.time_hours), 2) for row in norm_rows if row.quality == "suspect"
+        } == (suspect_times)
         assert job.step_details["validate"]["rows_flagged"] == len(flagged)
 
     def test_seeded_default_rules_leave_clean_v2_fixture_unflagged(self):

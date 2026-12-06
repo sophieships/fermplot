@@ -5,11 +5,12 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from operator import gt, lt
 from typing import Any, Protocol, TypedDict
 
 import numpy as np
 
-from app.core.quality import ValidationFlag
+from app.core.quality import ValidationFlag, build_validation_flag
 from app.models.domain import MeasurementType
 
 
@@ -57,8 +58,8 @@ def require_finite(value: float, message: str) -> None:
         raise ValueError(message)
 
 
-class RuleConfig(TypedDict, total=False):
-    """Persisted rule configuration shape."""
+class RuleConfig(TypedDict):
+    """Validated rule configuration with all defaults applied."""
 
     rule: str
     params: dict[str, Any]
@@ -70,6 +71,37 @@ class RuleEvaluation(TypedDict):
 
     point: int
     flag: ValidationFlag
+
+
+def evaluate_bounds(
+    points: RulePoints,
+    *,
+    minimum: float | None,
+    maximum: float | None,
+    kind: str,
+    severity: str,
+    messages: tuple[str, str],
+) -> list[RuleEvaluation]:
+    """Return one directional flag for each bound a reading crosses."""
+    bounds = (
+        ("below", "min", minimum, lt, messages[0]),
+        ("above", "max", maximum, gt, messages[1]),
+    )
+    values = points.value.tolist()
+    return [
+        {
+            "point": point,
+            "flag": build_validation_flag(
+                rule=f"{direction}_{kind}",
+                severity=severity,
+                message=message,
+                params={"value": values[point], key: bound},
+            ),
+        }
+        for point in points.with_value()
+        for direction, key, bound, crosses, message in bounds
+        if bound is not None and crosses(values[point], bound)
+    ]
 
 
 class RuleProtocol(Protocol):

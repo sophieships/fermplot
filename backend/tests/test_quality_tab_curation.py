@@ -177,13 +177,52 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
 
 
 @pytest.mark.integration
+def test_quality_tab_lists_advisory_pH_flags_and_excludes_impossible_glucose_from_good(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    run_id = create_run("Advisory quality")
+    readings = "Time (h),pH,Glucose (g/L)\n"
+    readings += "".join(f"{hour},7.00,{value}\n" for hour, value in enumerate([-0.2] + [2] * 49))
+    ingest(client, api_key, "quality-setpoint.csv", readings, run_id)
+
+    for quality, code, rule, values in (
+        ("good", "ph", "flatline", [7.0] * 50),
+        ("suspect", "glucose", "impossible", [-0.2]),
+    ):
+        metric_id = mapping_for(
+            run_id, {"ph": "pH", "glucose": "Glucose (g/L)"}[code]
+        ).measurement_type_id
+        response = client.get(
+            "/api/data/normalized",
+            params={"run_id": run_id, "quality": quality, "measurement_type_id": str(metric_id)},
+            headers={"X-Api-Key": api_key},
+        )
+        assert response.status_code == 200, response.text
+        assert [
+            (
+                row["value_numeric"],
+                row["quality"],
+                [flag["rule"] for flag in row["validation_flags"]],
+            )
+            for row in response.json()["measurements"]
+        ] == [(value, quality, [rule]) for value in values]
+
+
+@pytest.mark.integration
 def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_quality(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Quality tab automatic quality")
-    ingest(client, api_key, "quality-tab-flags.csv", "Time (h),pH\n0,7.0\n2,15.0\n", run_id)
+    ingest(
+        client,
+        api_key,
+        "quality-tab-flags.csv",
+        "Time (h),DO (%),Temperature (C)\n0,250,20\n2,1100,20\n3,-5,-300\n",
+        run_id,
+    )
 
     def listing(**params):
         response = client.get(
@@ -192,10 +231,28 @@ def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_q
         assert response.status_code == 200, response.text
         return response.json()["measurements"]
 
-    in_range, out_of_range = listing()
-    assert (in_range["quality"], in_range["validation_flags"]) == ("good", None)
-    assert out_of_range["quality"] != "good"
-    assert [flag["rule"] for flag in out_of_range["validation_flags"]] == ["above_range"]
+    points = {(row["column_name"], row["row_index"]): row for row in listing()}
+    at_250, upper, lower = (points[("DO (%)", index)] for index in range(3))
+    assert (at_250["quality"], at_250["validation_flags"]) == ("good", None)
+    for row, rule, message, params in (
+        (
+            upper,
+            "above_threshold",
+            "Above pure oxygen at the calibration pressure",
+            {"value": 1100, "max": 477},
+        ),
+        (lower, "below_threshold", "Below the calibrated zero", {"value": -5, "min": 0}),
+    ):
+        assert row["quality"] == "good"
+        assert row["validation_flags"] == [
+            {"rule": rule, "severity": "warn", "message": message, "params": params}
+        ]
+    in_range, out_of_range = points[("Temperature (C)", 0)], points[("Temperature (C)", 2)]
+    assert out_of_range["quality"] == "suspect"
+    assert [flag["rule"] for flag in out_of_range["validation_flags"]] == [
+        "below_range",
+        "below_threshold",
+    ]
     assert (out_of_range["unit_resolution"], out_of_range["measurement_type_version"]) == (
         in_range["unit_resolution"],
         in_range["measurement_type_version"],
@@ -217,9 +274,16 @@ def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_q
     assert marked.status_code == 200, marked.text
 
     assert [
-        (row["row_index"], row["quality"], row["curated_quality"]) for row in listing(quality="bad")
-    ] == [(0, "good", "bad")]
-    assert [row["row_index"] for row in listing(quality="good")] == [1]
+        (row["column_name"], row["row_index"], row["quality"], row["curated_quality"])
+        for row in listing(quality="bad")
+    ] == [("Temperature (C)", 0, "good", "bad")]
+    assert {(row["column_name"], row["row_index"]) for row in listing(quality="good")} == {
+        ("DO (%)", 0),
+        ("DO (%)", 1),
+        ("DO (%)", 2),
+        ("Temperature (C)", 1),
+        ("Temperature (C)", 2),
+    }
     assert listing(quality="suspect") == []
 
 
@@ -234,7 +298,7 @@ def test_flagged_points_list_automatic_rules_and_the_action_that_set_quality(
         client,
         api_key,
         "flagged-points.csv",
-        "Time (h),pH\n0,7.0\n2,15.0\n3,16.0\n",
+        "Time (h),Temperature (C)\n0,20\n2,-300\n3,-310\n",
         run_id,
     )
 
@@ -253,7 +317,7 @@ def test_flagged_points_list_automatic_rules_and_the_action_that_set_quality(
         automatic["quality"],
         [flag["rule"] for flag in automatic["validation_flags"]],
         automatic["curation"],
-    ) == ("ph", 2.0, 15.0, "suspect", ["above_range"], None)
+    ) == ("temperature", 2.0, -300.0, "suspect", ["below_range", "below_threshold"], None)
     assert [point["time_hours"] for point in listing(limit=1, offset=1)["points"]] == [3.0]
     selected = listing(**_point(automatic))
     assert selected["total"] == 1

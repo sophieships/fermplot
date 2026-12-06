@@ -1362,7 +1362,7 @@ class IngestionPipeline:
                 row = sorted_rows[evaluation["point"]]
                 flag = evaluation["flag"]
                 row_flags.setdefault(row, []).append(flag)
-                if flag["severity"] in {"warn", "error"}:
+                if evaluation["removes_reading"]:
                     row.quality = "suspect"
 
             # Not a configurable quality rule: the duplicate-timestamp contract applies to

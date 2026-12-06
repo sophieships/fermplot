@@ -195,6 +195,7 @@ BALANCE_METRICS: list[dict] = [
         ["Total OUR"],
         "vessel_consumption_rate",
         "oxygen",
+        valid_range_min=None,
     ),
     _metric(
         "vessel_cer",
@@ -203,6 +204,7 @@ BALANCE_METRICS: list[dict] = [
         ["Total CER"],
         "vessel_evolution_rate",
         "carbon_dioxide",
+        valid_range_min=None,
     ),
     _metric(
         "o2_uptake_total",

@@ -55,6 +55,28 @@ def test_range_rule_flags_both_below_and_above_range():
     assert flagged == {(0, "below_range"), (2, "above_range")}
 
 
+def test_error_threshold_flags_readings_without_removing_them():
+    points = _points([-1, 0, 5, 10, 11])
+    flags = RuleEngine().evaluate(
+        points,
+        _metric(),
+        [{"rule": "threshold", "params": {"min": 0, "max": 10}, "severity": "error"}],
+    )
+    assert [
+        (
+            row["point"],
+            row["flag"]["rule"],
+            row["flag"]["severity"],
+            row["flag"]["params"],
+            row["removes_reading"],
+        )
+        for row in flags
+    ] == [
+        (0, "below_threshold", "error", {"value": -1, "min": 0}, False),
+        (4, "above_threshold", "error", {"value": 11, "max": 10}, False),
+    ]
+
+
 def test_spike_rule_min_delta_ignores_small_jumps_on_a_smooth_trace():
     metric = _metric()
 
@@ -238,6 +260,14 @@ def test_rule_config_validation_rejects_unknown_params(config):
             "impossible hard_max must be a finite number",
         ),
         (
+            {"rule": "threshold", "params": {"min": float("nan"), "max": 10}, "severity": "warn"},
+            "threshold min must be a finite number",
+        ),
+        (
+            {"rule": "threshold", "params": {"max": float("inf")}, "severity": "warn"},
+            "threshold max must be a finite number",
+        ),
+        (
             {
                 "rule": "spike",
                 "params": {"threshold_sigma": float("nan")},
@@ -276,6 +306,7 @@ def test_rule_config_validation_rejects_non_finite_params(config, message):
     ("config", "message"),
     [
         ({"rule": "impossible", "params": {}, "severity": "warn"}, "requires hard_min"),
+        ({"rule": "threshold", "params": {}, "severity": "warn"}, "requires min or max"),
         (
             {
                 "rule": "impossible",

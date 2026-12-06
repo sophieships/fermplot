@@ -358,7 +358,7 @@
           "kind": "finite",
           "hexadecimal": "0x0.0p+0"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "warmup",
@@ -387,7 +387,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0000000000000p-2"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "warmup",
@@ -453,8 +453,8 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -476,6 +476,22 @@
               }
             },
             "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "min": 0,
+              "message": "Below the calibrated zero"
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 477,
+              "message": "Above pure oxygen at the calibration pressure"
+            },
+            "severity": "warn"
           }
         ]
       },
@@ -487,8 +503,8 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -506,6 +522,15 @@
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p-2"
               }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 150,
+              "min": -5,
+              "message": "Outside the supported process temperature range"
             },
             "severity": "warn"
           }
@@ -742,196 +767,8 @@
         "code": "temperature",
         "default_unit_id": "unit:C",
         "data_type": "numeric",
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
-        "quality_rules": [
-          {
-            "rule": "warmup",
-            "params": {
-              "duration_hours": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p-2"
-              }
-            },
-            "severity": "warn"
-          }
-        ],
-        "metadata_schema": null,
-        "alternative_names": [
-          "Temp",
-          "Temperature (C)",
-          "Temp (C)"
-        ],
-        "method": null,
-        "basis": null,
-        "wavelength": null,
-        "assay_type": null,
-        "is_timeseries": true,
-        "measurement_category": "process_variable",
-        "is_active": true,
-        "is_reviewed": true,
-        "analysis_role": null,
-        "current_version": 1
-      },
-      "units": [
-        {
-          "id": "unit:C",
-          "symbol": "C",
-          "base_unit_id": null,
-          "factor_numerator": null,
-          "factor_denominator": null,
-          "offset_numerator": null,
-          "offset_denominator": null
-        },
-        {
-          "id": "unit:fixture-F",
-          "symbol": "fixture-F",
-          "base_unit_id": "unit:C",
-          "factor_numerator": 5,
-          "factor_denominator": 9,
-          "offset_numerator": -160,
-          "offset_denominator": 9
-        }
-      ],
-      "acquisition": {
-        "id": "acquisition:source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e/parser_column:Temperature (C)",
-        "run_id": "run:quality-1004_temp_warmup",
-        "source_kind": "timeseries",
-        "identity_status": "recorded",
-        "native_origin": {
-          "schema_version": 1,
-          "kind": "source_relative",
-          "data_source_id": "source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e"
-        },
-        "instrument_label": null,
-        "channel_label": null,
-        "technical_replicate_label": null
-      },
-      "acquisition_reason": null,
-      "eligible_acquisition_count": 1,
-      "output_unit_reason": null,
-      "window": {
-        "kind": "all",
-        "instance_id": null,
-        "start_hours": null,
-        "end_hours": null,
-        "event_hours": null,
-        "reason": null,
-        "evidence": {}
-      },
-      "selected_count": 193,
-      "resolver_exclusions": {},
-      "result": {
-        "run_id": "run:quality-1004_temp_warmup",
-        "method": "min:v1",
-        "outcome": "value",
-        "accounting": {
-          "quality_excluded": 2,
-          "missing_value": 0,
-          "untimed": 0,
-          "outside_window": 0,
-          "non_finite": 0,
-          "included": 191
-        },
-        "value": {
-          "kind": "finite",
-          "hexadecimal": "0x1.df0a3d70a3d71p+4"
-        },
-        "reason": null,
-        "origin_ids": [
-          {
-            "column_name": "Temperature (C)",
-            "data_source_id": "source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e",
-            "kind": "source_cell",
-            "row_index": 85
-          },
-          {
-            "column_name": "Temperature (C)",
-            "data_source_id": "source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e",
-            "kind": "source_cell",
-            "row_index": 144
-          }
-        ],
-        "tie_count": 2,
-        "time_hours": null,
-        "event_time_hours": null,
-        "distance_hours": null,
-        "evaluator_version": 2
-      },
-      "plan": {
-        "schema_version": 2,
-        "reviewer": "Explicit synthetic regression fixture approval",
-        "reviewed_at": "2026-01-01T00:00:00Z",
-        "consumed_approval": {
-          "metric_id": "metric:temperature",
-          "canonical_unit_id": "unit:C",
-          "absent_unit": "withhold",
-          "source_unit_ids": [
-            "unit:C",
-            "unit:fixture-F"
-          ],
-          "rationale": "Frozen synthetic input fixture only",
-          "conversions": [
-            {
-              "source_unit_id": "unit:fixture-F",
-              "input_value": "32",
-              "expected_value": "0"
-            }
-          ]
-        }
-      },
-      "retained_sources": [
-        {
-          "role": "original_upload",
-          "sha256": "70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e",
-          "byte_length": 15677,
-          "data_source_id": "source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e",
-          "uploaded_file_id": "upload:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e"
-        }
-      ],
-      "prepared_input_digest": "4ae0fbf0bc0c217ce1b1a367d9b7ecf6a83cfbf415556de2fe3bddb3dec9d3c8",
-      "prepared_input_count": 193
-    },
-    "quality-min-suspect": {
-      "schema_version": 1,
-      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
-      "run_origin_kind": "declared",
-      "spec": {
-        "schema_version": 1,
-        "input": {
-          "metric_id": "metric:temperature",
-          "source_kind": "measurements",
-          "acquisition_selection": {
-            "policy": "unique_eligible_acquisition:v1"
-          },
-          "assay_method": null
-        },
-        "selection": {
-          "window": {
-            "kind": "all"
-          },
-          "quality": [
-            "good",
-            "suspect"
-          ],
-          "missing_policy": "no_result_with_reason"
-        },
-        "calculation": {
-          "method": "min:v1",
-          "parameters": {}
-        },
-        "output": {
-          "unit_id": "unit:C",
-          "dimensionless": false
-        }
-      },
-      "metric": {
-        "id": "metric:temperature",
-        "code": "temperature",
-        "default_unit_id": "unit:C",
-        "data_type": "numeric",
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "warmup",
@@ -1071,10 +908,10 @@
           "uploaded_file_id": "upload:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e"
         }
       ],
-      "prepared_input_digest": "4ae0fbf0bc0c217ce1b1a367d9b7ecf6a83cfbf415556de2fe3bddb3dec9d3c8",
+      "prepared_input_digest": "e0f5ec2a39680827c83f5d131b3ba8665553e280112e6be0a2ec9d525520f42b",
       "prepared_input_count": 193
     },
-    "quality-mean-good": {
+    "quality-min-suspect": {
       "schema_version": 1,
       "run_origin_ts_utc": "2026-01-01T00:00:00Z",
       "run_origin_kind": "declared",
@@ -1093,12 +930,13 @@
             "kind": "all"
           },
           "quality": [
-            "good"
+            "good",
+            "suspect"
           ],
           "missing_policy": "no_result_with_reason"
         },
         "calculation": {
-          "method": "sample_mean:v1",
+          "method": "min:v1",
           "parameters": {}
         },
         "output": {
@@ -1111,8 +949,8 @@
         "code": "temperature",
         "default_unit_id": "unit:C",
         "data_type": "numeric",
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "warmup",
@@ -1192,23 +1030,30 @@
       "resolver_exclusions": {},
       "result": {
         "run_id": "run:quality-1004_temp_warmup",
-        "method": "sample_mean:v1",
+        "method": "min:v1",
         "outcome": "value",
         "accounting": {
-          "quality_excluded": 2,
+          "quality_excluded": 0,
           "missing_value": 0,
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 191
+          "included": 193
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.fccddf4bdc9dap+4"
+          "hexadecimal": "0x1.4000000000000p+4"
         },
         "reason": null,
-        "origin_ids": [],
-        "tie_count": null,
+        "origin_ids": [
+          {
+            "column_name": "Temperature (C)",
+            "data_source_id": "source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e",
+            "kind": "source_cell",
+            "row_index": 0
+          }
+        ],
+        "tie_count": 1,
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
@@ -1245,10 +1090,10 @@
           "uploaded_file_id": "upload:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e"
         }
       ],
-      "prepared_input_digest": "4ae0fbf0bc0c217ce1b1a367d9b7ecf6a83cfbf415556de2fe3bddb3dec9d3c8",
+      "prepared_input_digest": "e0f5ec2a39680827c83f5d131b3ba8665553e280112e6be0a2ec9d525520f42b",
       "prepared_input_count": 193
     },
-    "quality-mean-suspect": {
+    "quality-mean-good": {
       "schema_version": 1,
       "run_origin_ts_utc": "2026-01-01T00:00:00Z",
       "run_origin_kind": "declared",
@@ -1267,8 +1112,7 @@
             "kind": "all"
           },
           "quality": [
-            "good",
-            "suspect"
+            "good"
           ],
           "missing_policy": "no_result_with_reason"
         },
@@ -1286,8 +1130,8 @@
         "code": "temperature",
         "default_unit_id": "unit:C",
         "data_type": "numeric",
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "warmup",
@@ -1420,7 +1264,182 @@
           "uploaded_file_id": "upload:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e"
         }
       ],
-      "prepared_input_digest": "4ae0fbf0bc0c217ce1b1a367d9b7ecf6a83cfbf415556de2fe3bddb3dec9d3c8",
+      "prepared_input_digest": "e0f5ec2a39680827c83f5d131b3ba8665553e280112e6be0a2ec9d525520f42b",
+      "prepared_input_count": 193
+    },
+    "quality-mean-suspect": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:temperature",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good",
+            "suspect"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "sample_mean:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:C",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:temperature",
+        "code": "temperature",
+        "default_unit_id": "unit:C",
+        "data_type": "numeric",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "warmup",
+            "params": {
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
+        "metadata_schema": null,
+        "alternative_names": [
+          "Temp",
+          "Temperature (C)",
+          "Temp (C)"
+        ],
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "process_variable",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": null,
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:C",
+          "symbol": "C",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e/parser_column:Temperature (C)",
+        "run_id": "run:quality-1004_temp_warmup",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 193,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:quality-1004_temp_warmup",
+        "method": "sample_mean:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 193
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.fc41ca69955b0p+4"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 2
+      },
+      "plan": {
+        "schema_version": 2,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:temperature",
+          "canonical_unit_id": "unit:C",
+          "absent_unit": "withhold",
+          "source_unit_ids": [
+            "unit:C",
+            "unit:fixture-F"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
+        }
+      },
+      "retained_sources": [
+        {
+          "role": "original_upload",
+          "sha256": "70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e",
+          "byte_length": 15677,
+          "data_source_id": "source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e",
+          "uploaded_file_id": "upload:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e"
+        }
+      ],
+      "prepared_input_digest": "e0f5ec2a39680827c83f5d131b3ba8665553e280112e6be0a2ec9d525520f42b",
       "prepared_input_count": 193
     }
   },
@@ -1510,16 +1529,16 @@
           "method": "min:v1",
           "outcome": "value",
           "accounting": {
-            "quality_excluded": 2,
+            "quality_excluded": 0,
             "missing_value": 0,
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 191
+            "included": 193
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "0x1.df0a3d70a3d71p+4"
+            "hexadecimal": "0x1.4000000000000p+4"
           },
           "reason": null,
           "origin_ids": [
@@ -1527,16 +1546,10 @@
               "column_name": "Temperature (C)",
               "data_source_id": "source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e",
               "kind": "source_cell",
-              "row_index": 85
-            },
-            {
-              "column_name": "Temperature (C)",
-              "data_source_id": "source:quality-1004_temp_warmup:70a6aec8300f4db0a1780d0ebc6354fcc7096a6cf6b09fd6a9b881c5b321fa4e",
-              "kind": "source_cell",
-              "row_index": 144
+              "row_index": 0
             }
           ],
-          "tie_count": 2,
+          "tie_count": 1,
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
@@ -1656,16 +1669,16 @@
           "method": "sample_mean:v1",
           "outcome": "value",
           "accounting": {
-            "quality_excluded": 2,
+            "quality_excluded": 0,
             "missing_value": 0,
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 191
+            "included": 193
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "0x1.fccddf4bdc9dap+4"
+            "hexadecimal": "0x1.fc41ca69955b0p+4"
           },
           "reason": null,
           "origin_ids": [],
