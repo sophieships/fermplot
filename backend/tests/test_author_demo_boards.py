@@ -111,15 +111,27 @@ def _paragraph(plan):
     return next(block for block in blocks if block["type"] == "paragraph")["content"]
 
 
-def test_the_lead_report_states_an_unresolved_difference_and_cites_its_evidence():
+@pytest.mark.parametrize(
+    ("test_level", "interval"),
+    [(0.05, "95% interval from -0.177 to 0.577"), (0.10, "90% interval from -0.104 to 0.504")],
+)
+def test_the_lead_report_states_an_unresolved_difference_and_cites_its_evidence(
+    test_level, interval
+):
     values = (0.9, 1.4, 1.6, 0.9, 1.3, 1.8, 2.0, 1.3, 1.1, 1.6, 1.8, 1.1)
-    lead = demo_study("FP-510 methanol setpoint optimization", 12, levels=4, values=values)
+    lead = demo_study(
+        "FP-510 methanol setpoint optimization",
+        12,
+        levels=4,
+        values=values,
+        test_level=test_level,
+    )
     plan = plan_workspace(FakeDemoApi([lead, FEED]))
 
     finding = (
         "In this simulated study, Setpoint 2 g/L had the highest observed mean Titer at harvest: "
         "1.80 g/L over 3 runs, 0.200 g/L above Setpoint 1 g/L (1.60 g/L over 3 runs). "
-        "The difference is not resolved by this experiment (95% interval from -0.177 to 0.577 g/L)."
+        f"The difference is not resolved by this experiment ({interval} g/L)."
     )
     assert plan["lead"]["finding"] == finding
     content = _paragraph(plan)

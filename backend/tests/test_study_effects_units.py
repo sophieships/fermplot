@@ -11,6 +11,7 @@ from app.services import study_effects_read
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
 from app.services.study_effects_read import ActiveFactor, study_effects
+from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 
 DOSE = ActiveFactor(uuid4(), "Dose", 1)
@@ -34,7 +35,9 @@ def blocked(prepared_studies, titer):
 
 def _entry(prepared_studies, titer, runs, factors=(DOSE,), scale=Scale.RAW):
     study = prepared_studies.study([titer], runs)
-    (entry,) = study_effects(study, factors, {titer.id: scale}).responses
+    (entry,) = study_effects(
+        study, factors, {titer.id: prepared_studies.scale(scale)}, EFFECTS_PLAN
+    ).responses
     return entry
 
 
@@ -317,7 +320,7 @@ def test_each_selected_response_gets_its_own_entry_beside_the_active_count(prepa
     ]
     study = prepared_studies.study([titer, acetate], runs)
 
-    read = study_effects(study, (DOSE,), prepared_studies.raw(study))
+    read = study_effects(study, (DOSE,), prepared_studies.raw(study), EFFECTS_PLAN)
 
     assert (read.record_revision, read.context_revision, read.active_responses) == ("3", "2", 2)
     assert [(entry.label, entry.scale, entry.outcome) for entry in read.responses] == [
@@ -346,7 +349,7 @@ def test_a_fittable_twenty_factor_grid_is_refused_before_the_first_prediction(
     monkeypatch.setattr(effects_model._Fit, "interval", unexpected_prediction)
     study = prepared_studies.study([titer], runs)
     with pytest.raises(ExperimentRefused) as refused:
-        study_effects(study, factors, prepared_studies.raw(study))
+        study_effects(study, factors, prepared_studies.raw(study), EFFECTS_PLAN)
 
     assert (refused.value.status, refused.value.code) == (413, "prepared_payload_too_large")
 
@@ -369,7 +372,7 @@ def test_fitted_responses_share_one_cell_budget(prepared_studies, monkeypatch):
     monkeypatch.setattr(effects_model, "CellMean", record_prediction)
     monkeypatch.setattr(study_effects_read, "PREPARED_BYTES", 200)
     with pytest.raises(ExperimentRefused) as refused:
-        study_effects(study, (DOSE,), prepared_studies.raw(study))
+        study_effects(study, (DOSE,), prepared_studies.raw(study), EFFECTS_PLAN)
 
     assert (refused.value.status, refused.value.code) == (413, "prepared_payload_too_large")
     assert predicted == [("1",), ("2",)]
@@ -400,7 +403,7 @@ def test_an_incomplete_cohort_is_refused(prepared_studies, titer, blocked):
     study = prepared_studies.study([titer], blocked, cohort_complete=False)
     raw = prepared_studies.raw(study)
     with pytest.raises(ExperimentRefused) as refused:
-        study_effects(study, (DOSE,), raw)
+        study_effects(study, (DOSE,), raw, EFFECTS_PLAN)
 
     assert refused.value.code == "prepared_cohort_incomplete"
 
@@ -469,6 +472,8 @@ def test_a_log_response_is_fitted_on_logs_and_its_effects_are_ratios(
         ],
         ("Dose",),
         Scale.LOG,
+        test_level=0.05,
+        power=0.80,
     )
     (dose,) = [effect for effect in entry.fit.effects if effect.factor == "Dose"]
     (pure,) = [effect for effect in expected.effects if effect.factor == "Dose"]

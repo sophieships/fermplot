@@ -21,6 +21,9 @@ the [scientific workbench](scientific-workbench.md) accepts.
 - **Scale.** `raw` or `log` (natural logarithm), declared on the response when it is
   created (see [the experiment read](#the-experiment-read)) and reported with every result. It is
   never chosen from a fit.
+- **Confidence level and power.** The read takes both from the experiment's pinned
+  [convention version](analysis-conventions.md). The test level is one minus the
+  confidence level. Version 1 gives 95% intervals, a 5% test level, and 80% power.
 
 The designed blocks and levels are those of every unit given, including units left out.
 A factor's levels are ordered by value when every level reads as a finite decimal, and as
@@ -54,7 +57,7 @@ number depends on the coding.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 2 and is bumped whenever a
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 3 and is bumped whenever a
 change alters a reported number or changes the fit's output.
 
 ## What it reports
@@ -79,8 +82,9 @@ The row of an interaction is its nested test, reported with `F`, both degrees of
 and `p` beside the intervals.
 
 **Cell means.** Every combination of the factors' levels, with the number of units used
-in it: the model's estimate averaged with equal weight over the blocks, and its 95%
-interval, estimate ± `t(0.975, n − p)` × standard error. With three or more factors,
+in it: the model's estimate averaged with equal weight over the blocks, and its
+interval, estimate ± `t(1 − α/2, n − p)` × standard error, where `α` is the test level.
+With three or more factors,
 the fit can estimate a full combination from its main effects and two-factor terms
 even when that combination has zero units used.
 
@@ -91,7 +95,7 @@ units counts no more than a cell with one. In a balanced design the margin is th
 marginal mean; in an unbalanced design it is not.
 
 **Effects.** For the block and each factor, each level's margin against the reference
-level's: a difference, with its 95% interval, the smallest effect the design resolves and
+level's: a difference, with its interval, the smallest effect the design resolves and
 the call. Interactions report no effect: a term with several degrees of freedom has no
 single effect or interval, so its nested test is what is shown, for a 2 × 2 interaction
 too.
@@ -123,7 +127,7 @@ The two-sided `p` comes from Student's `t` distribution with `ν − 1` degrees 
 The read gives the unit with the largest absolute `t`, its signed `t`, the test degrees
 of freedom, `p`, and the Bonferroni-adjusted `p`, `min(1, m × p)`. Here `m` counts
 only fitted units with a defined residual. The read gives the significance level used
-for the intervals (5%) and flags the unit when its adjusted `p` is below that level.
+for the intervals and flags the unit when its adjusted `p` is below that level.
 A flagged unit stays in the fit.
 
 The read gives a reason when the test is unavailable. It checks for fewer than two
@@ -134,15 +138,15 @@ a defined residual (`exact_fit_without_one_unit`), then no unit with a defined r
 
 ## Resolved, and the smallest resolvable effect
 
-An effect is **resolved** when its 95% interval excludes no difference, that is when
-`|estimate| > t(0.975, n − p)` × standard error; otherwise it is **not resolved by this
-design**. A term is resolved when its `p` is below 0.05. Each effect and term is judged
+An effect is **resolved** when its interval excludes no difference, that is when
+`|estimate| > t(1 − α/2, n − p)` × standard error. Otherwise it is **not resolved by this
+design**. A term is resolved when its `p` is below the test level. Each effect and term is judged
 alone; there is no correction across them
 ([#2155](https://github.com/sophieships/fermplot/issues/2155)).
 
 The smallest resolvable effect is `λ` × the effect's standard error, where `λ²` is the
-noncentrality at which a noncentral `F(1, n − p)` exceeds its 5% critical value with
-probability 0.80. This is the power of the two-sided `t` test at the 5% level. The standard
+noncentrality at which a noncentral `F(1, n − p)` exceeds its critical value at level
+`α` with the pinned power. This is also the power of the two-sided `t` test at level `α`. The standard
 error uses the fitted `s`, so the figure is itself an estimate. Its purpose is that "not
 found" and "could not have been found" read differently.
 
@@ -252,19 +256,35 @@ them is stale, not yet computed or unreadable the response is withheld as
 A current outcome without a value is a missing value, so a unit with no value is
 `missing_response`.
 
-**Order.** The read checks `replicate_group_inconsistent` first. It then checks for active
+**Order.** Without an analysis plan revision, every response is refused as
+`analysis_plan_missing`. With a plan, the read checks `replicate_group_inconsistent`
+first. It then checks for active
 factors (`no_factors`) and declared replicate kinds (`undeclared_replicates`). For each
 response it then checks `responses_not_current` and `no_current_values` before applying
 the model's refusals.
 
+**Choices.** Each response names the current analysis plan revision and its pinned
+convention version, including when the fit is refused or withheld. The choices cover the
+applicable rules and settings marked `effects_read` in the [register](analysis-choices.md).
+Test level and power cite the pinned convention. Default methods cite their rules and the
+facts the read can name. The design levels follow the reference-level rule's order.
+Raw scale cites the default rule. Log scale cites the change that created the response
+and carries `non_default: true`. The fit also reports the test level and power it used.
+A response without a plan has null versions and omits the convention choice. It retains
+its exclusions and the available design facts.
+
 **Inputs digest.** Each response carries the canonical digest (`ARTIFACT_V1`) of the
-model version, the scale, each active factor's id and latest version, and, for each unit
+model version, analysis plan revision, convention version, scale, each active factor's
+ID and latest version, and, for each unit
 in id order, its id, block, whether its replicate structure is declared, levels by factor
 id and, for each run, its cell's retained result id, freshness and sorted freshness
 reasons as the results matrix reports them. A recomputed result, a changed level, factor
-version or replicate declaration, a cell that goes stale or a new model version changes
-it; the order of runs and a unit's label do not. It is null only when a replicate group
-forms no unit.
+version or replicate declaration, a cell that goes stale, or a new model, plan or
+convention version changes it. Run order and unit labels are outside the digest. The digest
+is null when the plan is missing or a replicate group forms no unit. Including the plan
+and convention versions changes digests from earlier reads. Artifacts, boards and
+completion manifests store no Effects digest. The frontend caches the live read by
+experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
 unit of its first eligible value, null when the output has no unit or no value is eligible.
@@ -278,7 +298,8 @@ call, the effects with interval, smallest resolvable effect and the call, the re
 standard deviation, the units left out and the outlier test result or why it is
 unavailable. If there is no fit, the tab shows the refusal or why the fit is withheld.
 Log-scale effects are shown as ratios. The tab displays the test's significance level
-as a percentage.
+as a percentage. The Choices disclosure shows the plan revision when available, along
+with choice labels, values, and origins.
 
 ## Evidence
 

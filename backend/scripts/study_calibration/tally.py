@@ -16,7 +16,6 @@ from typing import Any
 from scipy import stats
 
 from app.services.study_effects import (
-    TEST_LEVEL,
     Refusal,
     Scale,
     StudyEffects,
@@ -37,6 +36,7 @@ MODELS: Mapping[Variant, Mapping[str, tuple[str, ...]]] = {
     Variant.NULL: {"pilot": FACTORS, "with_unused_factor": (*FACTORS, UNUSED_FACTOR)},
 }
 SCALES = (Scale.RAW, Scale.LOG)
+CALIBRATION_TEST_LEVEL = 0.05
 Summary = dict[str, Any]
 
 
@@ -77,7 +77,13 @@ def fit_campaign(
             observed = {unit.label: values[unit.label][response.key] for unit in units}
             fits.setdefault(model, {})[response.key] = {
                 scale.value: summarize(
-                    fit_study_effects(study_units(units, factors, observed), factors, scale)
+                    fit_study_effects(
+                        study_units(units, factors, observed),
+                        factors,
+                        scale,
+                        test_level=CALIBRATION_TEST_LEVEL,
+                        power=0.80,
+                    )
                 )
                 for scale in SCALES
             }
@@ -127,7 +133,7 @@ def tally(
             continue
         fits += 1
         incomplete += summary["left_out"] > 0
-        critical = float(stats.t.isf(TEST_LEVEL / 2, summary["df"]))
+        critical = float(stats.t.isf(CALIBRATION_TEST_LEVEL / 2, summary["df"]))
         for factor, level, reference, estimate, low, high, smallest, resolved in summary["effects"]:
             count = effects.setdefault((factor, level), _EffectCount(reference))
             half_width = (high - low) / 2

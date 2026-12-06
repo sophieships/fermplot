@@ -82,14 +82,18 @@ def lead_finding(api: StudyApi, study: dict) -> str:
         f"{_figure(abs(best - other))}{suffix} {'below' if lowest else 'above'} {other_label} "
         f"({other_mean})."
     )
-    low, high, log_scale = interval
+    low, high, log_scale, test_level = interval
     if low <= 0 <= high:
         bounds = (
             f"for the ratio of geometric means from {_figure(exp(low))} to {_figure(exp(high))}"
             if log_scale
             else f"from {_figure(low)} to {_figure(high)}{suffix}"
         )
-        finding += f" The difference is not resolved by this experiment (95% interval {bounds})."
+        confidence_percent = 100 * (1 - test_level)
+        finding += (
+            f" The difference is not resolved by this experiment "
+            f"({confidence_percent:g}% interval {bounds})."
+        )
     return finding
 
 
@@ -100,7 +104,7 @@ def _top_two_interval(
     observed_runs: set[str],
     best_runs: list[str],
     other_runs: list[str],
-) -> tuple[float, float, bool] | None:
+) -> tuple[float, float, bool, float] | None:
     if study["condition_kind"] != "planned" or len(study["factors"]) != 1:
         return None
     path = f"/api/experiments/{study['id']}/effects?{urlencode({'response_ids': response_id})}"
@@ -127,7 +131,7 @@ def _top_two_interval(
     log_scale = fit["scale"] == "log"
     transform = log if log_scale else float
     half_width = (transform(effect["high"]) - transform(effect["low"])) / 2
-    return difference - half_width, difference + half_width, log_scale
+    return difference - half_width, difference + half_width, log_scale, fit["test_level"]
 
 
 def _treatment_label(matrix: dict, group: dict, symbols: dict[str, str]) -> str:

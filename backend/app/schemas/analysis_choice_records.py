@@ -1,0 +1,61 @@
+"""Choice values and their origins in analysis responses."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field, JsonValue
+
+from app.core.analysis_choice_types import ChoiceKey, ChoiceLevel, FactName
+from app.schemas.common import ClosedStrict
+
+
+class ChoiceFact(ClosedStrict):
+    """A fact read by a default rule."""
+
+    name: FactName
+    value: JsonValue
+
+
+class GuaranteeOrigin(ClosedStrict):
+    """An invariant the calculation follows."""
+
+    kind: Literal["guarantee"]
+
+
+class DefaultOrigin(ClosedStrict):
+    """A default rule and the evidence available for it."""
+
+    kind: Literal["default"]
+    rule_id: str
+    rule_version: int
+    facts: list[ChoiceFact]
+
+
+class ConventionOrigin(ClosedStrict):
+    """The organization convention version that supplied the value."""
+
+    kind: Literal["convention"]
+    version: int
+
+
+class PersonOrigin(ClosedStrict):
+    """The person who set the value and where and when they did so."""
+
+    kind: Literal["person"]
+    actor: str
+    principal_id: UUID
+    time: datetime
+    level: ChoiceLevel
+
+
+class ChoiceRecord(ClosedStrict):
+    """An effective choice and where it came from."""
+
+    key: ChoiceKey
+    value: JsonValue
+    origin: Annotated[
+        GuaranteeOrigin | DefaultOrigin | ConventionOrigin | PersonOrigin,
+        Field(discriminator="kind"),
+    ]
+    non_default: bool

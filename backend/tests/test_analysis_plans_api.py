@@ -17,6 +17,7 @@ from app.models.domain import (
     FactorDefinitionVersion,
     Workspace,
 )
+from tests.analysis_plan_fixtures import insert_convention_version_two
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import (
     _binding_command,
@@ -66,15 +67,6 @@ def _revise(client, experiment_id, document, **fields):
     return _design_edit(client, experiment_id, "analysis-plan", {"document": document, **fields})
 
 
-def _version_two(engine):
-    with engine.begin() as connection:
-        connection.exec_driver_sql("""
-            INSERT INTO analysis_convention_versions (version, document, document_digest, reason, actor_name)
-            SELECT 2, document, document_digest, 'Reviewed again', 'Reviewer'
-            FROM analysis_convention_versions WHERE version = 1
-        """)
-
-
 def _response_batch(catalogue):
     return {
         "responses": [
@@ -111,7 +103,7 @@ def test_first_design_edit_pins_the_current_convention(planning):
     assert first["first_use_operation"] == "experiment.factors.edit"
     assert first["actor_principal_id"] == str(actor.id)
 
-    _version_two(engine)
+    insert_convention_version_two(engine)
     current = _new_experiment(client)
     assert _read(client, current)["revisions"] == []
     edited = _design_edit(client, current, "factors", FACTORS)
@@ -229,7 +221,7 @@ def test_first_revision_and_duplicate_keep_separate_pins_and_history(planning):
     assert history["revisions"][1]["first_use_operation"] == "experiment.analysis_plan.revise"
     assert history["revisions"][1]["document"] == EMPTY
 
-    _version_two(engine)
+    insert_convention_version_two(engine)
     duplicated = _duplicate_command(client, source, {"name": "Copied design"})
     assert duplicated.status_code == 201, duplicated.text
     destination = duplicated.json()["result"]["id"]
@@ -289,7 +281,7 @@ def test_revisions_mark_published_results_corrections_and_convention_adoption(re
     assert row["actor_principal_id"] == str(study.principal_id)
 
     publish_under_second_plan(study)
-    _version_two(study.engine)
+    insert_convention_version_two(study.engine)
     refused = _revise(client, experiment_id, DIFFERENCE, convention_version=1)
     assert refused.status_code == 422
     assert refused.json()["detail"]["code"] == "analysis_convention_version_not_current"
