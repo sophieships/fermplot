@@ -312,7 +312,12 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
       </div>
       {entryReady && (
         <div id={entryFormId} hidden={entryCollapsible && !entryOpen}>
-          <AssayEntryForm runId={runId} existingSamples={samples} onCreated={handleCreated} />
+          <AssayEntryForm
+            runId={runId}
+            existingSamples={samples}
+            onCreated={handleCreated}
+            onDuplicate={() => setEntryOpen(true)}
+          />
         </div>
       )}
 

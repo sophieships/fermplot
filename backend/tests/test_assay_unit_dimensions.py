@@ -299,9 +299,9 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
     assert sample.status_code == 201, sample.text
     sample_id = sample.json()["result"]["id"]
     for value in (
-        {"value_numeric": 1.0},
-        {"value_numeric": 100.0, "quality": "bad"},
-        {"value_text": "below detection"},
+        {"value_numeric": 1.0, "method": "HPLC"},
+        {"value_numeric": 100.0, "quality": "bad", "method": "enzymatic"},
+        {"value_text": "below detection", "method": "YSI"},
     ):
         written = client.post(
             f"/api/samples/{sample_id}/assay-results",
@@ -387,14 +387,19 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
         headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
-    for code, symbol, value in (
-        ("od_600", "1", 1.4),
-        ("od_600", "1", 2.9),
-        ("glucose", "mg/L", 0.5),
+    for code, symbol, value, method in (
+        ("od_600", "1", 1.4, "plate reader"),
+        ("od_600", "1", 2.9, "cuvette"),
+        ("glucose", "mg/L", 0.5, None),
     ):
         written = client.post(
             f"/api/samples/{sample.json()['result']['id']}/assay-results",
-            json={"measurement_type_code": code, "unit_symbol": symbol, "value_numeric": value},
+            json={
+                "measurement_type_code": code,
+                "unit_symbol": symbol,
+                "value_numeric": value,
+                "method": method,
+            },
             headers=keyed(headers),
         )
         assert written.status_code == 201, written.text

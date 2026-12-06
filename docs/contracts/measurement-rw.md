@@ -462,6 +462,13 @@ history entry. Retrying the same command returns its original receipt. Existing
 dependent results become stale under the normal freshness rules.
 A manual assay records the metric version current at the write. See
 [Historical references](metric-identity.md#historical-references).
+Under the run lock, a manual create checks existing manual results for the sample,
+metric, and method. Method matching ignores surrounding whitespace and case. An omitted
+or blank method counts as unspecified. A match refuses the write with
+`409 assay_result_exists` and `existing_result_id`. If several stored results match,
+the refusal names the earliest created result, with ID breaking ties. The Assays form
+uses the run listing's `result_id` filter to load the result for **Correct**. A different
+method can create a separate result.
 Ingestion and changes to the run's time origin can change these rows. See
 [Stable assay generations](ingestion-worker.md#stable-assay-generations-amendment-2026-09-05)
 for ingestion and [Operator commands](workspace-writer-inventory.md#operator-commands)
@@ -486,8 +493,7 @@ for canonical-unit adoption and scientific readiness.
   recomputes canonical conversion evidence. It keeps the unit review while the
   reported unit, metric version and canonical unit stay the same. A numeric correction
   to a censored result changes its bound and keeps its direction. Scientists correct
-  a projection at its source reading. Adding an independent replicate uses the
-  existing assay creation command.
+  a projection at its source reading.
 - The current row supplies every current read, including the sample withdrawal.
   `GET` on either correction path returns one observation's history, with its
   `observation_id` and `corrections` in revision order. Each correction records the

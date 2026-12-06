@@ -56,6 +56,7 @@ interface SamplesListParams {
 }
 
 interface AssayResultsListParams {
+  result_id?: string;
   sample_id?: string;
   metric_code?: string;
   quality?: string;

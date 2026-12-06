@@ -49,6 +49,8 @@ from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, UnitFi
 from app.services.species_conversion import Formulas
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
+ASSAY_RESULT_EXISTS = "assay_result_exists"
+
 
 class SampleCodeExists(Refusal):
     """The run already has a sample with this code."""
@@ -203,13 +205,40 @@ def _assay_catalogue(db: Session, epoch: int) -> tuple[UnitResolver, UnitFingerp
     return resolver, fingerprints
 
 
+def _refuse_duplicate_manual_assay(
+    db: Session, sample: Sample, metric_id: UUID, method: str | None
+) -> None:
+    normalized_method = (method or "").strip().casefold()
+    candidates = (
+        db.query(AssayResult.id, AssayResult.method)
+        .filter(
+            AssayResult.run_id == sample.run_id,
+            AssayResult.sample_id == sample.id,
+            AssayResult.measurement_type_id == metric_id,
+            AssayResult.data_source_id.is_(None),
+            AssayResult.ingestion_job_id.is_(None),
+            AssayResult.acquisition_source_segment_id.is_(None),
+            AssayResult.measurement_id.is_(None),
+        )
+        .order_by(AssayResult.created_at, AssayResult.id)
+    )
+    for result_id, stored_method in candidates:
+        if (stored_method or "").strip().casefold() == normalized_method:
+            raise Refusal(
+                RefusalKind.CONFLICT,
+                ASSAY_RESULT_EXISTS,
+                message="An assay result already exists for this sample, analyte, and method.",
+                existing_result_id=str(result_id),
+            )
+
+
 def create_assay_result(
     db: Session, context: CommandContext, sample_id: UUID, payload: AssayResultCreateRequest
 ) -> CommandResult:
     """Create one offline assay result on the sample's locked run and bump its data revision.
 
     Raises:
-        Refusal: 422 for an unknown metric code or unit.
+        Refusal: 422 for an unknown metric code or unit, 409 for a probable duplicate.
         AssayUnitIncompatibleError: The unit converts to the analyte's unit neither
             through the unit tree nor through its species.
         CatalogueEpochChanged: The catalogue changed during conversion; nothing is kept.
@@ -218,6 +247,7 @@ def create_assay_result(
     run = locked_run(db, context, sample.run_id)
     catalogue_epoch = read_catalog_epoch(db)
     metric = _measurement_type(db, payload.measurement_type_code)
+    _refuse_duplicate_manual_assay(db, sample, metric.id, payload.method)
     resolver, fingerprints = _assay_catalogue(db, catalogue_epoch)
     unit = _unit(
         metric,

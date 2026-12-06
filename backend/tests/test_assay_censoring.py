@@ -93,6 +93,7 @@ def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest
         measurement_type_code="glucose",
         unit_symbol="g/L",
         value_text="pending",
+        method="enzymatic",
     )
 
     for censoring in ("left", "right"):
