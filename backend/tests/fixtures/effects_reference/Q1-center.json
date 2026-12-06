@@ -60,6 +60,7 @@
       },
       "columns": 3,
       "curvature": {
+        "reason": "indicator_adds_no_rank",
         "refusal": "curvature_not_estimable"
       },
       "df": 7,
@@ -119,7 +120,7 @@
     ]
   },
   "provenance": {
-    "commit": "5ff87d4e7c36efc580fea6f11875feb40336541e",
+    "commit": "16693c231cc0808b07488a0094499006d4e057ed",
     "numpy": "2.3.5",
     "scipy": "1.16.3",
     "seed": 58231,
@@ -184,6 +185,7 @@
       },
       "columns": 3,
       "curvature": {
+        "reason": "indicator_adds_no_rank",
         "refusal": "curvature_not_estimable"
       },
       "df": 7,

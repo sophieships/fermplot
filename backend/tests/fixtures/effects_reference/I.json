@@ -16,13 +16,8 @@
       },
       "columns": 4,
       "curvature": {
-        "df": 1,
-        "f": 139.2184212006981,
-        "main_effects_relative_ss": 1.0754978461538474,
-        "model_relative_ss": 1.0754978461538474,
-        "p": 0.001308603084381332,
-        "run_mean_ss": 0.9720578214285714,
-        "ss": 0.9720578214285729
+        "reason": "non_centre_points_unbalanced",
+        "refusal": "curvature_not_estimable"
       },
       "df": 7,
       "effects": {
@@ -76,13 +71,8 @@
       },
       "columns": 7,
       "curvature": {
-        "df": 1,
-        "f": 139.2184212006981,
-        "main_effects_relative_ss": 1.0754978461538474,
-        "model_relative_ss": 0.6745411250000015,
-        "p": 0.001308603084381332,
-        "run_mean_ss": 0.9720578214285714,
-        "ss": 0.9720578214285729
+        "reason": "non_centre_points_unbalanced",
+        "refusal": "curvature_not_estimable"
       },
       "df": 4,
       "effects": {
@@ -151,7 +141,7 @@
     ]
   },
   "provenance": {
-    "commit": "5ff87d4e7c36efc580fea6f11875feb40336541e",
+    "commit": "16693c231cc0808b07488a0094499006d4e057ed",
     "numpy": "2.3.5",
     "scipy": "1.16.3",
     "seed": 47123,
@@ -173,13 +163,8 @@
       },
       "columns": 4,
       "curvature": {
-        "df": 1,
-        "f": 139.21842120069806,
-        "main_effects_relative_ss": 1.0754978461538474,
-        "model_relative_ss": 1.0754978461538474,
-        "p": 0.0013086030843813326,
-        "run_mean_ss": 0.9720578214285714,
-        "ss": 0.9720578214285728
+        "reason": "non_centre_points_unbalanced",
+        "refusal": "curvature_not_estimable"
       },
       "df": 7,
       "effects": {
@@ -232,13 +217,8 @@
       },
       "columns": 7,
       "curvature": {
-        "df": 1,
-        "f": 139.21842120069806,
-        "main_effects_relative_ss": 1.0754978461538474,
-        "model_relative_ss": 0.6745411250000004,
-        "p": 0.0013086030843813326,
-        "run_mean_ss": 0.9720578214285714,
-        "ss": 0.9720578214285728
+        "reason": "non_centre_points_unbalanced",
+        "refusal": "curvature_not_estimable"
       },
       "df": 4,
       "effects": {
