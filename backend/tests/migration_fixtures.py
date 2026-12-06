@@ -5,7 +5,7 @@ import logging
 import sys
 import traceback
 import warnings
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -108,11 +108,23 @@ def _alembic(target: TestDatabaseConfig, *arguments: str) -> CompletedProcess[st
     return CompletedProcess(arguments, returncode, stdout.getvalue(), stderr.getvalue())
 
 
+@contextmanager
+def before_effects_artifact_pins(guarded_database):
+    """Prepare historical test data without cascading into immutable artifact edges."""
+    downgraded = _alembic(guarded_database, "downgrade", "feed_rate_basis_20261206")
+    assert downgraded.returncode == 0, downgraded.stderr
+    try:
+        yield
+    finally:
+        upgraded = _alembic(guarded_database, "upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+
+
 def remove_analysis_plans_for_historical_fixture(guarded_database):
     """Remove first-use pins that the current API adds when building a pre-pin fixture."""
     owner = create_engine(guarded_database.migration_database_url)
     try:
-        with owner.begin() as connection:
+        with before_effects_artifact_pins(guarded_database), owner.begin() as connection:
             connection.execute(text("TRUNCATE experiment_analysis_plan_revisions CASCADE"))
     finally:
         owner.dispose()
