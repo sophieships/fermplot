@@ -30,7 +30,7 @@ from app.schemas.metrics import (
     QualityRuleConfigList,
     SubMetricResponse,
 )
-from app.services.command_receipts import is_command_busy_error
+from app.services.command_transactions import is_command_busy_error
 from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)

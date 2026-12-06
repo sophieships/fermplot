@@ -41,7 +41,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.response_input_discovery import ResponseInputStudy
 from app.schemas.response_preview import ResponsePreview, ResponsePreviewRequest
 from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
-from app.services.command_receipts import CommandBusyError
+from app.services.command_transactions import CommandBusyError
 from app.services.initiating_authority import initiating_actor
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
 from app.services.response_preview import request_digest

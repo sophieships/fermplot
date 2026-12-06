@@ -55,7 +55,7 @@ UNBALANCED = [
 
 
 def _fit(units, factors) -> StudyEffects:
-    result = fit_study_effects(units, factors, Scale.RAW)
+    result = fit_study_effects(units, factors, Scale.RAW, test_level=0.05, power=0.80)
     assert isinstance(result, StudyEffects), result
     return result
 

@@ -156,16 +156,19 @@ describe('artifact evidence', () => {
     ).toBeInTheDocument();
   });
 
-  it('reports a stale artifact and why', async () => {
+  it.each([
+    ['run_changed', 'a consumed run changed'],
+    ['condition_changed', 'a plotted condition changed'],
+  ] as const)('reports why an artifact is stale (%s)', async (reason, label) => {
     read.mockResolvedValue(
       versionedDetail({
         artifact: artifactRead({
-          freshness: freshness({ data_state: 'stale', reasons: ['run_changed'] }),
+          freshness: freshness({ data_state: 'stale', reasons: [reason] }),
         }),
       })
     );
     await render();
-    expect(await screen.findByTitle('Data changed: a consumed run changed')).toBeInTheDocument();
+    expect(await screen.findByTitle(`Data changed: ${label}`)).toBeInTheDocument();
   });
 
   it('keeps an unavailable artifact readable while saying refresh is blocked', async () => {

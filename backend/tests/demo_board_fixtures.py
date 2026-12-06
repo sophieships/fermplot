@@ -35,6 +35,7 @@ def demo_study(
     objective="maximize",
     target=None,
     scale=Scale.RAW,
+    test_level=0.05,
     assay_codes=(),
 ):
     """Declare one study: its run count, distinct treatments, responses and run markers.
@@ -47,6 +48,7 @@ def demo_study(
         objective=objective,
         target=target,
         scale=scale,
+        test_level=test_level,
         name=name,
         runs=runs,
         levels=levels,
@@ -322,6 +324,8 @@ class FakeDemoApi(StudyApi):
                 ],
                 ["Setpoint"],
                 study["scale"],
+                test_level=study["test_level"],
+                power=0.80,
             )
             outcome = "refused"
             if not isinstance(result, Refusal):

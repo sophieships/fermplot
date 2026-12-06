@@ -19,7 +19,7 @@ def _fit(value, scale=Scale.RAW) -> StudyEffects:
         )
         for block, a, b, copy in product("12", LEVELS["A"], LEVELS["B"], range(2))
     ]
-    result = fit_study_effects(units, ("A", "B"), scale)
+    result = fit_study_effects(units, ("A", "B"), scale, test_level=0.05, power=0.80)
     assert isinstance(result, StudyEffects), result
     return result
 
@@ -81,7 +81,7 @@ def test_identical_values_fit_exactly_on_any_arithmetic(value):
         for index in range(4)
     ]
 
-    result = fit_study_effects(units, ("Dose",), Scale.RAW)
+    result = fit_study_effects(units, ("Dose",), Scale.RAW, test_level=0.05, power=0.80)
 
     assert isinstance(result, StudyEffects), result
     (term,) = result.terms

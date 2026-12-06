@@ -326,7 +326,7 @@ it('pages newest-first history with field changes, authorship, and the evidence 
     entry.getByText('Primary question: Difference from the control → Best condition')
   ).toBeVisible();
   expect(entry.getByText('Convention version: 1 → 2')).toBeVisible();
-  expect(entry.getByText('Changed after results')).toBeVisible();
+  expect(entry.getByText('Revised after results were available')).toBeVisible();
   expect(entry.getByText('Correction')).toBeVisible();
   expect(entry.getByText('Correction evidence: Signed design record')).toBeVisible();
   expect(entry.getByText('Reason: Use the original objective')).toBeVisible();

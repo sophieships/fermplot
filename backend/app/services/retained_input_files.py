@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Engine, select
 
-from app.core.authorization import active_workspace, assert_live_workspace_authority
+from app.core.authorization import active_workspace, assert_live_response_authority
 from app.core.digests import Sha256Stream, sha256_hex
 from app.models.domain import ScientificBlob
 from app.schemas.auth import Principal
@@ -249,7 +249,7 @@ def store_scientific_chunk(
     digest = sha256_hex(payload)
     with retained_file_exclusion(storage_root, (namespace,)), storage_transaction(bind) as db:
         checkpoint()
-        assert_live_workspace_authority(db, actor, "scientist")
+        assert_live_response_authority(db, actor)
         capacity, budget, reservation = lock_scientific_reservation(
             db, workspace_id, reservation_id, storage_root=storage_root
         )

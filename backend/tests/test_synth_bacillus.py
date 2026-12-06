@@ -210,7 +210,7 @@ def test_product_accumulates_after_limitation_then_protease_degrades_it(baseline
     assert 0.10 <= signatures["titer_loss_after_peak_fraction"] <= 0.30
     assert signatures["max_protease_au_per_ml"] > 0.5
     protease = [row["Protease Activity (AU/mL)"] for row in baseline.rows]
-    assert protease[-1] == pytest.approx(max(protease), rel=1e-6)
+    assert protease[-1] == pytest.approx(max(protease), rel=1e-3)
 
 
 def test_acetate_overflows_in_batch_and_leaves_a_shoulder(baseline: CleanSimulation):

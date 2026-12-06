@@ -8,7 +8,7 @@ from app.db.database import SessionLocal
 from app.db.seeds import species as species_seed
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import cli, seed_metrics
-from app.db.seeds.species import SEED, seed_rows
+from app.db.seeds.species_rows import SEED, seed_rows
 from app.models.domain import AuditLog, MeasurementType, Species, SpeciesPart, SpeciesRevision, Unit
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.species import FIELDS

@@ -10,7 +10,7 @@ import pytest
 
 from app.core import capabilities, delegated_credentials, demo_access, performance, tokens
 from app.mcp.settings import AdapterConfigurationError, AdapterSettings
-from app.services import audit_context, command_receipts, retained_storage_operations
+from app.services import audit_context, command_transactions, retained_storage_operations
 from app.workers import __main__ as workers
 from app.workers import job_threads
 from tests.test_database import load_database_module
@@ -134,7 +134,7 @@ def _check(read, expected, name, error=RuntimeError):
         ),
         (
             "COMMAND_LOCK_TIMEOUT_MS",
-            command_receipts.command_lock_timeout_ms,
+            command_transactions.command_lock_timeout_ms,
             (
                 5000,
                 5000,
@@ -148,7 +148,7 @@ def _check(read, expected, name, error=RuntimeError):
         ),
         (
             "COMMAND_STATEMENT_TIMEOUT_MS",
-            command_receipts.command_statement_timeout_ms,
+            command_transactions.command_statement_timeout_ms,
             (
                 15000,
                 15000,

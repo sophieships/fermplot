@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy.exc import DBAPIError
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
-from app.services.command_receipts import CommandBusyError
+from app.services.command_transactions import CommandBusyError
 from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
 logger = logging.getLogger(__name__)

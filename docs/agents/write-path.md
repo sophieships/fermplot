@@ -63,6 +63,15 @@ only shrinks.
 ADR-0001 (revision and receipt) and ADR-0002 (one runner) record why. `GLOSSARY.md`
 defines command, receipt and data revision.
 
+## System response refresh
+
+`execute_system_command` builds the internal principal for the owning workspace
+and calls `_execute_command`. The runner checks the operation allowlist and uses
+`assert_live_system_authority` in place of the membership check. The handler locks
+the experiment and selects stale pairs without an `If-Match` precondition. The key
+hashes the experiment, cause and selected pairs. A refused command records its
+audit row through `execute_bounded_command` after rollback.
+
 ## Platform and credential writes
 
 Platform writes (metrics, units, roles, settings) use `run_platform_command` in

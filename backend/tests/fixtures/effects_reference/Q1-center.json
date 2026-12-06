@@ -1,0 +1,269 @@
+{
+  "expected": {
+    "main": {
+      "aliases": {},
+      "coefficient_se": {
+        "A": 0.024888430733475308,
+        "intercept": 0.022260889189338297
+      },
+      "coefficients": {
+        "A": 0.023374999999999924,
+        "intercept": 5.2131
+      },
+      "columns": 2,
+      "curvature": {
+        "df": 1,
+        "f": 0.2896122147430586,
+        "main_effects_relative_ss": 0.0015750249999999702,
+        "model_relative_ss": 0.0015750249999999702,
+        "p": 0.6071480843096337,
+        "run_mean_ss": 0.001575024999999882,
+        "ss": 0.0015750249999999697
+      },
+      "df": 8,
+      "effects": {
+        "A": {"detectable": 0.1593317339177354,"estimate": 0.04674999999999985,"interval": [-0.06803564838027319,0.1615356483802729],"se": 0.049776861466950616,"threshold": 0.11478564838027304}
+      },
+      "equivalence": {
+        "df": 8,
+        "estimate": 0.04674999999999985,
+        "interval": [-0.04581246505491458,0.1393124650549143],
+        "p": 3.46891460028073e-05,
+        "scale": "difference",
+        "se": 0.049776861466950616,
+        "verdict": "equivalent"
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 1,
+        "f": 0.28961221474305915,
+        "p": 0.6071480843096337,
+        "ss": 0.001575024999999973,
+        "warn": false
+      },
+      "missing": [],
+      "n": 10,
+      "pure_error": {
+        "available": true,
+        "df": 7,
+        "ss": 0.03806874999999992
+      },
+      "region_kind": "box",
+      "rss": 0.039643774999999895,
+      "s": 0.07039511257892828,
+      "screening": false,
+      "type_ii": {
+        "A": {"df": 1,"f": 0.8820804779564979,"p": 0.37511941245076963,"ss": 0.004371124999999971}
+      }
+    },
+    "quadratic": {
+      "aliases": {},
+      "coefficient_se": {
+        "A": 0.026072957391574433,
+        "A^2": 0.058300905102016035,
+        "intercept": 0.05214591478314887
+      },
+      "coefficients": {
+        "A": 0.023374999999999924,
+        "A^2": 0.031374999999999716,
+        "intercept": 5.188
+      },
+      "columns": 3,
+      "curvature": {
+        "reason": "indicator_adds_no_rank",
+        "refusal": "curvature_not_estimable"
+      },
+      "df": 7,
+      "effects": {
+        "A": {"detectable": 0.17050461799820965,"estimate": 0.04674999999999985,"interval": [-0.07655549471772466,0.17005549471772435],"se": 0.05214591478314887,"threshold": 0.1233054947177245}
+      },
+      "equivalence": {
+        "df": 7,
+        "estimate": 0.04674999999999985,
+        "interval": [-0.05204453448950404,0.14554453448950372],
+        "p": 9.20507379755245e-05,
+        "scale": "difference",
+        "se": 0.05214591478314887,
+        "verdict": "equivalent"
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 0,
+        "f": null,
+        "p": null,
+        "ss": 0.0,
+        "warn": false
+      },
+      "missing": [],
+      "n": 10,
+      "pure_error": {
+        "available": true,
+        "df": 7,
+        "ss": 0.03806874999999992
+      },
+      "region_kind": "convex_hull",
+      "rss": 0.03806874999999993,
+      "s": 0.0737454599086808,
+      "screening": false,
+      "type_ii": {
+        "A": {"df": 1,"f": 0.8037530783122602,"p": 0.39975412420630085,"ss": 0.004371124999999971},
+        "A^2": {"df": 1,"f": 0.2896122147430586,"p": 0.6071480843096337,"ss": 0.0015750249999999702}
+      }
+    }
+  },
+  "inputs": {
+    "design": "factorial",
+    "equivalence_margin_scale": "difference",
+    "equivalence_margins": [-0.36,0.42],
+    "factors": [
+      {"kind": "numeric","levels": ["30","32","34"],"name": "A","quantity": "temperature","unit": "\u00b0C"}
+    ],
+    "models": {
+      "main": {
+        "terms": "main"
+      },
+      "quadratic": {
+        "terms": "quadratic"
+      }
+    },
+    "power": 0.8,
+    "test_level": 0.05,
+    "units": [
+      {"block": "all","id": "run-01","levels": ["30"],"response": 5.201},
+      {"block": "all","id": "run-02","levels": ["34"],"response": 5.366},
+      {"block": "all","id": "run-03","levels": ["30"],"response": 5.17},
+      {"block": "all","id": "run-04","levels": ["34"],"response": 5.209},
+      {"block": "all","id": "run-05","levels": ["30"],"response": 5.259},
+      {"block": "all","id": "run-06","levels": ["34"],"response": 5.203},
+      {"block": "all","id": "run-07","levels": ["30"],"response": 5.154},
+      {"block": "all","id": "run-08","levels": ["34"],"response": 5.193},
+      {"block": "all","id": "run-09","levels": ["32"],"response": 5.113},
+      {"block": "all","id": "run-10","levels": ["32"],"response": 5.263}
+    ]
+  },
+  "provenance": {
+    "commit": "9113b2954b9177561e73ae2768f1acc03ac096c1",
+    "numpy": "2.3.5",
+    "scipy": "1.16.3",
+    "seed": 58231,
+    "statsmodels": "0.15.0"
+  },
+  "statsmodels": {
+    "main": {
+      "coefficient_se": {
+        "A": 0.02488843073347531,
+        "intercept": 0.022260889189338294
+      },
+      "coefficients": {
+        "A": 0.02337500000000059,
+        "intercept": 5.2131
+      },
+      "columns": 2,
+      "curvature": {
+        "df": 1,
+        "f": 0.2896122147430579,
+        "main_effects_relative_ss": 0.001575024999999966,
+        "model_relative_ss": 0.001575024999999966,
+        "p": 0.6071480843096344,
+        "run_mean_ss": 0.001575024999999882,
+        "ss": 0.001575024999999966
+      },
+      "df": 8,
+      "effects": {
+        "A": {"detectable": 0.15933173391773542,"estimate": 0.04675000000000118,"interval": [-0.06803564838027187,0.16153564838027423],"se": 0.04977686146695062,"threshold": 0.11478564838027305}
+      },
+      "equivalence": {
+        "df": 8,
+        "estimate": 0.04675000000000118,
+        "interval": [-0.04581246505491324,0.1393124650549156],
+        "p": 3.468914600280817e-05,
+        "scale": "difference",
+        "se": 0.04977686146695062,
+        "verdict": "equivalent"
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 1,
+        "f": 0.2896122147430592,
+        "p": 0.6071480843096339,
+        "ss": 0.001575024999999973,
+        "warn": false
+      },
+      "missing": [],
+      "n": 10,
+      "pure_error": {
+        "available": true,
+        "df": 7,
+        "ss": 0.03806874999999992
+      },
+      "region_kind": "box",
+      "rss": 0.039643774999999895,
+      "s": 0.07039511257892828,
+      "screening": false,
+      "type_ii": {
+        "A": {"df": 1,"f": 0.8820804779564988,"p": 0.3751194124507688,"ss": 0.004371124999999976}
+      }
+    },
+    "quadratic": {
+      "coefficient_se": {
+        "A": 0.02607295739157443,
+        "A^2": 0.058300905102016055,
+        "intercept": 0.052145914783148874
+      },
+      "coefficients": {
+        "A": 0.023375000000000146,
+        "A^2": 0.03137499999999882,
+        "intercept": 5.188
+      },
+      "columns": 3,
+      "curvature": {
+        "reason": "indicator_adds_no_rank",
+        "refusal": "curvature_not_estimable"
+      },
+      "df": 7,
+      "effects": {
+        "A": {"detectable": 0.1705046179982108,"estimate": 0.04675000000000029,"interval": [-0.0765554947177242,0.1700554947177248],"se": 0.05214591478314886,"threshold": 0.12330549471772449}
+      },
+      "equivalence": {
+        "df": 7,
+        "estimate": 0.04675000000000029,
+        "interval": [-0.05204453448950355,0.14554453448950413],
+        "p": 9.205073797552498e-05,
+        "scale": "difference",
+        "se": 0.05214591478314886,
+        "verdict": "equivalent"
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 0,
+        "f": null,
+        "p": null,
+        "ss": 0.0,
+        "warn": false
+      },
+      "missing": [],
+      "n": 10,
+      "pure_error": {
+        "available": true,
+        "df": 7,
+        "ss": 0.03806874999999992
+      },
+      "region_kind": "convex_hull",
+      "rss": 0.03806874999999992,
+      "s": 0.07374545990868078,
+      "screening": false,
+      "type_ii": {
+        "A": {"df": 1,"f": 0.8037530783122613,"p": 0.39975412420630024,"ss": 0.004371124999999976},
+        "A^2": {"df": 1,"f": 0.2896122147430592,"p": 0.6071480843096339,"ss": 0.001575024999999973}
+      }
+    }
+  },
+  "truth": {
+    "coefficients": {
+      "A": 0.035,
+      "intercept": 5.26
+    },
+    "seed": 58231,
+    "sigma": 0.092
+  }
+}

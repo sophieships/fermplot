@@ -24,6 +24,7 @@ export const DATA_STATE_REASON_LABELS: Record<ArtifactFreshness['reasons'][numbe
   run_changed: 'a consumed run changed',
   catalogue_changed: 'the unit catalog changed',
   context_changed: 'the experiment context changed',
+  condition_changed: 'a plotted condition changed',
   spec_changed: 'a response specification changed',
   method_changed: 'a method implementation changed',
   resolver_changed: 'the input resolver changed',

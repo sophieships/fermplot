@@ -67,15 +67,13 @@ from app.services.experiment_responses import (
 )
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import read_study_matrix
+from app.services.response_job_control import cancel_job, job_etag, visible_job
 from app.services.response_jobs import (
     admit_recompute,
     admit_refresh,
-    cancel_job,
     check_recompute_visibility,
-    job_etag,
-    visible_job,
 )
-from app.services.study_effects_read import read_study_effects
+from app.services.study_effects_queries import read_study_effects
 from app.services.study_summary import read_study_summary
 
 router = APIRouter(

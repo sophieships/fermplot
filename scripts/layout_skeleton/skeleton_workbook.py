@@ -1,18 +1,18 @@
-"""Write the skeleton of one worksheet of an xlsx workbook: its layout and cell kinds, no value.
+"""Write the skeleton of one worksheet, keeping its layout, cell kinds and status words.
 
 fermPlot's own workbook reader reads the sheet, so the skeleton holds the cells the app
 reads. Each cell keeps its kind: text, number, boolean, date and time, time of day,
 duration, error, or formula with no cached value. Header, group label and units cells
 keep their text. Merges, hidden rows and columns, the date system and the sheet's
-extent are carried over. The written workbook is read back and refused unless it keeps
-the layout and holds no input value.
+extent are carried over. The written workbook is read back to check its layout and
+verify that only reported input text survives.
 """
 
 from __future__ import annotations
 
 import math
 import random
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, time, timedelta
 from decimal import localcontext
@@ -232,6 +232,7 @@ def skeletonize_workbook(
     rows: int | None = None,
     mask_headers: bool = False,
     seed: int | None = None,
+    keep_tokens: Sequence[str] = (),
 ) -> WorkbookSkeleton:
     """Return the skeleton of one worksheet as a workbook of that sheet alone.
 
@@ -252,11 +253,19 @@ def skeletonize_workbook(
         context.prec = max(context.prec, 2 * longest + 10)
         rng = random.Random(seed)
         exclude = WrittenValues(input_values(table, source.layout))
-        chosen = [table[row] for row in kept]
         cells = clock_cells(source, kept)
         before = clock_steps((c, as_span(source.rows[kept[r]][c])) for r, c, _ in cells)
         for _ in range(ATTEMPTS):
-            planned, report = plan(chosen, source.layout, mask_headers, rng, exclude)
+            planned, report = plan(
+                table,
+                source.layout,
+                mask_headers,
+                rng,
+                exclude,
+                keep_tokens=keep_tokens,
+                cell_kind=source.kind,
+                kept_rows=kept,
+            )
             spans = ((c, parse_span(planned[r][c]), clock) for r, c, clock in cells)
             if (
                 clock_steps((c, span % DAY if clock else span) for c, span, clock in spans)

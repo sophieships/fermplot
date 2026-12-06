@@ -18,7 +18,8 @@ from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandContext, is_command_busy_error
+from app.services.command_receipts import CommandContext
+from app.services.command_transactions import is_command_busy_error
 
 logger = logging.getLogger(__name__)
 

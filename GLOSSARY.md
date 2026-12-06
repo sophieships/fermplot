@@ -20,6 +20,8 @@ The actions a person can take in a workspace. Each role includes the actions abo
 
 Editing the shared catalog requires a separate [platform admin grant](docs/agents/write-path.md#platform-and-credential-writes).
 
+See [system identity](docs/glossary/workspaces.md#workspace-authority) for internal response work.
+
 **Run**:
 One fermentation in one vessel. A run belongs to one workspace. It belongs to one experiment
 or to no experiment.
@@ -320,8 +322,8 @@ _Avoid_: campaign, project
 **Analysis plan**:
 An experiment's analysis declarations and pinned conventions.
 
-**Changed after results**:
-A revision a scientist saves after fermPlot publishes a response result.
+**Revised after results were available**:
+A revision a scientist saves when the experiment already has a published response result.
 
 **Correction**:
 A revision marked by its author with evidence.

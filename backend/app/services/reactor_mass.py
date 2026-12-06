@@ -19,7 +19,7 @@ from app.services.reactor_balance import (
     online_value,
 )
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
-from app.services.reactor_reading import between, check_call, knots, simpson
+from app.services.reactor_reading import check_call, event_pairs, knots, simpson
 from app.services.reactor_record import (
     Density,
     DensitySeries,
@@ -143,7 +143,7 @@ def _sampled(
 ) -> float:
     if record.withdrawals is not None:
         grams = []
-        for time, litres in between(record.withdrawals, start, end):
+        for time, litres in event_pairs(record.withdrawals, start, end, record.sample_order):
             check_step(time, litres, Channel.SAMPLED_VOLUME)
             grams.append(litres * _read(density_at(density, time)))
         return math.fsum(grams)

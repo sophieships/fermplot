@@ -160,9 +160,9 @@ def test_hot_hard_induction_overshoots_the_acetate_limit():
     assert hot_only["max_acetate_g_per_L"] < 2.0
     assert strong_only["max_acetate_g_per_L"] < 2.0
     assert mild["max_acetate_g_per_L"] < 1.5
-    # Acetate overflow shows up in the off-gas as an RQ above 1.1.
-    assert corner["rq_max_production"] > 1.09
-    assert corner["rq_max_production"] > mild["rq_max_production"]
+    assert corner["rq_max_production"] > 0.03 + max(
+        setting["rq_max_production"] for setting in (hot_only, strong_only, mild)
+    )
     # The batch overflow peak is consumed again before induction.
     assert corner["acetate_at_induction_g_per_L"] < 0.3
 

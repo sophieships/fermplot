@@ -1,5 +1,7 @@
-"""Preparation of bounded timeseries artifacts and their source dependencies."""
+"""Preparation of bounded time series artifacts and their source dependencies."""
 
+from collections.abc import Collection
+from itertools import batched
 from uuid import UUID
 
 from sqlalchemy import select
@@ -7,13 +9,11 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
 from app.core.digests import ARTIFACT_V1, canonical_digest, decimal_identity
-from app.core.experiment_status import ExperimentStatus
 from app.models.domain import (
     AcquisitionSourceSegment,
     ArtifactEdgeKind,
     ArtifactManifestKind,
     DataSource,
-    Experiment,
     ExperimentDesignUnit,
     Run,
     Unit,
@@ -27,7 +27,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedCondition
-from app.schemas.scientific_queries import CompareCapture, SeriesQueryResult
+from app.schemas.scientific_queries import SERIES_RUN_LIMIT, CompareCapture, SeriesQueryResult
 from app.services.artifact_errors import ArtifactPreparationError
 from app.services.prepared_study import read_unit_conditions
 from app.services.scientific_queries import build_series_result
@@ -134,34 +134,25 @@ def _run_condition(
     )
 
 
-def _read_series_runs(
-    db: Session, workspace_id: UUID, result: SeriesQueryResult
-) -> tuple[dict[UUID, str], dict[UUID, RunConditionEvidence], list[dict]]:
-    """Read captured run labels and conditions with the study contexts they consume."""
-    run_ids = {item.run_id for item in result.runs}
-    labels = {
-        run_id: name
-        for run_id, name in db.execute(
-            select(Run.id, Run.name).where(Run.id.in_(run_ids), Run.workspace_id == workspace_id)
-        )
-    }
+def read_series_conditions(
+    db: Session, workspace_id: UUID, run_ids: Collection[UUID]
+) -> dict[UUID, RunConditionEvidence]:
+    """Read the conditions used to label and group the plotted runs."""
+    if not run_ids:
+        return {}
     unit = ExperimentDesignUnit
     bindings = db.execute(
-        select(
-            unit.current_run_id,
-            unit.id,
-            Experiment.id,
-            Experiment.context_revision,
-            Experiment.status,
-        )
-        .join(Experiment, Experiment.id == unit.experiment_id)
-        .where(
+        select(unit.current_run_id, unit.id).where(
             unit.workspace_id == workspace_id,
             unit.current_run_id.in_(run_ids),
             unit.retired_at.is_(None),
         )
     ).all()
-    assignments = read_unit_conditions(db, workspace_id, [row[1] for row in bindings])
+    assignments = {
+        unit_id: levels
+        for batch in batched((unit_id for _, unit_id in bindings), SERIES_RUN_LIMIT, strict=False)
+        for unit_id, levels in read_unit_conditions(db, workspace_id, batch).items()
+    }
     unit_ids = {
         level.unit_id
         for levels in assignments.values()
@@ -176,23 +167,11 @@ def _read_series_runs(
             else ()
         )
     }
-    conditions = {}
-    contexts = {}
-    for run_id, unit_id, experiment_id, revision, status in bindings:
-        if run_id is not None and unit_id in assignments:
-            conditions[run_id] = _run_condition(assignments[unit_id], symbols)
-        if status != ExperimentStatus.ARCHIVED:
-            contexts[experiment_id] = revision
-    edges = [
-        {
-            "edge_kind": ArtifactEdgeKind.EXPERIMENT.value,
-            "experiment_id": experiment_id,
-            "context_revision": contexts[experiment_id],
-            "catalogue_epoch": int(result.catalogue_epoch),
-        }
-        for experiment_id in sorted(contexts)
-    ]
-    return labels, conditions, edges
+    return {
+        run_id: _run_condition(assignments[unit_id], symbols)
+        for run_id, unit_id in bindings
+        if run_id is not None and unit_id in assignments
+    }
 
 
 def prepare_timeseries(
@@ -216,8 +195,17 @@ def prepare_timeseries(
         else None
     )
     edges, sources = _series_edges(db, workspace_id, result)
-    labels, conditions, context_edges = _read_series_runs(db, workspace_id, result)
-    edges.extend(context_edges)
+    plotted_runs = {item.run_id for item in result.series}
+    labels = dict(
+        db.execute(
+            select(Run.id, Run.name).where(
+                Run.id.in_(plotted_runs), Run.workspace_id == workspace_id
+            )
+        )
+        .tuples()
+        .all()
+    )
+    conditions = read_series_conditions(db, workspace_id, plotted_runs)
     payload = SeriesPayload(
         kind="timeseries:v1",
         sources=[SourceEvidence(**source) for source in sources],
@@ -256,6 +244,10 @@ def prepare_timeseries(
             "quality_filter": result.quality_filter,
             "reduction_algorithm": result.reduction_algorithm,
             "reduction_version": result.reduction_version,
+            "run_condition_keys": {
+                str(run_id): conditions[run_id].key if run_id in conditions else None
+                for run_id in sorted(plotted_runs)
+            },
         },
         "catalog_fingerprint": result.catalog_fingerprint,
         "catalogue_epoch": int(result.catalogue_epoch),

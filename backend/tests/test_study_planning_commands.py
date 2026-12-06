@@ -41,7 +41,8 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.experiments import ExperimentCreate
-from app.services.command_receipts import CommandBusyError, CommandRequest
+from app.services.command_receipts import CommandRequest
+from app.services.command_transactions import CommandBusyError
 from app.services.experiments import create_experiment
 from scripts.synth_data.demo_reset import reset_workspace
 from tests.factories.users import lapse_family, outlive_family, revoke_family

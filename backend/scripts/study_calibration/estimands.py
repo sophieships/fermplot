@@ -66,7 +66,9 @@ class EffectSpec:
 
 def _fit(units: Sequence[DesignUnit], factors: tuple[str, ...], expected: Mapping[str, float]):
     values = {unit.label: expected[unit.kind] for unit in units}
-    fit = fit_study_effects(study_units(units, factors, values), factors, Scale.RAW)
+    fit = fit_study_effects(
+        study_units(units, factors, values), factors, Scale.RAW, test_level=0.05, power=0.80
+    )
     if isinstance(fit, Refusal):
         raise ValueError(f"the design refuses: {fit.reason} {fit.factors} {fit.levels}")
     return fit

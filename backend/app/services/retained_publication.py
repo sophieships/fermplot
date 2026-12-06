@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.authorization import (
     active_workspace,
-    assert_live_workspace_authority,
+    assert_live_response_authority,
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
@@ -222,7 +222,7 @@ def begin_retained_publication(
         raise workspace_not_found()
     if prepared.root_sha256 != _root_digest(prepared.context, prepared.chunks, prepared.sources):
         raise RetainedStorageError("retained_manifest_digest_mismatch")
-    assert_live_workspace_authority(db, actor, "scientist")
+    assert_live_response_authority(db, actor)
     capacity, budget, reservation = lock_scientific_reservation(
         db, workspace_id, prepared.context.reservation_id, storage_root=storage_root
     )

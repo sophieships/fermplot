@@ -73,7 +73,7 @@ class Principal(ResponseModel):
     context_required: bool = False
     demo: bool = False
     registered: bool = Field(default=True, exclude=True)
-    credential_type: Literal["session", "api_key", "delegated"] | None = Field(
+    credential_type: Literal["session", "api_key", "delegated", "system"] | None = Field(
         default=None, exclude=True
     )
     delegated: DelegatedGrant | None = Field(default=None, exclude=True)

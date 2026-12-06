@@ -29,6 +29,15 @@ def _clock_key(clock: str) -> tuple[float, ...]:
     return tuple(float(part) for part in clock.split(":"))
 
 
+def test_a_timestamp_offset_is_kept_and_listed():
+    data = b"Time,Temp\n2026-11-01T13:00:00+09:00,37\n2026-11-01T14:00:00+09:00,38\n"
+
+    skeleton = skeleton_rewrite.skeletonize(data, seed=0)
+
+    assert skeleton.data.decode().splitlines()[1].split(",")[0].endswith("+09:00")
+    assert ("UTC offset", "+09:00") in skeleton.report.kept
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_dates_that_read_both_ways_move_and_still_read_both_ways_in_order(seed):
     data = b"Time,Vessel\n11/1/2026 13:00:00.123456,Atlas\n11/2/2026 14:00:00.654321,Atlas\n"

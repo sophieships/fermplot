@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import type { EffectsFit, StudyEffectsRead } from '@/lib/api/endpoints/study-results';
@@ -22,6 +23,13 @@ vi.mock(
         exportMatrix: vi.fn(),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
+);
+vi.mock(
+  '@/lib/api/endpoints/analysis-choices',
+  () =>
+    ({
+      analysisChoicesAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis-choices')>
 );
 vi.mock(
   '@/lib/api/endpoints/experiment-responses',
@@ -64,6 +72,33 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(studyResultsAPI.matrix).mockResolvedValue(study());
   vi.mocked(studyResultsAPI.effects).mockResolvedValue(read());
+  vi.mocked(analysisChoicesAPI.list).mockResolvedValue({
+    choices: {
+      effects_test_level_and_power: {
+        label: 'Effects test level and power',
+        kind: 'default',
+        settable_at: ['organisation'],
+        made_before_results: true,
+        affects: ['effects_read'],
+        rule: {
+          id: 'effects_test_level_and_power',
+          version: 1,
+          reason: 'Initial convention',
+          facts: [],
+        },
+      },
+      effects_model_terms: {
+        label: 'Effects model terms',
+        kind: 'default',
+        settable_at: [],
+        made_before_results: false,
+        affects: ['effects_read'],
+        rule: { id: 'effects_terms_from_design', version: 1, reason: 'Model terms', facts: [] },
+      },
+    },
+    facts: {},
+    labels: { kinds: {}, levels: {}, affects: {}, facts: {} },
+  });
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
     data: { responses: [], total: 0, limit: 20, offset: 0 },
     etag: `"experiment:${ids.experiment}:7"`,
@@ -87,6 +122,52 @@ const row = (region: HTMLElement, name: string) =>
   within(region).getByRole('row', { name: new RegExp(`^${name}\\b`) });
 
 describe('Study effects', () => {
+  it('lists the plan revision and the origin and value of choices for each response', async () => {
+    const panel = await openEffects();
+    const user = userEvent.setup();
+    await user.click(await within(panel).findByText('Choices'));
+    expect(within(panel).getByText('Analysis plan revision 2')).toBeVisible();
+    expect(within(panel).getByText('Effects test level and power')).toBeVisible();
+    expect(within(panel).getByText('5% test level · 80% power')).toBeVisible();
+    expect(within(panel).getByText('Convention v1')).toBeVisible();
+    expect(within(panel).getByText('Effects model terms')).toBeVisible();
+    expect(within(panel).getByText('Fit factors and two-factor interactions')).toBeVisible();
+    expect(within(panel).getByText('Rule effects_terms_from_design v1')).toBeVisible();
+
+    const logPanel = screen.getByRole('region', { name: 'Effects of Titer (log)' });
+    await user.click(within(logPanel).getByText('Choices'));
+    expect(within(logPanel).getByText('Convention v1')).toBeVisible();
+    expect(analysisChoicesAPI.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a refusal when the response has no analysis plan revision', async () => {
+    const effects = read();
+    const response = effects.responses[0];
+    Object.assign(response, {
+      outcome: 'refused',
+      fit: null,
+      analysis_plan_revision: null,
+      convention_version: null,
+      choices: response.choices.filter((choice) => choice.origin.kind !== 'convention'),
+      inputs_digest: null,
+      refusal: {
+        reason: 'analysis_plan_missing',
+        unit_id: null,
+        unit_name: null,
+        replicate_group: null,
+        factors: [],
+        levels: [],
+      },
+    } satisfies Partial<typeof response>);
+
+    const panel = await openEffects(effects);
+    expect(within(panel).getByText('This experiment has no analysis plan revision.')).toBeVisible();
+    const user = userEvent.setup();
+    await user.click(await within(panel).findByText('Choices'));
+    expect(within(panel).getByText('Effects model terms')).toBeVisible();
+    expect(within(panel).queryByText(/Analysis plan revision/)).toBeNull();
+  });
+
   it('shows an unavailable result when the server adds an outcome', async () => {
     const effects = read();
     Reflect.set(effects.responses[0], 'outcome', 'deferred');

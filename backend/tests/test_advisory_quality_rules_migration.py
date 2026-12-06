@@ -12,12 +12,17 @@ from app.models.domain import (
     Measurement,
     MeasurementChannel,
     MeasurementType,
+    Role,
+    User,
+    WorkspaceMembership,
 )
+from app.schemas.auth import Principal
 from app.services import ingestion_pipeline
 from app.services.quality_rules import RuleEngine
 from app.services.unit_conversion import NonFiniteValueError
 from tests.migration_fixtures import _alembic, prepared_target
 from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
     adopt_default_units,
     create_run,
     ingest,
@@ -46,6 +51,27 @@ def historical_catalog(guarded_database, monkeypatch, tmp_path):
             ]
         db.commit()
     return key
+
+
+@pytest.fixture
+def client(historical_catalog, monkeypatch, api_client):
+    """Use a workspace member while the database is on the historical auth schema."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    with SessionLocal() as db:
+        user = User(email="quality-migration@example.test", display_name="Quality scientist")
+        db.add(user)
+        db.flush()
+        db.add(
+            WorkspaceMembership(
+                workspace_id=INGEST_WORKSPACE_ID,
+                user_id=user.id,
+                role_id=db.scalar(select(Role.id).where(Role.name == "scientist")),
+            )
+        )
+        actor = Principal.from_user(user, [])
+        db.commit()
+    return api_client(principal=actor, lifespan=False)
 
 
 def _upgrade(target):

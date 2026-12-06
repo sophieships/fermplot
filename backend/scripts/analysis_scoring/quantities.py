@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from app.core.composition import Formula, FormulaKind, read_formula, yield_ceiling_g_per_g
+from app.core.composition import Formula, yield_ceiling_g_per_g
 from app.schemas.balance_specs import (
     BalanceCalculation,
     BalanceMethodName,
@@ -65,9 +65,7 @@ from scripts.analysis_scoring.columns import (
     run_input,
 )
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
-
-# The generator's dry cell weight carries no ash, so its biomass formula describes every gram.
-BIOMASS_FORMULA = read_formula("CH1.8O0.5N0.2", FormulaKind.EMPIRICAL)
+from scripts.synth_data.organisms.chemistry import biomass
 
 _SERIES_BASIS = SpecOutput(unit_id=SERIES)
 
@@ -443,7 +441,7 @@ QUANTITIES: tuple[Quantity, ...] = (
     Quantity(
         "biomass_yield_ceiling",
         biomass_yield_ceiling,
-        ceiling=yield_ceiling_on_glucose(BIOMASS_FORMULA),
+        ceiling=yield_ceiling_on_glucose(biomass().formula),
     ),
     Quantity(
         "ethanol_yield_ceiling",

@@ -283,6 +283,7 @@ def update_unit(
     return run_platform_command(
         db,
         actor,
+        operation="unit.update",
         handler=lambda deadline: _stage_unit_update(db, unit_id, update, audit, deadline),
         errors=_persistence_errors(unit_id),
     )

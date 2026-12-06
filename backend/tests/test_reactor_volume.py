@@ -4,6 +4,7 @@ Every expected value is worked out by hand from the run's definition. Units are 
 """
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -45,17 +46,18 @@ def _balance(record, species="x", start=0, end=10, gap=10):
 @pytest.mark.core
 def test_a_volume_declares_its_source_and_every_source_gives_the_same_terms():
     litres = Series([0, 5, 10], [2.0, 2.5, 3.0])
-    run = {
-        "concentrations_g_per_l": {"s": Series([0, 10], [10.0, 4.0])},
-        "delivered_g": {"s": Series([0, 5, 10], [0.0, 5.0, 10.0])},
-    }
+    run = ReactorRecord(
+        volume=None,
+        concentrations_g_per_l={"s": Series([0, 10], [10.0, 4.0])},
+        delivered_g={"s": Series([0, 5, 10], [0.0, 5.0, 10.0])},
+    )
     terms = set()
     for source, volume in (
         (VolumeSource.MEASURED, MeasuredVolume(litres, UNGASSED)),
         (VolumeSource.CONTROLLER, ControllerVolume(litres)),
         (VolumeSource.RECONSTRUCTED, ReconstructedVolume(litres)),
     ):
-        balance = _value(_balance(ReactorRecord(volume=volume, **run), "s", gap=5), SpeciesBalance)
+        balance = _value(_balance(replace(run, volume=volume), "s", gap=5), SpeciesBalance)
         assert balance.volume_source is source
         terms.add(
             (
@@ -67,7 +69,7 @@ def test_a_volume_declares_its_source_and_every_source_gives_the_same_terms():
         )
     assert terms == {(20, 12, 10, 12 - 20 - 10)}
     with pytest.raises(ValueError, match="working volume.*source"):
-        ReactorRecord(volume=litres, **run)
+        replace(run, volume=litres)
 
 
 def test_a_tared_broth_mass_over_its_density_is_the_working_volume():
@@ -241,15 +243,13 @@ def test_a_liquid_fraction_is_never_capped_and_only_the_readings_used_are_checke
 
 
 def test_in_growth_a_liquid_fraction_multiplies_the_amount_only():
-    run = {
-        "volume": MeasuredVolume(Series([0, 1, 2, 3], [2.0, 1.9, 1.8, 1.7]), UNGASSED),
-        "concentrations_g_per_l": {"x": Series([0, 1, 2, 3], [1.0, 2.0, 4.0, 8.0])},
-        "sampled_volume_l": Series([0, 1, 2, 3], [0.0, 0.1, 0.2, 0.3]),
-    }
-    broth = _value(
-        corrected_log_amounts(ReactorRecord(**run), "x", 0, 3, max_bracket_gap_hours=1), Series
+    run = ReactorRecord(
+        volume=MeasuredVolume(Series([0, 1, 2, 3], [2.0, 1.9, 1.8, 1.7]), UNGASSED),
+        concentrations_g_per_l={"x": Series([0, 1, 2, 3], [1.0, 2.0, 4.0, 8.0])},
+        sampled_volume_l=Series([0, 1, 2, 3], [0.0, 0.1, 0.2, 0.3]),
     )
-    liquid_run = ReactorRecord(**run, liquid_fractions={"x": Series([0, 3], [0.85, 0.85])})
+    broth = _value(corrected_log_amounts(run, "x", 0, 3, max_bracket_gap_hours=1), Series)
+    liquid_run = replace(run, liquid_fractions={"x": Series([0, 3], [0.85, 0.85])})
     liquid = _value(corrected_log_amounts(liquid_run, "x", 0, 3, max_bracket_gap_hours=1), Series)
     shift = [
         on_liquid - on_broth

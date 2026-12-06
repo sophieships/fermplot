@@ -1,5 +1,6 @@
 """Complete in-memory prepared studies, built from runs given by their design and values."""
 
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 from uuid import uuid4
@@ -7,6 +8,8 @@ from uuid import uuid4
 import pytest
 
 from app.core.response_objective import ResponseObjective
+from app.schemas.analysis_choice_records import PersonOrigin
+from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedCondition,
@@ -20,6 +23,11 @@ from app.schemas.prepared_study import (
 from app.schemas.retained_inputs import RetainedAccounting, RetainedScalarResult
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, Outcome, ReasonCode
 from app.services.study_effects import Scale
+from app.services.study_effects_read import EffectsPlan, EffectsScale
+
+EFFECTS_PLAN = EffectsPlan(
+    1, 1, AnalysisConventionsV1(schema_version=1, confidence_level=0.95, power=0.80)
+)
 
 
 def _response(label="Titer"):
@@ -164,10 +172,25 @@ def _study(responses, runs, **changes):
 
 
 def _raw(study):
-    return {response.id: Scale.RAW for response in study.responses}
+    return {response.id: EffectsScale(Scale.RAW) for response in study.responses}
+
+
+def _scale(scale):
+    origin = (
+        PersonOrigin(
+            kind="person",
+            principal_id=uuid4(),
+            actor="Author",
+            time=datetime(2026, 1, 1, tzinfo=UTC),
+            level="response",
+        )
+        if scale is Scale.LOG
+        else None
+    )
+    return EffectsScale(scale, origin)
 
 
 @pytest.fixture
 def prepared_studies():
     """Build a response, a run of a design unit, a complete study and its responses' raw scales."""
-    return SimpleNamespace(response=_response, run=_run, study=_study, raw=_raw)
+    return SimpleNamespace(response=_response, run=_run, study=_study, raw=_raw, scale=_scale)

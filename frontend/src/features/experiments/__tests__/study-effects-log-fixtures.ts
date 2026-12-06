@@ -1,9 +1,19 @@
 import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
 
+export const testLevelChoice: ResponseEffects['choices'][number] = {
+  key: 'effects_test_level_and_power',
+  value: { test_level: 0.05, power: 0.8 },
+  origin: { kind: 'convention', version: 1 },
+  non_default: false,
+};
+
 export const logResponse: ResponseEffects = {
   response_id: '00000000-0000-0000-0000-000000000002',
   label: 'Titer (log)',
   scale: 'log',
+  analysis_plan_revision: 2,
+  convention_version: 1,
+  choices: [testLevelChoice],
   output_unit: {
     id: 'cccccccc-0000-4000-8000-000000000001',
     symbol: 'g/L',
@@ -20,8 +30,10 @@ export const logResponse: ResponseEffects = {
   },
   outcome: 'fitted',
   fit: {
-    model_version: 2,
+    model_version: 3,
     scale: 'log',
+    test_level: 0.05,
+    power: 0.8,
     factors: ['Temperature', 'IPTG'],
     residual_sd: 0.04865401042647669,
     residual_df: 11,

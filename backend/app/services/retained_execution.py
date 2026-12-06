@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import (
     active_workspace,
+    assert_live_response_authority,
     assert_live_workspace_authority,
     workspace_not_found,
 )
@@ -366,7 +367,7 @@ def prepare_retained_scalar(
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as authority_db:
-        assert_live_workspace_authority(authority_db, actor, "scientist")
+        assert_live_response_authority(authority_db, actor)
     deadline = monotonic() + RETAINED_BUDGET.wall_seconds
 
     def checkpoint() -> None:

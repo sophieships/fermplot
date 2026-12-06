@@ -72,7 +72,7 @@ HAND_MADE = [
 
 def _noiseless_fit(means: dict[str, float]):
     units = [StudyUnit(u.label, u.block, u.levels, [means[u.kind]], True) for u in HAND_MADE]
-    fit = fit_study_effects(units, ("F",), Scale.RAW)
+    fit = fit_study_effects(units, ("F",), Scale.RAW, test_level=0.05, power=0.80)
     assert not isinstance(fit, Refusal)
     return {(effect.factor, effect.level): effect.estimate for effect in fit.effects}
 
@@ -130,7 +130,7 @@ def test_tally_counts_a_covered_and_an_uncovered_interval_and_a_refusal():
         units = [
             StudyUnit(u.label, u.block, u.levels, [observed[u.label]], True) for u in HAND_MADE
         ]
-        return summarize(fit_study_effects(units, ("F",), scale))
+        return summarize(fit_study_effects(units, ("F",), scale, test_level=0.05, power=0.80))
 
     near, far = fit(values), fit(shifted)
     refused = fit({**values, "1a0": -1.0}, Scale.LOG)

@@ -69,11 +69,20 @@ class SyntheticAttemptGuard:
         self.fenced = True
 
 
-def retained_run(db, metric, *, name, experiment_id=None, unit_id=None, hours_offset=None):
+def retained_run(
+    db,
+    metric,
+    *,
+    name,
+    experiment_id=None,
+    unit_id=None,
+    hours_offset=None,
+    workspace_id=DEVELOPMENT_SANDBOX_ID,
+):
     """Add a declared-origin run with the four readings (1, 3, 8 bad, NaN) retained tests compute over."""
     run = Run(
         id=uuid4(),
-        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        workspace_id=workspace_id,
         experiment_id=experiment_id,
         name=name,
         origin_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),

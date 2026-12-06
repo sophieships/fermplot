@@ -11,7 +11,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Sequence
 from itertools import accumulate, pairwise
 
-from app.services.reactor_record import Pairs, ReactorRecord, Series, require_number
+from app.services.reactor_record import Pairs, ReactorRecord, SampleOrder, Series, require_number
 
 
 def check_number(value: float, name: str) -> None:
@@ -146,6 +146,15 @@ def trapezoid_step(width: float, start_rate: float, end_rate: float) -> float:
     return (start_rate + end_rate) / 2 * width
 
 
-def between(pairs: Pairs, after: float, upto: float) -> list[tuple[float, float]]:
-    """Return the pairs whose time is after ``after`` and at or before ``upto``."""
-    return [(time, amount) for time, amount in pairs if after < time <= upto]
+def within(pairs: Pairs, start: float, end: float) -> list[tuple[float, float]]:
+    """Return pairs within the interval that includes start and excludes end."""
+    return [(time, amount) for time, amount in pairs if start <= time < end]
+
+
+def event_pairs(
+    pairs: Pairs, start: float, end: float, order: SampleOrder
+) -> list[tuple[float, float]]:
+    """Return listed events in the interval bounded by readings in the given order."""
+    if order is SampleOrder.AFTER:
+        return [(time, amount) for time, amount in pairs if start < time <= end]
+    return within(pairs, start, end)

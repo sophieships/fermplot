@@ -22,8 +22,7 @@ from app.core.clock import database_now, statement_time
 from app.core.job_status import JOB, JobActor, JobRefusal, JobState
 from app.core.state_machine import move_locked
 from app.models.domain import Job
-from app.services.command_receipts import CommandBusyError
-from app.services.platform_commands import execute_bounded_command
+from app.services.command_transactions import CommandBusyError, execute_bounded_command
 from app.services.scientific_admission import lock_workspace_control
 from app.workers.attempt_updates import (
     NO_BACKEND,

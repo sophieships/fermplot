@@ -7,7 +7,7 @@ from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.api import ingestion_queue
@@ -180,7 +180,9 @@ def test_reprocess_through_the_api_queues_without_opening_the_file(client, techn
         assert job.data_source_id == source_id
         assert job.step_details["worker"]["kind"] == "reprocess"
         assert job.step_details["worker"]["workspace_id"] == str(INGEST_WORKSPACE_ID)
-        assert job.actor == db.query(ServicePrincipal.name).scalar()
+        assert job.actor == db.scalar(
+            select(ServicePrincipal.name).where(ServicePrincipal.kind == "integration")
+        )
         uploaded = db.get(UploadedFile, db.get(DataSource, source_id).uploaded_file_id)
         assert not Path(uploaded.file_path).exists()
     assert _receipts() == [("ingestion.reprocess", 202, "ingestion_job", job.id)]

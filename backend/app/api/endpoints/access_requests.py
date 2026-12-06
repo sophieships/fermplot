@@ -249,6 +249,7 @@ def approve_request(
     approval = run_platform_command(
         db,
         principal,
+        operation="access_request.approve",
         handler=stage,
         serializer=lambda: lock_identity_writes(db),
         errors=access_request_errors(request_id),
@@ -302,7 +303,11 @@ def decline_request(
         return access_request
 
     access_request = run_platform_command(
-        db, principal, handler=stage, errors=access_request_errors(request_id)
+        db,
+        principal,
+        operation="access_request.decline",
+        handler=stage,
+        errors=access_request_errors(request_id),
     )
     logger.info("Declined access request %s", access_request.id)
     return AccessRequestDecided(request=serialize_request(access_request))

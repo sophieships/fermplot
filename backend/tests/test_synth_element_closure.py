@@ -177,4 +177,6 @@ def test_the_gas_reference_and_biomass_composition_agree_with_themselves(truths)
         assert biomass["degree_of_reduction"] == pytest.approx(
             4 + count["H"] - 2 * count["O"] - 3 * count["N"]
         )
-        assert biomass["molar_mass_g_per_c_mol"] == pytest.approx(molar_mass, rel=1e-3)
+        assert biomass["molar_mass_g_per_c_mol"] * (1 - biomass["ash_fraction"]) == pytest.approx(
+            molar_mass, rel=1e-3
+        )

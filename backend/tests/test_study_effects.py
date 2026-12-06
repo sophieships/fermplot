@@ -27,7 +27,7 @@ def _unit(unit_id, levels, *responses, block="1", declared=True):
 
 
 def _fit(units, factors=("A", "B"), scale=Scale.RAW, kind=StudyEffects):
-    result = fit_study_effects(units, factors, scale)
+    result = fit_study_effects(units, factors, scale, test_level=0.05, power=0.80)
     assert isinstance(result, kind), result
     return result
 
@@ -70,6 +70,25 @@ def _assert_interval(found, estimate, half_width, back=float):
     assert found.estimate == pytest.approx(back(estimate), rel=1e-9, abs=EXACT)
     assert found.low == pytest.approx(back(estimate - half_width), rel=1e-9, abs=EXACT)
     assert found.high == pytest.approx(back(estimate + half_width), rel=1e-9, abs=EXACT)
+
+
+def test_level_and_power_control_the_interval_and_smallest_resolvable_effect():
+    units = [
+        _unit(f"{level}-{index}", {"A": level}, value)
+        for level, values in (("a1", (0, 1, 2)), ("a2", (1, 2, 3)))
+        for index, value in enumerate(values)
+    ]
+    fit = fit_study_effects(units, ("A",), Scale.RAW, test_level=0.10, power=0.90)
+    effect = _effect(fit, "A", "a2")
+    error = math.sqrt(2 / 3)
+    critical = stats.t.ppf(0.95, 4)
+
+    _assert_interval(effect, 1.0, critical * error)
+    noncentrality = effect.smallest_resolvable / error
+    achieved_power = stats.nct.sf(critical, 4, noncentrality) + stats.nct.cdf(
+        -critical, 4, noncentrality
+    )
+    assert achieved_power == pytest.approx(0.90)
 
 
 # (A, B) -> one unit in each of blocks 1, 2 and 3.

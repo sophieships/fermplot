@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from decimal import localcontext
 
@@ -18,6 +18,7 @@ from skeleton_reading import (
     decode,
     split_records,
 )
+from skeleton_status import MISSING_MARKERS, NON_FINITE_MARKERS, infer_status_words
 from skeleton_times import TimeShifter
 from skeleton_values import NumberColumn, TextColumn, has_word_character
 
@@ -43,11 +44,17 @@ class Skeleton:
     report: Report
 
 
-def skeletonize(data: bytes, *, mask_headers: bool = False, seed: int | None = None) -> Skeleton:
+def skeletonize(
+    data: bytes,
+    *,
+    mask_headers: bool = False,
+    seed: int | None = None,
+    keep_tokens: Sequence[str] = (),
+) -> Skeleton:
     """Return the skeleton of a delimited export."""
     with localcontext() as context:
         context.prec = max(context.prec, 2 * max(map(len, data.split()), default=0) + 10)
-        skeleton = rewrite(data, mask_headers, random.Random(seed))
+        skeleton = rewrite(data, mask_headers, random.Random(seed), keep_tokens)
     kept = [text for _, text in skeleton.report.kept]
     line = first_survivor(data, skeleton.data, skeleton.codec, kept)
     if line is not None:
@@ -91,14 +98,17 @@ def first_survivor(source: bytes, skeleton: bytes, codec: str, kept: list[str]) 
     return None
 
 
-def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
-    """Rewrite an export with every value replaced, recording the text it kept."""
+def rewrite(
+    data: bytes, mask_headers: bool, rng: random.Random, keep_tokens: Sequence[str] = ()
+) -> Skeleton:
+    """Rewrite an export as a skeleton and record the text it kept."""
     text, codec, bom = decode(data)
     delimiter = detect_delimiter(text)
     records = split_records(text, delimiter)
     layout = find_layout(records)
     table = [[cell.value.strip(SPACE) for cell in record.cells] for record in records]
-    planned, report = plan(table, layout, mask_headers, rng, set(input_values(table, layout)))
+    exclude = set(input_values(table, layout))
+    planned, report = plan(table, layout, mask_headers, rng, exclude, keep_tokens=keep_tokens)
 
     out: list[str] = []
     for row, record in enumerate(records):
@@ -165,17 +175,29 @@ def plan(
     mask_headers: bool,
     rng: random.Random,
     exclude: set[str],
+    *,
+    keep_tokens: Sequence[str] = (),
+    cell_kind: Callable[[int, int], str] | None = None,
+    kept_rows: Sequence[int] | None = None,
 ) -> tuple[list[list[str]], Report]:
     """Return each stripped cell's replacement, row by row, and the text kept.
 
-    Header, group and units cells and preamble keys are kept unless headers are masked;
-    every other cell is replaced by one no text in `exclude` equals. An empty cell
-    stays empty.
+    Status words, units and preamble keys are kept. Header and group cells are kept
+    unless masked. Replacements avoid `exclude`. Status inference uses the whole table
+    even when `kept_rows` selects which rows to write.
     """
     report = Report()
     preamble = plan_preamble(table, layout)[0]
+    first_header = preamble_end(layout)
+    rows = range(len(table)) if kept_rows is None else kept_rows
+    markers = (
+        MISSING_MARKERS | NON_FINITE_MARKERS | {word.strip().casefold() for word in keep_tokens}
+    )
+    inferred = infer_status_words(table, layout.data_start, cell_kind)
     columns: dict[int, list[str]] = {}
-    for row in range(layout.data_start, len(table)):
+    for row in rows:
+        if row < layout.data_start:
+            continue
         for column, core in enumerate(table[row]):
             if core:
                 columns.setdefault(column, []).append(core)
@@ -191,7 +213,15 @@ def plan(
         numbers[f"column {column}"].prepare([t for t in tokens if kind(t) == "number"])
         texts[f"column {column}"] = TextColumn(rng, exclude)
 
-    def replace(core: str, scope: str) -> str:
+    def replace(value: str, row: int, column: int) -> str:
+        core = value.strip(SPACE)
+        if cell_kind is None or cell_kind(row, column) == "text":
+            repeated = inferred.get(column, ()) if row >= layout.data_start else ()
+            folded = core.strip().casefold()
+            if folded and (folded in markers or core in repeated):
+                report.keep("status word", core)
+                return value
+        scope = "preamble" if row < first_header else f"column {column}"
         category = kind(core)
         if category == "number":
             return numbers[scope].get(core)
@@ -204,12 +234,12 @@ def plan(
         report.keep("unchanged cell", core)
         return core
 
-    kept_rows = {layout.groups: "group label", layout.header: "header", layout.units: "units"}
+    kept_roles = {layout.groups: "group label", layout.header: "header", layout.units: "units"}
     planned: list[list[str]] = []
-    for row, cores in enumerate(table):
+    for row in rows:
         new_row = []
-        for column, core in enumerate(cores):
-            role = kept_rows.get(row)
+        for column, core in enumerate(table[row]):
+            role = kept_roles.get(row)
             if not core:
                 new = core
             elif role == "units" or (role is not None and not mask_headers):
@@ -217,16 +247,16 @@ def plan(
                 new = core
             elif role is not None:
                 new = texts["header"].get(core)
-            elif row < preamble_end(layout):
+            elif row < first_header:
                 split = preamble[(row, column)]
                 if split is None:
-                    new = replace(core, "preamble")
+                    new = replace(core, row, column)
                 else:
                     prefix, value = split
                     report.keep("preamble key", prefix.rstrip(" :=\t") or prefix)
-                    new = prefix + (replace(value.strip(SPACE), "preamble") if value else "")
+                    new = prefix + (replace(value, row, column) if value else "")
             else:
-                new = replace(core, f"column {column}")
+                new = replace(core, row, column)
             new_row.append(new)
         planned.append(new_row)
     return planned, report
