@@ -7,11 +7,10 @@ from typing import TYPE_CHECKING, Any
 from scripts.synth_data.organisms.chemistry import (
     AIR_CO2_FRACTION,
     AIR_O2_FRACTION,
-    BIOMASS_ASH_FRACTION,
-    BIOMASS_FORMULA,
     COMPOUNDS,
     GAS_MOL_PER_L_PER_H_PER_VVM,
     GAS_REFERENCE,
+    biomass,
     compound_of,
 )
 
@@ -67,7 +66,7 @@ def reactor_balance(
     config: ReactorConfig,
 ) -> dict[str, Any]:
     """Return the volume, mass, carbon and gas closures of one integrated run."""
-    cx = COMPOUNDS["biomass"]
+    cx = biomass().compound
     cp = COMPOUNDS[family.product_compound]
     residual = {
         name: conc * state.v * compound_of(family, name).carbon_mol_per_g
@@ -153,7 +152,7 @@ def element_closure(state: State, family: Family) -> dict[str, Any]:
     removed at 4 per mole. Nitrogen is null for a family with no nitrogen pool.
     """
     amounts = _run_amounts(state, family)
-    biomass = COMPOUNDS["biomass"]
+    biomass_definition = biomass()
     closure: dict[str, Any] = {
         "gas_reference": {
             **GAS_REFERENCE,
@@ -163,10 +162,10 @@ def element_closure(state: State, family: Family) -> dict[str, Any]:
             "inlet_co2_fraction": AIR_CO2_FRACTION,
         },
         "biomass": {
-            "formula": BIOMASS_FORMULA,
-            "molar_mass_g_per_c_mol": biomass.molar_mass_g_per_mol,
-            "ash_fraction": BIOMASS_ASH_FRACTION,
-            "degree_of_reduction": biomass.degree_of_reduction,
+            "formula": biomass_definition.formula_text,
+            "molar_mass_g_per_c_mol": biomass_definition.compound.molar_mass_g_per_mol,
+            "ash_fraction": biomass_definition.formula.ash_fraction,
+            "degree_of_reduction": biomass_definition.compound.degree_of_reduction,
             "amount_unit": family.biomass_amount_unit,
             "dry_mass_g_per_amount_unit": family.biomass_g_per_unit,
         },

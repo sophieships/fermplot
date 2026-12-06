@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from app.db.seeds.species import seed_rows
+from app.db.seeds.species_rows import seed_rows
 from app.models.domain import Species
 from app.schemas.species import SpeciesCitationRead
 from app.services.csv_reader import read_csv_document

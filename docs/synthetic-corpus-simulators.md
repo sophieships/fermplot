@@ -64,8 +64,8 @@ carry one deliberate deviation; `pathology` runs keep normal biology and add sen
 whole run, in moles of the element, with the NH3/H2O/CO2 reference for electrons:
 
 - `pools.<pool>`: `start_mol`, `delivered_mol` (feeds and boluses), `withdrawn_mol` (samples)
-  and `end_mol` (harvest) of each ledger pool that holds the element, weighted by `COMPOUNDS`
-  in `organisms/chemistry.py`. `carbon_dioxide.removed_mol` is the integrated CER.
+  and `end_mol` (harvest) of each ledger pool that holds the element, weighted by its
+  composition in `organisms/chemistry.py`. `carbon_dioxide.removed_mol` is the integrated CER.
   `oxygen.removed_mol` is four times the integrated OUR, so the electrons that oxygen took
   up are on the electron `out` side and `in` is what the vessel held and was fed.
 - `simulated`: `in_mol` = Σ (start + delivered), `out_mol` = Σ (withdrawn + removed),
@@ -89,14 +89,14 @@ nitrogen pool; their ammonia base is dosed by the proton balance, not by a nitro
 `gas_reference` names the reference of the gas rates: 0 °C, 1 atm and 22.4 L/mol. Airflow in
 vvm is dry gas at that reference, `O2 (%)` and `CO2 (%)` are fractions of dry off-gas (the
 inert balance carries no water vapour), and inlet air before oxygen enrichment is 20.95 % O2
-and 0.04 % CO2. `biomass`
-names the formula CH1.8O0.5N0.2, 24.63 g per C-mol, ash 0, degree of reduction 4.2, and the
-dry mass of one biomass unit (0.35 g per 10^9 CHO cells).
+and 0.04 % CO2. The simulator reads the generic `biomass` row in the species catalogue seed.
+`biomass` records that row's formula and ash fraction, its molar mass on a total dry-mass
+basis, its degree of reduction, and the dry mass of one biomass unit (0.35 g per 10^9 CHO cells).
 
 The core derives CER and OUR from the carbon and electron balance of the rates, so the
-simulated carbon and electron closures are 1 to within 1e-9 for every model. Nitrogen is
-not conserved. `simulated.unaccounted_mol` over `in_mol`, seeds 11 to 15 of the `PROGRAMS`
-recipes:
+simulated carbon and electron closures are 1 to within 1e-9 for every model. The nitrogen
+residuals below were measured with ash-free biomass. They give `simulated.unaccounted_mol`
+over `in_mol` for seeds 11 to 15 of the `PROGRAMS` recipes.
 
 | Model | Nitrogen unaccounted / in | Cause |
 |---|---|---|

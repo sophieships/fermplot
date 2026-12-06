@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
-from scripts.synth_data.organisms.chemistry import AIR_O2_FRACTION
+from scripts.synth_data.organisms.chemistry import AIR_O2_FRACTION, biomass
 from scripts.synth_data.organisms.core import (
     Context,
     FeedSolution,
@@ -130,12 +130,6 @@ KS_ETHANOL_G_PER_L = 0.6  # engineering judgement
 QS_CRIT_MMOL_PER_G_H = 2.75
 GLUCOSE_G_PER_MMOL = 0.180156
 QS_OX_MAX_G_PER_G_H = QS_CRIT_MMOL_PER_G_H * GLUCOSE_G_PER_MMOL  # 0.495 g/g/h
-# Oxygen demand of respiratory glucose catabolism at Yxs 0.49 g/g, from the electron balance
-# (glucose 4.0 e/C-mol, biomass 4.2 e/C-mol): 12.4 mmol O2 per g glucose respired. The
-# equivalent respiratory capacity is 6.2 mmol O2/g DCW/h. Postma et al. 1989 report 12
-# mmol O2/g/h for CBS 8066, which would put D_crit near 0.47 1/h -- above every reported
-# value -- so the Marc 2013 pair (uptake cap + D_crit) is used instead. engineering judgement
-O2_PER_G_GLUCOSE_RESPIRED_MMOL = 12.4
 # Total specific glucose uptake on excess glucose, 21 mmol/g DCW/h. Derived so that mu_max
 # lands on 0.40 1/h while respiration is repressed by the glucose excess:
 # 0.105 * 3.8 = 0.40 1/h. engineering judgement
@@ -160,9 +154,8 @@ ETHANOL_PER_GLYCEROL_SPARED_G_PER_G = 0.50
 ELECTRON_BALANCE_MARGIN = 0.03
 ETHANOL_THEORETICAL_YIELD_G_PER_G = 0.511  # source: §4 (Mutton et al. 2019)
 # Electrons (mol e per gram) for the electron-balance guard, from the core's compound table:
-# glucose 4.0, biomass 4.2, ethanol 6.0 and glycerol 4.667 electrons per C-mol.
+# glucose 4.0, ethanol 6.0 and glycerol 4.667 electrons per C-mol.
 ELECTRON_MOL_PER_G_GLUCOSE = (6.0 / 180.156) * 4.0
-ELECTRON_MOL_PER_G_BIOMASS = (1.0 / 24.63) * 4.2
 ELECTRON_MOL_PER_G_ETHANOL = (2.0 / 46.069) * 6.0
 ELECTRON_MOL_PER_G_GLYCEROL = (3.0 / 92.094) * 4.667
 # Ethanol oxidation after the diauxic shift. The specific rate is held well below what the
@@ -200,8 +193,7 @@ RESPIRATION_FLOOR_FRACTION = 0.35
 # Giving it a steeper DO dependence turns the diauxic phase into a relaxation oscillator
 # against the DO cascade and the probe trace becomes a square wave. engineering judgement
 KS_DO_ETHANOL_PERCENT = 0.3
-# Nitrogen: yeast biomass is ~7.5 % N (CH1.8O0.5N0.2). engineering judgement
-NITROGEN_G_PER_G_BIOMASS = 0.075
+ASSIMILABLE_NITROGEN_DEMAND_G_PER_G_GROWTH = 0.075
 KS_NITROGEN_G_PER_L = 0.012  # engineering judgement
 # Death and viability
 BASE_DEATH_1_PER_H = 0.0012  # engineering judgement
@@ -372,7 +364,10 @@ class YeastFamily:
             production=production,
             proton_mmol_per_l_h=proton,
             custom={
-                "nitrogen_consumed_g": NITROGEN_G_PER_G_BIOMASS * mu * state.x * state.v,
+                "nitrogen_consumed_g": ASSIMILABLE_NITROGEN_DEMAND_G_PER_G_GROWTH
+                * mu
+                * state.x
+                * state.v,
                 "diauxic_clock_h": diauxic_rate,
                 "glucose_oxidative_g": qs_ox * state.x * state.v,
                 "glucose_fermentative_g": qs_ferm * state.x * state.v,
@@ -391,7 +386,7 @@ class YeastFamily:
         if qs_ferm <= 1e-9:
             return Y_ETHANOL_STARVED_G_PER_G
         available = ELECTRON_MOL_PER_G_GLUCOSE * qs * (1.0 - ELECTRON_BALANCE_MARGIN)
-        available -= ELECTRON_MOL_PER_G_BIOMASS * mu
+        available -= biomass().compound.electron_mol_per_g * mu
         available -= ELECTRON_MOL_PER_G_GLYCEROL * self.y_glycerol * qs_ferm
         return max(available / (ELECTRON_MOL_PER_G_ETHANOL * qs_ferm), 0.0)
 
@@ -579,6 +574,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         ),
         **biomass_yields(result.balance["species_ledger"], ("glucose",)),
     }
+    respiratory_electrons = (
+        ELECTRON_MOL_PER_G_GLUCOSE - YXS_OXIDATIVE_G_PER_G * biomass().compound.electron_mol_per_g
+    )
     return CleanSimulation(
         rows=round_rows(rows),
         parameters={
@@ -586,7 +584,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             "qs_max_g_per_g_per_h": round(qs_max, 4),
             "qs_respiratory_cap_g_per_g_per_h": round(QS_OX_MAX_G_PER_G_H, 4),
             "qo2_respiratory_cap_mmol_per_g_per_h": round(
-                QS_OX_MAX_G_PER_G_H * O2_PER_G_GLUCOSE_RESPIRED_MMOL, 3
+                QS_OX_MAX_G_PER_G_H * respiratory_electrons * 1000.0 / 4.0, 3
             ),
             "Yxs_oxidative_g_per_g": YXS_OXIDATIVE_G_PER_G,
             "Yxs_fermentative_g_per_g": YXS_FERMENTATIVE_G_PER_G,

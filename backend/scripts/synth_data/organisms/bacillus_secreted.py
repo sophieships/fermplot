@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.chemistry import biomass
 from scripts.synth_data.organisms.core import (
     Context,
     FeedSolution,
@@ -145,9 +146,6 @@ Q_ACETATE_MAX_G_PER_G_H = 0.011
 Q_ACETOIN_MAX_G_PER_G_H = 0.020  # engineering judgement
 KS_ACETOIN_G_PER_L = 0.40  # engineering judgement
 
-# Elemental nitrogen content from the core's formulas: biomass CH1.8O0.5N0.2 (24.63 g per
-# C-mol) and secreted protein CH1.58O0.31N0.27 (22.34 g per C-mol).
-N_PER_G_BIOMASS = 0.2 * 14.007 / 24.63
 N_PER_G_PROTEIN = 0.27 * 14.007 / 22.34
 KS_NITROGEN_G_PER_L = 0.08  # growth saturation on assimilable N. engineering judgement
 KS_NITROGEN_PRODUCTION_G_PER_L = 0.35  # secretion switch. engineering judgement
@@ -254,7 +252,7 @@ class BacillusFamily:
     def assimilated_nitrogen_g_per_l(self, state: State) -> float:
         """Return nitrogen locked up in live biomass and intact secreted protein."""
         protein = state.p + state.species.get("protease", 0.0)
-        return N_PER_G_BIOMASS * state.x + N_PER_G_PROTEIN * protein
+        return biomass().nitrogen_g_per_g * state.x + N_PER_G_PROTEIN * protein
 
     def free_nitrogen_g_per_l(self, state: State) -> float:
         """Return residual assimilable nitrogen (ammonium plus free amino nitrogen).
@@ -276,12 +274,13 @@ class BacillusFamily:
         algebraic pool counts it.
         """
         protein = ("product", "protease")
+        biomass_n = biomass().nitrogen_g_per_g
         return {
             "nitrogen": {
                 "delivered": state.feed_l.get("glucose_feed", 0.0) * NITROGEN_FEED_G_PER_L,
-                "consumed": N_PER_G_BIOMASS * state.formed.get("biomass", 0.0)
+                "consumed": biomass_n * state.formed.get("biomass", 0.0)
                 + N_PER_G_PROTEIN * sum(state.formed.get(name, 0.0) for name in protein),
-                "formed": N_PER_G_BIOMASS * state.consumed.get("biomass", 0.0)
+                "formed": biomass_n * state.consumed.get("biomass", 0.0)
                 + N_PER_G_PROTEIN * sum(state.consumed.get(name, 0.0) for name in protein),
             }
         }
@@ -363,7 +362,9 @@ class BacillusFamily:
         q_protease *= ctx.o2_factor * glucose_f
         # Protein turnover: with no free nitrogen left, product nitrogen comes out of biomass.
         scarcity = KS_NITROGEN_TURNOVER_G_PER_L / (KS_NITROGEN_TURNOVER_G_PER_L + nitrogen)
-        turnover = (N_PER_G_PROTEIN / N_PER_G_BIOMASS) * (q_product + q_protease) * scarcity
+        turnover = (
+            (N_PER_G_PROTEIN / biomass().nitrogen_g_per_g) * (q_product + q_protease) * scarcity
+        )
         death = turnover + BASAL_LYSIS_1_PER_H * scarcity
         protease_au = AU_PER_ML_PER_G_PER_L * state.species.get("protease", 0.0)
         degradation = self.degradation_rate * protease_au * state.p

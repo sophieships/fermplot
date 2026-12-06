@@ -22,7 +22,7 @@ from typing import Any
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
-from scripts.synth_data.organisms.chemistry import COMPOUNDS
+from scripts.synth_data.organisms.chemistry import COMPOUNDS, biomass
 from scripts.synth_data.organisms.core import (
     Context,
     FeedSolution,
@@ -123,8 +123,6 @@ AMMONIA_FEED_GAIN_PER_H = 1.2
 # tries to overgrow becomes nitrogen-limited before it thickens the broth past the oxygen
 # transfer the vessel can supply. engineering judgement
 AMMONIA_FEED_MAX_MMOL_PER_G_SUGAR = 0.45
-# Biomass CH1.8O0.5N0.2 carries 0.2 mol N per 24.63 g C-mol -> 8.12 mmol N per g DCW.
-BIOMASS_N_MMOL_PER_G = 0.2 / COMPOUNDS["biomass"].molar_mass_g_per_mol * 1000.0
 # Penicillin G carries 2 N per 334.39 g.
 PENICILLIN_N_MMOL_PER_G = 2.0 / COMPOUNDS["penicillin"].molar_mass_g_per_mol * 1000.0
 # Only part of the nitrogen demand is met from the tracked free-ammonium pool; the rest is
@@ -323,9 +321,15 @@ class PenicilliumFamily:
         }
         # Protons: ammonium assimilation plus the carboxyl released by penicillin and by its
         # hydrolysis to penicilloic acid.
-        proton = BIOMASS_N_MMOL_PER_G * AMMONIUM_SHARE_OF_N_DEMAND * mu * state.x
+        biomass_n = (
+            biomass().compound.nitrogen_mol_per_g
+            * 1000.0
+            * AMMONIUM_SHARE_OF_N_DEMAND
+            * mu
+            * state.x
+        )
         penicillin_mm = 1000.0 / COMPOUNDS["penicillin"].molar_mass_g_per_mol
-        proton += (qp * state.x + hydrolysed) * penicillin_mm
+        proton = biomass_n + (qp * state.x + hydrolysed) * penicillin_mm
         feed_g_l_h = self.sugar_feed_g_per_l_h(state.time_h, ctx)
         feed_g_l_h *= ctx.calibration["feed_pump_factor"]
         dilution_1_per_h = feed_g_l_h / SUGAR_FEED_G_PER_L
@@ -333,7 +337,6 @@ class PenicilliumFamily:
         if state.time_h >= self.feed_start_h:
             nitrogen_feed = AMMONIA_FEED_GAIN_PER_H * max(0.0, AMMONIA_SETPOINT_MM - ammonia)
             nitrogen_feed = min(nitrogen_feed, AMMONIA_FEED_MAX_MMOL_PER_G_SUGAR * feed_g_l_h)
-        biomass_n = AMMONIUM_SHARE_OF_N_DEMAND * BIOMASS_N_MMOL_PER_G * mu * state.x
         penicillin_n = AMMONIUM_SHARE_OF_N_DEMAND * PENICILLIN_N_MMOL_PER_G * qp * state.x
         ammonia_rate = nitrogen_feed
         ammonia_rate -= biomass_n
