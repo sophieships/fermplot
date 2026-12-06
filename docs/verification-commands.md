@@ -10,7 +10,7 @@ root prints the same target list with one-line descriptions.
 | Full local gate | root | `make ci` | Standard CI lanes scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
-| Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, backend core and selected tests up to 30 backend and 25 frontend test files; backend fallback runs the full unit suite and bounded integration; gate-definition changes add the gate's own test files; migrations run their full lanes |
+| Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, backend core and selected tests up to 30 backend and 25 frontend test files; backend fallback runs the full unit suite and bounded integration, frontend fallback the full frontend unit suite; gate-definition changes add the gate's own test files; migrations run their full lanes |
 | Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything, a diff no lane reads runs nothing |
 | Inner loop | root | `make test-changed BASE_REF=origin/main` | The pull-request gate's bounded selection, caps and fallbacks for the diff, including uncommitted work (`scripts/test_changed.py`). Migration diffs also use the bounded plan. Not merge evidence |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
@@ -133,8 +133,8 @@ The bounded plan runs static checks, the backend core set and import-selected te
 up to 30 backend and 25 frontend test files. When backend selection exceeds its cap
 or cannot classify the diff, `test-unit` runs the full
 backend unit suite with `CI_UNIT_FALLBACK_WORKERS` (default 3) and `test-integration`
-keeps core plus its selected and changed test files. Frontend fallback runs static
-checks and the diff's own frontend tests. Over the cap or not, every backend and frontend
+keeps core plus its selected and changed test files. Frontend fallback runs the full
+frontend unit suite (`ci-frontend-test`). Over the cap or not, every backend and frontend
 test file the diff adds or edits runs, and an `app` change that a
 mounted router imports also runs the pins of the contract-conformance modules that
 cover that router's OpenAPI tags (`conformance_tests` in `scripts/test_sets.py`), so a
