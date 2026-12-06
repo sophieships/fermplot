@@ -60,22 +60,28 @@ LANES: dict[str, Lane] = {
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),
         Lane("lint-imports", deps=("backend-env", "frontend-env"), cpu=1, expected=10),
         Lane("ci-frontend-build", deps=("frontend-env",), cpu=4, expected=30),
+        Lane("test-synth", deps=("backend-env",), cpu=4, expected=60),
+        # Every integration lane resets the checkout's one test database.
+        Lane("ci-scale", deps=("backend-env",),
+             after=("test-integration", "ci-integration"), cpu=1, expected=100),
     )
 }
 
 # Run only by `make ci-pr`, which passes the test paths they need.
 PATH_SCOPED = {"test-unit", "test-integration", "test-frontend"}
+# Hosted CI runs these in their own jobs; locally they run only when a selection names them.
+NAMED_ONLY = {"test-synth", "ci-scale"}
 
 GATES: dict[str, tuple[str, ...]] = {
     "ci": tuple(
         name for name, lane in LANES.items()
-        if not lane.env and name not in PATH_SCOPED
+        if not lane.env and name not in PATH_SCOPED | NAMED_ONLY
     ),
     "ci-fast": tuple(
         name
         for name, lane in LANES.items()
         if not lane.env
-        and name not in PATH_SCOPED | {"ci-integration", "ci-security"}
+        and name not in PATH_SCOPED | NAMED_ONLY | {"ci-integration", "ci-security"}
     ),
 }
 
