@@ -21,6 +21,8 @@ from app.models.domain import (
 )
 from app.services.reactor_balance import species_balance
 from app.services.reactor_balance_results import SpeciesBalance
+from app.services.reactor_gas import gas_totals_from_totals
+from app.services.reactor_gas_record import ControllerTotal, GasTotals, Sign
 from app.services.reactor_inputs import with_run_balance_inputs
 from app.services.reactor_record import ReactorRecord, Series
 from app.services.reactor_refusals import Refusal
@@ -108,7 +110,17 @@ def _assays(engine, run_id, species, readings):
     return ids
 
 
-def _formation(engine, run, *, species="product", delivered=(), charges=(), sampled=0):
+def _formation(
+    engine,
+    run,
+    *,
+    species="product",
+    delivered=(),
+    charges=(),
+    sampled=0,
+    channels=None,
+    gas_totals=None,
+):
     run_id, volume_id = run
     with Session(engine) as db:
         assays = db.execute(
@@ -129,10 +141,57 @@ def _formation(engine, run, *, species="product", delivered=(), charges=(), samp
                 charges_g={species: charges},
                 sampled_volume_l=Series([1, 1.5, 31], [0, 0, sampled]),
             ),
-            {volume_id: Series([1, 1.5, 31, 32], [2.0, 2.1, 2.4, 3.0])},
+            channels
+            if channels is not None
+            else {volume_id: Series([1, 1.5, 31, 32], [2.0, 2.1, 2.4, 3.0])},
             assay_origins={species: {time: str(assay_id) for time, _, assay_id in assays}},
+            gas_totals=gas_totals,
         )
     return species_balance(record, species, 0, 33, max_bracket_gap_hours=31)
+
+
+def test_run_formation_uses_corrected_rebuilt_volume_and_the_run_broth_density(
+    responses, formation_run
+):
+    client, engine, *_ = responses
+    run_id, volume_id = formation_run
+    declared = client.put(
+        f"/api/runs/{run_id}/volume-source",
+        json={
+            "source": "reconstructed",
+            "metric_id": str(volume_id),
+            "gas_and_evaporation": "not_counted",
+            "evaporation": {"form": "constant", "g_per_h": 1.5, "source": "Condensate trap"},
+        },
+        headers=keyed({}),
+    )
+    assert declared.status_code == 200, declared.text
+    with Session(engine) as db:
+        density_id = db.scalars(
+            select(MeasurementType.id).where(MeasurementType.code == "broth_density")
+        ).one()
+    _assays(engine, run_id, "product", [(0, 0.6), (9, 12)])
+    totals = gas_totals_from_totals(
+        ControllerTotal(Series([1, 10], [0.0, 45.0]), Sign.AS_NAMED),
+        ControllerTotal(Series([1, 10], [0.0, 60.0]), Sign.AS_NAMED),
+    )
+    assert isinstance(totals, GasTotals)
+
+    result = _formation(
+        engine,
+        formation_run,
+        channels={
+            volume_id: Series([1, 10], [2.5, 2.5]),
+            density_id: Series([1, 10], [1030, 1030]),
+        },
+        gas_totals=totals,
+    )
+
+    assert isinstance(result, SpeciesBalance), result
+    assert result.start_amount_g == pytest.approx(1.499126214)
+    assert result.end_amount_g == pytest.approx(29.650485437)
+    assert result.net_formation_g == pytest.approx(28.151359223)
+    assert result.volume_warning is None
 
 
 @pytest.mark.core

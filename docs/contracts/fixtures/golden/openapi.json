@@ -11219,6 +11219,57 @@
         "title": "EquivalenceResponseOption",
         "type": "object"
       },
+      "EvaporationFromRate": {
+        "additionalProperties": false,
+        "description": "A constant evaporation rate in g/h with its source.",
+        "properties": {
+          "form": {
+            "const": "constant",
+            "title": "Form",
+            "type": "string"
+          },
+          "g_per_h": {
+            "minimum": 0.0,
+            "title": "G Per H",
+            "type": "number"
+          },
+          "source": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "g_per_h",
+          "source"
+        ],
+        "title": "EvaporationFromRate",
+        "type": "object"
+      },
+      "EvaporationFromSeries": {
+        "additionalProperties": false,
+        "description": "A run channel reporting cumulative evaporated mass in grams.",
+        "properties": {
+          "form": {
+            "const": "series",
+            "title": "Form",
+            "type": "string"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "metric_id"
+        ],
+        "title": "EvaporationFromSeries",
+        "type": "object"
+      },
       "EventAlignment": {
         "additionalProperties": false,
         "description": "The event selection rule and its outcome for each run, in cohort order.",
@@ -31399,7 +31450,7 @@
       },
       "RunVolumeSourceDeclare": {
         "additionalProperties": false,
-        "description": "The declared source of a run's working volume.\n\nAttributes:\n    metric_id: Metric whose channel on the run holds the volume, or for\n        ``weight_over_density`` the broth mass.\n    reading: What a ``measured`` probe reads; only a ``measured`` source has one.\n    broth_mass_tared: The statement that the broth-mass channel has the empty vessel\n        and what hangs on it taken off; ``weight_over_density`` requires it.\n    density: The density of ``weight_over_density``; no other source has one.",
+        "description": "The declared source of a run's working volume.\n\nAttributes:\n    metric_id: Metric whose channel on the run holds the volume, or for\n        ``weight_over_density`` the broth mass.\n    reading: What a ``measured`` probe reads; only a ``measured`` source has one.\n    broth_mass_tared: The statement that the broth-mass channel has the empty vessel\n        and what hangs on it taken off; ``weight_over_density`` requires it.\n    density: Required for weight over density and optional for reconstructed volume.\n    gas_and_evaporation: Whether the reconstructed series already counts both terms.\n    evaporation: The optional evaporation input for reconstructed volume.",
         "properties": {
           "broth_mass_tared": {
             "default": false,
@@ -31434,6 +31485,46 @@
               }
             ],
             "title": "Density"
+          },
+          "evaporation": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "constant": "#/components/schemas/EvaporationFromRate",
+                    "series": "#/components/schemas/EvaporationFromSeries"
+                  },
+                  "propertyName": "form"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EvaporationFromSeries"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EvaporationFromRate"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaporation"
+          },
+          "gas_and_evaporation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "counted",
+                  "not_counted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gas And Evaporation"
           },
           "metric_id": {
             "format": "uuid",
@@ -31528,6 +31619,56 @@
               }
             ]
           },
+          "evaporation": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "constant": "#/components/schemas/EvaporationFromRate",
+                    "series": "#/components/schemas/EvaporationFromSeries"
+                  },
+                  "propertyName": "form"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EvaporationFromSeries"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EvaporationFromRate"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaporation"
+          },
+          "evaporation_metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gas_and_evaporation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "counted",
+                  "not_counted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gas And Evaporation"
+          },
           "metric": {
             "$ref": "#/components/schemas/MetricReference"
           },
@@ -31564,6 +31705,9 @@
           "broth_mass_tared",
           "density",
           "density_metric",
+          "gas_and_evaporation",
+          "evaporation",
+          "evaporation_metric",
           "actor_name",
           "declared_at"
         ],

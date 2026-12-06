@@ -14,6 +14,8 @@ from app.schemas.run_volumes import (
     DensityFromConstant,
     DensityFromSeries,
     DensityFromValue,
+    EvaporationFromRate,
+    EvaporationFromSeries,
     MetricReference,
     RunVolumeSourceDeclare,
     RunVolumeSourceRead,
@@ -64,17 +66,21 @@ def require_metric_kind(
 
 def _density_columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[str, object]:
     density = declaration.density
-    if declaration.source != "weight_over_density":
-        if declaration.broth_mass_tared:
-            raise _refuse("broth_mass_tared", "Only a weight over density source is tared.")
-        if density is not None:
-            raise _refuse("density", "Only a weight over density source has a density.")
-        return {"broth_mass_tared": None, **dict.fromkeys(_DENSITY_FIELDS)}
-    if not declaration.broth_mass_tared:
-        raise _refuse("broth_mass_tared", "Weight over density reads a tared broth mass.")
-    match density:
-        case None:
+    weighed = declaration.source == "weight_over_density"
+    if weighed != declaration.broth_mass_tared:
+        message = (
+            "Weight over density reads a tared broth mass."
+            if weighed
+            else "Only a weight over density source is tared."
+        )
+        raise _refuse("broth_mass_tared", message)
+    if density is None:
+        if weighed:
             raise _refuse("density", "Weight over density needs a density.")
+        return {"broth_mass_tared": None, **dict.fromkeys(_DENSITY_FIELDS)}
+    if not weighed and declaration.source != "reconstructed":
+        raise _refuse("density", "Only weight over density or reconstructed volume has a density.")
+    match density:
         case DensityFromSeries():
             require_metric_kind(db, density.metric_id, ("density",), "density.metric_id", _refuse)
             columns: dict[str, object] = {"density_metric_id": density.metric_id}
@@ -92,9 +98,43 @@ def _density_columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[s
             columns = {"density_g_per_l": density.g_per_l, "density_source": density.source}
     return {
         **dict.fromkeys(_DENSITY_FIELDS),
-        "broth_mass_tared": True,
+        "broth_mass_tared": True if weighed else None,
         "density_form": density.form,
         **columns,
+    }
+
+
+def _evaporation_columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[str, object]:
+    rebuilt = declaration.source == "reconstructed"
+    if rebuilt != (declaration.gas_and_evaporation is not None):
+        message = (
+            "Reconstructed volume requires a gas and evaporation declaration."
+            if rebuilt
+            else "Only reconstructed volume can declare whether gas and evaporation are counted."
+        )
+        raise _refuse("gas_and_evaporation", message)
+    evaporation = declaration.evaporation
+    if evaporation is not None and not rebuilt:
+        raise _refuse("evaporation", "Only reconstructed volume can declare evaporation.")
+    if isinstance(evaporation, EvaporationFromSeries):
+        require_metric_kind(
+            db,
+            evaporation.metric_id,
+            ("cumulative_amount_removed",),
+            "evaporation.metric_id",
+            _refuse,
+        )
+    return {
+        "gas_and_evaporation": declaration.gas_and_evaporation,
+        "evaporation_metric_id": (
+            evaporation.metric_id if isinstance(evaporation, EvaporationFromSeries) else None
+        ),
+        "evaporation_g_per_h": (
+            evaporation.g_per_h if isinstance(evaporation, EvaporationFromRate) else None
+        ),
+        "evaporation_source": (
+            evaporation.source if isinstance(evaporation, EvaporationFromRate) else None
+        ),
     }
 
 
@@ -109,6 +149,7 @@ def _columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[str, obje
         "reading": declaration.reading,
         "metric_id": declaration.metric_id,
         **_density_columns(db, declaration),
+        **_evaporation_columns(db, declaration),
     }
 
 
@@ -127,6 +168,12 @@ def _evidence(row: RunVolumeSource | None) -> dict[str, JsonValue] | None:
         "density_start_hours": row.density_start_hours,
         "density_end_hours": row.density_end_hours,
         "density_source": row.density_source,
+        "gas_and_evaporation": row.gas_and_evaporation,
+        "evaporation_metric_id": (
+            None if row.evaporation_metric_id is None else str(row.evaporation_metric_id)
+        ),
+        "evaporation_g_per_h": row.evaporation_g_per_h,
+        "evaporation_source": row.evaporation_source,
         "actor_name": row.actor_name,
         "declared_at": row.declared_at.isoformat(),
     }
@@ -246,6 +293,15 @@ def volume_declaration(row: RunVolumeSource) -> RunVolumeSourceDeclare:
             "source": row.density_source,
         },
     }
+    evaporation = None
+    if row.evaporation_metric_id is not None:
+        evaporation = {"form": "series", "metric_id": row.evaporation_metric_id}
+    elif row.evaporation_g_per_h is not None:
+        evaporation = {
+            "form": "constant",
+            "g_per_h": row.evaporation_g_per_h,
+            "source": row.evaporation_source,
+        }
     return RunVolumeSourceDeclare.model_validate(
         {
             "source": row.source,
@@ -253,6 +309,8 @@ def volume_declaration(row: RunVolumeSource) -> RunVolumeSourceDeclare:
             "reading": row.reading,
             "broth_mass_tared": bool(row.broth_mass_tared),
             "density": None if row.density_form is None else densities[row.density_form],
+            "gas_and_evaporation": row.gas_and_evaporation,
+            "evaporation": evaporation,
         }
     )
 
@@ -280,6 +338,13 @@ def read_volume_source(db: Session, workspace_id: UUID, run_id: UUID) -> RunVolu
             density_metric=(
                 _reference(db, density.metric_id)
                 if isinstance(density, DensityFromSeries)
+                else None
+            ),
+            gas_and_evaporation=declared.gas_and_evaporation,
+            evaporation=declared.evaporation,
+            evaporation_metric=(
+                _reference(db, declared.evaporation.metric_id)
+                if isinstance(declared.evaporation, EvaporationFromSeries)
                 else None
             ),
             actor_name=row.actor_name,

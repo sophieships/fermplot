@@ -55,7 +55,7 @@ def test_a_volume_declares_its_source_and_every_source_gives_the_same_terms():
     for source, volume in (
         (VolumeSource.MEASURED, MeasuredVolume(litres, UNGASSED)),
         (VolumeSource.CONTROLLER, ControllerVolume(litres)),
-        (VolumeSource.RECONSTRUCTED, ReconstructedVolume(litres)),
+        (VolumeSource.RECONSTRUCTED, ReconstructedVolume(litres, "counted")),
     ):
         balance = _value(_balance(replace(run, volume=volume), "s", gap=5), SpeciesBalance)
         assert balance.volume_source is source

@@ -78,7 +78,7 @@ def _volume(
         )
     if source == "controller":
         return ControllerVolume(litres), None
-    return ReconstructedVolume(litres), None
+    return ReconstructedVolume(litres, "not_counted"), None
 
 
 def _reduce(

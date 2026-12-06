@@ -15,6 +15,16 @@ class SampleShareWarning:
 
 
 @dataclass(frozen=True, slots=True)
+class RebuiltVolumeCorrection:
+    """Cumulative gas and evaporation masses and the broth density at a volume reading."""
+
+    carbon_dioxide_out_g: float
+    oxygen_in_g: float
+    evaporation_g: float
+    density_g_per_l: float
+
+
+@dataclass(frozen=True, slots=True)
 class SpeciesBalance:
     """One species' terms in grams over the interval its call shares.
 
@@ -36,6 +46,8 @@ class SpeciesBalance:
     volume_source: VolumeSource
     sample_share_warnings: tuple[SampleShareWarning, ...] = ()
     opening_amount: OpeningAmountEvidence | None = None
+    volume_correction: RebuiltVolumeCorrection | None = None
+    volume_warning: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

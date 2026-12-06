@@ -10,6 +10,7 @@ from uuid import UUID
 from app.schemas.balance_specs import BalanceMethod
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
+from app.services.reactor_balance_results import RebuiltVolumeCorrection
 from app.services.reactor_elements import ElementClosure
 from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_mass import MassClosure
@@ -96,6 +97,8 @@ class BalanceResult:
     implementation_digest: str = IMPLEMENTATION_DIGEST
     calibrations: Mapping[str, RunCalibrationRead] = MappingProxyType({})
     opening_amount: OpeningAmountEvidence | None = None
+    volume_correction: RebuiltVolumeCorrection | None = None
+    volume_warning: str | None = None
     species: str | None = None
 
 

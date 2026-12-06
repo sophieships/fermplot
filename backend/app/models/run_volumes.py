@@ -1,4 +1,4 @@
-"""A run's declared working-volume source and, for weight over density, its density."""
+"""A run's declared working-volume source and its density and evaporation inputs."""
 
 import uuid
 from datetime import datetime
@@ -27,7 +27,7 @@ class RunVolumeSource(Base):
     its density in one of three forms, always in g/L: the channel of a density metric
     (``series``), one measured value with the elapsed hours it holds for, both ends
     included (``value``), or a declared constant with the text that says where it comes
-    from (``constant``). Every other source carries neither.
+    from (``constant``). A reconstructed source can also carry a density.
 
     Attributes:
         id: Primary key UUID.
@@ -39,12 +39,16 @@ class RunVolumeSource(Base):
             ``weight_over_density`` the broth mass.
         broth_mass_tared: True on a ``weight_over_density`` row: the channel has the
             empty vessel and what hangs on it taken off.
-        density_form: ``series``, ``value`` or ``constant`` on a ``weight_over_density`` row.
+        density_form: ``series``, ``value`` or ``constant`` when a density is declared.
         density_metric_id: Density metric whose channel holds a ``series`` density.
         density_g_per_l: A ``value`` or ``constant`` density in g/L.
         density_start_hours: First elapsed hour a ``value`` density holds for.
         density_end_hours: Last elapsed hour a ``value`` density holds for.
         density_source: Where a ``constant`` density comes from; never blank.
+        gas_and_evaporation: Whether reconstructed volume already includes both terms.
+        evaporation_metric_id: Metric holding cumulative evaporated mass in grams.
+        evaporation_g_per_h: A constant evaporation rate when no metric is declared.
+        evaporation_source: The source of a constant evaporation rate.
         principal_id: Principal who declared it.
         actor_name: That principal's audit name at the declaration.
         declared_at: Instant of the declaration.
@@ -74,7 +78,8 @@ class RunVolumeSource(Base):
             name="chk_run_volume_sources_tared",
         ),
         CheckConstraint(
-            "(source = 'weight_over_density') = (density_form IS NOT NULL) "
+            "(source <> 'weight_over_density' OR density_form IS NOT NULL) "
+            "AND (source IN ('weight_over_density', 'reconstructed') OR density_form IS NULL) "
             "AND (density_form IS NULL OR density_form IN ('series', 'value', 'constant'))",
             name="chk_run_volume_sources_density_form",
         ),
@@ -94,6 +99,21 @@ class RunVolumeSource(Base):
         CheckConstraint(
             "density_source IS NULL OR length(btrim(density_source)) > 0",
             name="chk_run_volume_sources_density_source",
+        ),
+        CheckConstraint(
+            "(source = 'reconstructed') = (gas_and_evaporation IS NOT NULL) "
+            "AND gas_and_evaporation IN ('counted', 'not_counted')",
+            name="chk_run_volume_sources_gas_and_evaporation",
+        ),
+        CheckConstraint(
+            "(source = 'reconstructed' OR "
+            "(evaporation_metric_id IS NULL AND evaporation_g_per_h IS NULL)) "
+            "AND (evaporation_g_per_h IS NOT NULL) = (evaporation_source IS NOT NULL) "
+            "AND (evaporation_g_per_h IS NULL OR "
+            "(evaporation_metric_id IS NULL AND evaporation_g_per_h >= 0 "
+            "AND evaporation_g_per_h < 'Infinity'::float8 "
+            "AND length(btrim(evaporation_source)) > 0))",
+            name="chk_run_volume_sources_evaporation",
         ),
     )
 
@@ -116,6 +136,12 @@ class RunVolumeSource(Base):
     density_start_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     density_end_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     density_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    gas_and_evaporation: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    evaporation_metric_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=True
+    )
+    evaporation_g_per_h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    evaporation_source: Mapped[str | None] = mapped_column(Text, nullable=True)
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
     declared_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)

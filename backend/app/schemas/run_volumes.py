@@ -6,10 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, FiniteNumber
 
 VolumeSourceName = Literal["measured", "weight_over_density", "controller", "reconstructed"]
 VolumeReadingName = Literal["ungassed_volume", "gassed_level"]
+GasAndEvaporation = Literal["counted", "not_counted"]
 
 
 class DensityFromSeries(Closed):
@@ -33,7 +35,7 @@ class DensityFromConstant(Closed):
 
     form: Literal["constant"]
     g_per_l: FiniteNumber
-    source: Annotated[str, StringConstraints(max_length=500)]
+    source: Annotated[str, StringConstraints(max_length=500), NotAChoice("Cites the density.")]
 
 
 DensityDeclaration = Annotated[
@@ -41,6 +43,31 @@ DensityDeclaration = Annotated[
 ]
 
 
+class EvaporationFromSeries(Closed):
+    """A run channel reporting cumulative evaporated mass in grams."""
+
+    form: Literal["series"]
+    metric_id: UUID
+
+
+class EvaporationFromRate(Closed):
+    """A constant evaporation rate in g/h with its source."""
+
+    form: Literal["constant"]
+    g_per_h: Annotated[FiniteNumber, Field(ge=0)]
+    source: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+        NotAChoice("Cites the evaporation rate."),
+    ]
+
+
+EvaporationDeclaration = Annotated[
+    EvaporationFromSeries | EvaporationFromRate, Field(discriminator="form")
+]
+
+
+@choice_bearing()
 class RunVolumeSourceDeclare(Closed):
     """The declared source of a run's working volume.
 
@@ -50,7 +77,9 @@ class RunVolumeSourceDeclare(Closed):
         reading: What a ``measured`` probe reads; only a ``measured`` source has one.
         broth_mass_tared: The statement that the broth-mass channel has the empty vessel
             and what hangs on it taken off; ``weight_over_density`` requires it.
-        density: The density of ``weight_over_density``; no other source has one.
+        density: Required for weight over density and optional for reconstructed volume.
+        gas_and_evaporation: Whether the reconstructed series already counts both terms.
+        evaporation: The optional evaporation input for reconstructed volume.
     """
 
     source: VolumeSourceName
@@ -58,6 +87,8 @@ class RunVolumeSourceDeclare(Closed):
     reading: VolumeReadingName | None = None
     broth_mass_tared: bool = False
     density: DensityDeclaration | None = None
+    gas_and_evaporation: GasAndEvaporation | None = None
+    evaporation: EvaporationDeclaration | None = None
 
 
 class MetricReference(BaseModel):
@@ -77,6 +108,9 @@ class RunVolumeSourceRead(BaseModel):
     broth_mass_tared: bool
     density: DensityDeclaration | None
     density_metric: MetricReference | None
+    gas_and_evaporation: GasAndEvaporation | None
+    evaporation: EvaporationDeclaration | None
+    evaporation_metric: MetricReference | None
     actor_name: str
     declared_at: datetime
 

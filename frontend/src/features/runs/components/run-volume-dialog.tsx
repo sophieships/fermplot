@@ -35,7 +35,14 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { commandRefusal, VOLUME_DENIED } from '../lib/run-write';
-import { listAllMetrics, MetricSelect, NumberField, text } from './declaration-fields';
+import {
+  listAllMetrics,
+  MetricSelect,
+  NumberField,
+  SelectField,
+  TextField,
+  text,
+} from './declaration-fields';
 
 // Radix Select refuses an empty value, so this names no source.
 const NO_SOURCE = '__none__';
@@ -43,6 +50,8 @@ const NO_SOURCE = '__none__';
 type Source = VolumeDeclaration['source'];
 type Reading = NonNullable<VolumeDeclaration['reading']>;
 type DensityForm = 'series' | 'value' | 'constant';
+type GasAndEvaporation = NonNullable<VolumeDeclaration['gas_and_evaporation']>;
+type EvaporationForm = NonNullable<VolumeDeclaration['evaporation']>['form'];
 
 const SOURCES: readonly { value: Source; label: string }[] = [
   { value: 'measured', label: 'Measured volume' },
@@ -75,7 +84,7 @@ export function RunVolumeDialog({ runId, open, onOpenChange }: RunVolumeDialogPr
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Volume source</DialogTitle>
           <DialogDescription className="sr-only">
@@ -117,11 +126,12 @@ function RunVolumeForm({
     staleTime: 5 * 60 * 1000,
   });
   const density = declared?.density ?? null;
+  const evaporation = declared?.evaporation;
   const [source, setSource] = useState<Source | typeof NO_SOURCE>(declared?.source ?? NO_SOURCE);
   const [metricId, setMetricId] = useState(declared?.metric.id ?? '');
   const [reading, setReading] = useState<Reading>(declared?.reading ?? 'ungassed_volume');
   const [tared, setTared] = useState(declared?.broth_mass_tared ?? false);
-  const [form, setForm] = useState<DensityForm>(density?.form ?? 'constant');
+  const [form, setForm] = useState<DensityForm | typeof NO_SOURCE>(density?.form ?? NO_SOURCE);
   const [densityMetricId, setDensityMetricId] = useState(
     density?.form === 'series' ? density.metric_id : ''
   );
@@ -137,13 +147,30 @@ function RunVolumeForm({
   const [densitySource, setDensitySource] = useState(
     density?.form === 'constant' ? density.source : ''
   );
+  const [gasAndEvaporation, setGasAndEvaporation] = useState<GasAndEvaporation | ''>(
+    declared?.gas_and_evaporation ?? ''
+  );
+  const [evaporationForm, setEvaporationForm] = useState<EvaporationForm | typeof NO_SOURCE>(
+    evaporation?.form ?? NO_SOURCE
+  );
+  const [evaporationMetricId, setEvaporationMetricId] = useState(
+    evaporation?.form === 'series' ? evaporation.metric_id : ''
+  );
+  const [evaporationRate, setEvaporationRate] = useState(
+    text(evaporation?.form === 'constant' ? evaporation.g_per_h : undefined)
+  );
+  const [evaporationSource, setEvaporationSource] = useState(
+    evaporation?.form === 'constant' ? evaporation.source : ''
+  );
   const [error, setError] = useState<string | null>(null);
 
   const byKind = (kind: string) =>
     (metrics.data ?? []).filter((metric) => metric.quantity_kind === kind);
   const weighed = source === 'weight_over_density';
+  const rebuilt = source === 'reconstructed';
 
   function densityDeclaration(): VolumeDeclaration['density'] | string {
+    if (form === NO_SOURCE) return undefined;
     if (form === 'series') {
       return densityMetricId ? { form, metric_id: densityMetricId } : 'Choose a density metric.';
     }
@@ -157,6 +184,21 @@ function RunVolumeForm({
     return { form, g_per_l, start_hours, end_hours };
   }
 
+  function evaporationDeclaration(): VolumeDeclaration['evaporation'] | string {
+    if (evaporationForm === NO_SOURCE) return undefined;
+    if (evaporationForm === 'series') {
+      return evaporationMetricId
+        ? { form: 'series', metric_id: evaporationMetricId }
+        : 'Choose an evaporation metric.';
+    }
+    const rate = Number(evaporationRate);
+    if (evaporationRate.trim() === '' || !Number.isFinite(rate) || rate < 0) {
+      return 'Enter a nonnegative evaporation rate in g/h.';
+    }
+    if (!evaporationSource.trim()) return 'Enter a source for the evaporation rate.';
+    return { form: 'constant', g_per_h: rate, source: evaporationSource.trim() };
+  }
+
   function send(): Promise<VolumeReceipt | null> | string {
     if (source === NO_SOURCE) {
       return command.run(commandSignature('run.volume_source.remove', [runId]), (key) =>
@@ -166,11 +208,18 @@ function RunVolumeForm({
     if (!metricId) return 'Choose a metric.';
     const body: VolumeDeclaration = { source, metric_id: metricId };
     if (source === 'measured') body.reading = reading;
-    if (weighed) {
+    if (weighed) body.broth_mass_tared = tared;
+    if (rebuilt) {
+      if (!gasAndEvaporation) return 'Choose whether gas exchange and evaporation are counted.';
+      const declaredEvaporation = evaporationDeclaration();
+      if (typeof declaredEvaporation === 'string') return declaredEvaporation;
+      body.gas_and_evaporation = gasAndEvaporation;
+      if (declaredEvaporation) body.evaporation = declaredEvaporation;
+    }
+    if (weighed || rebuilt) {
       const declaredDensity = densityDeclaration();
       if (typeof declaredDensity === 'string') return declaredDensity;
-      body.broth_mass_tared = tared;
-      body.density = declaredDensity;
+      if (declaredDensity) body.density = declaredDensity;
     }
     return command.run(commandSignature('run.volume_source.declare', [runId, body]), (key) =>
       runVolumesAPI.declare(runId, body, key)
@@ -201,6 +250,7 @@ function RunVolumeForm({
             onValueChange={(value) => {
               setSource(value as Source | typeof NO_SOURCE);
               setMetricId('');
+              if (value === 'weight_over_density' && form === NO_SOURCE) setForm('constant');
             }}
           >
             <SelectTrigger id="run-volume-source" className="w-full">
@@ -242,23 +292,79 @@ function RunVolumeForm({
             </Select>
           </div>
         )}
-        {weighed && (
+        {rebuilt && (
           <>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="run-volume-tared"
-                checked={tared}
-                onCheckedChange={(checked) => setTared(checked === true)}
+            <SelectField
+              id="run-volume-gas"
+              label="Gas exchange and evaporation"
+              placeholder="Choose accounting status"
+              value={gasAndEvaporation}
+              onChange={(value) => setGasAndEvaporation(value as GasAndEvaporation)}
+            >
+              <SelectItem value="counted">Counted</SelectItem>
+              <SelectItem value="not_counted">Not counted</SelectItem>
+            </SelectField>
+            <SelectField
+              id="run-volume-evaporation-form"
+              label="Evaporation"
+              value={evaporationForm}
+              onChange={(value) => setEvaporationForm(value as EvaporationForm | typeof NO_SOURCE)}
+            >
+              <SelectItem value={NO_SOURCE}>None declared</SelectItem>
+              <SelectItem value="series">Cumulative mass channel</SelectItem>
+              <SelectItem value="constant">Constant rate</SelectItem>
+            </SelectField>
+            {evaporationForm === 'series' && (
+              <MetricSelect
+                id="run-volume-evaporation-metric"
+                label="Evaporation metric"
+                value={evaporationMetricId}
+                metrics={byKind('cumulative_amount_removed')}
+                onChange={setEvaporationMetricId}
               />
-              <Label htmlFor="run-volume-tared">Broth mass is tared</Label>
-            </div>
+            )}
+            {evaporationForm === 'constant' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <NumberField
+                  id="run-volume-evaporation-rate"
+                  label="Evaporation rate (g/h)"
+                  value={evaporationRate}
+                  onChange={setEvaporationRate}
+                />
+                <TextField
+                  id="run-volume-evaporation-source"
+                  label="Evaporation source"
+                  value={evaporationSource}
+                  maxLength={500}
+                  onChange={setEvaporationSource}
+                />
+              </div>
+            )}
+          </>
+        )}
+        {weighed && (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="run-volume-tared"
+              checked={tared}
+              onCheckedChange={(checked) => setTared(checked === true)}
+            />
+            <Label htmlFor="run-volume-tared">Broth mass is tared</Label>
+          </div>
+        )}
+        {(weighed || rebuilt) && (
+          <>
             <div className="grid gap-2">
               <Label htmlFor="run-volume-density-form">Density</Label>
-              <Select value={form} onValueChange={(value) => setForm(value as DensityForm)}>
+              <Select
+                value={form}
+                onValueChange={(value) => setForm(value as DensityForm | typeof NO_SOURCE)}
+              >
                 <SelectTrigger id="run-volume-density-form" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  {rebuilt && <SelectItem value={NO_SOURCE}>Use run broth density</SelectItem>}
                   {DENSITY_FORMS.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {option.label}
@@ -275,14 +381,14 @@ function RunVolumeForm({
                 metrics={byKind('density')}
                 onChange={setDensityMetricId}
               />
-            ) : (
+            ) : form !== NO_SOURCE ? (
               <NumberField
                 id="run-volume-density"
                 label="Density (g/L)"
                 value={gramsPerLitre}
                 onChange={setGramsPerLitre}
               />
-            )}
+            ) : null}
             {form === 'value' && (
               <div className="grid grid-cols-2 gap-4">
                 <NumberField

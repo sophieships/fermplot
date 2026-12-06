@@ -52,6 +52,9 @@ const CONTROLLER: DeclaredVolume = {
   broth_mass_tared: false,
   density: null,
   density_metric: null,
+  gas_and_evaporation: null,
+  evaporation: null,
+  evaporation_metric: null,
   actor_name: 'Dana Scientist',
   declared_at: '2026-12-01T09:00:00Z',
 };
@@ -138,6 +141,38 @@ describe('RunVolumeDialog', () => {
       expect(runVolumesAPI.declare).toHaveBeenCalledWith(
         runId,
         { source: 'measured', metric_id: 'id-vessel_volume', reading: 'gassed_level' },
+        expect.any(String)
+      )
+    );
+  });
+
+  it('requires an accounting status and sends the declared evaporation rate', async () => {
+    const user = userEvent.setup();
+    await open(null);
+
+    await chooseOption(screen.getByLabelText('Source'), 'Reconstructed volume', user);
+    await chooseOption(screen.getByLabelText('Volume'), 'Vessel volume', user);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      screen.getByText('Choose whether gas exchange and evaporation are counted.')
+    ).toBeVisible();
+    expect(runVolumesAPI.declare).not.toHaveBeenCalled();
+
+    await chooseOption(screen.getByLabelText('Gas exchange and evaporation'), 'Not counted', user);
+    await chooseOption(screen.getByLabelText('Evaporation'), 'Constant rate', user);
+    await user.type(screen.getByLabelText('Evaporation rate (g/h)'), '1.5');
+    await user.type(screen.getByLabelText('Evaporation source'), 'Condensate trap');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(runVolumesAPI.declare).toHaveBeenCalledWith(
+        runId,
+        {
+          source: 'reconstructed',
+          metric_id: 'id-vessel_volume',
+          gas_and_evaporation: 'not_counted',
+          evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
+        },
         expect.any(String)
       )
     );

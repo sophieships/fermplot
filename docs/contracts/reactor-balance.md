@@ -47,11 +47,23 @@ biomass concentrations before calling the balance.
 | `ControllerVolume` | `controller` | litres calculated by the controller |
 | `ReconstructedVolume` | `reconstructed` | litres calculated from the additions and withdrawals |
 
-Every source gives the same arithmetic, and every result names it (`volume_source`).
-The module does not reconstruct a volume: its caller supplies the series in the form
-that names its source.
+Every result names the source (`volume_source`). The caller supplies the rebuilt
+series and any resolved [off-gas totals](reactor-gas.md).
 A gassed level is refused, because bubbles raise the level above the broth volume. A
 record with no volume is `no_volume_channel`; the module never assumes a constant volume.
+
+**Reconstructed volume.** When the series is declared `not_counted`, working volume at
+time `t` is `V(t) − (CO₂ out(t) − O₂ in(t) + evaporation(t)) / ρ(t)` wherever the
+inputs cover the reading. The gas terms are signed cumulative net exchange in grams.
+Evaporation is cumulative grams from a channel or a constant rate multiplied by hours
+since elapsed hour zero. With no evaporation declaration the evaporation term is zero.
+The correction tries the declared density, then the run's broth-density channel.
+
+If a required correction input is unavailable at a reading, the balance uses the
+supplied volume there and records `rebuilt volume: gas exchange and evaporation not counted`
+in `volume_warning`. A `counted` series is used as supplied. `volume_correction`
+records the two gas totals, evaporation mass and density used at the balance's end time
+when a correction is applied there.
 
 **Density.** For weight over density, `V(t) = M(t) / ρ(t)`. The density is a measured
 series, a measured value with the time range it holds for (both ends included), or a
@@ -70,6 +82,9 @@ A time with no reading at or before it, or none at or after it, is `no_online_br
 For a weight-over-density point lookup, fermPlot reads the scale and the density
 independently at the requested time, interpolating each series as needed. It divides the
 broth mass by the density at that time.
+The reconstructed-volume correction reads each cumulative gas and evaporation
+channel on its own clock under the online gap cap. It uses the same offline density
+rules as weight over density.
 
 A density series and a liquid fraction are read like a concentration: linear between
 their readings, and never capped. A time with no reading at or before it, or none at or
@@ -204,7 +219,8 @@ contribute `v / V(τ)` between the first fitted reading and the reading at `t`,
 using the declared order. Over a sampled-volume channel, the integral uses
 the fitted observation times and the merged reading times of the sampled-volume and
 working-volume inputs. For weight over density, this includes the scale and any density
-series. The integral evaluates both volumes at these times and treats them as linear
+series. Reconstructed volume includes the available correction series.
+The integral evaluates both volumes at these times and treats them as linear
 between those times. The module returns this series.
 `growth_rate_on_amounts:v1` fits it with `rate:v1`'s least squares. This is the amount the
 culture would hold had nothing been withdrawn: from `dn/dt = μ·n − (n/V)·dVs/dt`,
