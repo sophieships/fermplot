@@ -245,14 +245,15 @@ include_hosted = true
 
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, security, docs)" = 240
-"Backend integration (1/8)" = 450
-"Backend integration (2/8)" = 450
-"Backend integration (3/8)" = 450
-"Backend integration (4/8)" = 450
-"Backend integration (5/8)" = 450
-"Backend integration (6/8)" = 450
-"Backend integration (7/8)" = 450
-"Backend integration (8/8)" = 450
+"Backend (unit, integration, security, docs)" = 1686
+"Backend integration (1)" = 450
+"Backend integration (2)" = 450
+"Backend integration (3)" = 450
+"Backend integration (4)" = 450
+"Backend integration (5)" = 450
+"Backend integration (6)" = 450
+"Backend integration (7)" = 450
+"Backend integration (8)" = 450
 "Browser journey (production build)" = 340
 "CI success" = 5
 "Detect changed areas" = 13

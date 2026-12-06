@@ -359,9 +359,9 @@ jobs:
         wait: audit
 
   # Whole test files split into balanced shards by tests/ci_shards.py. Change the shard
-  # count in the name, the matrix and CI_SHARD together, and the budgets in .repo-gates.toml.
+  # count in the matrix and CI_SHARD together, and the budgets in .repo-gates.toml.
   backend-integration:
-    name: Backend integration (${{ matrix.shard }}/8)
+    name: Backend integration
     needs: detect-changes
     if: >-
       needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' &&
@@ -672,6 +672,7 @@ jobs:
         run: |
           echo "::error::One or more CI jobs failed or were cancelled."
           exit 1
+
 
       # ci-recovery.yml opens a main-red issue when a main run fails twice. Closing it is
       # bookkeeping, so an API error here must not turn a green main red.
