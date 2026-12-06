@@ -37,12 +37,36 @@ def _collected(**env):
     return [line for line in _pytest("--collect-only", *FILES, **env).splitlines() if "::" in line]
 
 
-def test_the_shards_together_collect_every_test_once_and_never_split_a_file():
-    shards = [_collected(CI_SHARD=f"{index}/2") for index in (1, 2)]
+def test_the_shards_together_collect_every_test_once_and_never_split_a_file(tmp_path):
+    targets = [tmp_path / name for name in ("first.json", "second.json")]
+    shards = [
+        _collected(CI_SHARD=f"{index}/2", CI_SHARD_SPLIT_OUT=str(target))
+        for index, target in enumerate(targets, start=1)
+    ]
+    full_collection = _collected()
 
-    assert sorted(shards[0] + shards[1]) == sorted(_collected())
+    assert sorted(shards[0] + shards[1]) == sorted(full_collection)
     files = [{nodeid.split("::")[0] for nodeid in shard} for shard in shards]
     assert files[0] and files[1] and not files[0] & files[1]
+    assert targets[0].read_bytes() == targets[1].read_bytes()
+    record = json.loads(targets[0].read_text())
+    assert record["shard_count"] == 2
+    assert record["test_count"] == len(full_collection)
+
+
+def test_the_split_record_changes_when_a_different_case_in_the_same_file_is_collected(tmp_path):
+    target = tmp_path / "split.json"
+    records = []
+    for case in ("reads_rows_and_metadata", "supports_timestamp_anchor"):
+        _pytest(
+            "--collect-only", FILES[0], "-k", case, CI_SHARD="1/2", CI_SHARD_SPLIT_OUT=str(target)
+        )
+        records.append(json.loads(target.read_text()))
+
+    first, second = records
+    assert first["test_count"] == second["test_count"] == 1
+    assert first["assignment_sha256"] == second["assignment_sha256"]
+    assert first["collection_sha256"] != second["collection_sha256"]
 
 
 def test_a_shard_records_the_seconds_and_tests_of_each_file_it_ran(tmp_path):
@@ -106,3 +130,33 @@ def test_merged_records_give_each_file_its_mean_seconds_per_test_over_every_run(
 def test_a_shard_outside_one_to_its_count_is_refused(value):
     with pytest.raises(ValueError, match="CI_SHARD"):
         parse_shard(value)
+
+
+def _check_splits(root, count):
+    script = BACKEND.parent / "scripts" / "check_integration_splits.py"
+    return subprocess.run(
+        [sys.executable, str(script), str(root), str(count)],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+    )
+
+
+def _write_split(root, index, record):
+    folder = root / f"integration-split-{index}"
+    folder.mkdir(parents=True)
+    (folder / f"integration-split-{index}.json").write_text(json.dumps(record) + "\n")
+
+
+def test_ci_success_accepts_only_one_identical_split_from_every_shard(tmp_path):
+    record = {"shard_count": 2, "test_count": 5, "collection_sha256": "a", "assignment_sha256": "b"}
+    _write_split(tmp_path / "same", 1, record)
+    _write_split(tmp_path / "same", 2, record)
+    _write_split(tmp_path / "differ", 1, record)
+    _write_split(tmp_path / "differ", 2, record | {"assignment_sha256": "c"})
+    _write_split(tmp_path / "missing", 1, record)
+
+    assert _check_splits(tmp_path / "same", 2).returncode == 0
+    assert "disagree" in _check_splits(tmp_path / "differ", 2).stderr
+    assert "Expected 2 integration splits" in _check_splits(tmp_path / "missing", 2).stderr

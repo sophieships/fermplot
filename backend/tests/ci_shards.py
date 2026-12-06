@@ -2,15 +2,16 @@
 
 ``CI_SHARD=K/N`` keeps the files the longest-processing-time split assigns to shard K.
 Each file weighs its recorded seconds per test in ``DURATIONS`` times the tests collected
-now; a file with no record weighs the mean. ``CI_SHARD_DURATIONS_OUT`` names a file that
-receives this run's seconds and test count per file; ``python -m tests.ci_shards merge``
-rewrites ``DURATIONS`` from those records.
+now; a file with no record weighs the mean. ``CI_SHARD_SPLIT_OUT`` records the full
+collection and assignment fingerprints. ``CI_SHARD_DURATIONS_OUT`` records seconds and
+test counts by file; ``python -m tests.ci_shards merge`` rewrites ``DURATIONS`` from them.
 """
 
 import json
 import os
 import sys
 from collections import Counter, defaultdict
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -69,6 +70,10 @@ def _recorded():
     }
 
 
+def _fingerprint(values):
+    return sha256(json.dumps(sorted(values)).encode()).hexdigest()
+
+
 # trylast: the split must weigh only the tests the marker expression kept.
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
@@ -77,13 +82,47 @@ def pytest_collection_modifyitems(config, items):
     if not value:
         return
     index, count = parse_shard(value)
-    shards = assign(Counter(_file(item.nodeid) for item in items), _recorded(), count)
+    nodeids = [item.nodeid for item in items]
+    shards = assign(Counter(map(_file, nodeids)), _recorded(), count)
+    if target := os.getenv("CI_SHARD_SPLIT_OUT"):
+        record = {
+            "shard_count": count,
+            "test_count": len(nodeids),
+            "collection_sha256": _fingerprint(nodeids),
+            "assignment_sha256": _fingerprint(shards.items()),
+        }
+        payload = json.dumps(record) + "\n"
+        if hasattr(config, "workerinput"):
+            config.workeroutput["ci_shard_split"] = payload
+        else:
+            Path(target).write_text(payload)
+
     kept, deselected = [], []
     for item in items:
         (kept if shards[_file(item.nodeid)] == index else deselected).append(item)
     if deselected:
         config.hook.pytest_deselected(items=deselected)
         items[:] = kept
+
+
+class _SplitRecorder:
+    def __init__(self, target):
+        self.target = target
+        self.records = set()
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node, error):
+        if error is None and (record := node.workeroutput.get("ci_shard_split")) is not None:
+            self.records.add(record)
+
+    def pytest_sessionfinish(self):
+        if len(self.records) > 1:
+            pytest.exit(
+                "xdist workers used different CI shard splits",
+                returncode=pytest.ExitCode.TESTS_FAILED,
+            )
+        if self.records:
+            self.target.write_text(self.records.pop())
 
 
 class _Recorder:
@@ -107,9 +146,12 @@ class _Recorder:
 
 
 def pytest_configure(config):
-    """Record per-file durations in the controller when ``CI_SHARD_DURATIONS_OUT`` is set."""
-    target = os.getenv("CI_SHARD_DURATIONS_OUT", "")
-    if target and not hasattr(config, "workerinput"):
+    """Register the requested shard recorders in the controller."""
+    if hasattr(config, "workerinput"):
+        return
+    if target := os.getenv("CI_SHARD_SPLIT_OUT"):
+        config.pluginmanager.register(_SplitRecorder(Path(target)), "ci-shard-split")
+    if target := os.getenv("CI_SHARD_DURATIONS_OUT"):
         config.pluginmanager.register(_Recorder(Path(target)), "ci-shard-durations")
 
 
