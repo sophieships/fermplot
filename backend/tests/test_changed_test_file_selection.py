@@ -31,6 +31,66 @@ FRONTEND_OVER_THE_CAP_GRAPH = {
 
 
 @pytest.mark.parametrize(
+    ("paths", "backend_graph", "has_frontend", "fallback"),
+    [
+        pytest.param(["frontend/src/lib/units.ts"], {}, True, "0", id="frontend-only"),
+        pytest.param(
+            ["backend/app/core/units.py", "frontend/src/lib/units.ts"],
+            OVER_THE_CAP_GRAPH,
+            True,
+            "1",
+            id="backend-over-cap",
+        ),
+        pytest.param(
+            ["backend/tests/test_ci_changed.py"], OVER_THE_CAP_GRAPH, False, "0", id="backend-only"
+        ),
+    ],
+)
+def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
+    monkeypatch, capsys, paths, backend_graph, has_frontend, fallback
+):
+    calls = []
+
+    def record_run(command, *, cwd, env):
+        calls.append((command[2:], env))
+        return 0
+
+    frontend_graph = {
+        "frontend/src/lib/units.ts": set(),
+        "frontend/src/lib/__tests__/units.test.ts": {"frontend/src/lib/units.ts"},
+    }
+    monkeypatch.setattr(test_changed, "run", record_run)
+    monkeypatch.setattr(test_changed, "backend_graph", lambda: backend_graph)
+    monkeypatch.setattr(test_changed, "frontend_graph", lambda: frontend_graph)
+    monkeypatch.delenv("FRONTEND_TEST_PATHS", raising=False)
+    monkeypatch.setenv("CI_INTEGRATION_WORKERS", "3")
+    monkeypatch.setenv("CI_VITEST_WORKERS", "2")
+
+    assert test_changed.gate(paths, dry_run=False) == 0
+    all_plan = capsys.readouterr().err
+    filtered_plans = []
+    for lane_filter in ("integration", "rest"):
+        assert test_changed.gate(paths, dry_run=False, lane_filter=lane_filter) == 0
+        filtered_plans.append(capsys.readouterr().err)
+
+    (all_lanes, all_env), (integration, integration_env), (rest, rest_env) = calls
+    assert integration == ["test-integration"]
+    assert "test-integration" not in rest
+    assert sorted(integration + rest) == sorted(all_lanes)
+    assert ("ci-frontend-static" in rest) == has_frontend
+    assert ("test-frontend" in rest) == has_frontend
+    assert all_env["CI_UNIT_FALLBACK"] == fallback
+    assert ("exceed the cap" in all_plan) == (fallback == "1")
+    assert all_env["TEST_PATHS"]
+    assert all_env["CORE_ONLY_TEST_PATHS"]
+    for name in ("TEST_PATHS", "CORE_ONLY_TEST_PATHS", "CI_UNIT_FALLBACK", "FRONTEND_TEST_PATHS"):
+        assert integration_env.get(name) == rest_env.get(name) == all_env.get(name)
+    assert integration_env["CI_INTEGRATION_WORKERS"] == "3"
+    for plan, lanes in zip(filtered_plans, (integration, rest), strict=True):
+        assert plan == all_plan.replace(" ".join(all_lanes), " ".join(lanes))
+
+
+@pytest.mark.parametrize(
     ("other_paths", "graph", "note"),
     [
         (["backend/app/core/units.py"], OVER_THE_CAP_GRAPH, "33 backend test files exceed the cap"),

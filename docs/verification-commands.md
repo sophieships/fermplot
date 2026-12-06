@@ -122,9 +122,16 @@ to repeat them. A backend test that passes its serial rerun is marked `flaky`. T
 original failure still fails CI. Download the JSON report with
 `gh run download <run-id> -n ci-failures`.
 
-Pull requests run `make ci-pr`: static checks, the backend core set and the
-import-selected tests, up to 30 backend and 25 frontend test files. When backend
-selection exceeds its cap or cannot classify the diff, `test-unit` runs the full
+Ordinary pull requests run the bounded `make ci-pr` plan in two jobs.
+`Pull-request gate integration (core and selected)` runs `test-integration` on its own
+runner with Postgres. `Pull-request gate (static, selected tests, core set)` runs the
+remaining lanes. Both jobs use the same pull-request event diff, and `CI success`
+requires both to pass. Local `make ci-pr` and `make test-changed` run their bounded
+lanes together.
+
+The bounded plan runs static checks, the backend core set and import-selected tests,
+up to 30 backend and 25 frontend test files. When backend selection exceeds its cap
+or cannot classify the diff, `test-unit` runs the full
 backend unit suite with `CI_UNIT_FALLBACK_WORKERS` (default 3) and `test-integration`
 keeps core plus its selected and changed test files. Frontend fallback runs static
 checks and the diff's own frontend tests. Over the cap or not, every backend and frontend
@@ -201,8 +208,10 @@ input until the train's `targeted-input` setting names it.
 
 Each job specifies a GitHub-hosted runner, either `ubuntu-24.04` or `ubuntu-latest`.
 In `ci.yml`, the browser journey uses `ubuntu-latest` and the other jobs use
-`ubuntu-24.04`. This also applies to merge-train runs. The backend jobs use
-`ubuntu-24.04` for compiler compatibility with `pygraphviz` 1.14.
+`ubuntu-24.04`. The two bounded pull-request gate jobs run on separate
+`ubuntu-24.04` runners so integration tests have their own CPU capacity.
+Merge-train runs use the full-mode jobs. The backend jobs use `ubuntu-24.04`
+for compiler compatibility with `pygraphviz` 1.14.
 
 Maintainer approval applies to a new contributor's first workflow run. A fork pull
 request lands through a [carrier branch](ops/fork-pull-requests.md).
