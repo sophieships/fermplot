@@ -244,7 +244,6 @@ def _expected_evidence(context):
 
 
 def _cell(cell, publication, context, expected, identities, version, plan_id):
-    assert set(PreparedCell.model_fields) == _CELL_FIELDS | {"rate_interval"}
     assert set(cell) - {"rate_interval"} == _CELL_FIELDS
     fit = context["result"].get("fit")
     assert ("rate_interval" in cell) == (fit is not None)

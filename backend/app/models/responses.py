@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     Numeric,
@@ -21,6 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import (
     ARRAY,
+    DOUBLE_PRECISION,
     JSONB,
     TIMESTAMP,
     UUID,
@@ -562,6 +564,15 @@ class ResponseJob(Base):
     __tablename__ = "response_jobs"
     __table_args__ = (
         UniqueConstraint("id", "workspace_id", name="uq_response_jobs_id_workspace"),
+        UniqueConstraint(
+            "id",
+            "workspace_id",
+            "experiment_id",
+            "response_id",
+            "run_id",
+            "analysis_result_id",
+            name="uq_response_jobs_cell_result",
+        ),
         UniqueConstraint("batch_id", "run_id", "spec_version_id", name="uq_response_jobs_pair"),
         CheckConstraint(
             "(analysis_run_id IS NULL) = (analysis_result_id IS NULL)",
@@ -791,4 +802,106 @@ class ExperimentResponseResult(Base):
     plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     published_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class ExperimentResponseValueChange(Base):
+    """Before and after evidence for one change to a published response cell.
+
+    Attributes:
+        id: Insertion order of the change.
+        workspace_id: Workspace that owns the experiment.
+        experiment_id: Experiment that owns the cell.
+        response_id: Response that defines the cell.
+        run_id: Run the cell describes.
+        previous_job_id: Job that published the previous value.
+        previous_result_id: Retained result of that job.
+        new_job_id: Job that published the new value.
+        new_result_id: Retained result of that job.
+        previous_outcome: Outcome before the move.
+        previous_value: Scalar before the move, when available.
+        previous_reason: Reason for the previous non-value outcome.
+        new_outcome: Outcome after the move.
+        new_value: Scalar after the move, when available.
+        new_reason: Reason for the new non-value outcome.
+        causes: Changed categories of input pins.
+        release: Image tag that published the change, when available.
+        created_at: Publication transaction timestamp.
+    """
+
+    __tablename__ = "experiment_response_value_changes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["experiment_id", "workspace_id"],
+            ["experiments.id", "experiments.workspace_id"],
+            name="response_value_changes_experiment_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="response_value_changes_run_fkey",
+        ),
+        *(
+            ForeignKeyConstraint(
+                [
+                    f"{side}_job_id",
+                    "workspace_id",
+                    "experiment_id",
+                    "response_id",
+                    "run_id",
+                    f"{side}_result_id",
+                ],
+                [
+                    f"response_jobs.{column}"
+                    for column in (
+                        "id",
+                        "workspace_id",
+                        "experiment_id",
+                        "response_id",
+                        "run_id",
+                        "analysis_result_id",
+                    )
+                ],
+                name=f"response_value_changes_{side}_job_fkey",
+                deferrable=True,
+                initially="DEFERRED",
+            )
+            for side in ("previous", "new")
+        ),
+        CheckConstraint(
+            "cardinality(causes) > 0 "
+            "AND causes <@ ARRAY['release', 'catalogue', 'plan', 'data']::text[]",
+            name="chk_response_value_changes_causes",
+        ),
+        Index("idx_response_value_changes_new_job", "new_job_id", unique=True),
+        Index(
+            "idx_response_value_changes_cell",
+            "workspace_id",
+            "experiment_id",
+            "response_id",
+            "run_id",
+            text("id DESC"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    workspace_id: Mapped[uuid.UUID]
+    experiment_id: Mapped[uuid.UUID]
+    response_id: Mapped[uuid.UUID]
+    run_id: Mapped[uuid.UUID]
+    previous_job_id: Mapped[uuid.UUID]
+    previous_result_id: Mapped[uuid.UUID]
+    new_job_id: Mapped[uuid.UUID]
+    new_result_id: Mapped[uuid.UUID]
+    previous_outcome: Mapped[str] = mapped_column(Text)
+    previous_value: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    previous_reason: Mapped[str | None] = mapped_column(Text)
+    new_outcome: Mapped[str] = mapped_column(Text)
+    new_value: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    new_reason: Mapped[str | None] = mapped_column(Text)
+    causes: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    release: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("CURRENT_TIMESTAMP")
     )

@@ -26,6 +26,7 @@ from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
+    ExperimentResponseValueChange,
     FactorDefinitionVersion,
     Job,
     ResponseJob,
@@ -53,7 +54,7 @@ from app.schemas.prepared_study import (
     PreparedUnit,
 )
 from app.schemas.rate_interval import rate_interval
-from app.schemas.retained_inputs import RetainedScalarResult
+from app.schemas.retained_inputs import ResponseValueChange, RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.cohort import resolve_cohort
 from app.services.experiment_conditions import current_condition_assignment
@@ -442,6 +443,31 @@ def _jobs(
     }
 
 
+def _latest_value_changes(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    run_ids: Sequence[UUID],
+    response_ids: Sequence[UUID],
+) -> dict[tuple[UUID, UUID], ResponseValueChange]:
+    change = ExperimentResponseValueChange
+    rows = db.scalars(
+        select(change)
+        .where(
+            change.workspace_id == workspace_id,
+            change.experiment_id == experiment_id,
+            change.run_id.in_(run_ids),
+            change.response_id.in_(response_ids),
+        )
+        .distinct(change.response_id, change.run_id)
+        .order_by(change.response_id, change.run_id, change.id.desc())
+    )
+    return {
+        (row.run_id, row.response_id): ResponseValueChange.model_validate(row, from_attributes=True)
+        for row in rows
+    }
+
+
 def prepared_cell(
     response: PreparedResponse,
     active_spec: PreparedSpec,
@@ -803,6 +829,7 @@ def prepare_cohort(
         [row["unit_id"] for row in run_rows if row["unit_id"] is not None],
     )
     retained = _retained(db, workspace_id, experiment_id, run_ids, response_ids)
+    value_changes = _latest_value_changes(db, workspace_id, experiment_id, run_ids, response_ids)
     jobs = _jobs(db, workspace_id, experiment_id, run_ids, response_ids)
     dependencies = prepared_refresh_dependencies(
         workspace_id,
@@ -869,6 +896,9 @@ def prepare_cohort(
                 found,
                 jobs.get((row["id"], response.id)),
             )
+            value_change = value_changes.get((row["id"], response.id))
+            if value_change is not None:
+                cell = cell.model_copy(update={"value_change": value_change})
             identity = dependencies.get((row["id"], response.id))
             matching = refresh_jobs.get(identity.digest) if identity is not None else None
             if identity is not None and (not system_only or matching is not None):

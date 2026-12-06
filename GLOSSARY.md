@@ -417,6 +417,10 @@ A non-value outcome carries a separate `reason` code. For example,
 `incompatible`. A prepared cell has a separate `freshness` field. A stale cell can
 still carry a retained value.
 
+**Response value change**:
+An immutable record of the previous and new outcomes and the causes of a changed
+result for the same response version and run.
+
 **Response job**:
 The background work that calculates one response result.
 

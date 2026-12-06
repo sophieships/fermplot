@@ -43,6 +43,7 @@ from app.schemas.retained_inputs import (
     RetainedManifestContext,
     RetainedObservation,
     RetainedProvenance,
+    RetainedScalarResult,
     RetainedSourceReference,
 )
 from app.services.audit import log_event
@@ -109,6 +110,8 @@ class PublishedScalarExecution:
     catalog_fingerprint: str
     catalog_epoch: int
     generation_matches: bool
+    scalar: RetainedScalarResult
+    resolver_implementation_digest: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -422,4 +425,6 @@ def publish_retained_scalar(
         catalog_fingerprint=context.catalogue_fingerprint,
         catalog_epoch=context.catalogue_epoch,
         generation_matches=str(revision) == context.run_revision,
+        scalar=context.result,
+        resolver_implementation_digest=context.resolver_implementation_digest,
     )

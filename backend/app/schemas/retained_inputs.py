@@ -17,12 +17,27 @@ from app.schemas.catalogue_readiness import (
     RateApproval,
     RateUnitPin,
 )
-from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
+from app.schemas.common import Closed, ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.scientific_methods import Outcome, ReasonCode, ScalarResult
 
 ScalarOutcomeReason = ReasonCode | None
+ValueChangeCause = Literal["release", "catalogue", "plan", "data"]
+
+
+class ResponseValueChange(Closed):
+    """The before and after outcomes and the input pins that changed between them."""
+
+    previous_outcome: Outcome
+    previous_value: FiniteFloat | None
+    previous_reason: ScalarOutcomeReason
+    new_outcome: Outcome
+    new_value: FiniteFloat | None
+    new_reason: ScalarOutcomeReason
+    causes: list[ValueChangeCause] = Field(min_length=1)
+    created_at: datetime
+
 
 ResolverReason = Literal[
     "acquisition_unresolved",

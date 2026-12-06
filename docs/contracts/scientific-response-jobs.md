@@ -293,6 +293,16 @@ while the job runs. A valid older result stays in history with a `succeeded` job
 refresh leaves the earlier pointer. Completion pins, report edition pins and earlier executions never
 change. Admission order is the job's `enqueue_order`, never a transaction start time.
 
+When a pointer moves within the same spec version, the worker compares the outcome,
+reason and exact retained value. If any differ, it appends an immutable value change in
+the same transaction. The row records both outcomes, job and result identities, the
+release tag and the time. Each changed evaluator or resolver digest gives `release`.
+A changed catalog epoch gives `catalogue`, a plan registration or digest gives `plan`,
+and a run data revision gives `data`. A change can have several causes. The worker
+refuses to move the pointer when the outcomes differ under identical pins. It writes
+no change for a first result, a new spec version or an equal outcome, reason and value.
+Deleting the experiment deletes its change records by cascade.
+
 Each audit entry that a job writes carries `request_id` `worker:<job id>`. It also carries
 the job's `principal_id` and `receipt_id`: the principal and the command receipt that
 queued it. This covers the RUN and RESPONSE_JOB entries of publishing and the entry of
@@ -389,6 +399,10 @@ The immutable scalar outcome and the frozen labels of the consumed output and
 acquisition stay separate from freshness and from the latest job state. A retained
 payload that fermPlot cannot use shows as unavailable, never as a `missing` response
 result. This read does not verify file integrity.
+
+The live matrix returns the latest recorded `value_change` for each cell that has one.
+The Changed mark gives both recorded outcomes, the causes and the date. An equal
+re-evaluation leaves the mark in place. Earlier frozen payloads omit the field.
 
 Prepared cells, history entries and released previews carry `rate_interval`, the
 [derived rate interval](scientific-specifications.md#windowed-rates-and-separate-input-basis-2026-09-19)
@@ -709,6 +723,8 @@ limit they give `413 response_history_too_large`.
 The entry whose result the cell's pointer names carries `publication`. Its
 `freshness_reasons` are those that `stale_reasons` gives the table's cell. Every other
 entry has `publication` null. A published result is current only when it has no reason.
+An entry that produced a recorded change carries `value_change` even after a later
+execution takes the pointer.
 
 ## Unsaved-definition preview
 
