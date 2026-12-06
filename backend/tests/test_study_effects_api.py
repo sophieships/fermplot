@@ -12,7 +12,7 @@ from app.db.seeds.workspaces import (
     COMPANY_SCIENTIST_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
-from app.models.domain import Measurement, MeasurementNormalized, Run
+from app.models.domain import Measurement, MeasurementNormalized, Run, Unit
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
 from tests.analysis_plan_fixtures import insert_convention_version_two
 from tests.analysis_plan_fixtures import study as study
@@ -164,6 +164,50 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
     assert choices["effects_reference_level"]["origin"]["facts"] == [
         {"name": "design_levels", "value": {"Dose": ["2", "10"]}},
     ]
+
+
+def test_mixed_planned_units_refuse_with_the_factor_and_unit_names(study):
+    factor = study.client.get(study.root + "/factors").json()["factors"][0]
+    unit = study.client.get(study.root + "/design-units").json()["units"][0]
+    with Session(study.engine) as db:
+        grams_per_liter = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
+    assert grams_per_liter is not None
+    study.write(
+        "PUT",
+        "/factors",
+        {
+            "factors": [
+                {
+                    "id": factor["id"],
+                    "unit_id": str(grams_per_liter),
+                    "dimensionless": False,
+                }
+            ]
+        },
+    )
+    study.write(
+        "PUT",
+        "/conditions",
+        {
+            "assignments": [
+                {
+                    "unit_id": unit["id"],
+                    "factor_id": factor["id"],
+                    "kind": "planned",
+                    "value_numeric": "3",
+                }
+            ]
+        },
+    )
+
+    refused = study.effects()
+
+    assert refused["outcome"] == "refused"
+    assert (
+        refused["refusal"]["reason"],
+        refused["refusal"]["factors"],
+        refused["refusal"]["units"],
+    ) == ("factor_units_differ", ["Dose"], [None, "g/L"])
 
 
 def test_the_digest_tracks_plan_revisions_and_adopted_conventions(study):

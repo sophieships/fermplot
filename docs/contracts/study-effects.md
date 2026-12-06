@@ -17,7 +17,7 @@ the [scientific workbench](scientific-workbench.md) accepts.
   the group; a missing value is `None`. Each unit says whether each of its design units
   has a declared replicate kind. The [experiment read](#the-experiment-read) groups runs into
   units.
-- **Factors.** The declared factor names, in the order results report them.
+- **Factors.** The declared factor names and kinds, in the order results report them.
 - **Scale.** `raw` or `log` (natural logarithm), declared on the response when it is
   created (see [the experiment read](#the-experiment-read)) and reported with every result. It is
   never chosen from a fit.
@@ -47,7 +47,7 @@ Ordinary least squares on the unit responses with an intercept and these terms, 
 order when the design supports the full model:
 
 1. the block, when the experiment has more than one;
-2. each factor, as a categorical term at its designed levels;
+2. each factor, with one centered linear column or treatment columns for its levels;
 3. each two-factor interaction of the declared factors, in factor order.
 
 The [analysis plan](analysis-plan.md) can select `main_effects` (block and factor terms)
@@ -62,19 +62,33 @@ Effects selects the model once for all responses, before reading their values. A
 for `two_factor_interactions` on a screening design with interactions is refused for each
 response. The refusal names the first interaction whose model prefix lacks rank or residual
 degrees of freedom on the design's units. A response whose fitted units cannot support the
-selected model is refused. A single factor has no interaction. Fits use treatment columns
-coded against each reference level.
+selected model is refused. A single factor has no interaction.
+
+**Factor coding.** The default rule `numeric_coding_from_design` version 1 codes a
+declared numeric factor as numbers when it has exactly two distinct non-center levels.
+For other declared numeric factors, Effects first checks the plan's model, or the
+categorical model suggestion when the plan leaves the choice unset, using categorical
+coding and the units that coding admits. If that model lacks rank, residual degrees of
+freedom, or a required combination of levels, Effects also codes a numeric factor as
+numbers when its non-center levels do not cross every level of another factor.
+Every other factor is categorical and uses treatment columns against its reference level.
+Numeric columns use `(x − center) / half-range`. The center is the midpoint of the smallest
+and largest admitted planned levels, and the half-range is half their difference.
+Effects parses the planned level text and computes the coding in decimal before
+converting it to binary64. Each interaction is a product of its parent terms' columns.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 5 and is bumped whenever a
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 6 and is bumped whenever a
 change alters a reported number or changes the fit's output.
 
 ## What it reports
 
 **Omitted interactions.** A main-effects fit names every two-factor interaction as
-assumed absent. For each nonreference level the alias calculation uses its indicator
-minus `1 / number of levels`. An interaction column is the product of two such columns.
+assumed absent. The alias calculation uses each numeric factor's linear column. For
+categories it uses each nonreference level's indicator minus `1 / number of levels`.
+An interaction column is the product of two such columns. A null level in an alias
+identifies a numeric linear column.
 The reported correlation is signed Pearson `r` over all admitted design units, including
 units without a response value. Each omitted column lists its nonzero correlations with
 main-effect columns. The read also lists exact aliases between columns of different
@@ -88,7 +102,8 @@ columns) and sum of squares, on the analysis scale.
 
 **Terms.** For each term, its sum of squares, degrees of freedom, `F` and `p`. Each row
 compares the model holding every term that does not contain this one, with and without
-this term (type II sums of squares, respecting marginality):
+this term. Type II sums of squares respect marginality by comparing terms by monomial
+divisibility.
 
 | Term | With | Without |
 | --- | --- | --- |
@@ -102,9 +117,10 @@ variance table. In an unbalanced design they do not add up to the total sum of s
 The row of an interaction is its nested test, reported with `F`, both degrees of freedom
 and `p` beside the intervals.
 
-**Cell means.** Every combination of the factors' levels, with the number of fitted units
-in it, the model's estimate averaged with equal weight over the blocks, and its pointwise
-interval. On the analysis scale the interval is the estimate plus or minus the critical
+**Cell means.** Every combination of the categorical factors' levels, with the number of
+fitted units in it, the model's estimate averaged with equal weight over the blocks and
+planned levels of the numeric factors, and its pointwise interval. A fit with only numeric
+factors has one overall cell with an empty level list. On the analysis scale the interval is the estimate plus or minus the critical
 value times the standard error. When no fitted unit sits in a cell, it is an extrapolation
 from the fitted terms, with `run: false` in the read and “Predicted, not run” in the tab.
 
@@ -123,6 +139,12 @@ and two factors, where every cell has its own mean, it is the average of the cel
 differences between the blocks, each cell weighted by `n₁n₂ / (n₁ + n₂)` for the units it
 holds in the two blocks. Where the blocks differ by more in one cell than in another, the
 effect is that weighted average and not the difference in any one cell.
+
+**Coding and design points.** The fit reports each factor's coding. Numeric coding includes
+the center and half-range as decimal strings and the planned unit symbol, or null for a
+dimensionless factor. Each admitted design point has a unit ID, a block, and planned and
+coded coordinates in factor order. Numeric coded coordinates are numbers and categorical
+coordinates are their level text. Points include units with missing responses.
 
 **Units.** The units used, each with its response on the analysis scale, the number of
 values averaged and its internally standardized residual; and the units left out and
@@ -203,7 +225,7 @@ decided it. Model refusals apply to the terms selected from the design.
 | `non_finite_response` | a unit has a NaN or infinite value |
 | `non_positive_response` | on the log scale, a unit has a value at or below zero |
 | `single_level_factor` | a factor has fewer than two designed levels |
-| `empty_cell` | No fitted unit is present at a block or factor level, or at a pair of factor levels required by the full model. For a block the factors are empty and the level is the block label |
+| `empty_cell` | No fitted unit is present at a block or categorical factor level, or at a pair of categorical factor levels required by the full model. For a block the factors are empty and the level is the block label |
 | `no_residual_degrees_of_freedom` | units used do not exceed the model's columns |
 | `rank_deficient` | the first term, in model order, whose columns depend on earlier ones, such as a factor confounded with the block |
 
@@ -221,8 +243,8 @@ payload bound a `413`, as for the summary. The result carries the experiment's
 responses and one entry per fitted response: `fitted` with the fit, `refused` with the
 refusal, or `withheld` with its reason.
 
-Before predicting cell means for a fit, the read checks the product of the factor level
-counts against a shared cell budget. The budget is the 5 MiB prepared-payload limit
+Before predicting cell means for a fit, the read checks the product of the categorical
+factor level counts against a shared cell budget. The budget is the 5 MiB prepared-payload limit
 divided by the minimum JSON size of a cell for that number of factors, rounded down.
 Each fitted response uses part of the budget. A grid that exceeds the remaining budget
 refuses the read as `413 prepared_payload_too_large`. The complete serialized response
@@ -238,7 +260,11 @@ returns it, and the read fits, reports and digests each response on it.
 
 **Factors.** The experiment's factors that are not retired, in position order, under their
 current names. A unit's level is its planned value; a numeric value is written in its
-shortest decimal form, so `0.50` and `0.5` are one level. Recorded values are not read.
+shortest decimal form, so `0.50` and `0.5` are one level. The factor's kind comes from
+its declaration. The unit of each planned level comes from its pinned factor version.
+If the planned levels use different units, the read refuses as `factor_units_differ`
+and names the factor and conflicting unit symbols. A null unit denotes a dimensionless
+level. Recorded values do not enter the fit.
 
 **Runs to units.** The read takes the experiment's home runs; reference runs are not in that
 cohort, so none is ever a unit. A home run that is not a unit is counted under one reason:
@@ -261,15 +287,17 @@ those runs the same replicate group.
 
 The block is the design unit's block label. A unit missing a planned level of an active
 factor is left out, its runs counted as `levels_missing`. A unit made up entirely of center
-points stays in when each of its levels occurs in a unit that includes a non-center
-design point. Otherwise the read counts its runs as `centre_point_off_grid`. The read
-supplies every other eligible unit with complete planned levels to the model. Each
-response reports the counts of left-out runs under `exclusions`.
+points stays in when each of its categorical levels occurs in a unit that includes
+a non-center design point. Otherwise the read counts its runs as
+`centre_point_off_grid`. A numeric level can occur exclusively in center runs. The read supplies
+every other eligible unit with complete planned levels to the model. Each response reports
+the counts of left-out runs under `exclusions`.
 
-The model derives its levels from every unit the read supplies, including units without a
-response. It requires at least one fitted unit in each block and at each factor level.
-The model with all two-factor interactions also requires a fitted unit at each combination
-of levels for every pair of factors.
+The model derives levels from every admitted unit, including units without a response.
+It requires at least one fitted unit in each block and at each categorical level.
+The full two-factor model also requires a fitted unit for each combination of levels of
+every two categorical factors. Numeric columns and any interactions that include them
+are checked for rank and residual degrees of freedom.
 
 **Values.** A unit's values are its runs' retained values of the response. A stale,
 uncomputed, or unreadable cell in an admitted unit withholds that response's entire fit
@@ -283,9 +311,9 @@ When no current cell has a value, the response is withheld as `no_current_values
 
 **Order.** Without an analysis plan revision, every response is refused as
 `analysis_plan_missing`. With a plan, the read checks `replicate_group_inconsistent`
-first. It then checks for active
-factors (`no_factors`) and declared replicate kinds (`undeclared_replicates`), then whether
-the design can support explicitly requested interactions. For each response it checks
+first and `factor_units_differ` second. It checks for active factors (`no_factors`),
+declared replicate kinds (`undeclared_replicates`), then whether the design can support
+explicitly requested interactions. For each response it checks
 `responses_not_current` and `no_current_values` before applying refusals based on response values.
 
 **Choices.** Each response names the current analysis plan revision and its pinned
@@ -301,14 +329,14 @@ its exclusions and the available design facts.
 
 **Inputs digest.** Each response carries the canonical digest (`ARTIFACT_V1`) of the
 model version, analysis plan revision, convention version, scale, each active factor's
-ID and latest version, and, for each unit
-in id order, its id, block, whether its replicate structure is declared, levels by factor
-id and, for each run, its cell's retained result id, freshness and sorted freshness
-reasons as the results matrix reports them. A recomputed result, a changed level, factor
+ID, latest version, and planned unit symbol, followed by the units in ID order.
+For each unit the digest includes its ID, block, center status, whether its replicate
+structure is declared, and its levels by factor ID. For each run it includes the
+cell's retained result ID, freshness and sorted freshness reasons from the results matrix. A recomputed result, a changed level, factor
 version or replicate declaration, a cell that goes stale, or a new model, plan or
 convention version changes it. Run order and unit labels are outside the digest. The digest
-is null when the plan is missing or a replicate group forms no unit. Including the plan
-and convention versions changes digests from earlier reads. Artifacts, boards and
+is null when the plan is missing, a replicate group forms no unit, or planned units conflict.
+Including the plan and convention versions changes digests from earlier reads. Artifacts, boards and
 completion manifests store no Effects digest. The frontend caches the live read by
 experiment revision.
 
@@ -318,11 +346,11 @@ Wherever the read names a unit by `unit_id`, in the fit's units, left-out units,
 test and the refusal, it also carries `unit_name`: the name of the run of the design
 unit with that id, as the results matrix names the run.
 
-**The tab.** The experiment's results show the read in an Effects tab: for each response its
-scale, the runs not in the model, the terms with `F`, degrees of freedom, `p` and the
-call, the effects with interval, resolution threshold, detectable effect and call, the
-cell means with intervals and fitted unit counts, the residual standard deviation, the
-units left out and the outlier test result or why it is unavailable. The headings give
+**The tab.** The experiment's Effects tab shows each response's scale and the runs outside
+the model. It lists each term with `F`, degrees of freedom, `p`, and the call, and each
+effect with its interval, resolution threshold, detectable effect, call, and factor coding.
+It also shows cell means with intervals and fitted unit counts, the residual standard
+deviation, the units left out, and the outlier test result or why it is unavailable. The headings give
 the confidence level for judging each factor or effect alone and the power for the
 detectable effect. If there is no fit, the tab shows the refusal or why the fit is withheld.
 For a withheld fit with blocking runs, it links each run and shows its freshness,
@@ -347,10 +375,14 @@ intervals cover a known truth and how often a term with no true effect is called
 on regenerated campaigns of the pilot's design with and without its planted effects;
 `python -m scripts.study_calibration` from `backend/` repeats it.
 
+`backend/tests/test_study_effects_reference.py` checks numeric and categorical two-level
+models against independent coefficient, standard error, and interval calculations,
+including designs with center runs and a missing response.
+
 ## Not covered
 
-Mixed models or random blocks, optimisation across responses, model selection, outlier
+Mixed models or random blocks, optimization across responses, model selection, outlier
 removal, free-form regression, power-driven design, adjustment across responses,
-effects or terms, covariates, numeric factors as straight lines and interactions of
-three factors. Each response is fitted alone, and the read reports how many responses
-are active beside those it fitted.
+effects or terms, covariates, quadratic terms, pure error, lack of fit, curvature, and
+interactions of three factors. Each response is fitted alone. The read reports the number
+of active responses alongside the fits.

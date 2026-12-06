@@ -24,7 +24,7 @@ from itertools import product
 from statistics import fmean, variance
 
 from app.services.study_effects import Refusal, Scale, fit_study_effects
-from scripts.study_calibration.design import UNUSED_FACTOR, DesignUnit, study_units
+from scripts.study_calibration.design import NUMERIC_FACTORS, UNUSED_FACTOR, DesignUnit, study_units
 
 EffectKey = tuple[str | None, str]
 Point = Mapping[str | None, str | None]
@@ -67,7 +67,12 @@ class EffectSpec:
 def _fit(units: Sequence[DesignUnit], factors: tuple[str, ...], expected: Mapping[str, float]):
     values = {unit.label: expected[unit.kind] for unit in units}
     fit = fit_study_effects(
-        study_units(units, factors, values), factors, Scale.RAW, test_level=0.05, power=0.80
+        study_units(units, factors, values),
+        factors,
+        Scale.RAW,
+        test_level=0.05,
+        power=0.80,
+        declared_numeric=NUMERIC_FACTORS,
     )
     if isinstance(fit, Refusal):
         raise ValueError(f"the design refuses: {fit.reason} {fit.factors} {fit.levels}")

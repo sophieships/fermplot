@@ -1,0 +1,137 @@
+"""Serialize the model's Effects fit for the experiment read."""
+
+from collections.abc import Mapping
+from uuid import UUID
+
+from app.schemas.study_effects import (
+    EffectsCell,
+    EffectsEffect,
+    EffectsFit,
+    EffectsLeftOut,
+    EffectsMargin,
+    EffectsNumericCoding,
+    EffectsOutlierTest,
+    EffectsOutlierUnavailable,
+    EffectsTerm,
+    EffectsUnit,
+)
+from app.services.study_effects import StudyEffects, UnitFit
+from app.services.study_outliers import OutlierTest, OutlierUnavailableReason
+
+
+def _outlier_payload(
+    test: OutlierTest | OutlierUnavailableReason, names: Mapping[str, str]
+) -> EffectsOutlierTest | EffectsOutlierUnavailable:
+    if isinstance(test, OutlierUnavailableReason):
+        return EffectsOutlierUnavailable(kind="unavailable", reason=test.value)
+    return EffectsOutlierTest(
+        kind="tested",
+        unit_id=test.unit_id,
+        unit_name=names[test.unit_id],
+        studentized_residual=test.studentized_residual,
+        df=test.df,
+        p_value=test.p_value,
+        adjusted_p_value=test.adjusted_p_value,
+        significance_level=test.significance_level,
+        flagged=test.flagged,
+    )
+
+
+def fit_payload(
+    effects: StudyEffects,
+    runs: Mapping[str, list[UUID]],
+    names: Mapping[str, str],
+    factor_units: Mapping[str, str | None],
+) -> EffectsFit:
+    """Serialize the fit with the planned units' run IDs, names, and measurement units."""
+
+    def unit(fitted: UnitFit) -> EffectsUnit:
+        return EffectsUnit(
+            unit_id=fitted.unit_id,
+            unit_name=names[fitted.unit_id],
+            run_ids=runs[fitted.unit_id],
+            response=fitted.response,
+            value_count=fitted.value_count,
+            standardised_residual=fitted.standardised_residual,
+        )
+
+    exact = effects.residual_sum_of_squares == 0
+    return EffectsFit(
+        model_version=effects.model_version,
+        model=effects.model,
+        scale=effects.scale.value,
+        comparison_family=effects.comparison_family,
+        test_level=effects.test_level,
+        power=effects.power,
+        screening=effects.screening,
+        factors=list(effects.factors),
+        factor_coding={
+            name: coding.model_copy(update={"unit": factor_units[name]})
+            if isinstance(coding, EffectsNumericCoding)
+            else coding
+            for name, coding in effects.factor_coding.items()
+        },
+        design_points=list(effects.design_points),
+        residual_sd=effects.residual_sd,
+        residual_df=effects.residual_df,
+        residual_sum_of_squares=effects.residual_sum_of_squares,
+        terms=[
+            EffectsTerm(
+                factors=list(term.factors),
+                sum_of_squares=term.sum_of_squares,
+                numerator_df=term.numerator_df,
+                denominator_df=term.denominator_df,
+                f_statistic=None if exact else term.f_statistic,
+                p_value=term.p_value,
+                resolved=term.resolved,
+            )
+            for term in effects.terms
+        ],
+        omitted_interactions=list(effects.omitted_interactions),
+        cells=[
+            EffectsCell(
+                levels=list(cell.levels),
+                units=cell.units,
+                run=cell.run,
+                estimate=cell.estimate,
+                low=cell.low,
+                high=cell.high,
+            )
+            for cell in effects.cells
+        ],
+        margins=[
+            EffectsMargin(
+                factor=margin.factor,
+                level=margin.level,
+                estimate=margin.estimate,
+                low=margin.low,
+                high=margin.high,
+            )
+            for margin in effects.margins
+        ],
+        effects=[
+            EffectsEffect(
+                factor=effect.factor,
+                level=effect.level,
+                reference=effect.reference,
+                estimate=effect.estimate,
+                low=effect.low,
+                high=effect.high,
+                resolution_threshold=effect.resolution_threshold,
+                detectable_effect=effect.detectable_effect,
+                resolved=effect.resolved,
+            )
+            for effect in effects.effects
+        ],
+        units=[unit(fitted) for fitted in effects.units],
+        left_out=[
+            EffectsLeftOut(
+                unit_id=left.unit_id,
+                unit_name=names[left.unit_id],
+                run_ids=runs[left.unit_id],
+                reason=left.reason.value,
+            )
+            for left in effects.left_out
+        ],
+        outlier_test=_outlier_payload(effects.outlier_test, names),
+    )

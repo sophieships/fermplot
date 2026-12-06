@@ -15,6 +15,7 @@ FactName = Literal[
     "design_blocks_and_factors",
     "design_levels",
     "effect_residuals",
+    "factor_kinds",
     "import_timezone_setting",
     "metric_kinds",
     "event_selection",

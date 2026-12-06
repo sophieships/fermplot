@@ -9,6 +9,7 @@ EffectsChoiceKey = Literal[
     "analysis_scale",
     "cohort_exclusion",
     "effects_comparison_family",
+    "effects_factor_coding",
     "effects_model_terms",
     "effects_outlier_test",
     "effects_reference_level",
@@ -54,6 +55,22 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         "Effects judges each contrast alone at the test level.",
         _EFFECTS_MODEL_TEST,
         schema_paths=("EffectsFit.comparison_family",),
+    ),
+    "effects_factor_coding": ChoiceEntry.default(
+        "Effects factor coding",
+        _FIXED,
+        _EFFECTS,
+        "numeric_coding_from_design",
+        1,
+        "Code a declared numeric factor as numbers when it has two non-center levels."
+        " For other numeric factors, require an incomplete crossing and a categorical model"
+        " that cannot be estimated on the design.",
+        "tests/test_study_effects_numeric.py::test_numeric_center_runs_stay_in_the_fit",
+        facts=("factor_kinds", "design_levels"),
+        schema_paths=(
+            "EffectsFit.factor_coding[numeric].kind",
+            "EffectsFit.factor_coding[categorical].kind",
+        ),
     ),
     "effects_model_terms": ChoiceEntry.default(
         "Effects model terms",
