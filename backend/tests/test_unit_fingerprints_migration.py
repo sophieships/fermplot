@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, insert, inspect, select, text
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session, defer, load_only
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
@@ -105,7 +105,7 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
             run = db.get_one(
                 Run,
                 run_id,
-                options=[defer(Run.duration_hours), defer(Run.organism_code), defer(Run.strain)],
+                options=[load_only(Run.id, Run.workspace_id)],
             )
             metric_id = uuid4()
             db.execute(

@@ -53,6 +53,8 @@ class Run(Base):
         run_start_ts_utc: Run start timestamp in UTC.
         run_end_ts_utc: Run end timestamp in UTC.
         run_metadata: JSONB for flexible metadata.
+        operation_mode: Catalog code for the declared operating regime.
+        operation_mode_origin: Evidence for the declared operating regime.
         organism_code: Optional code of the catalogue organism the run grew.
         strain: Optional free-text strain or cell line inside the organism.
         data_revision: Monotonic freshness identity for persisted scientific plot inputs.
@@ -154,6 +156,8 @@ class Run(Base):
     run_end_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     duration_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     run_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    operation_mode: Mapped[str | None] = mapped_column(ForeignKey("operation_modes.code"))
+    operation_mode_origin: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     organism_code: Mapped[str | None] = mapped_column(
         String(50),
         ForeignKey("organisms.code", ondelete="RESTRICT", name="runs_organism_code_fkey"),

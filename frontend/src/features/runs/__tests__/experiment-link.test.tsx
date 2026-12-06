@@ -59,6 +59,8 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     run_end_ts_utc: null,
     duration_hours: null,
     organism: null,
+    operation_mode: null,
+    operation_mode_origin: null,
     strain: null,
     id: runId,
     name: 'Run A',

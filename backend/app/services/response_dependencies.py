@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.job_status import JOB_TERMINAL, JobState
 from app.core.response_job_status import SYSTEM_ATTEMPT_INTERRUPTIONS
-from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
 from app.models.domain import (
     ActivePilotCataloguePlan,
     Experiment,
@@ -21,8 +20,8 @@ from app.models.domain import (
     PilotCatalogueRegistration,
     ResponseJob,
     ScientificInputManifest,
-    experiment_editable,
 )
+from app.models.experiments import experiment_allows_system_refresh
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.prepared_study import FreshnessReason, JobStateName, PreparedResponse, PreparedSpec
 from app.schemas.scientific_specs import MethodName
@@ -37,7 +36,8 @@ class MatchingResponseJob:
     id: UUID
     state: JobStateName
     dependency_digest: str
-    error_code: str | None
+    credential_kind: str
+    error_code: str | None = None
     storage_refusal: str | None = None
     system_attempts: int = 0
     last_failed_job_id: UUID | None = None
@@ -50,11 +50,12 @@ def matching_response_jobs(
     digests: list[str],
     *,
     for_system: bool = False,
+    system_only: bool = False,
 ) -> dict[str, MatchingResponseJob]:
     """Resolve one bounded matching job per dependency identity without exposing authority."""
     subject = ResponseJob
     query = (
-        select(subject.id, Job.state, subject.dependency_digest, Job.error_code)
+        select(subject.id, Job.state, subject.dependency_digest, Job.credential_kind)
         .join(Job, Job.id == subject.id)
         .where(
             subject.workspace_id == workspace_id,
@@ -68,13 +69,15 @@ def matching_response_jobs(
             Job.enqueue_order.desc(),
         )
     )
+    system_job = Job.credential_kind == "system"
     if for_system:
-        failed = Job.state == JobState.FAILED
+        failed = system_job & (Job.state == JobState.FAILED)
         query = query.add_columns(
+            Job.error_code,
             Job.error_detail["refusal"].astext.label("storage_refusal"),
             func.count()
             .filter(
-                Job.principal_id == SYSTEM_PRINCIPAL_ID,
+                system_job,
                 Job.error_code.is_(None) | Job.error_code.not_in(SYSTEM_ATTEMPT_INTERRUPTIONS),
             )
             .over(partition_by=subject.dependency_digest)
@@ -86,12 +89,15 @@ def matching_response_jobs(
             )
             .label("last_failed_job_id"),
         )
+    if system_only:
+        query = query.where(system_job)
     return {
         row.dependency_digest: MatchingResponseJob(
             row.id,
             JobState(row.state).value,
             row.dependency_digest,
-            row.error_code,
+            row.credential_kind,
+            row._mapping.get("error_code"),
             row._mapping.get("storage_refusal"),
             row._mapping.get("system_attempts", 0),
             row._mapping.get("last_failed_job_id"),
@@ -195,7 +201,11 @@ def prepared_refresh_dependencies(
     references: dict[UUID, Row[tuple[UUID, str, datetime | None]]],
 ) -> dict[tuple[UUID, UUID], ResponseDependencies]:
     """Identify the refresh jobs a prepared cohort can admit for the active plan."""
-    if not experiment_editable(experiment.status) or plan is None or plan.catalogue_epoch != epoch:
+    if (
+        not experiment_allows_system_refresh(experiment.status)
+        or plan is None
+        or plan.catalogue_epoch != epoch
+    ):
         return {}
     result = {}
     for response in responses:

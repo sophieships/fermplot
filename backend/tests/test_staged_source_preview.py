@@ -79,8 +79,8 @@ EMPTY = {
     ),
     "no reading": (
         "blank.csv",
-        "Time (h),Temp (°C)\n0,-\n1,-\n".encode(),
-        parse_profile(json.dumps(document(BLANK, [HOURS, value()], missing=("-",)))),
+        "Time (h),Temp (°C)\n0,\n1,\n".encode(),
+        parse_profile(json.dumps(document(BLANK, [HOURS, value()]))),
         "no_rows_parsed",
     ),
 }
@@ -209,7 +209,9 @@ def test_a_file_ingestion_reads_or_normalises_nothing_of_is_refused_by_the_previ
     _ingest()
 
     with Session(engine) as db:
-        detail = dict(db.get(IngestionJob, UUID(job_id)).error_detail)
+        error_detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
+        assert error_detail is not None
+        detail = dict(error_detail)
     job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
     assert (detail.pop("step"), detail.pop("code")) == (
         "parse" if code == "no_rows_parsed" else "normalize",
@@ -224,6 +226,29 @@ def test_a_file_ingestion_reads_or_normalises_nothing_of_is_refused_by_the_previ
         "message": job["safe_error_message"],
         "context": detail,
     }
+
+
+@pytest.mark.core
+def test_a_preview_of_only_missing_markers_shows_an_unavailable_series(previewing, client):
+    profile = parse_profile(json.dumps(document(BLANK, [HOURS, value()], missing=("-",))))
+    staged_id = _staged(client, previewing, "status.csv", "Time (h),Temp (°C)\n0,-\n1,-\n".encode())
+
+    preview = _previewed(client, previewing, staged_id, profile, "UTC")
+    run_id = create_run("marker-only preview")
+    job_id = _promoted(client, previewing, staged_id, profile, "UTC", run_id)
+    _ingest()
+
+    assert preview["refusal"] is None
+    (series,) = preview["series"]
+    assert (series["channel"], series["record_count"]) == ("Temp (°C)", 2)
+    assert [
+        (r["time_hours"], r["value"], r["value_raw"]) for r in (series["first"], series["last"])
+    ] == [
+        (0.0, None, "-"),
+        (1.0, None, "-"),
+    ]
+    job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
+    assert job["status"] == "completed"
 
 
 def _past_bound(response) -> tuple:

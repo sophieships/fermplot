@@ -31,6 +31,7 @@ from app.models.domain import (
     ResponseJob,
     Run,
     ScientificInputManifest,
+    experiment_editable,
 )
 from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.prepared_study import (
@@ -813,8 +814,13 @@ def prepare_cohort(
         plan,
         references,
     )
+    system_only = not experiment_editable(experiment.status)
     refresh_jobs = matching_response_jobs(
-        db, workspace_id, experiment_id, [identity.digest for identity in dependencies.values()]
+        db,
+        workspace_id,
+        experiment_id,
+        [identity.digest for identity in dependencies.values()],
+        system_only=system_only,
     )
     specs = {spec.id: spec for spec in active_specs.values()}
     old_ids = {row.pointer.spec_version_id for row in retained.values()} - specs.keys()
@@ -864,8 +870,8 @@ def prepare_cohort(
                 jobs.get((row["id"], response.id)),
             )
             identity = dependencies.get((row["id"], response.id))
-            if identity is not None:
-                matching = refresh_jobs.get(identity.digest)
+            matching = refresh_jobs.get(identity.digest) if identity is not None else None
+            if identity is not None and (not system_only or matching is not None):
                 status = (
                     "current"
                     if cell.freshness == "current"

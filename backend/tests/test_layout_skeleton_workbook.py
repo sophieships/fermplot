@@ -180,23 +180,26 @@ def test_a_profile_reads_the_skeleton_as_it_reads_the_source(source, profile, co
     )
 
 
+@pytest.mark.core
 def test_a_profile_reads_the_skeleton_with_a_declared_missing_marker():
     header = ["Time (h)", "pH"]
     source = one_sheet([header, [0, 7.0], [1, "BAD"], [], [2, 7.2], [3, "BAD"], [4, 7.4]])
     layout = sheet_profile(header, [HOURS, value()], missing=("bad",))
     skeleton = skeletonize_workbook(source, seed=0)
+    counts = ("rows_read", "rows_excluded", "rows_unread", "blank_rows")
 
     for data in (source, skeleton.data):
         result = execute(data, layout, timezone="UTC")
         assert result["success"], result.get("error")
         accounting = result["metadata"]["accounting"]
-        assert (
-            accounting["rows_read"],
-            accounting["rows_excluded"],
-            accounting["rows_unread"],
-            accounting["blank_rows"],
-        ) == (5, 0, 0, 1)
-        assert len(result["raw_records"]) == 3
+        assert [accounting[key] for key in counts] == [5, 0, 0, 1]
+        records = result["raw_records"]
+        assert [r["row_index"] for r in records if r["value_numeric"] is not None] == [1, 4, 6]
+        assert [
+            (r["row_index"], r["value_raw"], r["value_condition"])
+            for r in records
+            if r["value_numeric"] is None
+        ] == [(2, "BAD", "invalid_lexical"), (5, "BAD", "invalid_lexical")]
 
     cropped = skeletonize_workbook(source, rows=2, seed=0)
     assert grid_cells(cropped.data)[1][(2, 1)] == "BAD"

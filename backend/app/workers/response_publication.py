@@ -28,13 +28,15 @@ from app.models.domain import (
     Job,
     ResponseJob,
     TargetType,
+    experiment_editable,
 )
+from app.models.experiments import experiment_allows_system_refresh
 from app.schemas.auth import Principal
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.experiment_responses import latest_spec_version
 from app.services.pilot_catalogue_plans import active_plan
-from app.services.retained_execution import PublishedScalarExecution
+from app.services.retained_publication import PublishedScalarExecution
 from app.workers import job_queue
 from app.workers.job_backends import ClaimGuard
 from app.workers.job_queue import JobClaim, JobRefused
@@ -81,7 +83,7 @@ class ResponseGuard(ClaimGuard):
         self.subject: ResponseJob | None = None
         self.pointer: ExperimentResponseResult | None = None
         self.member = False
-        self.editable = False
+        self.experiment_status: str
 
     def fence_publication(self, db: Session) -> None:
         """Lock response, job, subject, pointer and plan; refuse a claim that may not publish.
@@ -117,7 +119,7 @@ class ResponseGuard(ClaimGuard):
             )
             .with_for_update()
         ).scalar_one_or_none()
-        self.editable, self.member = response_run_state(db, self.subject)
+        self.experiment_status, self.member = response_run_state(db, self.subject)
         plan = active_plan(db, lock=True)
         if plan is None or plan.registration.id != self.subject.plan_registration_id:
             raise JobRefused(ResponseFailureCode.PLAN_CHANGED)
@@ -131,7 +133,12 @@ def _advance_pointer(
     published: PublishedScalarExecution,
 ) -> bool:
     pointer = guard.pointer
-    if not (published.generation_matches and guard.member and guard.editable):
+    allowed = (
+        experiment_allows_system_refresh(guard.experiment_status)
+        if job.credential_kind == "system"
+        else experiment_editable(guard.experiment_status)
+    )
+    if not (published.generation_matches and guard.member and allowed):
         return False
     version = db.get_one(ExperimentResponseSpecVersion, subject.spec_version_id)
     if pointer is not None:

@@ -6,6 +6,7 @@ import {
   IconDots,
   IconFlask,
   IconPencil,
+  IconRepeat,
   IconRulerMeasure,
   IconTestPipe,
 } from '@tabler/icons-react';
@@ -43,6 +44,7 @@ import {
 } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { RunCalibrationsDialog } from './run-calibrations-dialog';
+import { RunFactDialog } from './run-fact-dialog';
 import { RunOrganismDialog } from './run-organism-dialog';
 import { RunSolutionsDialog } from './run-solutions-dialog';
 import { RunVolumeDialog } from './run-volume-dialog';
@@ -61,6 +63,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [modeOpen, setModeOpen] = useState(false);
   const [organismOpen, setOrganismOpen] = useState(false);
   const [solutionsOpen, setSolutionsOpen] = useState(false);
   const [calibrationsOpen, setCalibrationsOpen] = useState(false);
@@ -200,6 +203,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconDna aria-hidden="true" />
               Set organism
             </DropdownMenuItem>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setModeOpen(true)}>
+              <IconRepeat aria-hidden="true" />
+              Set operation mode
+            </DropdownMenuItem>
             <DropdownMenuItem disabled={!canRename} onSelect={() => setVolumeOpen(true)}>
               <IconFlask aria-hidden="true" />
               Volume source
@@ -292,6 +299,14 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
         </DialogContent>
       </Dialog>
 
+      {modeOpen && (
+        <RunFactDialog
+          runId={run.id}
+          dataRevision={run.data_revision}
+          code={run.operation_mode ?? ''}
+          onClose={() => setModeOpen(false)}
+        />
+      )}
       <RunOrganismDialog run={run} open={organismOpen} onOpenChange={setOrganismOpen} />
       <RunVolumeDialog runId={run.id} open={volumeOpen} onOpenChange={setVolumeOpen} />
       <RunSolutionsDialog runId={run.id} open={solutionsOpen} onOpenChange={setSolutionsOpen} />

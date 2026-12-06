@@ -7,10 +7,12 @@ from app.core.analysis_choice_types import (
     ChoiceEntry,
     ChoiceKey,
     ChoiceLevel,
+    DefaultRule,
     FactClass,
     FactName,
 )
 from app.core.analysis_view_choices import VIEW_CHOICES
+from app.core.run_event_limits import EVENT_KIND_RULE, EVENT_KIND_RULE_VERSION
 
 FACTS: Mapping[FactName, FactClass] = {
     "acquisition_eligibility": "recorded",
@@ -22,6 +24,7 @@ FACTS: Mapping[FactName, FactClass] = {
     "design_levels": "declared",
     "import_timezone_setting": "declared",
     "event_selection": "declared",
+    "event_source_label": "declared",
     "event_times": "recorded",
     "growth_readings": "observed",
     "effect_residuals": "observed",
@@ -193,11 +196,39 @@ ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
             ),
         ),
     ),
+    "event_kind": ChoiceEntry(
+        "declaration",
+        "Event kind",
+        _RUN,
+        frozenset({"response_results", "display"}),
+        rule=DefaultRule(
+            EVENT_KIND_RULE,
+            EVENT_KIND_RULE_VERSION,
+            "Match the source label to a catalog alias. With no match, use Unassigned.",
+            ("event_source_label",),
+            "tests/test_event_kinds_api.py::test_recorded_labels_are_preserved_and_classified",
+        ),
+        schema_paths=("RunEventUpdate.event_kind",),
+    ),
+    "event_trigger": ChoiceEntry(
+        "declaration",
+        "Event trigger",
+        _RUN,
+        frozenset({"display"}),
+        schema_paths=(
+            "RunEventUpdate.trigger[time].kind",
+            "RunEventUpdate.trigger[criterion].kind",
+            "RunEventUpdate.trigger[criterion].metric",
+            "RunEventUpdate.trigger[criterion].operator",
+            "RunEventUpdate.trigger[criterion].value",
+        ),
+    ),
     "event_type": ChoiceEntry(
         "declaration",
-        "Recorded event type",
+        "Event source label",
         _RUN,
         frozenset({"response_results", "summary", "board_figure", "display"}),
+        schema_paths=("RunEventCreate.event_type",),
     ),
     "event_value_matching": ChoiceEntry(
         "declaration",
@@ -248,7 +279,11 @@ ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
         schema_paths=(f"{_SPEC}.selection.missing_policy",),
     ),
     "operation_mode": ChoiceEntry(
-        "declaration", "Recorded operation mode", _RUN, frozenset({"display"})
+        "declaration",
+        "Operation mode",
+        _RUN,
+        frozenset({"response_results", "display"}),
+        schema_paths=("RunOperationModeUpdate.operation_mode",),
     ),
     "primary_response": ChoiceEntry.default(
         "Primary response designation",

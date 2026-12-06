@@ -1,10 +1,10 @@
-"""Record producer for delimited exports read under a layout profile (``fermplot_table_v1``)."""
+"""Record producers for time-series exports read under a layout profile."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from functools import cached_property
-from typing import Self
+from typing import ClassVar, Self
 
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,8 @@ from app.core.source_interpretation import (
     stored_interpretation,
 )
 
-PARSER_VERSION = "fermplot_table_v1"
+PARSER_VERSION = "fermplot_table_v2"
+V1_PARSER_VERSION = "fermplot_table_v1"
 TIMESTAMP_POLICY = "declared_format_v1"
 LAYOUT_UNIT_CHANGED = "layout_unit_changed"
 
@@ -125,12 +126,13 @@ def _unstorable(profile: LayoutProfile, result: ParseResult) -> LayoutRefusal | 
 
 
 class ProfiledTableProducer:
-    """Read a delimited export under the layout profile its stored interpretation holds."""
+    """Read an export under the layout profile its stored interpretation holds."""
 
     parser_version = PARSER_VERSION
     timestamp_policy = TIMESTAMP_POLICY
     source_format = "profiled table"
     column_noun = "channels"
+    retain_missing_markers: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -181,6 +183,7 @@ class ProfiledTableProducer:
             origin_ts_utc=self.origin_ts_utc,
             origin_kind=self.origin_kind,
             max_records=self.max_records,
+            retain_missing_markers=self.retain_missing_markers,
         )
         if not result["success"]:
             return result
@@ -209,10 +212,17 @@ class ProfiledTableProducer:
         return profile.read_header()[profile.positions("value")[0]]
 
 
+class ProfiledTableV1Producer(ProfiledTableProducer):
+    """Read a source stored under ``fermplot_table_v1``, which skips missing markers."""
+
+    parser_version = V1_PARSER_VERSION
+    retain_missing_markers = False
+
+
 def profiled_channel_header(
     db: Session, source: InterpretationSource, column_name: str
 ) -> str | None:
     """Read a profiled channel's value header from its stored layout."""
-    if source.parser_version != PARSER_VERSION:
+    if source.parser_version not in (PARSER_VERSION, V1_PARSER_VERSION):
         return None
     return ProfiledTableProducer(db, stored_interpretation(source)).channel_header(column_name)

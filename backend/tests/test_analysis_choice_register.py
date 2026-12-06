@@ -17,8 +17,9 @@ from app.core.analysis_choices import ANALYSIS_CHOICES, FACTS
 from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.artifacts import KpiSpec
 from app.schemas.experiment_responses import ResponseBatch
+from app.schemas.run_facts import RunEventUpdate, RunOperationModeUpdate
 from app.schemas.run_summaries import RunSummaryColumnSelection
-from app.schemas.runs import RunComparisonRequest
+from app.schemas.runs import RunComparisonRequest, RunEventCreate
 from app.schemas.scientific_queries import SeriesQuery
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.study_effects import EffectsFit
@@ -82,6 +83,12 @@ NOT_CHOICES = {
             "outlier_test[unavailable].reason",
         )
     },
+    "RunEventCreate.event_ts_utc": "Records the event timestamp.",
+    "RunEventCreate.event_ts_raw": "Preserves the source timestamp.",
+    "RunEventCreate.time_source": "Identifies the source of the timestamp.",
+    "RunEventCreate.timezone": "Records the time zone of the source timestamp.",
+    "RunEventCreate.description": "Describes the event.",
+    "RunEventCreate.metadata": "Preserves supplemental event metadata.",
     "ResponseBatch.responses[ResponseUpsert].id": "Identifies the response to edit.",
     "ResponseBatch.responses[ResponseUpsert].label": "Names the response.",
     "ResponseBatch.responses[ResponseUpsert].position": "Orders the response for display.",
@@ -194,6 +201,9 @@ def test_each_choice_bearing_leaf_has_one_classification():
             KpiSpec,
             AnalysisConventionsV1,
             EffectsFit,
+            RunEventCreate,
+            RunEventUpdate,
+            RunOperationModeUpdate,
         )
         for leaf in _leaf_paths(model, model.__name__)
     }
@@ -238,11 +248,11 @@ def test_rule_and_guarantee_evidence_is_collectable():
     nodes = set()
     for key, entry in ANALYSIS_CHOICES.items():
         if entry.kind == "default":
-            assert entry.rule is not None and entry.rule.test and entry.rule.reason.strip(), key
+            assert entry.rule is not None, key
+        if entry.rule is not None:
+            assert entry.kind != "guarantee" and entry.rule.test and entry.rule.reason.strip(), key
             assert entry.rule.version > 0 and entry.rule.id.strip(), key
             nodes.add(entry.rule.test)
-        else:
-            assert entry.rule is None, key
         if entry.kind == "guarantee":
             assert entry.enforced_by, key
             nodes.update(entry.enforced_by)

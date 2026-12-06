@@ -66,6 +66,8 @@ function run(id: string, name: string): RunDetail {
     run_end_ts_utc: null,
     duration_hours: null,
     organism: null,
+    operation_mode: null,
+    operation_mode_origin: null,
     strain: null,
     experiment_id: null,
     id,
@@ -174,6 +176,14 @@ describe('RunDetailView request ownership', () => {
         {
           id: 'event-b',
           event_type: 'sample',
+          event_kind: 'unassigned',
+          kind_origin: {
+            kind: 'default_rule',
+            rule_id: 'event_kind_from_label',
+            version: 1,
+            source_label: 'sample',
+          },
+          trigger: null,
           event_ts_utc: '2026-07-17T01:00:00Z',
           time_source: 'recorded',
           description: 'Run B event',
@@ -191,6 +201,14 @@ describe('RunDetailView request ownership', () => {
         {
           id: 'event-a',
           event_type: 'sample',
+          event_kind: 'unassigned',
+          kind_origin: {
+            kind: 'default_rule',
+            rule_id: 'event_kind_from_label',
+            version: 1,
+            source_label: 'sample',
+          },
+          trigger: null,
           event_ts_utc: '2026-07-17T00:00:00Z',
           time_source: 'recorded',
           description: 'Run A event',
@@ -215,6 +233,14 @@ describe('RunDetailView request ownership', () => {
         {
           id: 'event-a',
           event_type: 'sample',
+          event_kind: 'unassigned',
+          kind_origin: {
+            kind: 'default_rule',
+            rule_id: 'event_kind_from_label',
+            version: 1,
+            source_label: 'sample',
+          },
+          trigger: null,
           event_ts_utc: '2026-07-17T00:00:00Z',
           time_source: 'recorded',
           description: 'Run A event',

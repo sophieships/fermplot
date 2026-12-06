@@ -6,7 +6,8 @@ gap = { start_hour = 17.0, end_hour = 19.5, marker = "BAD" }
 
 [expected]
 code = "bracket_too_wide"
-outcome = "Declaring BAD as missing gives the same count and refusal as the blank gap."
-broth_mass_count = 1650
+outcome = "Declaring BAD as missing retains 151 unavailable readings. The balance refuses across the gap."
+broth_mass_finite_count = 1650
+broth_mass_unavailable_count = 151
 interval_hours = [16.0, 19.0]
 max_bracket_gap_hours = 0.25

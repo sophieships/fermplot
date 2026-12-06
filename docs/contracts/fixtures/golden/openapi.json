@@ -850,6 +850,8 @@
                 "effects_run_eligibility",
                 "effects_test_level_and_power",
                 "effects_unresolved_is_not_no_difference",
+                "event_kind",
+                "event_trigger",
                 "event_type",
                 "event_value_matching",
                 "event_value_tolerance",
@@ -915,6 +917,7 @@
                 "effect_residuals",
                 "import_timezone_setting",
                 "event_selection",
+                "event_source_label",
                 "event_times",
                 "growth_readings",
                 "observation_times",
@@ -5759,6 +5762,7 @@
               "effect_residuals",
               "import_timezone_setting",
               "event_selection",
+              "event_source_label",
               "event_times",
               "growth_readings",
               "observation_times",
@@ -5821,6 +5825,7 @@
                 "effect_residuals",
                 "import_timezone_setting",
                 "event_selection",
+                "event_source_label",
                 "event_times",
                 "growth_readings",
                 "observation_times",
@@ -5900,6 +5905,8 @@
               "effects_run_eligibility",
               "effects_test_level_and_power",
               "effects_unresolved_is_not_no_difference",
+              "event_kind",
+              "event_trigger",
               "event_type",
               "event_value_matching",
               "event_value_tolerance",
@@ -5953,7 +5960,7 @@
                 "convention": "#/components/schemas/ConventionOrigin",
                 "default": "#/components/schemas/DefaultOrigin",
                 "guarantee": "#/components/schemas/GuaranteeOrigin",
-                "person": "#/components/schemas/PersonOrigin"
+                "person": "#/components/schemas/app__schemas__analysis_choice_records__PersonOrigin"
               },
               "propertyName": "kind"
             },
@@ -5968,7 +5975,7 @@
                 "$ref": "#/components/schemas/ConventionOrigin"
               },
               {
-                "$ref": "#/components/schemas/PersonOrigin"
+                "$ref": "#/components/schemas/app__schemas__analysis_choice_records__PersonOrigin"
               }
             ],
             "title": "Origin"
@@ -6055,6 +6062,123 @@
           "label"
         ],
         "title": "CitationNode",
+        "type": "object"
+      },
+      "ClassifiedRunEventRead": {
+        "description": "An event on the run detail page with its kind, origin, and optional trigger.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "event_kind": {
+            "title": "Event Kind",
+            "type": "string"
+          },
+          "event_ts_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Ts Utc"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind_origin": {
+            "discriminator": {
+              "mapping": {
+                "default_rule": "#/components/schemas/EventKindRuleOrigin",
+                "person": "#/components/schemas/app__schemas__run_facts__PersonOrigin"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/app__schemas__run_facts__PersonOrigin"
+              },
+              {
+                "$ref": "#/components/schemas/EventKindRuleOrigin"
+              }
+            ],
+            "title": "Kind Origin"
+          },
+          "time_source": {
+            "title": "Time Source",
+            "type": "string"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "criterion": "#/components/schemas/CriterionTrigger",
+                    "time": "#/components/schemas/TimeTrigger"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TimeTrigger"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CriterionTrigger"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          }
+        },
+        "required": [
+          "id",
+          "event_type",
+          "event_ts_utc",
+          "time_source",
+          "description",
+          "created_at",
+          "created_by",
+          "event_kind",
+          "kind_origin",
+          "trigger"
+        ],
+        "title": "ClassifiedRunEventRead",
         "type": "object"
       },
       "ClassifyLegacyExperiment": {
@@ -7373,6 +7497,45 @@
         "title": "CorrectionRead",
         "type": "object"
       },
+      "CriterionTrigger": {
+        "additionalProperties": false,
+        "description": "An event triggered when a metric met a threshold.",
+        "properties": {
+          "kind": {
+            "const": "criterion",
+            "title": "Kind",
+            "type": "string"
+          },
+          "metric": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Metric",
+            "type": "string"
+          },
+          "operator": {
+            "enum": [
+              "<",
+              ">",
+              "<=",
+              ">="
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "metric",
+          "operator",
+          "value"
+        ],
+        "title": "CriterionTrigger",
+        "type": "object"
+      },
       "CurationActionListResponse": {
         "description": "Paginated list of curation actions for one run.",
         "properties": {
@@ -8052,6 +8215,16 @@
             "title": "Made Before Results",
             "type": "boolean"
           },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DefaultRuleRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "settable_at": {
             "items": {
               "enum": [
@@ -8188,6 +8361,7 @@
                 "effect_residuals",
                 "import_timezone_setting",
                 "event_selection",
+                "event_source_label",
                 "event_times",
                 "growth_readings",
                 "observation_times",
@@ -9767,6 +9941,37 @@
           "event_ts_utc"
         ],
         "title": "EventAnchorResolution",
+        "type": "object"
+      },
+      "EventKindRuleOrigin": {
+        "additionalProperties": false,
+        "description": "The rule, version, and source label used to classify an event.",
+        "properties": {
+          "kind": {
+            "const": "default_rule",
+            "title": "Kind",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "source_label": {
+            "title": "Source Label",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "rule_id",
+          "version",
+          "source_label"
+        ],
+        "title": "EventKindRuleOrigin",
         "type": "object"
       },
       "EventValueCalculation": {
@@ -16535,6 +16740,32 @@
         "title": "NulCharacterRefusal",
         "type": "object"
       },
+      "OperationModeSourceOrigin": {
+        "additionalProperties": false,
+        "description": "The source that declared a run's operating mode.",
+        "properties": {
+          "kind": {
+            "const": "source",
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_label": {
+            "title": "Source Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "source_label"
+        ],
+        "title": "OperationModeSourceOrigin",
+        "type": "object"
+      },
       "OptionRead": {
         "additionalProperties": false,
         "description": "One answer to a question and the profile fields, by path, it sets.\n\nA ``table`` option that sets nothing is another table: the file is inspected again\nwith its ``sheet`` and ``header_row``.",
@@ -16945,51 +17176,6 @@
           "password"
         ],
         "title": "PasswordResetRequest",
-        "type": "object"
-      },
-      "PersonOrigin": {
-        "additionalProperties": false,
-        "description": "The person who set the value and where and when they did so.",
-        "properties": {
-          "actor": {
-            "title": "Actor",
-            "type": "string"
-          },
-          "kind": {
-            "const": "person",
-            "title": "Kind",
-            "type": "string"
-          },
-          "level": {
-            "enum": [
-              "organisation",
-              "experiment",
-              "run",
-              "response",
-              "view"
-            ],
-            "title": "Level",
-            "type": "string"
-          },
-          "principal_id": {
-            "format": "uuid",
-            "title": "Principal Id",
-            "type": "string"
-          },
-          "time": {
-            "format": "date-time",
-            "title": "Time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "actor",
-          "principal_id",
-          "time",
-          "level"
-        ],
-        "title": "PersonOrigin",
         "type": "object"
       },
       "PhaseWindow-Input": {
@@ -26426,6 +26612,42 @@
             "title": "Name",
             "type": "string"
           },
+          "operation_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Mode"
+          },
+          "operation_mode_origin": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "person": "#/components/schemas/app__schemas__run_facts__PersonOrigin",
+                    "source": "#/components/schemas/OperationModeSourceOrigin"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/app__schemas__run_facts__PersonOrigin"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OperationModeSourceOrigin"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Mode Origin"
+          },
           "organism": {
             "anyOf": [
               {
@@ -26553,6 +26775,8 @@
           "duration_hours",
           "organism",
           "strain",
+          "operation_mode",
+          "operation_mode_origin",
           "metadata",
           "experiment_id",
           "created_at",
@@ -26837,12 +27061,53 @@
         "title": "RunEventSummary",
         "type": "object"
       },
+      "RunEventUpdate": {
+        "additionalProperties": false,
+        "description": "Replace the event's kind and optional trigger as one declaration.",
+        "properties": {
+          "event_kind": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Event Kind",
+            "type": "string"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "criterion": "#/components/schemas/CriterionTrigger",
+                    "time": "#/components/schemas/TimeTrigger"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TimeTrigger"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CriterionTrigger"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          }
+        },
+        "required": [
+          "event_kind"
+        ],
+        "title": "RunEventUpdate",
+        "type": "object"
+      },
       "RunEventsResponse": {
         "description": "List of events for a run.",
         "properties": {
           "events": {
             "items": {
-              "$ref": "#/components/schemas/RunEventSummary"
+              "$ref": "#/components/schemas/ClassifiedRunEventRead"
             },
             "title": "Events",
             "type": "array"
@@ -26987,6 +27252,52 @@
           "facets"
         ],
         "title": "RunFacetsResponse",
+        "type": "object"
+      },
+      "RunFactCodeRead": {
+        "additionalProperties": false,
+        "description": "A code and its display information from a global run fact catalog.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "position",
+          "aliases",
+          "retired_at"
+        ],
+        "title": "RunFactCodeRead",
         "type": "object"
       },
       "RunIngestionHistoryResponse": {
@@ -27332,6 +27643,29 @@
           "offset"
         ],
         "title": "RunListResponse",
+        "type": "object"
+      },
+      "RunOperationModeUpdate": {
+        "additionalProperties": false,
+        "description": "Declare or clear the run's operation mode.",
+        "properties": {
+          "operation_mode": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Mode"
+          }
+        },
+        "required": [
+          "operation_mode"
+        ],
+        "title": "RunOperationModeUpdate",
         "type": "object"
       },
       "RunPhaseBinding": {
@@ -36144,6 +36478,22 @@
         "title": "TextNode",
         "type": "object"
       },
+      "TimeTrigger": {
+        "additionalProperties": false,
+        "description": "An event triggered at its recorded time.",
+        "properties": {
+          "kind": {
+            "const": "time",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "TimeTrigger",
+        "type": "object"
+      },
       "TimeseriesSpec-Input": {
         "additionalProperties": false,
         "description": "A saved bounded series selection and the presentation it is captured under.",
@@ -37340,6 +37690,84 @@
           "role"
         ],
         "title": "WorkspaceAccess",
+        "type": "object"
+      },
+      "app__schemas__analysis_choice_records__PersonOrigin": {
+        "additionalProperties": false,
+        "description": "The person who set the value and where and when they did so.",
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "kind": {
+            "const": "person",
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "organisation",
+              "experiment",
+              "run",
+              "response",
+              "view"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "principal_id": {
+            "format": "uuid",
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "actor",
+          "principal_id",
+          "time",
+          "level"
+        ],
+        "title": "PersonOrigin",
+        "type": "object"
+      },
+      "app__schemas__run_facts__PersonOrigin": {
+        "additionalProperties": false,
+        "description": "A value chosen by an authenticated person.",
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "person",
+            "title": "Kind",
+            "type": "string"
+          },
+          "principal_id": {
+            "format": "uuid",
+            "title": "Principal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "actor",
+          "principal_id",
+          "at"
+        ],
+        "title": "PersonOrigin",
         "type": "object"
       }
     }
@@ -46811,6 +47239,76 @@
         "summary": "Get table list with row counts",
         "tags": [
           "documentation"
+        ]
+      }
+    },
+    "/api/event-kinds": {
+      "get": {
+        "description": "List global event kinds in display order.",
+        "operationId": "list_event_kinds_api_event_kinds_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunFactCodeRead"
+                  },
+                  "title": "Response List Event Kinds Api Event Kinds Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Event Kinds",
+        "tags": [
+          "runs"
         ]
       }
     },
@@ -58353,6 +58851,76 @@
         ]
       }
     },
+    "/api/operation-modes": {
+      "get": {
+        "description": "List global operation modes in display order.",
+        "operationId": "list_operation_modes_api_operation_modes_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunFactCodeRead"
+                  },
+                  "title": "Response List Operation Modes Api Operation Modes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Operation Modes",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/api/organisms": {
       "get": {
         "description": "List catalogue organisms by scientific name, active ones unless asked otherwise.",
@@ -63815,6 +64383,366 @@
         ]
       }
     },
+    "/api/runs/{run_id}/events/{event_id}": {
+      "patch": {
+        "description": "Set a run event's kind and trigger at the named run data revision.",
+        "operationId": "update_run_event_api_runs__run_id__events__event_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunEventUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match names an earlier run data revision"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "event_kind_unavailable",
+                                      "event_trigger_not_allowed"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "event_kind_unavailable",
+                              "type": "string"
+                            },
+                            "code_value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "code_value"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "event_trigger_not_allowed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_required",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match is required"
+          }
+        },
+        "summary": "Update Run Event",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/api/runs/{run_id}/export": {
       "get": {
         "description": "Prepare a bounded run bundle in one snapshot, then release the database before delivery.",
@@ -64743,6 +65671,336 @@
         "summary": "List Run Metric Mappings",
         "tags": [
           "metric-mappings"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/operation-mode": {
+      "put": {
+        "description": "Declare a run's operation mode at the named run data revision.",
+        "operationId": "update_operation_mode_api_runs__run_id__operation_mode_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunOperationModeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match names an earlier run data revision"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "operation_mode_unavailable"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "operation_mode_unavailable",
+                              "type": "string"
+                            },
+                            "code_value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "code_value"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_required",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match is required"
+          }
+        },
+        "summary": "Update Operation Mode",
+        "tags": [
+          "runs"
         ]
       }
     },

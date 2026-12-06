@@ -4,16 +4,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session
 
-from app.models.domain import (
-    Experiment,
-    ExperimentDesignUnit,
-    ExperimentResponseDefinition,
-    FactorDefinition,
-    Run,
-    Workspace,
-)
 from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = pytest.mark.integration
@@ -25,49 +16,59 @@ def test_backfill_pins_only_experiments_with_existing_design_responses_or_runs(g
     workspace_id = uuid4()
     ids = {key: uuid4() for key in ("empty", "factor", "unit", "response", "run")}
     try:
-        with Session(engine) as db:
-            db.add(Workspace(id=workspace_id, name="Planning lab", slug="planning-lab"))
-            db.flush()
-            db.add_all(
-                Experiment(id=experiment_id, workspace_id=workspace_id, name=name)
-                for name, experiment_id in ids.items()
+        with engine.begin() as connection:
+            connection.execute(
+                text("""
+                INSERT INTO workspaces (id, name, slug)
+                VALUES (:workspace, 'Planning lab', 'planning-lab')
+                """),
+                {"workspace": workspace_id},
             )
-            db.flush()
-            db.add_all(
+            connection.execute(
+                text("""
+                INSERT INTO experiments (id, workspace_id, name) VALUES (:id, :workspace, :name)
+                """),
                 [
-                    FactorDefinition(
-                        workspace_id=workspace_id,
-                        experiment_id=ids["factor"],
-                        name="pH",
-                        kind="numeric",
-                        position=1,
-                    ),
-                    ExperimentDesignUnit(
-                        workspace_id=workspace_id,
-                        experiment_id=ids["unit"],
-                        sample_role="control",
-                        position=1,
-                    ),
-                    ExperimentResponseDefinition(
-                        workspace_id=workspace_id,
-                        experiment_id=ids["response"],
-                        label="Titer",
-                        position=1,
-                        objective="maximize",
-                        is_primary=True,
-                    ),
-                    Run(workspace_id=workspace_id, experiment_id=ids["run"], name="Home run"),
-                    Run(workspace_id=workspace_id, name="Unassigned run"),
-                ]
+                    {"id": experiment_id, "workspace": workspace_id, "name": name}
+                    for name, experiment_id in ids.items()
+                ],
             )
-            db.execute(
+            connection.execute(
+                text("""
+                INSERT INTO factor_definitions (workspace_id, experiment_id, name, kind, position)
+                VALUES (:workspace, :factor, 'pH', 'numeric', 1)
+                """),
+                {"workspace": workspace_id, "factor": ids["factor"]},
+            )
+            connection.execute(
+                text("""
+                INSERT INTO experiment_design_units (workspace_id, experiment_id, sample_role, position)
+                VALUES (:workspace, :unit, 'control', 1)
+                """),
+                {"workspace": workspace_id, "unit": ids["unit"]},
+            )
+            connection.execute(
+                text("""
+                INSERT INTO experiment_response_definitions
+                    (workspace_id, experiment_id, label, position, objective, is_primary)
+                VALUES (:workspace, :response, 'Titer', 1, 'maximize', true)
+                """),
+                {"workspace": workspace_id, "response": ids["response"]},
+            )
+            connection.execute(
+                text("""
+                INSERT INTO runs (workspace_id, experiment_id, name)
+                VALUES (:workspace, :run, 'Home run'), (:workspace, NULL, 'Unassigned run')
+                """),
+                {"workspace": workspace_id, "run": ids["run"]},
+            )
+            connection.execute(
                 text("""
                 INSERT INTO analysis_convention_versions (version, document, document_digest, reason, actor_name)
                 SELECT 2, document, document_digest, 'Updated review', 'Reviewer'
                 FROM analysis_convention_versions WHERE version = 1
-            """)
+                """)
             )
-            db.commit()
 
         result = _alembic(target, "upgrade", "head")
         assert result.returncode == 0, result.stderr

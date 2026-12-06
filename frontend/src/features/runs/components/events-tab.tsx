@@ -1,6 +1,8 @@
 'use client';
 
+import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -11,11 +13,24 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useRunEvents } from '@/features/runs/hooks/use-run-events';
+import type { ClassifiedRunEvent } from '@/lib/api/endpoints/runs';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { useRunFactCatalog } from '../hooks/use-run-fact-catalog';
+import { RunFactDialog } from './run-fact-dialog';
 
-export function EventsTab({ runId, dataRevision }: { runId: string; dataRevision: DataRevision }) {
+export function EventsTab({
+  runId,
+  dataRevision,
+  canEdit = false,
+}: {
+  runId: string;
+  dataRevision: DataRevision;
+  canEdit?: boolean;
+}) {
   const events = useRunEvents(runId, { dataRevision });
+  const kinds = useRunFactCatalog('eventKinds', Boolean(events.data?.length));
+  const [editing, setEditing] = useState<ClassifiedRunEvent | null>(null);
 
   const loadError = events.error && (
     <LoadError error={events.error} onRetry={() => void events.refetch()} />
@@ -36,28 +51,60 @@ export function EventsTab({ runId, dataRevision }: { runId: string; dataRevision
   return (
     <>
       {loadError}
+      {kinds.error && <LoadError error={kinds.error} onRetry={() => void kinds.refetch()} />}
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Type</TableHead>
+            <TableHead>Source label</TableHead>
+            <TableHead>Kind</TableHead>
             <TableHead>Timestamp</TableHead>
             <TableHead>Description</TableHead>
             <TableHead>Created by</TableHead>
+            {canEdit && (
+              <TableHead>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
           {events.data.map((event) => (
             <TableRow key={event.id}>
               <TableCell className="font-medium">{event.event_type}</TableCell>
+              <TableCell>
+                {kinds.data?.find((row) => row.code === event.event_kind)?.label ??
+                  event.event_kind}
+              </TableCell>
               <TableCell title={timestampTitle(event.event_ts_utc)}>
                 {formatTimestamp(event.event_ts_utc)}
               </TableCell>
               <TableCell>{event.description ?? '--'}</TableCell>
               <TableCell>{event.created_by ?? '--'}</TableCell>
+              {canEdit && (
+                <TableCell>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!kinds.data}
+                    onClick={() => setEditing(event)}
+                  >
+                    Edit kind
+                  </Button>
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>
       </Table>
+      {editing && kinds.data && (
+        <RunFactDialog
+          event={editing}
+          code={editing.event_kind}
+          runId={runId}
+          dataRevision={dataRevision}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
   );
 }

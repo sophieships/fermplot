@@ -46,11 +46,13 @@ const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;
 
 function MatrixCell({
   cell,
+  completed,
   updated,
   onHistory,
   historyLabel,
 }: {
   cell: PreparedCell;
+  completed: boolean;
   updated?: boolean;
   onHistory?: () => void;
   historyLabel?: string;
@@ -70,7 +72,9 @@ function MatrixCell({
               : 'Unknown freshness'}
           </Badge>
         )}
-        {cell.latest_job && cell.latest_job.state !== 'succeeded' && (
+        {completed && cell.refresh?.status === 'running' ? (
+          <Badge variant="outline">Recomputing</Badge>
+        ) : cell.latest_job && cell.latest_job.state !== 'succeeded' ? (
           <Badge
             variant="outline"
             title={
@@ -81,7 +85,7 @@ function MatrixCell({
           >
             {processStatusMeta(cell.latest_job.state).label}
           </Badge>
-        )}
+        ) : null}
         {onHistory && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -571,6 +575,7 @@ export function MatrixReferenceChooser({
 export function MatrixTable({
   study,
   selection,
+  completed = false,
   label = 'Response results',
   factorUnits = {},
   selectedRunIds = [],
@@ -581,6 +586,7 @@ export function MatrixTable({
 }: {
   study: PreparedStudy;
   selection: MatrixSelection;
+  completed?: boolean;
   factorUnits?: FactorUnitLabels;
   label?: string;
   selectedRunIds?: readonly string[];
@@ -727,6 +733,7 @@ export function MatrixTable({
                     <MatrixCell
                       key={response.id}
                       cell={cell}
+                      completed={completed}
                       updated={updatedCells?.has(`${row.id}:${response.id}`)}
                       onHistory={onHistory ? () => onHistory(row, response) : undefined}
                       historyLabel={`History and changes for ${row.name}, ${response.label}`}

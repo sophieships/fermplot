@@ -139,6 +139,10 @@ capability checks. Workspace role checks and the platform runner refuse the iden
 The database excludes it from memberships and platform role grants and limits its
 receipts to this operation.
 
+The command can queue refresh jobs for planned, active and completed experiments.
+Only a job with the system credential can publish to a completed experiment's live
+response pointer. Its completion snapshot and pins remain fixed.
+
 An admission commits the system's receipt and a response-job audit row with the
 cause. A refused system command rolls back, then the bounded runner commits a
 `refuse` audit row targeting `system_command` and naming the attempted operation.
@@ -258,7 +262,7 @@ primitives never increment on their own; they return the affected run IDs to the
 | --- | --- |
 | Ingestion worker, `_publish_terminal_result` (`app/workers/ingestion.py`) | It publishes completed ingestion, assay, reprocess, remap or remap-reversal work: once for the source's run, with the job's terminal result. Claim, lease, retry, reap and failure transactions do not increment. |
 | Curation commands (`app/api/curation_responses.py`, `mutation_response`) | A quality mark, restore, value edit or reversal changes persisted state: once per run in the action's `changed_run_ids`. An identical value or a ledger-only change does not. |
-| Run commands (`app/services/run_commands.py`) | An event is created, a phase is created, a phase update changes it, a declared origin moves the run's time columns, or the organism or strain changes. One command that changes several of these increments once. Rename, description, status, restore and archive do not. |
+| Run commands (`app/services/run_commands.py`) | An event is created or its declaration changes, the operation mode declaration changes, a phase is created, a phase update changes it, a declared origin moves the run's time columns, or the organism or strain changes. One command that changes several of these increments once. Rename, description, status, restore and archive do not. |
 | Sample commands (`app/services/sample_commands.py`) | A sample or assay result is created or corrected. |
 | Clock alignment commands (`app/services/clock_alignment.py`) | A data source's clock alignment is declared or withdrawn. Declaring an aligned source and withdrawing from an unaligned one do not. |
 | Run volume-source commands (`app/services/run_volume_sources.py`) | A run's volume source is declared, replaced or removed (`run-volume.md`). Declaring the same source again and removing from a run with none do not. |

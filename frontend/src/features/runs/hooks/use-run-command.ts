@@ -3,7 +3,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
-import { type RunReceipt, runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  type RunEventUpdate,
+  type RunOperationModeUpdate,
+  type RunReceipt,
+  runsAPI,
+} from '@/lib/api/endpoints/runs';
+import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunUpdate } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
@@ -33,6 +39,14 @@ export function useRunCommand(runId: string, permissionDenied: string) {
     update: (body: RunUpdate) =>
       send(commandSignature('run.update', [runId, body]), (key) =>
         runsAPI.update(runId, body, key)
+      ),
+    updateEvent: (id: string, body: RunEventUpdate, revision: DataRevision) =>
+      send(commandSignature('run.event.update', [runId, id, body, revision]), (key) =>
+        runsAPI.updateEvent(runId, id, body, revision, key)
+      ),
+    updateOperationMode: (body: RunOperationModeUpdate, revision: DataRevision) =>
+      send(commandSignature('run.operation_mode.update', [runId, body, revision]), (key) =>
+        runsAPI.updateOperationMode(runId, body, revision, key)
       ),
     archive: (reason: string) =>
       send(commandSignature('run.archive', [runId, reason]), (key) =>

@@ -28,7 +28,7 @@ def _profile(find, columns, select, **fields):
     return parse_profile(json.dumps(document(find, columns, series=select, **fields)))
 
 
-def _readings(result) -> list[tuple[int, str, float]]:
+def _readings(result) -> list[tuple[int, str, float | None]]:
     assert result["success"], result.get("error")
     return [
         (record["row_index"], record["column_name"], record["value_numeric"])
@@ -134,10 +134,20 @@ def test_a_shared_time_column_reads_only_the_selected_series():
     first = execute(data, _profile(SHARED, SHARED_COLUMNS, "R1", missing=("-",)), timezone=None)
     second = execute(data, _profile(SHARED, SHARED_COLUMNS, "R2", missing=("-",)), timezone=None)
 
-    assert _readings(first) == [(1, "pH R1", 7.0), (1, "DO R1 (%)", 50.0), (2, "DO R1 (%)", 49.0)]
-    assert _readings(second) == [(1, "pH R2", 6.8), (2, "pH R2", 6.9), (2, "DO R2 (%)", 40.0)]
+    assert _readings(first) == [
+        (1, "pH R1", 7.0),
+        (1, "DO R1 (%)", 50.0),
+        (2, "pH R1", None),
+        (2, "DO R1 (%)", 49.0),
+    ]
+    assert _readings(second) == [
+        (1, "pH R2", 6.8),
+        (1, "DO R2 (%)", None),
+        (2, "pH R2", 6.9),
+        (2, "DO R2 (%)", 40.0),
+    ]
     assert first["raw_records"][1]["unit_raw"] == "%"
-    assert first["metadata"]["accounting"]["records_per_channel"] == {"pH R1": 1, "DO R1 (%)": 2}
+    assert first["metadata"]["accounting"]["records_per_channel"] == {"pH R1": 2, "DO R1 (%)": 2}
 
 
 def test_each_vessel_reads_on_its_own_clock_and_another_vessels_clock_is_never_read():

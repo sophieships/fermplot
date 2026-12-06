@@ -180,6 +180,28 @@ def _transition(client, experiment_id, body, *, key=None, etag=None):
     )
 
 
+def complete_retained_study(study) -> str:
+    """Complete the experiment through its API and return the snapshot detail path."""
+    started = _transition(study.client, study.experiment_id, {"action": "start"})
+    assert started.status_code == 200, started.text
+    completed = _transition(
+        study.client,
+        study.experiment_id,
+        {
+            "action": "complete",
+            "conclusion": "Reviewed the results.",
+            "acknowledge_incomplete": True,
+            "reason": "Reviewed the retained response.",
+        },
+    )
+    assert completed.status_code == 200, completed.text
+    path = f"/api/experiments/{study.experiment_id}/completion-snapshots"
+    listed = study.client.get(path)
+    assert listed.status_code == 200, listed.text
+    [snapshot] = listed.json()["snapshots"]
+    return f"{path}/{snapshot['id']}"
+
+
 def _planning_role(engine, actor, role):
     actor.active_workspace.role = role
     with Session(engine) as db:

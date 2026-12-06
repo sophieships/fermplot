@@ -7,7 +7,6 @@ export const CORPUS_DETAILS = [
 ] as const;
 
 export const OPTIONAL_DETAILS = [
-  ['operation_mode', 'Operation mode'],
   ['tags', 'Tags'],
   ['source_file', 'Source file'],
   ['synthetic', 'Synthetic'],

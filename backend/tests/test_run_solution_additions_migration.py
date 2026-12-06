@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.domain import Run, RunSolution, RunSolutionAddition, Unit, Workspace
+from app.models.domain import RunSolution, RunSolutionAddition, Unit, Workspace
 from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = pytest.mark.integration
@@ -30,20 +30,23 @@ def recipe(guarded_database):
     try:
         with Session(engine) as db:
             workspace_id = db.scalar(select(Workspace.id).order_by(Workspace.slug).limit(1))
-            run = Run(id=uuid4(), workspace_id=workspace_id, name="Run", status="completed")
-            db.add(run)
-            db.flush()
+            run_id = db.scalar(
+                text(
+                    "INSERT INTO runs (workspace_id, name, status) VALUES (:workspace, 'Run', 'completed') RETURNING id"
+                ),
+                {"workspace": workspace_id},
+            )
             solution = RunSolution(
                 id=uuid4(),
                 workspace_id=workspace_id,
-                run_id=run.id,
+                run_id=run_id,
                 name="Batch medium",
                 principal_id=uuid4(),
                 actor_name="Lab technician",
                 declared_at=datetime(2026, 1, 1, tzinfo=UTC),
             )
             db.add(solution)
-            run_id, solution_id = run.id, solution.id
+            solution_id = solution.id
             db.commit()
         upgrade = _alembic(target, "upgrade", REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
@@ -97,10 +100,13 @@ def test_an_addition_time_is_finite(recipe, time_hours):
 def test_an_addition_belongs_to_a_solution_of_its_own_run(recipe):
     _, engine, run_id, solution_id = recipe
     with Session(engine) as db:
-        other = Run(id=uuid4(), workspace_id=db.get_one(Run, run_id).workspace_id, name="Other run")
-        db.add(other)
-        db.flush()
-        assert _addition_refusal(db, _addition(db, other.id, solution_id)) == (
+        other = db.scalar(
+            text(
+                "INSERT INTO runs (workspace_id, name) SELECT workspace_id, 'Other run' FROM runs WHERE id = :id RETURNING id"
+            ),
+            {"id": run_id},
+        )
+        assert _addition_refusal(db, _addition(db, other, solution_id)) == (
             "23503",
             "run_solution_additions_solution_id_fkey",
         )

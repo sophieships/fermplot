@@ -13,12 +13,14 @@ import { OverviewTab } from '@/features/runs/components/overview-tab';
 import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import { useRunTabCounts } from '@/features/runs/hooks/use-run-tab-counts';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
+import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { RunDetail, RunEventSummary } from '@/lib/api/endpoints/runs';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
 interface RunTabsProps {
   run: RunDetail;
   activeTab: RunTab;
+  workspaceRole?: string;
   onTabChange: (tab: RunTab) => void;
   events?: readonly RunEventSummary[];
   onRunDataChanged: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
@@ -29,7 +31,14 @@ function TabCount({ value }: { value: number | undefined }) {
   return <span className="font-mono text-xs tabular-nums text-muted-foreground">{value}</span>;
 }
 
-export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged }: RunTabsProps) {
+export function RunTabs({
+  run,
+  activeTab,
+  onTabChange,
+  events,
+  onRunDataChanged,
+  workspaceRole,
+}: RunTabsProps) {
   const counts = useRunTabCounts(run.id);
   const { pointCell } = useRunPlotParams();
 
@@ -106,7 +115,12 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
         <MappingReviewPanel runId={run.id} />
       </TabsContent>
       <TabsContent value="events" className="mt-4 min-w-0">
-        <EventsTab key={run.id} runId={run.id} dataRevision={run.data_revision} />
+        <EventsTab
+          key={run.id}
+          runId={run.id}
+          dataRevision={run.data_revision}
+          canEdit={permitsWorkspaceWrite(workspaceRole, 'scientist')}
+        />
       </TabsContent>
     </Tabs>
   );

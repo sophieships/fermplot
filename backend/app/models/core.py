@@ -38,12 +38,6 @@ from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE, IngestionJobStatus
 from app.core.job_status import JobState
 from app.core.quality import ValidationFlag, validate_quality_value, validate_validation_flags
-from app.core.run_event_limits import (
-    EVENT_TS_RAW_MAX,
-    EVENT_TYPE_MAX,
-    TIME_SOURCE_MAX,
-    TIMEZONE_MAX,
-)
 from app.core.state_machine import guard_state_column
 from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
 from app.models.base import Base
@@ -1271,54 +1265,6 @@ class AuditIdempotencyKey(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-
-
-class RunEvent(Base):
-    """Time-stamped events within a run (inoculation, induction, harvest, etc.).
-
-    Attributes:
-        id: Primary key UUID, auto-generated.
-        run_id: Reference to parent run.
-        event_type: Type of event (inoculation, induction, feed_start, etc.).
-        event_ts_utc: Event timestamp in UTC.
-        event_ts_raw: Original timestamp string from source.
-        time_source: Source of time data (controller, historian, export, manual,
-            projected from the run origin).
-        timezone: IANA timezone for this event.
-        description: Event description.
-        event_metadata: JSONB for flexible metadata.
-        created_at: Timestamp of record creation.
-        created_by: Actor who created this event.
-    """
-
-    __tablename__ = "run_events"
-    __table_args__ = (
-        Index("idx_run_events_event_ts", "event_ts_utc"),
-        Index("idx_run_events_run_id", "run_id"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
-    )
-    run_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
-    )
-    event_type: Mapped[str] = mapped_column(String(EVENT_TYPE_MAX), nullable=False)
-    event_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    event_ts_raw: Mapped[str | None] = mapped_column(String(EVENT_TS_RAW_MAX), nullable=True)
-    time_source: Mapped[str] = mapped_column(
-        String(TIME_SOURCE_MAX), nullable=False, server_default="export"
-    )
-    timezone: Mapped[str | None] = mapped_column(String(TIMEZONE_MAX), nullable=True)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    event_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        "created_at",
-        TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-    )
-    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class ProcessPhase(Base):
