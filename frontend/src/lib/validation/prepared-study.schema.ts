@@ -36,6 +36,7 @@ const ReasonCodeSchema = z.enum([
   'event_repeated',
   'event_untimed',
   'event_binding_missing',
+  'event_kind_mismatch',
   'native_time_frame_incompatible',
   'no_eligible_observations',
   'no_candidate_within_tolerance',

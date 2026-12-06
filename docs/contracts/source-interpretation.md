@@ -578,9 +578,9 @@ encrypted are refused with their own `ambr_zip_member_*` code.
 
 ## Profiled table adapter
 
-A time-series source whose stored interpretation holds a grammar 1 profile
-(`docs/contracts/layout-profiles.md`) is read under `source_kind = timeseries`,
-`parser_version = fermplot_table_v1` and `timestamp_policy = declared_format_v1`.
+A new time-series upload with a grammar 1 profile (`docs/contracts/layout-profiles.md`)
+stores `source_kind = timeseries`, `parser_version = fermplot_table_v2` and
+`timestamp_policy = declared_format_v1`.
 
 **Admission.** A `timeseries` upload carries the profile in its `layout_profile` form
 field, at most 512 KiB of UTF-8, validated before anything is stored. A field that is
@@ -609,9 +609,9 @@ delimited media types as `layout_profile_media_types`, and `layout_profile_max_b
 **Interpretation identity.** `interpretation_options` holds the profile's
 `canonical_json` (`layout-profiles.md`, "Grammar version 1"), and the fingerprint covers
 it, so a profile that differs in any field is a different interpretation. The same bytes
-under the same profile take the duplicate response; under another profile, on the same run, they are
-refused with `409 source_interpretation_conflict` under "Reinterpreted upload
-amendment". A split (`retained-scientific-inputs.md`, "Splitting a staged file into
+under the same interpretation take the duplicate response. On the same run, a different
+interpretation is refused with `409 source_interpretation_conflict` under "Reinterpreted
+upload amendment". A split (`retained-scientific-inputs.md`, "Splitting a staged file into
 runs") makes one upload several sources, each holding the profile with `series.select`
 set to its own label, so each is its own interpretation, and a run with an active source
 of one series refuses another series of the same file as a reinterpretation. The interpretation timezone, the upload's `timezone`, places naive
@@ -640,6 +640,11 @@ Metric resolution reads the `column_name` as a plain CSV header resolves, and
 its metric's catalog name and an unmapped one by that `column_name`; each point's
 observation origin keeps the `column_name`. A channel's unit is its records'
 `unit_raw`, read from the place the profile declares.
+
+A source stored under `fermplot_table_v1` skips missing markers on reprocess.
+Version 2 stores non-blank markers as unavailable readings. The parser version is
+part of the interpretation fingerprint, so uploading the same bytes with the same
+profile on a run whose v1 source is active returns `409 source_interpretation_conflict`.
 
 **Refusals.** The executor's refusals are listed in `layout-profiles.md`. Before
 storing, the adapter also refuses a record its storage cannot hold: a channel name over

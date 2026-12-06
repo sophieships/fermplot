@@ -8,10 +8,12 @@ canonical order (``docs/contracts/study-effects.md``).
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import combinations, product
+from typing import Literal
 
 import numpy as np
 from scipy import optimize, stats
@@ -20,7 +22,7 @@ from scipy.linalg import solve_triangular
 from app.core.study_levels import ordered_study_levels
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 3
+STUDY_MODEL_VERSION = 4
 LEVERAGE_ONE = 1e-9
 ROUNDING = 1e-12
 
@@ -123,6 +125,11 @@ class CellMean:
     low: float
     high: float
 
+    @property
+    def run(self) -> bool:
+        """Whether this cell has a fitted unit."""
+        return self.units > 0
+
 
 @dataclass(frozen=True, slots=True)
 class LevelMean:
@@ -142,8 +149,7 @@ class LevelMean:
 class Effect:
     """One level's mean against the first level's: a difference, or a ratio on the log scale.
 
-    ``factor`` is ``None`` for the block. ``smallest_resolvable`` is the effect this design
-    resolves at the requested test level and power.
+    ``factor`` is ``None`` for the block.
     """
 
     factor: str | None
@@ -152,7 +158,8 @@ class Effect:
     estimate: float
     low: float
     high: float
-    smallest_resolvable: float
+    resolution_threshold: float
+    detectable_effect: float
     resolved: bool
 
 
@@ -187,8 +194,10 @@ class StudyEffects:
 
     model_version: int
     scale: Scale
+    comparison_family: Literal["each_effect_alone"]
     test_level: float
     power: float
+    screening: bool
     factors: tuple[str, ...]
     residual_sd: float
     residual_df: int
@@ -205,7 +214,9 @@ class StudyEffects:
 class _Design:
     """Treatment-coded columns of the block, the factors and their two-factor interactions."""
 
-    def __init__(self, units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
+    def __init__(
+        self, units: Sequence[StudyUnit], factors: tuple[str, ...], *, interactions: bool = True
+    ) -> None:
         labels = {unit.block for unit in units if unit.block is not None}
         unblocked: tuple[Level, ...] = (None,) if any(u.block is None for u in units) else ()
         block_levels = unblocked + ordered_study_levels(labels)
@@ -219,7 +230,9 @@ class _Design:
         self.variables += self.levels
         indices = range(self.offset, len(self.variables))
         self.terms: list[tuple[int, ...]] = [(0,)] if self.blocked else []
-        self.terms += [(index,) for index in indices] + list(combinations(indices, 2))
+        self.terms += [(index,) for index in indices]
+        if interactions:
+            self.terms += combinations(indices, 2)
         self.ends, end = [], 1
         for term in self.terms:
             end += math.prod(len(self.variables[v]) - 1 for v in term)
@@ -298,13 +311,17 @@ def _design_refusal(design: _Design, cells: list[tuple[Level, ...]]) -> Refusal 
     return None
 
 
-def _rank_refusal(design: _Design, x: np.ndarray) -> Refusal | None:
-    if x.shape[0] <= x.shape[1]:
+def _model_matrix(design: _Design, cells: list[tuple[Level, ...]]) -> np.ndarray | Refusal:
+    refusal = _design_refusal(design, cells)
+    if refusal is not None:
+        return refusal
+    if len(cells) <= design.ends[-1]:
         return Refusal(RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM)
+    x = np.array([design.row(dict(enumerate(cell))) for cell in cells])
     for term, end in zip(design.terms, design.ends, strict=True):
         if np.linalg.matrix_rank(x[:, :end]) < end:
             return Refusal(RefusalReason.RANK_DEFICIENT, factors=design.names(term))
-    return None
+    return x
 
 
 def _projection(x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -319,19 +336,17 @@ def _deleted_residual_sum_of_squares(x: np.ndarray, y: np.ndarray, index: int) -
     return float(residuals @ residuals)
 
 
-def _resolvable_multiplier(df: int, test_level: float, power: float) -> float:
-    """Noncentrality, in standard errors, for a one-degree test at the requested power."""
-    critical = stats.f.isf(test_level, 1, df)
+def _detectable_multiplier(df: int, critical: float, level: float, power: float) -> float:
+    if power == level:
+        return 0.0
 
-    def shortfall(noncentrality: float) -> float:
-        return float(stats.ncf.sf(critical, 1, df, noncentrality)) - power
+    def shortfall(delta: float) -> float:
+        return float(stats.nct.sf(critical, df, delta) + stats.nct.sf(critical, df, -delta)) - power
 
-    # The noncentral distributions return NaN far beyond the root on some platforms,
-    # so the bracket grows from the root's usual size and never starts wide.
-    upper = 16.0
+    upper = 1.0
     while shortfall(upper) < 0:
         upper *= 2
-    return math.sqrt(optimize.brentq(shortfall, 0.0, upper, xtol=1e-12))
+    return optimize.brentq(shortfall, 0.0, upper, xtol=1e-13)
 
 
 class _Fit:
@@ -411,7 +426,7 @@ def _term_tests(design: _Design, x: np.ndarray, y: np.ndarray, fit: _Fit) -> lis
 
 def _margins(design: _Design, fit: _Fit, power: float) -> tuple[list[LevelMean], list[Effect]]:
     margins, effects = [], []
-    multiplier = _resolvable_multiplier(fit.df, fit.test_level, power)
+    multiplier = _detectable_multiplier(fit.df, fit.critical, fit.test_level, power)
     for variable, levels in enumerate(design.variables):
         factor = design.factor(variable)
         rows = [design.row({variable: level}) for level in levels]
@@ -420,14 +435,16 @@ def _margins(design: _Design, fit: _Fit, power: float) -> tuple[list[LevelMean],
         for level, row in zip(levels[1:], rows[1:], strict=True):
             contrast = row - rows[0]
             value, error = fit.estimate(contrast)
+            threshold = fit.critical * error
             effects.append(
                 Effect(
                     factor,
                     level,
                     levels[0],
                     *fit.interval(contrast),
-                    smallest_resolvable=fit.back(multiplier * error),
-                    resolved=abs(value) > fit.critical * error,
+                    resolution_threshold=fit.back(threshold),
+                    detectable_effect=fit.back(multiplier * error),
+                    resolved=abs(value) > threshold,
                 )
             )
     return margins, effects
@@ -444,31 +461,34 @@ def fit_study_effects(
 ) -> StudyEffects | Refusal:
     """Return the study effects model of one response, or why it gives no number.
 
-    The design is every unit given, including those whose response is missing: their
-    blocks and levels are the designed ones, and each must keep at least one unit.
+    Select the model from every unit given, including units whose response is missing.
+    Fit the selected model to the units with values.
 
     Raises:
         ValueError: no factor, a factor named twice, a repeated unit id, a unit without
-            exactly one level per factor, or a scale that is not a ``Scale``.
+            exactly one level per factor, an invalid scale, or an invalid test level or power.
         CellBudgetExceeded: the fitted design has more cells than ``max_cells`` allows.
     """
     names = tuple(factors)
     scale = Scale(scale)
+    if not 0 < test_level <= power < 1:
+        raise ValueError("Require 0 < test level <= power < 1")
     ordered = sorted(units, key=lambda unit: unit.unit_id)
     _check_call(ordered, names)
+    design = _Design(ordered, names)
+    x = _model_matrix(design, [design.values(unit) for unit in ordered])
+    screening = isinstance(x, Refusal)
+    if screening:
+        design = _Design(ordered, names, interactions=False)
     responses = _responses(ordered, scale)
     if isinstance(responses, Refusal):
         return responses
     used, left_out = responses
-    design = _Design(ordered, names)
     cells = [design.values(unit) for unit, _, _ in used]
-    refusal = _design_refusal(design, cells)
-    if refusal is not None:
-        return refusal
-    x = np.array([design.row(dict(enumerate(cell))) for cell in cells])
-    refusal = _rank_refusal(design, x)
-    if refusal is not None:
-        return refusal
+    if screening or left_out:
+        x = _model_matrix(design, cells)
+    if isinstance(x, Refusal):
+        return x
     if max_cells is not None and math.prod(map(len, design.levels)) > max_cells:
         raise CellBudgetExceeded
     y = np.array([response for _, response, _ in used])
@@ -477,11 +497,11 @@ def fit_study_effects(
         UnitFit(unit.unit_id, response, count, fit.standardised(index))
         for index, (unit, response, count) in enumerate(used)
     ]
-    factor_cells = [cell[design.offset :] for cell in cells]
+    factor_cells = Counter(cell[design.offset :] for cell in cells)
     cell_means = [
         CellMean(
             combo,
-            factor_cells.count(combo),
+            factor_cells[combo],
             *fit.interval(design.row(dict(enumerate(combo, design.offset)))),
         )
         for combo in product(*design.levels)
@@ -490,8 +510,10 @@ def fit_study_effects(
     return StudyEffects(
         model_version=STUDY_MODEL_VERSION,
         scale=scale,
+        comparison_family="each_effect_alone",
         test_level=test_level,
         power=power,
+        screening=screening,
         factors=names,
         residual_sd=fit.sd,
         residual_df=fit.df,

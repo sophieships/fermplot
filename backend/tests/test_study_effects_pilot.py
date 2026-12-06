@@ -70,7 +70,7 @@ def test_titer_on_the_raw_scale(pilot):
         -0.323,
         0.110,
     ]
-    assert round(block.smallest_resolvable, 3) == 0.305 and not block.resolved
+    assert round(block.detectable_effect, 3) == 0.305 and not block.resolved
 
 
 def test_max_acetate_on_the_raw_scale(pilot):

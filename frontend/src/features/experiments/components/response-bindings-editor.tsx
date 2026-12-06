@@ -15,7 +15,7 @@ import {
   useResponseInputRuns,
 } from '../hooks/use-run-instances';
 import { designSelectClass } from '../lib/design-utils';
-import type { BindingDraft } from '../lib/response-drafts';
+import type { BindingDraft } from '../lib/response-spec-drafts';
 
 export function InputPages({
   offset,
@@ -106,6 +106,11 @@ function SavedBinding({
           {instance?.label ??
             `${unknownSource ? 'Unknown acquisition source' : failed || (run && runAsReference(run) === undefined) ? `${kind} unavailable` : `Loading ${kind}`} · ${binding.instance_id}`}
         </span>
+        {kind === 'event' && (
+          <span className="text-muted-foreground block text-xs">
+            {binding.event_kind ? `Expected kind: ${binding.event_kind}` : 'No kind recorded'}
+          </span>
+        )}
         {failed && (
           <span className="text-muted-foreground block text-xs">
             The saved binding is retained.
@@ -384,7 +389,16 @@ function BindingChooser({
         disabled={disabled || !run || !selected || bindings.some((row) => row.run_id === run.id)}
         onClick={() => {
           if (!run || !selected || bindings.some((row) => row.run_id === run.id)) return;
-          onChange([...bindings, { run_id: run.id, instance_id: selected.id }]);
+          onChange([
+            ...bindings,
+            {
+              run_id: run.id,
+              instance_id: selected.id,
+              ...('event_kind' in selected && typeof selected.event_kind === 'string'
+                ? { event_kind: selected.event_kind }
+                : {}),
+            },
+          ]);
           resetRun();
         }}
       >

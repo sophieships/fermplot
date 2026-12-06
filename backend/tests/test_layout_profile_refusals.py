@@ -49,6 +49,7 @@ CELL_CASES = [
     (b"Time (h),T\n0,inf\n", TIDY, None, "non_finite_value", 2, "T", "inf"),
     (b"Time (h),T\n0,1\nx,2\n", TIDY, None, "time_not_numeric", 3, "Time (h)", "x"),
     (b"Time (h),T\nnan,\n,2\n", TIDY, None, "time_missing", 3, "Time (h)", ""),
+    (b"Time (h),T\n,NaN\n", TIDY, None, "time_missing", 2, "Time (h)", ""),
     (b"Time (h),T\n0,1\n2,2\n1,3\n", TIDY, None, "clock_restart", 4, "Time (h)", "1"),
     (
         b"Time (h),Vessel,T\n0,A,1\n1,B,2\n",
@@ -316,7 +317,7 @@ def test_a_file_past_the_record_ceiling_refuses():
     assert (code, context["bound"], context["row"]) == ("layout_bound_exceeded", "records", 3)
 
 
-def test_declared_missing_markers_read_as_missing():
+def test_a_declared_numeric_marker_is_an_unavailable_reading():
     data = b"Time (h),T\n0,-999\n1,2\n"
 
     declared = execute(
@@ -324,7 +325,29 @@ def test_declared_missing_markers_read_as_missing():
     )
 
     assert [r[5] for r in readings(execute(data, TIDY, timezone=None))] == [-999.0, 2.0]
-    assert [r[5] for r in readings(declared)] == [2.0]
+    assert [r[5] for r in readings(declared)] == [None, 2.0]
+    first = declared["raw_records"][0]
+    assert (first["value_raw"], first["value_condition"]) == ("-999", "invalid_lexical")
+
+
+def test_missing_words_keep_their_text_and_blank_cells_are_skipped():
+    layout = profile(["Time (h)", "T"], [HOURS, value()], missing=("BAD",))
+
+    result = execute(
+        b"Time (h),T\n0,BAD\n1, bad \n2,NaN\n3,-NaN\n4, N/A \n5,\n6,  \n", layout, timezone=None
+    )
+
+    assert result["success"], result.get("error")
+    assert [
+        (r["time_hours"], r["value_numeric"], r["value_raw"], r["value_condition"])
+        for r in result["raw_records"]
+    ] == [
+        (0.0, None, "BAD", "invalid_lexical"),
+        (1.0, None, " bad ", "invalid_lexical"),
+        (2.0, None, "NaN", "nan"),
+        (3.0, None, "-NaN", "nan"),
+        (4.0, None, " N/A ", "invalid_lexical"),
+    ]
 
 
 def test_a_decimal_point_under_a_declared_decimal_comma_is_not_a_number():

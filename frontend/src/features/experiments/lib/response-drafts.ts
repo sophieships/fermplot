@@ -1,29 +1,20 @@
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
-import { sortedJson } from '@/lib/sorted-json';
 import {
   type AnalysisScale,
-  type EventSelection,
-  type MethodName,
-  type RateChoice,
-  RateFitSchema,
   type ResponseBatch,
   ResponseBatchSchema,
   ResponseDecimalSchema,
   type ResponseObjective,
-  type ScientificSpecV1,
-  ScientificSpecV1Schema,
-  type SourceKind,
 } from '@/lib/validation/experiment-responses.schema';
 import type { PreparedBatch } from './design-drafts';
-
-export type MetricChoice = {
-  id: string;
-  code: string;
-  display_name: string;
-  default_unit_id?: string | null;
-  is_active?: boolean;
-  rate_choices?: RateChoice[] | null;
-};
+import {
+  buildSpec,
+  type MetricChoice,
+  rateAuthoringError,
+  type SpecDraft,
+  sameSpec,
+  specDraft,
+} from './response-spec-drafts';
 
 export const RESPONSE_CAPACITY = 12;
 export const RESPONSE_PAGE_SIZE = 20;
@@ -38,51 +29,6 @@ export const OBJECTIVE_LABELS: Record<ResponseObjective, string> = {
   within_range: 'Within range',
 };
 export const SCALE_LABELS: Record<AnalysisScale, string> = { raw: 'Raw', log: 'Log' };
-export const SOURCE_LABELS: Record<SourceKind, string> = {
-  measurements: 'Time-series measurements',
-  assay_results: 'Assay results',
-};
-export const EVENT_SELECTION_LABELS: Record<EventSelection, string> = {
-  exact: 'At the event instant',
-  prior: 'Latest before or at the event',
-  next: 'Earliest at or after the event',
-  nearest: 'Nearest to the event',
-};
-
-const RATE_FIT_LABELS = { linear: 'Linear', log_linear: 'Natural-log linear' };
-
-export function rateFitLabel(fit: string): string {
-  return Object.hasOwn(RATE_FIT_LABELS, fit)
-    ? RATE_FIT_LABELS[fit as keyof typeof RATE_FIT_LABELS]
-    : 'Unknown fit';
-}
-
-export type BindingDraft = { run_id: string; instance_id: string };
-export type WindowKind = 'all' | 'interval' | 'phase' | 'event';
-
-export type SpecDraft = {
-  method: MethodName;
-  sourceKind: SourceKind;
-  metricId: string;
-  assayMethod: string;
-  acquisitionPolicy: 'unique' | 'explicit';
-  acquisitionBindings: BindingDraft[];
-  windowKind: WindowKind;
-  startHours: string;
-  endHours: string;
-  phasePolicy: 'unique_type' | 'explicit';
-  phaseType: string;
-  phaseBindings: BindingDraft[];
-  eventPolicy: 'unique_type' | 'explicit';
-  eventType: string;
-  eventBindings: BindingDraft[];
-  includeSuspect: boolean;
-  eventSelection: EventSelection;
-  toleranceHours: string;
-  outputChoice: string;
-  rateFit: string;
-  inputBasisChoice: string;
-};
 
 export type ResponseDraft = {
   key: string;
@@ -99,63 +45,6 @@ export type ResponseDraft = {
   retire: boolean;
 };
 
-const numberText = (value: number | undefined) => (value === undefined ? '' : String(value));
-
-export function specDraft(spec?: ScientificSpecV1): SpecDraft {
-  const window = spec?.selection.window;
-  const acquisition = spec?.input.acquisition_selection;
-  const phase = window?.kind === 'phase' ? window.phase : undefined;
-  const event = window?.kind === 'event' ? window.event : undefined;
-  const parameters =
-    spec?.calculation.method === 'event_value:v1' ? spec.calculation.parameters : undefined;
-  return {
-    rateFit: spec?.calculation.method === 'rate:v1' ? spec.calculation.parameters.fit : 'linear',
-    inputBasisChoice:
-      spec?.calculation.method === 'rate:v1'
-        ? spec.calculation.parameters.input_basis.dimensionless
-          ? 'dimensionless'
-          : (spec.calculation.parameters.input_basis.unit_id ?? '')
-        : '',
-    method: spec?.calculation.method ?? 'max:v1',
-    sourceKind: spec?.input.source_kind ?? 'measurements',
-    metricId: spec?.input.metric_id ?? '',
-    assayMethod: spec?.input.assay_method ?? '',
-    acquisitionPolicy: acquisition?.policy === 'explicit_per_run:v1' ? 'explicit' : 'unique',
-    acquisitionBindings:
-      acquisition?.policy === 'explicit_per_run:v1'
-        ? acquisition.bindings.map((row) => ({
-            run_id: row.run_id,
-            instance_id: row.acquisition_id,
-          }))
-        : [],
-    windowKind: window?.kind ?? 'all',
-    startHours: numberText(window?.kind === 'interval' ? window.start_hours : undefined),
-    endHours: numberText(window?.kind === 'interval' ? window.end_hours : undefined),
-    phasePolicy: phase?.policy === 'explicit_per_run:v1' ? 'explicit' : 'unique_type',
-    phaseType: phase?.policy === 'unique_phase_type:v1' ? phase.phase_type : '',
-    phaseBindings:
-      phase?.policy === 'explicit_per_run:v1'
-        ? phase.bindings.map((row) => ({ run_id: row.run_id, instance_id: row.phase_id }))
-        : [],
-    eventPolicy: event?.policy === 'explicit_per_run:v1' ? 'explicit' : 'unique_type',
-    eventType: event?.policy === 'unique_event_type:v1' ? event.event_type : '',
-    eventBindings:
-      event?.policy === 'explicit_per_run:v1'
-        ? event.bindings.map((row) => ({ run_id: row.run_id, instance_id: row.event_id }))
-        : [],
-    includeSuspect: spec?.selection.quality.includes('suspect') ?? false,
-    eventSelection: parameters?.selection ?? 'nearest',
-    toleranceHours: numberText(
-      parameters && parameters.selection !== 'exact' ? parameters.tolerance_hours : undefined
-    ),
-    outputChoice: spec
-      ? spec.output.dimensionless
-        ? 'dimensionless'
-        : (spec.output.unit_id ?? '')
-      : '',
-  };
-}
-
 export function responseDraft(definition?: ResponseDefinition, position = 1): ResponseDraft {
   return {
     key: definition?.id ?? crypto.randomUUID(),
@@ -171,176 +60,6 @@ export function responseDraft(definition?: ResponseDefinition, position = 1): Re
     spec: specDraft(definition?.active_spec.spec),
     retire: false,
   };
-}
-
-function hours(value: string, label: string, errors: string[]): number | null {
-  const number = Number(value.trim());
-  if (value.trim() === '' || !Number.isFinite(number)) {
-    errors.push(`${label}: enter a finite number of hours.`);
-    return null;
-  }
-  return number;
-}
-
-/** The complete effective spec the server stores, or the reasons the draft is not one yet. */
-export function buildSpec(
-  draft: SpecDraft
-): { ok: true; spec: ScientificSpecV1 } | { ok: false; errors: string[] } {
-  const errors: string[] = [];
-  if (!draft.metricId) errors.push('Choose a metric.');
-  if (!draft.outputChoice) errors.push('Choose an output unit.');
-  const isEvent = draft.method === 'event_value:v1';
-  if (isEvent && draft.windowKind !== 'event')
-    errors.push('Value at an event needs an event window.');
-  if (!isEvent && draft.windowKind === 'event')
-    errors.push('An event window only applies to value at an event.');
-  let window: ScientificSpecV1['selection']['window'] = { kind: 'all' };
-  if (draft.windowKind === 'interval') {
-    const start = hours(draft.startHours, 'Window start', errors);
-    const end = hours(draft.endHours, 'Window end', errors);
-    if (start !== null && end !== null) {
-      if (start > end) errors.push('The window start must not exceed its end.');
-      window = { kind: 'interval', start_hours: start, end_hours: end };
-    }
-  } else if (draft.windowKind === 'phase') {
-    if (draft.phasePolicy === 'unique_type') {
-      if (!draft.phaseType.trim()) errors.push('Name the phase type.');
-      window = {
-        kind: 'phase',
-        phase: { policy: 'unique_phase_type:v1', phase_type: draft.phaseType.trim() },
-      };
-    } else {
-      if (!draft.phaseBindings.length) errors.push('Bind at least one run to a phase.');
-      window = {
-        kind: 'phase',
-        phase: {
-          policy: 'explicit_per_run:v1',
-          bindings: draft.phaseBindings.map((row) => ({
-            run_id: row.run_id,
-            phase_id: row.instance_id,
-          })),
-        },
-      };
-    }
-  } else if (draft.windowKind === 'event') {
-    if (draft.eventPolicy === 'unique_type') {
-      if (!draft.eventType.trim()) errors.push('Name the event type.');
-      window = {
-        kind: 'event',
-        event: { policy: 'unique_event_type:v1', event_type: draft.eventType.trim() },
-      };
-    } else {
-      if (!draft.eventBindings.length) errors.push('Bind at least one run to an event.');
-      window = {
-        kind: 'event',
-        event: {
-          policy: 'explicit_per_run:v1',
-          bindings: draft.eventBindings.map((row) => ({
-            run_id: row.run_id,
-            event_id: row.instance_id,
-          })),
-        },
-      };
-    }
-  }
-  let calculation: ScientificSpecV1['calculation'];
-  const method = draft.method;
-  if (method === 'event_value:v1') {
-    let tolerance = 0;
-    if (draft.eventSelection !== 'exact') {
-      const value = hours(draft.toleranceHours, 'Tolerance', errors);
-      if (value !== null && value <= 0)
-        errors.push('Tolerance must be a positive number of hours.');
-      tolerance = value ?? 0;
-    }
-    calculation = {
-      method: 'event_value:v1',
-      parameters: { selection: draft.eventSelection, tolerance_hours: tolerance },
-    };
-  } else if (method === 'rate:v1') {
-    if (!draft.inputBasisChoice) errors.push('Choose a reviewed rate input basis.');
-    const fit = RateFitSchema.safeParse(draft.rateFit);
-    if (!fit.success) return { ok: false, errors: [...errors, 'Choose a supported rate fit.'] };
-    calculation = {
-      method,
-      parameters: {
-        fit: fit.data,
-        input_basis:
-          draft.inputBasisChoice === 'dimensionless'
-            ? { unit_id: null, dimensionless: true }
-            : { unit_id: draft.inputBasisChoice, dimensionless: false },
-      },
-    };
-  } else {
-    calculation = { method, parameters: {} };
-  }
-  if (draft.acquisitionPolicy === 'explicit' && !draft.acquisitionBindings.length)
-    errors.push('Bind at least one run to an acquisition.');
-  if (draft.sourceKind !== 'assay_results' && draft.assayMethod.trim())
-    errors.push('An assay method applies only to assay results.');
-  if (errors.length) return { ok: false, errors };
-  const spec = {
-    schema_version: 1 as const,
-    input: {
-      metric_id: draft.metricId,
-      source_kind: draft.sourceKind,
-      acquisition_selection:
-        draft.acquisitionPolicy === 'explicit'
-          ? {
-              policy: 'explicit_per_run:v1' as const,
-              bindings: draft.acquisitionBindings.map((row) => ({
-                run_id: row.run_id,
-                acquisition_id: row.instance_id,
-              })),
-            }
-          : { policy: 'unique_eligible_acquisition:v1' as const },
-      assay_method:
-        draft.sourceKind === 'assay_results' && draft.assayMethod.trim()
-          ? draft.assayMethod.trim()
-          : null,
-    },
-    selection: {
-      window,
-      quality: draft.includeSuspect ? (['good', 'suspect'] as const) : (['good'] as const),
-      missing_policy: 'no_result_with_reason' as const,
-    },
-    calculation,
-    output:
-      draft.outputChoice === 'dimensionless'
-        ? { unit_id: null, dimensionless: true }
-        : { unit_id: draft.outputChoice, dimensionless: false },
-  };
-  const parsed = ScientificSpecV1Schema.safeParse(spec);
-  if (!parsed.success)
-    return { ok: false, errors: parsed.error.issues.map((issue) => issue.message) };
-  return { ok: true, spec: parsed.data };
-}
-
-export function rateChoiceMatches(draft: SpecDraft, choice: RateChoice): boolean {
-  return (
-    choice.approval.fit === draft.rateFit &&
-    (choice.approval.input_basis.dimensionless
-      ? 'dimensionless'
-      : choice.approval.input_basis.unit_id) === draft.inputBasisChoice &&
-    choice.approval.output_unit_id === draft.outputChoice
-  );
-}
-
-export function rateAuthoringError(
-  draft: SpecDraft,
-  metrics: readonly MetricChoice[]
-): string | null {
-  if (draft.method !== 'rate:v1') return null;
-  return metrics
-    .find((metric) => metric.id === draft.metricId)
-    ?.rate_choices?.some((choice) => rateChoiceMatches(draft, choice))
-    ? null
-    : 'This rate fit, input basis and output unit need a current reviewed approval. Reload the catalog or choose an available rate.';
-}
-
-function sameSpec(a: ScientificSpecV1, original: ScientificSpecV1): boolean {
-  const normalized = ScientificSpecV1Schema.safeParse(original);
-  return normalized.success && sortedJson(a) === sortedJson(normalized.data);
 }
 
 // Exact decimal order without float rounding: both sides are scaled to one integer width.
@@ -441,6 +160,16 @@ export function prepareResponses(
       const approvalError = rateAuthoringError(draft.spec, metrics);
       if (approvalError) errors.push(`${label}: ${approvalError}`);
       if (built.spec.output.dimensionless) errors.push(`${label}: ${DIMENSIONLESS_UNSUPPORTED}`);
+      const window = built.spec.selection.window;
+      if (window.kind === 'event') {
+        if (window.event.policy === 'unique_event_type:v1')
+          errors.push(`${label}: choose an event kind to change this specification.`);
+        if (
+          window.event.policy === 'explicit_per_run:v1' &&
+          window.event.bindings.some((binding) => !binding.event_kind)
+        )
+          errors.push(`${label}: replace event bindings that have no recorded kind.`);
+      }
     }
     const values: Record<string, unknown> = {
       label: draft.label.trim(),

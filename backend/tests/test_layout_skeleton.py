@@ -271,22 +271,24 @@ def test_command_keeps_declared_and_repeated_status_words_with_masked_headers(tm
     assert "  status word: NaN | Sensor Offline | n.a. | BAD | I/O Timeout" in printed
 
 
+@pytest.mark.core
 def test_a_profile_reads_the_skeleton_with_a_declared_missing_marker():
     source = b"Time (h),Reading\n0,7\n1,n.a.\n\n2,8\n3,n.a.\n4,9\n"
     layout = profile(["Time (h)", "Reading"], [HOURS, value()], missing=("n.a.",))
-    skeleton = skeleton_rewrite.skeletonize(source, seed=0)
+    counts = ("rows_read", "rows_excluded", "rows_unread", "blank_rows")
 
-    for data in (source, skeleton.data):
+    for data in (source, skeleton_rewrite.skeletonize(source, seed=0).data):
         result = execute(data, layout, timezone="UTC")
         assert result["success"], result.get("error")
         accounting = result["metadata"]["accounting"]
-        assert (
-            accounting["rows_read"],
-            accounting["rows_excluded"],
-            accounting["rows_unread"],
-            accounting["blank_rows"],
-        ) == (5, 0, 0, 1)
-        assert len(result["raw_records"]) == 3
+        assert [accounting[key] for key in counts] == [5, 0, 0, 1]
+        records = result["raw_records"]
+        assert [r["row_index"] for r in records if r["value_numeric"] is not None] == [1, 4, 6]
+        assert [
+            (r["row_index"], r["value_raw"], r["value_condition"])
+            for r in records
+            if r["value_numeric"] is None
+        ] == [(2, "n.a.", "invalid_lexical"), (5, "n.a.", "invalid_lexical")]
 
 
 def test_the_directory_runs_as_one_command_without_the_checkout_on_the_path(tmp_path):

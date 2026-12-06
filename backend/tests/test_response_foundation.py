@@ -590,7 +590,13 @@ def test_discovery_models_preserve_recorded_absence_without_eligibility_inferenc
     }
     with pytest.raises(ValidationError):
         ResponseAcquisition(**{**acquisition.model_dump(), "eligible": True})
-    event = ResponseEvent(id=uuid4(), event_type="feed", event_ts_utc=None, time_source="manual")
+    event = ResponseEvent(
+        id=uuid4(),
+        event_type="feed",
+        event_kind="unassigned",
+        event_ts_utc=None,
+        time_source="manual",
+    )
     phase = ResponsePhase(
         id=uuid4(),
         phase_type="feed",

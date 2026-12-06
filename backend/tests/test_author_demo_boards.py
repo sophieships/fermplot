@@ -136,6 +136,8 @@ def test_the_lead_report_states_an_unresolved_difference_and_cites_its_evidence(
     assert plan["lead"]["finding"] == finding
     content = _paragraph(plan)
     assert content[0]["value"].startswith(finding + " The 12 runs are overlaid")
+    words = content[0]["value"].lower()
+    assert "no difference" not in words and "no effect" not in words
     assert [
         (node["artifact"], node["label"]) for node in content if node["type"] == "citation"
     ] == [

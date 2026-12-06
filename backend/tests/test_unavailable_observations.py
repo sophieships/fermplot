@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 from uuid import UUID
 
 import pytest
@@ -18,6 +19,7 @@ from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementChannel, MeasurementNormalized, MeasurementRaw, Run
 from app.workers.ingestion import IngestionWorker
+from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     keyed,
@@ -51,7 +53,7 @@ def _csv(values: list[tuple[float, float]]) -> str:
     return "Time (h),Glucose (g/L)\n" + "".join(f"{time},{value}\n" for time, value in values)
 
 
-def _ingest(client, monkeypatch, content: str) -> dict:
+def _ingest(client, monkeypatch, content: str, **form: str) -> dict:
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
     register_ingest_principal(API_KEY)
     prepare_catalog()
@@ -67,7 +69,7 @@ def _ingest(client, monkeypatch, content: str) -> dict:
         run_id = str(run.id)
     response = client.post(
         "/api/upload",
-        data={"timezone": "UTC", "run_id": run_id},
+        data={"timezone": "UTC", "run_id": run_id, **form},
         files={"file": ("unavailable.csv", io.BytesIO(content.encode("utf-8")), "text/csv")},
         headers=keyed({"X-Api-Key": API_KEY}),
     )
@@ -86,6 +88,38 @@ def _variable(client, run_id: str, **params) -> dict:
     assert response.status_code == 200, response.text
     (variable,) = response.json()["variables"]
     return variable
+
+
+def test_layout_missing_markers_break_the_plot_line_and_blank_cells_do_not(client, monkeypatch):
+    layout = document(["Time (h)", "Glucose (g/L)"], [HOURS, value()], missing=("BAD",))
+    accepted = _ingest(
+        client,
+        monkeypatch,
+        "Time (h),Glucose (g/L)\n0,0.50\n1,\n2,0.48\n3,BAD\n4,BAD\n5,0.45\n6,NaN\n7,0.43\n8,0.42\n",
+        layout_profile=json.dumps(layout),
+    )
+
+    with SessionLocal() as db:
+        rows = db.scalars(
+            select(MeasurementRaw)
+            .where(MeasurementRaw.data_source_id == UUID(accepted["data_source_id"]))
+            .order_by(MeasurementRaw.row_index)
+        )
+        assert [(r.row_index, r.value_numeric, r.value_raw, r.value_condition) for r in rows] == [
+            (1, 0.50, "0.50", "finite"),
+            (3, 0.48, "0.48", "finite"),
+            (4, None, "BAD", "invalid_lexical"),
+            (5, None, "BAD", "invalid_lexical"),
+            (6, 0.45, "0.45", "finite"),
+            (7, None, "NaN", "nan"),
+            (8, 0.43, "0.43", "finite"),
+            (9, 0.42, "0.42", "finite"),
+        ]
+
+    variable = _variable(client, accepted["run_id"])
+    assert variable["times"] == [0.0, 2.0, 5.0, 7.0, 8.0]
+    assert variable["gap_after"] == [False, True, True, False, False]
+    assert variable["gap_reasons"] == [None, "source_unavailable", "source_unavailable", None, None]
 
 
 def test_nan_between_finite_observations_breaks_the_line(client, monkeypatch, nan_producer):

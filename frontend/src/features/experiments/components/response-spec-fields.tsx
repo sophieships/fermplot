@@ -4,6 +4,7 @@ import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useRunFactCatalog } from '@/features/runs';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
@@ -25,7 +26,7 @@ import {
   SOURCE_LABELS,
   type SpecDraft,
   type WindowKind,
-} from '../lib/response-drafts';
+} from '../lib/response-spec-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
 
 const WINDOW_LABELS: Record<WindowKind, string> = {
@@ -92,6 +93,8 @@ export function ResponseSpecFields({
       ? 'Dimensionless'
       : (units.find((unit) => unit.id === unitId)?.symbol ?? `Unit ${unitId}`);
   const isEvent = draft.method === 'event_value:v1';
+  const choosingEventKind = draft.windowKind === 'event' && draft.eventPolicy === 'unique_kind';
+  const eventKinds = useRunFactCatalog('eventKinds', choosingEventKind);
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -408,22 +411,43 @@ export function ResponseSpecFields({
                 value={draft.eventPolicy}
                 disabled={disabled}
                 onChange={(event) =>
-                  set('eventPolicy', event.target.value === 'explicit' ? 'explicit' : 'unique_type')
+                  set('eventPolicy', event.target.value === 'explicit' ? 'explicit' : 'unique_kind')
                 }
               >
-                <option value="unique_type">The single event of a type</option>
+                {draft.eventPolicy === 'legacy_type' && (
+                  <option value="legacy_type" disabled>
+                    Source label: {draft.legacyEventType}
+                  </option>
+                )}
+                <option value="unique_kind">The single event of a kind</option>
                 <option value="explicit">Bound explicitly per run</option>
               </select>
             </div>
-            {draft.eventPolicy === 'unique_type' && (
+            {choosingEventKind && (
               <div>
-                <Label htmlFor={`${id}-event-type`}>Event type</Label>
-                <Input
-                  id={`${id}-event-type`}
-                  value={draft.eventType}
-                  disabled={disabled}
-                  onChange={(event) => set('eventType', event.target.value)}
-                />
+                <Label htmlFor={`${id}-event-kind`}>Event kind</Label>
+                <select
+                  id={`${id}-event-kind`}
+                  className={designSelectClass}
+                  value={draft.eventKind}
+                  disabled={disabled || !eventKinds.data}
+                  onChange={(event) => set('eventKind', event.target.value)}
+                >
+                  <option value="">{eventKinds.isPending ? 'Loading…' : 'Choose a kind'}</option>
+                  {draft.eventKind &&
+                    !eventKinds.data?.some((row) => row.code === draft.eventKind) && (
+                      <option value={draft.eventKind}>{draft.eventKind}</option>
+                    )}
+                  {eventKinds.data?.map((row) => (
+                    <option key={row.code} value={row.code}>
+                      {row.label}
+                      {row.retired_at ? ' (retired)' : ''}
+                    </option>
+                  ))}
+                </select>
+                {eventKinds.isError && (
+                  <LoadError error={eventKinds.error} onRetry={() => void eventKinds.refetch()} />
+                )}
               </div>
             )}
             <div>

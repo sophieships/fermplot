@@ -9,6 +9,7 @@ from pydantic import Field, StrictBool, StringConstraints, field_validator, mode
 
 from app.core.quality import SelectableQuality
 from app.schemas.common import Closed, FiniteNumber, ResponseModel
+from app.schemas.run_facts import CatalogCode
 
 MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1", "rate:v1"]
 SourceKind = Literal["measurements", "assay_results"]
@@ -53,6 +54,7 @@ class RunEventBinding(_RunBinding):
     """The event instance a run's ``event_value`` is matched against."""
 
     event_id: UUID
+    event_kind: CatalogCode | None = Field(default=None, exclude_if=lambda kind: kind is None)
 
 
 class UniqueEligibleAcquisition(Closed, ResponseModel):
@@ -95,10 +97,17 @@ PhaseSelector = Annotated[UniquePhaseType | ExplicitPhases, Field(discriminator=
 
 
 class UniqueEventType(Closed):
-    """Take the single event of this type per run; none or several is not an instant."""
+    """Replay the single event matching a stored spec's source label."""
 
     policy: Literal["unique_event_type:v1"]
     event_type: Label
+
+
+class UniqueEventKind(Closed):
+    """Take the single event of this catalog kind per run."""
+
+    policy: Literal["unique_event_kind:v1"]
+    event_kind: CatalogCode
 
 
 class ExplicitEvents(Closed):
@@ -110,7 +119,9 @@ class ExplicitEvents(Closed):
     _unique_runs = field_validator("bindings")(_unique_run_ids)
 
 
-EventSelector = Annotated[UniqueEventType | ExplicitEvents, Field(discriminator="policy")]
+EventSelector = Annotated[
+    UniqueEventType | UniqueEventKind | ExplicitEvents, Field(discriminator="policy")
+]
 
 
 class AllWindow(Closed, ResponseModel):
