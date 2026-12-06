@@ -60,6 +60,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import CompareCapture
+from app.services.artifact_choices import read_artifact_choices
 from app.services.artifact_errors import CompareCaptureChanged
 from app.services.artifact_input_pins import (
     Cell,
@@ -366,22 +367,21 @@ def compare_input_vector(
 _PAYLOADS = TypeAdapter(ArtifactPayload)
 
 
-def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
-    """Validate a stored payload on read; an unsupported one stays retained and explicit.
-
-    Validation runs over the canonical bytes rather than the decoded object, because the
-    closed payload schemas are strict and a stored UUID or timestamp is a JSON string.
-    """
+def _supported_payload(materialization: ArtifactMaterialization) -> ArtifactPayload | None:
     if (
         materialization.renderer_profile not in SUPPORTED_RENDERER_PROFILES
         or materialization.renderer_build not in SUPPORTED_PAYLOAD_BUILDS
     ):
-        return False
+        return None
     try:
-        _PAYLOADS.validate_json(canonical_bytes(materialization.payload, ARTIFACT_V1))
+        return _PAYLOADS.validate_json(canonical_bytes(materialization.payload, ARTIFACT_V1))
     except (ValidationError, CanonicalizationError):
-        return False
-    return True
+        return None
+
+
+def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
+    """Validate the stored payload against the supported renderer and payload schemas."""
+    return _supported_payload(materialization) is not None
 
 
 def _render_state(materialization: ArtifactMaterialization) -> RenderState:
@@ -399,21 +399,21 @@ def read_edges(db: Session, manifest_id: UUID) -> list[ArtifactDependency]:
     )
 
 
-def freshness(
+def _materialization_freshness(
     db: Session,
     workspace_id: UUID,
     artifact: Artifact,
     materialization: ArtifactMaterialization,
+    edges: list[ArtifactDependency],
+    render_state: RenderState,
 ) -> ArtifactFreshness:
-    """Report the three independent freshness axes of one saved materialization."""
-    edges = read_edges(db, materialization.input_manifest_id)
     data_state, reasons = compare_input_vector(edges, read_input_vector(db, workspace_id, edges))
     return ArtifactFreshness(
         data_state=data_state,
         definition_state=(
             "current" if materialization.version_id == artifact.head_version_id else "older_version"
         ),
-        render_state=_render_state(materialization),
+        render_state=render_state,
         reasons=reasons,
     )
 
@@ -553,6 +553,7 @@ def _materialization_read(
 ) -> ArtifactMaterializationRead:
     manifest = db.get_one(ArtifactInputManifest, row.input_manifest_id)
     edges = read_edges(db, row.input_manifest_id)
+    payload = _supported_payload(row)
     return ArtifactMaterializationRead(
         id=row.id,
         artifact_id=row.artifact_id,
@@ -581,7 +582,10 @@ def _materialization_read(
             reduction_version=manifest.reduction_version,
             dependencies=[_dependency_read(edge) for edge in edges],
         ),
-        freshness=freshness(db, workspace_id, artifact, row),
+        freshness=_materialization_freshness(
+            db, workspace_id, artifact, row, edges, "supported" if payload else "unsupported"
+        ),
+        choice_evidence=read_artifact_choices(db, workspace_id, payload, edges),
     )
 
 
@@ -676,24 +680,23 @@ def read_artifact(db: Session, actor: Principal, artifact_id: UUID) -> ArtifactD
         db.get(ArtifactVersion, artifact.head_version_id) if artifact.head_version_id else None
     )
     materialization = (
-        db.get(ArtifactMaterialization, artifact.head_materialization_id)
+        _materialization_read(
+            db,
+            workspace_id,
+            artifact,
+            db.get_one(ArtifactMaterialization, artifact.head_materialization_id),
+        )
         if artifact.head_materialization_id
         else None
     )
     return ArtifactDetail(
         artifact=_artifact_read(
             artifact,
-            None
-            if materialization is None
-            else freshness(db, workspace_id, artifact, materialization),
+            None if materialization is None else materialization.freshness,
             None if version is None else version.spec,
         ),
         head_version=None if version is None else _version_read(version),
-        head_materialization=(
-            None
-            if materialization is None
-            else _materialization_read(db, workspace_id, artifact, materialization)
-        ),
+        head_materialization=materialization,
     )
 
 

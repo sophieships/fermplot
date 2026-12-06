@@ -1,8 +1,10 @@
 'use client';
 
 import { Link } from '@tanstack/react-router';
+import { ChoiceDetails } from '@/components/choice-details';
 import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
+import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
 import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
 import type {
   EffectsFit,
@@ -16,9 +18,7 @@ import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
-import { useAnalysisChoices } from '../hooks/use-study-results';
 import { formatPValue } from '../lib/effects-display';
-import { ChoiceDetails } from './choice-details';
 import { CanonicalAnalysis } from './results-effects-canonical';
 import { FitChecksDetail } from './results-effects-fit-checks';
 import { ResultsEffectsPlots } from './results-effects-plots';

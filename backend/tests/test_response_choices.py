@@ -7,10 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import Job
-from app.services import retained_execution
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from app.workers import response_control
 from tests.response_fixtures import _put_responses, _versions, publish_next_response
+from tests.response_fixtures import resolver_without_choices as resolver_without_choices
 from tests.response_fixtures import responses as responses
 from tests.response_fixtures import retained_study as retained_study
 from tests.test_response_history import _admit, _execute, _history
@@ -119,20 +118,6 @@ def test_rate_definition_and_published_result_retain_choice_origins(
     [cell] = row["cells"]
     assert cell["non_default_choices"] == ["response_window"]
     assert "choices" not in cell and "choices" not in cell["scalar"]
-
-
-@pytest.fixture
-def resolver_without_choices(monkeypatch):
-    from app.services.scientific_methods import version_digest
-
-    with monkeypatch.context() as previous_release:
-        previous_release.setattr(retained_execution, "RESOLVER_VERSION", 10)
-        for module in (retained_execution, response_control):
-            previous_release.setattr(
-                module, "RESOLVER_IMPLEMENTATION_DIGEST", version_digest("resolver", 10)
-            )
-        previous_release.setattr(retained_execution, "result_choices", lambda *_: None)
-        yield previous_release
 
 
 @pytest.mark.integration

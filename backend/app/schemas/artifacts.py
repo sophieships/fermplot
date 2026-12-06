@@ -23,6 +23,7 @@ from app.core.artifact_vocabulary import (
 from app.core.job_status import JobStateName
 from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
+from app.schemas.artifact_choices import ArtifactChoiceEvidence
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import (
     Closed,
@@ -505,6 +506,9 @@ class ArtifactMaterializationRead(Closed):
     created_at: datetime
     input_manifest: ArtifactManifestRead
     freshness: ArtifactFreshness
+    choice_evidence: Annotated[
+        ArtifactChoiceEvidence | None, NotAChoice("Reports pinned choices.")
+    ] = Field(default=None, exclude_if=lambda evidence: evidence is None)
 
 
 class ArtifactScope(Closed):
