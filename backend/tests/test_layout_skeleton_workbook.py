@@ -1,8 +1,7 @@
 """The layout skeleton script (scripts/layout_skeleton/) on xlsx workbooks.
 
-A skeleton keeps each cell's kind and the header, group label and units text, and holds
-no input value: outside those rows and the kept preamble key, no source value reads back
-from the skeleton. A layout profile reads the skeleton as it reads the source.
+A skeleton keeps each cell's kind and its reported text, including status words.
+A layout profile reads the skeleton as it reads the source.
 """
 
 import contextlib
@@ -167,6 +166,28 @@ def test_a_profile_reads_the_skeleton_as_it_reads_the_source():
     assert {r["value_numeric"] for r in after["raw_records"]}.isdisjoint(
         {r["value_numeric"] for r in before["raw_records"]}
     )
+
+
+def test_a_profile_reads_the_skeleton_with_a_declared_missing_marker():
+    header = ["Time (h)", "pH"]
+    source = one_sheet([header, [0, 7.0], [1, "BAD"], [], [2, 7.2], [3, "BAD"], [4, 7.4]])
+    layout = sheet_profile(header, [HOURS, value()], missing=("bad",))
+    skeleton = skeletonize_workbook(source, seed=0)
+
+    for data in (source, skeleton.data):
+        result = execute(data, layout, timezone="UTC")
+        assert result["success"], result.get("error")
+        accounting = result["metadata"]["accounting"]
+        assert (
+            accounting["rows_read"],
+            accounting["rows_excluded"],
+            accounting["rows_unread"],
+            accounting["blank_rows"],
+        ) == (5, 0, 0, 1)
+        assert len(result["raw_records"]) == 3
+
+    cropped = skeletonize_workbook(source, rows=2, seed=0)
+    assert _cells(cropped.data)[1][(2, 1)] == "BAD"
 
 
 @pytest.mark.parametrize(
@@ -359,6 +380,30 @@ def test_command_writes_the_sheet_next_to_the_input_and_prints_the_kept_text(tmp
     assert "group label: Culture | Gas" in printed
     assert "preamble key: Operator" in printed
     assert "Alice" not in printed
+
+
+def test_command_keeps_declared_status_words_in_string_cells(tmp_path, capsys):
+    source = tmp_path / "export.xlsx"
+    rows = [
+        ["State", "  I/O Timeout  "],
+        [],
+        ["Time (h)", "NaN", "T"],
+        [0, "-999", -999],
+        [1, 6, 7],
+        [2, " None ", 8],
+    ]
+    source.write_bytes(one_sheet(rows))
+
+    args = ["--mask-headers", "--keep", "i/o timeout", "--keep=-999"]
+    assert skeleton_cli.main([str(source), "--seed", "0", *args]) == 0
+
+    _, cells = _cells((tmp_path / "export.skeleton.xlsx").read_bytes())
+    assert cells[(0, 1)] == "  I/O Timeout  "
+    assert cells[(2, 1)] != "NaN"
+    assert cells[(3, 1)] == "-999"
+    assert cells[(3, 2)] != -999
+    assert cells[(5, 1)] == " None "
+    assert "  status word: I/O Timeout | -999 | None" in capsys.readouterr().out.splitlines()
 
 
 def test_command_escapes_kept_text_a_terminal_would_act_on(tmp_path, capsys):
