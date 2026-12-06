@@ -18,12 +18,19 @@ def test_artifact_kinds_report_the_schemas_the_frontend_shares(client, api_clien
     listed = client.get("/api/artifact-kinds")
     assert listed.status_code == 200, listed.text
     kinds = {entry["kind"]: entry for entry in listed.json()["kinds"]}
-    assert set(kinds) == {"timeseries:v1", "response_table:v1", "kpi:v1", "markdown:v1"}
+    assert set(kinds) == {
+        "timeseries:v1",
+        "response_table:v1",
+        "kpi:v1",
+        "markdown:v1",
+        "effects:v1",
+    }
     for entry in kinds.values():
         assert entry["renderer_profile"] == "interactive-v1"
         assert entry["spec_schema"]["type"] == "object"
         assert entry["payload_schema"]["type"] == "object"
     assert kinds["markdown:v1"]["supports_async_preparation"] is False
+    assert kinds["effects:v1"]["supports_async_preparation"] is False
 
 
 def test_canonical_payload_bytes_are_stable_and_finite():

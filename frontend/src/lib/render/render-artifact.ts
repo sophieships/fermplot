@@ -1,5 +1,11 @@
+import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
 import type { ArtifactPayload } from '@/lib/validation/artifacts.schema';
-import { ArtifactPayloadSchema, SUPPORTED_PAYLOAD_BUILDS } from '@/lib/validation/artifacts.schema';
+import {
+  ArtifactPayloadSchema,
+  type EffectsPreviewPayload,
+  EffectsPreviewPayloadSchema,
+  SUPPORTED_PAYLOAD_BUILDS,
+} from '@/lib/validation/artifacts.schema';
 import type { ArtifactRendering, RenderNotice, RenderOptions } from './artifact-rendering';
 import { kpiContributorTable, kpiFacts, kpiNotices, kpiValue } from './kpi-rendering';
 import { cautionStatus } from './render-status';
@@ -33,7 +39,7 @@ function narrativeNotices(citations: readonly { label: string | null }[]): Rende
  * evidence from the same bytes.
  */
 export function renderArtifact(
-  payload: ArtifactPayload,
+  payload: ArtifactPayload | EffectsPreviewPayload,
   title: string,
   options: RenderOptions
 ): ArtifactRendering {
@@ -78,6 +84,19 @@ export function renderArtifact(
       narrative: null,
     };
   }
+  if (payload.kind === 'effects:v1') {
+    return {
+      kind: payload.kind,
+      title,
+      charts: [],
+      tables: [],
+      facts: [],
+      notices: [],
+      kpi: null,
+      narrative: null,
+      effects: payload.response as ResponseEffects,
+    };
+  }
   return {
     kind: payload.kind,
     title,
@@ -101,7 +120,8 @@ export function renderStoredPayload(
   stored: unknown,
   title: string,
   options: RenderOptions,
-  build: string
+  build: string,
+  preview = false
 ): RenderResult {
   if (!SUPPORTED_PAYLOAD_BUILDS.includes(build)) {
     return {
@@ -110,7 +130,8 @@ export function renderStoredPayload(
         'This evidence was saved by another version of fermPlot and cannot be displayed here.',
     };
   }
-  const parsed = ArtifactPayloadSchema.safeParse(stored);
+  const saved = ArtifactPayloadSchema.safeParse(stored);
+  const parsed = preview && !saved.success ? EffectsPreviewPayloadSchema.safeParse(stored) : saved;
   if (!parsed.success) {
     return {
       supported: false,

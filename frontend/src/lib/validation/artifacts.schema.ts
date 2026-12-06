@@ -6,6 +6,7 @@ import {
   RunDataRevisionSchema,
   UuidSchema,
 } from './common.schema';
+import { EffectsEvidenceSchema } from './effects-evidence.schema';
 import { RevisionSchema } from './experiments.schema';
 import {
   DigestSchema,
@@ -47,6 +48,7 @@ export const ArtifactKindNameSchema = z.enum([
   'response_table:v1',
   'kpi:v1',
   'markdown:v1',
+  'effects:v1',
 ]);
 export const KpiStatisticSchema = z.enum([
   'run_count',
@@ -189,6 +191,14 @@ const KpiSpecObjectSchema = z
   })
   .strict();
 
+const EffectsSpecSchema = z.strictObject({
+  kind: z.literal('effects:v1'),
+  schema_version: z.literal(1).default(1),
+  title: TitleSchema,
+  experiment_id: UuidSchema,
+  response_id: UuidSchema,
+});
+
 const MarkdownSpecSchema = z
   .object({
     kind: z.literal('markdown:v1'),
@@ -204,6 +214,7 @@ export const ArtifactSpecSchema = z
     ResponseTableSpecSchema,
     KpiSpecObjectSchema,
     MarkdownSpecSchema,
+    EffectsSpecSchema,
   ])
   .superRefine((spec, ctx) => {
     if (spec.kind === 'kpi:v1') {
@@ -436,11 +447,29 @@ const MarkdownPayloadSchema = z
   })
   .strict();
 
+export const EffectsPreviewPayloadSchema = z.strictObject({
+  kind: z.literal('effects:v1'),
+  schema_version: z.literal(1),
+  response: EffectsEvidenceSchema,
+  analysis_plan_revision: CountSchema,
+  convention_version: CountSchema,
+  model_version: CountSchema,
+  inputs_digest: DigestSchema.nullable(),
+});
+
+export type EffectsPreviewPayload = z.infer<typeof EffectsPreviewPayloadSchema>;
+
+const EffectsPayloadSchema = EffectsPreviewPayloadSchema.extend({
+  capture_id: UuidSchema,
+  cause: z.enum(['artifact', 'completion', 'plan_revision']),
+});
+
 export const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
   SeriesPayloadSchema,
   ResponseTablePayloadSchema,
   KpiPayloadSchema,
   MarkdownPayloadSchema,
+  EffectsPayloadSchema,
 ]);
 
 export const ArtifactAttributionSchema = z.object({

@@ -13,13 +13,13 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from app.core.artifact_vocabulary import ArtifactKindName
+from app.core.artifact_vocabulary import ArtifactKindName, DataState
 from app.core.experiment_status import ExperimentStatus
 from app.core.listing import MAX_OFFSET
 from app.core.run_status import RunStatusValue
 from app.core.study_limits import PLANNING_LIMITS
 from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
-from app.schemas.artifacts import ARTIFACT_PAGE_MAX, DataState
+from app.schemas.artifacts import ARTIFACT_PAGE_MAX
 from app.schemas.common import Closed
 
 DISCOVERY_PAGE_MAX = 100
@@ -176,6 +176,7 @@ BINDINGS_DESCRIPTION = (
 )
 SPEC_DESCRIPTION = (
     "The artifact definition; `kind` selects timeseries:v1 (a series query overlay), "
-    "response_table:v1 (a study matrix page), kpi:v1 (one statistic of one response) or "
+    "response_table:v1 (a study matrix page), kpi:v1 (one statistic of one response), "
+    "effects:v1 (the Effects outcome of one experiment response), or "
     "markdown:v1 (a narrative whose citation nodes name materializations)."
 )

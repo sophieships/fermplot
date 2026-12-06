@@ -6,9 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.artifact_vocabulary import EffectsCaptureCause
 from app.core.digests import sha256_hex
 from app.models.domain import Experiment, ExperimentResponseDefinition, Run
-from app.models.effects_captures import EffectsCaptureCause, ExperimentEffectsCapture
+from app.models.effects_captures import ExperimentEffectsCapture
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import EffectsCaptureRead, ResponseEffects, StudyEffectsRead
 from app.services.analysis_plans import current_analysis_plan

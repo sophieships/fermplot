@@ -226,6 +226,7 @@ def read_study_effects(
     selection: PreparedSelection,
     *,
     prepared: PreparedStudy | None = None,
+    consumed_runs: set[UUID] | None = None,
 ) -> StudyEffectsRead:
     """Read a complete study and fit its selected responses, every active one by default."""
     response = ExperimentResponseDefinition
@@ -308,5 +309,6 @@ def read_study_effects(
         scales,
         plan,
         unit_symbols=_planned_unit_symbols(db, study.rows),
+        consumed_runs=consumed_runs,
         primary_objective=_primary_objective(db, workspace_id, experiment_id),
     )

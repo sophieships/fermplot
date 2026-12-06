@@ -13,7 +13,7 @@ from app.api.command_routes import (
     run_scoped_command,
     versioned_command_response,
 )
-from app.core.artifact_vocabulary import ArtifactKindName
+from app.core.artifact_vocabulary import ArtifactKindName, DataState
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -46,7 +46,6 @@ from app.schemas.artifacts import (
     ArtifactSpec,
     ArtifactVersionCreate,
     ArtifactVersionPage,
-    DataState,
     TimeseriesSpec,
 )
 from app.schemas.auth import Principal

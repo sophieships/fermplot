@@ -13,12 +13,17 @@ from pydantic import (
 )
 
 from app.core.artifact_vocabulary import (
+    TITLE_MAX,
     ArtifactEdgeKindName,
     ArtifactKindName,
     ArtifactManifestKindName,
     ArtifactState,
     AttributionCredentialKind,
     AttributionPrincipalType,
+    DataState,
+    DataStateReason,
+    DefinitionState,
+    RenderState,
 )
 from app.core.job_status import JobStateName
 from app.core.quality import MeasurementQuality
@@ -34,6 +39,7 @@ from app.schemas.common import (
     Revision,
     allow_omitted_response_fields,
 )
+from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy, SampleRole
 from app.schemas.runs import ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
@@ -51,9 +57,6 @@ from app.schemas.series import (
     SeriesRepresentation,
 )
 
-DataState = Literal["fresh", "stale", "unavailable"]
-DefinitionState = Literal["current", "older_version"]
-RenderState = Literal["supported", "unsupported"]
 PreparationMode = Literal["inline", "async"]
 KpiStatistic = Literal[
     "run_count",
@@ -67,29 +70,12 @@ KpiStatistic = Literal[
     "within_range_count",
     "above_range_count",
 ]
-DataStateReason = Literal[
-    "run_changed",
-    "catalogue_changed",
-    "context_changed",
-    "condition_changed",
-    "spec_changed",
-    "method_changed",
-    "resolver_changed",
-    "plan_changed",
-    "result_changed",
-    "run_archived",
-    "experiment_archived",
-    "source_removed",
-    "citation_removed",
-]
-
 RENDERER_PROFILE = "interactive-v1"
 PAYLOAD_SCHEMA_BUILD = "artifact-payload-1"
 SUPPORTED_RENDERER_PROFILES = frozenset({RENDERER_PROFILE})
 SUPPORTED_PAYLOAD_BUILDS = frozenset({PAYLOAD_SCHEMA_BUILD})
 NARRATIVE_BYTES = 16 * 1024
 ARTIFACT_PAGE_MAX = 100
-TITLE_MAX = 200
 
 
 class TextNode(Closed):
@@ -218,7 +204,8 @@ class MarkdownSpec(Closed, ResponseModel):
 
 
 ArtifactSpec = Annotated[
-    TimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec, Field(discriminator="kind")
+    TimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec | EffectsSpec,
+    Field(discriminator="kind"),
 ]
 
 
@@ -391,7 +378,7 @@ class MarkdownPayload(Closed):
 
 
 ArtifactPayload = Annotated[
-    SeriesPayload | ResponseTablePayload | KpiPayload | MarkdownPayload,
+    SeriesPayload | ResponseTablePayload | KpiPayload | MarkdownPayload | EffectsPayload,
     Field(discriminator="kind"),
 ]
 
@@ -464,6 +451,7 @@ class ArtifactDependencyRead(Closed, ResponseModel):
     analysis_result_id: UUID | None = None
     scientific_input_manifest_id: UUID | None = None
     materialization_id: UUID | None = None
+    capture_id: UUID | None = None
     data_revision: int | None = None
     context_revision: int | None = None
     catalogue_epoch: int | None = None

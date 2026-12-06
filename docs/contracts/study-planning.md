@@ -245,4 +245,5 @@ updates. Completion pins commit in the same transaction as the milestone.
 
 `GET /api/experiments/{experiment_id}/effects/captures/{capture_id}` serves the
 stored response and its provenance. Captures outside the visible experiment return
-a generic 404. The live Effects endpoint keeps fitting from current data.
+a generic 404. The live Effects endpoint keeps fitting from current data. The Effects tab saves
+live outcomes as [artifact evidence](artifacts.md#the-five-kinds).

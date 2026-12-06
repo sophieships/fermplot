@@ -1,0 +1,297 @@
+"""Effects artifacts pin the published fit and its contributing response cells."""
+
+import json
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    COMPANY_SCIENTIST_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+)
+from app.models.domain import Artifact, ArtifactMaterialization, ArtifactVersion, Board, Run
+from app.models.effects_captures import ExperimentEffectsCapture
+from app.services import artifacts
+from tests.analysis_plan_fixtures import effects_artifact_spec
+from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
+from tests.analysis_plan_fixtures import study as study
+from tests.artifact_fixtures import _create, _created_artifact, _detail, _markdown_spec
+from tests.migration_fixtures import _refused
+from tests.planning_fixtures import _planning_role
+from tests.report_publication_fixtures import BOARD, _pin, _place, _published
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.test_analysis_plans_api import _new_experiment
+from tests.test_effects_captures_api import _complete
+
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("enable_effects_artifacts")]
+
+
+def _head(study, artifact_id):
+    return _detail(study, artifact_id)["head_materialization"]
+
+
+def _command(study, artifact_id, operation, body):
+    root = f"/api/artifacts/{artifact_id}"
+    return study.client.post(
+        f"{root}/{operation}",
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": study.client.get(root).headers["ETag"],
+        },
+        json=body,
+    )
+
+
+def _counts(study):
+    with Session(study.engine) as db:
+        return tuple(
+            db.scalar(select(func.count()).select_from(table))
+            for table in (
+                Artifact,
+                ArtifactVersion,
+                ArtifactMaterialization,
+                ExperimentEffectsCapture,
+            )
+        )
+
+
+def _invalidate(study, run_id):
+    with Session(study.engine) as db, db.begin():
+        db.get_one(Run, run_id).data_revision += 1
+
+
+@pytest.mark.core
+def test_saving_a_fit_pins_the_live_outcome_and_reuses_the_capture_and_refresh(study):
+    study.refresh(study.run_ids)
+    live = study.effects()
+    spec = effects_artifact_spec(study)
+    preview = study.client.post("/api/artifacts/preview", json={"spec": spec})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["payload"]["response"] == live
+    assert _counts(study) == (0, 0, 0, 0)
+
+    artifact_id = _created_artifact(study, spec)
+    head = _head(study, artifact_id)
+    assert head["freshness"] == {
+        "data_state": "fresh",
+        "definition_state": "current",
+        "render_state": "supported",
+        "reasons": [],
+    }
+    payload = head["payload"]
+    assert payload["response"] == live
+    assert payload["analysis_plan_revision"] == live["analysis_plan_revision"]
+    assert payload["convention_version"] == live["convention_version"]
+    assert payload["model_version"] == live["fit"]["model_version"]
+    assert payload["inputs_digest"] == live["inputs_digest"]
+    assert payload["cause"] == "artifact"
+    with Session(study.engine) as db:
+        capture = db.get_one(ExperimentEffectsCapture, UUID(payload["capture_id"]))
+        assert capture.cause == "artifact"
+        assert json.loads(capture.payload) == live
+    edges = head["input_manifest"]["dependencies"]
+    assert {edge["run_id"] for edge in edges if edge["edge_kind"] == "response_result"} == {
+        str(run_id) for run_id in study.run_ids
+    }
+    assert [edge["experiment_id"] for edge in edges if edge["edge_kind"] == "experiment"] == [
+        str(study.experiment_id)
+    ]
+    assert [edge["capture_id"] for edge in edges if edge["edge_kind"] == "effects_capture"] == [
+        payload["capture_id"]
+    ]
+
+    another = _created_artifact(study, spec)
+    assert _head(study, another)["payload"] == payload
+    refreshed = _command(study, artifact_id, "refresh", {})
+    assert refreshed.status_code == 200, refreshed.text
+    assert _head(study, artifact_id) == head
+    assert _counts(study) == (2, 2, 2, 1)
+
+
+def test_saving_after_completion_keeps_the_first_capture_provenance(study):
+    study.refresh(study.run_ids)
+    [capture] = _complete(study, acknowledge_incomplete=True, reason="No reference result")[
+        "effects_captures"
+    ]
+    artifact_id = _created_artifact(study, effects_artifact_spec(study))
+    payload = _head(study, artifact_id)["payload"]
+    assert payload["capture_id"] == capture["id"]
+    assert payload["cause"] == "completion"
+    assert payload["response"] == capture["response"]
+    assert _counts(study) == (1, 1, 1, 1)
+
+
+def test_cell_and_plan_changes_and_archival_leave_the_payload_frozen(study, scalar_fixture):
+    study.refresh(study.run_ids)
+    artifact_id = _created_artifact(study, effects_artifact_spec(study))
+    path = f"/api/artifact-materializations/{_head(study, artifact_id)['id']}"
+    frozen = study.client.get(path).json()
+
+    def assert_freshness(state, *reasons):
+        read = study.client.get(path)
+        assert read.status_code == 200, read.text
+        evidence = read.json()
+        assert evidence["freshness"]["data_state"] == state
+        assert set(evidence["freshness"]["reasons"]) == set(reasons)
+        assert json.dumps(evidence["payload"]) == json.dumps(frozen["payload"])
+        assert evidence["payload_hash"] == frozen["payload_hash"]
+
+    _invalidate(study, study.reference_id)
+    assert_freshness("fresh")
+    _invalidate(study, study.run_ids[0])
+    assert_freshness("stale", "run_changed")
+    study.refresh(study.run_ids[:1])
+    assert_freshness("stale", "result_changed")
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {"document": {"schema_version": 1, "effects_model": "main_effects"}},
+    )
+    assert_freshness("stale", "result_changed", "analysis_plan_changed", "context_changed")
+
+    _planning_role(study.engine, scalar_fixture.actor, "admin")
+    study.write("POST", "/transitions", {"action": "archive", "reason": "Study archived"})
+    assert_freshness(
+        "unavailable", "result_changed", "analysis_plan_changed", "experiment_archived"
+    )
+
+
+def test_withheld_fit_refuses_every_write_without_publishing(study):
+    spec = effects_artifact_spec(study)
+    assert study.effects()["outcome"] == "withheld"
+
+    def refused(answer):
+        assert answer.status_code == 409, answer.text
+        assert answer.json()["detail"] == {
+            "code": "artifact_effects_results_not_current",
+            "message": "The response's results must be current before saving Effects.",
+        }
+
+    refused(_create(study, spec))
+    assert _counts(study) == (0, 0, 0, 0)
+
+    study.refresh(study.run_ids)
+    artifact_id = _created_artifact(study, spec)
+    before = _head(study, artifact_id)
+    _invalidate(study, study.run_ids[0])
+    refused(_command(study, artifact_id, "refresh", {}))
+    refused(_command(study, artifact_id, "versions", {"spec": {**spec, "title": "New title"}}))
+    assert _counts(study) == (1, 1, 1, 1)
+    assert _head(study, artifact_id)["payload_hash"] == before["payload_hash"]
+
+
+@pytest.mark.parametrize("study", ["quadratic-saturated"], indirect=True)
+def test_a_refused_fit_is_saved_and_a_retired_response_is_unavailable(study):
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {"document": {"schema_version": 1, "effects_model": "full_quadratic"}},
+    )
+    study.refresh(study.run_ids)
+    live = study.effects()
+    assert live["outcome"] == "refused"
+    artifact_id = _created_artifact(study, effects_artifact_spec(study))
+    assert _head(study, artifact_id)["payload"]["response"] == live
+
+    study.write("PUT", "/responses", {"responses": [{"id": live["response_id"], "retire": True}]})
+    head = _head(study, artifact_id)
+    assert head["payload"]["response"] == live
+    assert head["freshness"]["data_state"] == "unavailable"
+    assert "source_removed" in head["freshness"]["reasons"]
+
+
+def test_capture_edge_and_reads_are_workspace_scoped(study, api_client, principal_factory):
+    study.refresh(study.run_ids)
+    artifact_id = _created_artifact(study, effects_artifact_spec(study))
+    head = _head(study, artifact_id)
+    outsider = api_client(
+        principal=principal_factory(
+            "scientist",
+            id=COMPANY_SCIENTIST_USER_ID,
+            principal_type="user",
+            roles=["scientist"],
+            workspace_id=COMPANY_HISTORY_ID,
+        )
+    )
+    for path in (f"/api/artifacts/{artifact_id}", f"/api/artifact-materializations/{head['id']}"):
+        hidden = outsider.get(path)
+        assert hidden.status_code == 404
+        assert hidden.json() == {"detail": {"code": "not_found"}}
+
+    foreign_experiment = _new_experiment(outsider)
+    foreign_artifact = outsider.post(
+        "/api/artifacts",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"spec": _markdown_spec()},
+    )
+    assert foreign_artifact.status_code == 201, foreign_artifact.text
+    foreign = outsider.get(f"/api/artifacts/{foreign_artifact.json()['result']['id']}").json()
+    manifest = foreign["head_materialization"]["input_manifest"]
+    assert _refused(
+        study.engine,
+        """
+        INSERT INTO artifact_dependencies
+            (manifest_id, ordinal, workspace_id, edge_kind, capture_id, experiment_id, response_id)
+        VALUES (:manifest, 0, :workspace, 'effects_capture', :capture, :experiment, :response)
+        """,
+        {
+            "manifest": manifest["id"],
+            "workspace": COMPANY_HISTORY_ID,
+            "capture": head["payload"]["capture_id"],
+            "experiment": foreign_experiment,
+            "response": head["payload"]["response"]["response_id"],
+        },
+    ) == ("23503", "artifact_dependencies_effects_capture_fkey")
+
+
+def test_a_document_board_publishes_effects_and_its_retained_inputs(
+    study, scalar_fixture, monkeypatch
+):
+    monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
+    study.refresh(study.run_ids)
+    artifact = _detail(study, _created_artifact(study, effects_artifact_spec(study)))
+    head = artifact["head_materialization"]
+    with Session(study.engine) as db, db.begin():
+        db.add(
+            Board(
+                id=BOARD,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                title="Effects",
+                mode="document",
+                state="active",
+                record_revision=1,
+                item_count=0,
+                principal_id=scalar_fixture.actor.id,
+                principal_type="user",
+                actor_name="Scientist",
+                credential_kind="development",
+            )
+        )
+    items = [_pin("effects", artifact["artifact"], head)]
+    _place(study, items)
+    publication_id = _published(study, items).json()["result"]["id"]
+    published = study.client.get(f"/api/report-publications/{publication_id}")
+    assert published.status_code == 200, published.text
+    manifest = published.json()["manifest"]
+    assert manifest["items"][0]["payload"] == head["payload"]
+    assert len(manifest["evidence"]["sources"]) == len(study.run_ids)
+
+
+def test_a_result_change_between_preparation_and_the_fence_publishes_nothing(study, monkeypatch):
+    study.refresh(study.run_ids)
+    spec = effects_artifact_spec(study)
+    prepare = artifacts.prepare
+
+    def prepare_then_change(*args, **kwargs):
+        prepared = prepare(*args, **kwargs)
+        _invalidate(study, study.run_ids[0])
+        return prepared
+
+    monkeypatch.setattr(artifacts, "prepare", prepare_then_change)
+    refused = _create(study, spec)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {"code": "inputs_changed"}
+    assert _counts(study) == (0, 0, 0, 0)

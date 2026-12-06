@@ -1,22 +1,25 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createReceipt, kindsRead } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import {
   type CompletionSnapshotDetail,
   experimentActionsAPI,
 } from '@/lib/api/endpoints/experiment-actions';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
 import { DesignAnalysisPlanPanel } from '../components/design-analysis-plan-panel';
 import { StudyResults } from '../components/study-results';
 import { initial, plan, respond, setupRequests } from './analysis-plan-fixtures';
-import { effectsPayload } from './study-effects-fixtures';
 import { experiment, ids, preparedResponse, study } from './study-results-fixtures';
 
 vi.mock(
@@ -60,15 +63,32 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
+const access = vi.hoisted(() => ({ role: 'viewer' }));
+
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: { create: vi.fn(), kinds: vi.fn(), requests: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'viewer' } },
+    principal: { active_workspace: { id: 'w', role: access.role } },
   }),
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  access.role = 'viewer';
   vi.mocked(studyResultsAPI.matrix).mockResolvedValue(study());
   vi.mocked(analysisChoicesAPI.list).mockResolvedValue({
     choices: {},
@@ -225,5 +245,48 @@ it('links the revision history to the retained Effects response', async () => {
   ).toHaveAttribute(
     'href',
     `/experiments/${experiment.id}?tab=results&effectsCapture=${captureId}`
+  );
+});
+
+it('saves the selected live response as an Effects artifact', async () => {
+  access.role = 'scientist';
+  const response = effectsPayload.responses[0];
+  vi.mocked(studyResultsAPI.effects).mockResolvedValue(effectsPayload);
+  vi.mocked(artifactsAPI.kinds).mockResolvedValue(kindsRead());
+  vi.mocked(artifactsAPI.create).mockResolvedValue(createReceipt('artifact'));
+  vi.mocked(experimentsAPI.list).mockResolvedValue({
+    experiments: [experiment],
+    total: 1,
+    offset: 0,
+    limit: 20,
+  });
+  const user = userEvent.setup();
+  await renderStudy(<StudyResults experiment={experiment} active />);
+  await user.click(screen.getByRole('tab', { name: 'Effects' }));
+
+  const fit = await screen.findByRole('region', { name: 'Effects of Titer' });
+  const withheld = effectsPayload.responses.find(({ outcome }) => outcome === 'withheld');
+  expect(
+    within(screen.getByRole('region', { name: `Effects of ${withheld?.label}` })).queryByRole(
+      'button',
+      { name: 'Save as artifact' }
+    )
+  ).not.toBeInTheDocument();
+  await user.click(within(fit).getByRole('button', { name: 'Save as artifact' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Save as artifact' }));
+  const save = dialog.getByRole('button', { name: 'Save artifact' });
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  expect(await dialog.findByRole('link', { name: 'Open artifact' })).toBeVisible();
+  expect(artifactsAPI.create).toHaveBeenCalledWith(
+    {
+      kind: 'effects:v1',
+      schema_version: 1,
+      title: 'Effects · Titer',
+      experiment_id: experiment.id,
+      response_id: response.response_id,
+    },
+    'inline',
+    expect.any(String)
   );
 });

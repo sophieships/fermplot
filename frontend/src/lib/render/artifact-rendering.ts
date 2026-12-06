@@ -1,5 +1,6 @@
 import type { FlaggedPoint } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
+import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import type {
@@ -138,4 +139,5 @@ export interface ArtifactRendering {
   notices: RenderNotice[];
   kpi: RenderKpi | null;
   narrative: RenderNarrative | null;
+  effects?: ResponseEffects;
 }

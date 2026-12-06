@@ -26,6 +26,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.experiment_context import encoded_context
+from tests.migration_fixtures import before_effects_artifact_pins
 
 
 @pytest.fixture
@@ -205,7 +206,7 @@ def use_v2_completions_for_historical_fixture(guarded_database):
     """Replace current completions with v2 evidence in the disposable history fixture."""
     owner = create_engine(guarded_database.migration_database_url)
     try:
-        with Session(owner) as db, db.begin():
+        with before_effects_artifact_pins(guarded_database), Session(owner) as db, db.begin():
             db.execute(text("TRUNCATE experiment_effects_captures CASCADE"))
             db.execute(
                 text("""

@@ -18,6 +18,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from app.core.artifact_vocabulary import DataState, DataStateReason, RenderState
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.clock import utc_now
 from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes, dedup_key
@@ -43,7 +44,6 @@ from app.models.domain import (
 from app.schemas.artifacts import (
     SUPPORTED_PAYLOAD_BUILDS,
     SUPPORTED_RENDERER_PROFILES,
-    ArtifactDependencyRead,
     ArtifactDetail,
     ArtifactFreshness,
     ArtifactManifestRead,
@@ -54,9 +54,6 @@ from app.schemas.artifacts import (
     ArtifactSpec,
     ArtifactVersionPage,
     ArtifactVersionRead,
-    DataState,
-    DataStateReason,
-    RenderState,
 )
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import CompareCapture
@@ -71,10 +68,18 @@ from app.services.artifact_input_pins import (
     FrozenEdge,
     catalogue_scope_pins,
     condition_pin,
+    dependency_read,
+    effects_revisions,
     frozen_edge,
+    read_edges,
     read_manifest_pins,
 )
-from app.services.artifact_kinds import PreparedArtifact, definition_scope, prepare_artifact
+from app.services.artifact_kinds import (
+    PreparedArtifact,
+    bind_effects_capture,
+    definition_scope,
+    prepare_artifact,
+)
 from app.services.artifact_timeseries import read_series_conditions
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -151,6 +156,8 @@ class InputVector:
     archived_runs: frozenset[UUID]
     experiment_revisions: dict[UUID, int]
     archived_experiments: frozenset[UUID]
+    analysis_plan_revisions: dict[UUID, int]
+    capture_revisions: dict[UUID, int]
     active_specs: dict[UUID, ActiveSpec]
     retired_responses: frozenset[UUID]
     archived_citations: frozenset[UUID]
@@ -269,6 +276,7 @@ def read_input_vector(
                 .order_by(ArtifactMaterialization.id)
             ).all()
         )
+    latest_plans, capture_revisions = effects_revisions(db, workspace_id, edges)
     epoch = read_catalog_epoch(db)
     digests = CurrentResponseDigests(
         db, epoch, plan.registration.id if plan else None, plan.registration.plan if plan else None
@@ -286,6 +294,8 @@ def read_input_vector(
         archived_runs=frozenset(row[0] for row in run_rows if row[2] == ARCHIVED_RUN_STATUS),
         experiment_revisions={row[0]: int(row[1]) for row in experiment_rows},
         archived_experiments=frozenset(row[0] for row in experiment_rows if row[2] == "archived"),
+        analysis_plan_revisions=latest_plans,
+        capture_revisions=capture_revisions,
         active_specs=active,
         retired_responses=frozenset(retired),
         archived_citations=frozenset(archived_citations),
@@ -371,6 +381,16 @@ def compare_input_vector(
             and edge.run_id is not None
         ):
             reasons |= cell_reasons(current, edge.response_id, edge.run_id, edge.analysis_result_id)
+        elif edge.edge_kind == "effects_capture":
+            if isinstance(edge, FrozenEdge):
+                revision = edge.analysis_plan_revision
+            else:
+                assert edge.capture_id is not None
+                revision = current.capture_revisions[edge.capture_id]
+            if current.analysis_plan_revisions.get(edge.experiment_id) != revision:
+                reasons.add("analysis_plan_changed")
+            if edge.response_id in current.retired_responses:
+                reasons.add("source_removed")
         elif edge.edge_kind == "materialization" and edge.materialization_id in (
             current.archived_citations
         ):
@@ -406,17 +426,6 @@ def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
 
 def _render_state(materialization: ArtifactMaterialization) -> RenderState:
     return "supported" if payload_is_supported(materialization) else "unsupported"
-
-
-def read_edges(db: Session, manifest_id: UUID) -> list[ArtifactDependency]:
-    """Read one manifest's ordered dependency edges."""
-    return list(
-        db.scalars(
-            select(ArtifactDependency)
-            .where(ArtifactDependency.manifest_id == manifest_id)
-            .order_by(ArtifactDependency.ordinal)
-        ).all()
-    )
 
 
 def _materialization_freshness(
@@ -547,27 +556,6 @@ def _version_read(version: ArtifactVersion) -> ArtifactVersionRead:
     )
 
 
-def _dependency_read(edge: ArtifactDependency) -> ArtifactDependencyRead:
-    return ArtifactDependencyRead(
-        edge_kind=edge.edge_kind,
-        run_id=edge.run_id,
-        acquisition_id=edge.acquisition_id,
-        data_source_id=edge.data_source_id,
-        source_sha256=edge.source_sha256,
-        experiment_id=edge.experiment_id,
-        response_id=edge.response_id,
-        spec_version_id=edge.spec_version_id,
-        analysis_run_id=edge.analysis_run_id,
-        analysis_result_id=edge.analysis_result_id,
-        scientific_input_manifest_id=edge.scientific_input_manifest_id,
-        materialization_id=edge.materialization_id,
-        data_revision=edge.data_revision,
-        context_revision=edge.context_revision,
-        catalogue_epoch=edge.catalogue_epoch,
-        digest=edge.digest,
-    )
-
-
 def _materialization_read(
     db: Session, workspace_id: UUID, artifact: Artifact, row: ArtifactMaterialization
 ) -> ArtifactMaterializationRead:
@@ -600,7 +588,7 @@ def _materialization_read(
             retained_point_count=manifest.retained_point_count,
             reduction_algorithm=manifest.reduction_algorithm,
             reduction_version=manifest.reduction_version,
-            dependencies=[_dependency_read(edge) for edge in edges],
+            dependencies=[dependency_read(edge) for edge in edges],
         ),
         freshness=_materialization_freshness(
             db, workspace_id, artifact, row, edges, "supported" if payload else "unsupported"
@@ -795,7 +783,9 @@ def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedA
     """
     cells = [cell for item in prepared for cell in item.cells]
     frozen = [
-        frozen_edge(edge, item.selection)
+        frozen_edge(
+            edge, item.selection, analysis_plan_revision=item.payload.get("analysis_plan_revision")
+        )
         for item in prepared
         for edge in item.edges
         if edge["edge_kind"] != ArtifactEdgeKind.RESPONSE_RESULT
@@ -832,6 +822,8 @@ def insert_materialization(
     identity: UUID | None = None,
 ) -> ArtifactMaterialization:
     """Reuse the semantically identical evidence of this version, or insert new evidence."""
+    if prepared.effects is not None:
+        prepared = bind_effects_capture(db, prepared)
     key = dedup_key(
         definition_hash=prepared.definition_hash,
         input_vector_hash=prepared.input_vector_hash,

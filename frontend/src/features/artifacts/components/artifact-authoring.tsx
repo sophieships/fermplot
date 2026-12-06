@@ -23,6 +23,7 @@ import { KIND_LABELS } from '../lib/artifact-display';
 import { type ArtifactDraft, buildArtifactSpec, emptyDraft } from '../lib/artifact-drafts';
 import { ArtifactEvidence } from './artifact-evidence';
 import {
+  EffectsFields,
   KpiFields,
   MarkdownFields,
   ResponseTableFields,
@@ -51,6 +52,8 @@ export function PreparationSelect({
   useEffect(() => {
     if (!asynchronous && value === 'async') onChange('inline');
   }, [asynchronous, onChange, value]);
+
+  if (kind === 'effects:v1') return null;
 
   return (
     <div>
@@ -86,6 +89,7 @@ export function ArtifactFormBody({
   if (draft.kind === 'timeseries:v1') return <TimeseriesFields draft={draft} onChange={onChange} />;
   if (draft.kind === 'response_table:v1')
     return <ResponseTableFields draft={draft} onChange={onChange} />;
+  if (draft.kind === 'effects:v1') return <EffectsFields draft={draft} onChange={onChange} />;
   if (draft.kind === 'kpi:v1') return <KpiFields draft={draft} onChange={onChange} />;
   return <MarkdownFields draft={draft} onChange={onChange} />;
 }

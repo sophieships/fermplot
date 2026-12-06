@@ -7,6 +7,7 @@ export const KIND_LABELS: Record<ArtifactKindName, string> = {
   'timeseries:v1': 'Time series',
   'response_table:v1': 'Response table',
   'kpi:v1': 'KPI',
+  'effects:v1': 'Effects',
   'markdown:v1': 'Narrative',
 };
 
@@ -29,6 +30,7 @@ export const DATA_STATE_REASON_LABELS: Record<ArtifactFreshness['reasons'][numbe
   method_changed: 'a method implementation changed',
   resolver_changed: 'the input resolver changed',
   plan_changed: 'the approved plan changed',
+  analysis_plan_changed: 'the analysis plan changed',
   result_changed: 'a response has a newer result',
   run_archived: 'a consumed run was archived',
   experiment_archived: 'the experiment was archived',

@@ -1952,6 +1952,7 @@
           "spec": {
             "discriminator": {
               "mapping": {
+                "effects:v1": "#/components/schemas/EffectsSpec-Input",
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
@@ -1971,6 +1972,9 @@
               },
               {
                 "$ref": "#/components/schemas/MarkdownSpec-Input"
+              },
+              {
+                "$ref": "#/components/schemas/EffectsSpec-Input"
               }
             ],
             "title": "Spec"
@@ -2021,6 +2025,18 @@
               }
             ],
             "title": "Analysis Run Id"
+          },
+          "capture_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Id"
           },
           "catalogue_epoch": {
             "anyOf": [
@@ -2085,7 +2101,8 @@
               "data_source",
               "experiment",
               "response_result",
-              "materialization"
+              "materialization",
+              "effects_capture"
             ],
             "title": "Edge Kind",
             "type": "string"
@@ -2187,6 +2204,7 @@
           "analysis_result_id",
           "scientific_input_manifest_id",
           "materialization_id",
+          "capture_id",
           "data_revision",
           "context_revision",
           "catalogue_epoch",
@@ -2270,6 +2288,7 @@
                 "method_changed",
                 "resolver_changed",
                 "plan_changed",
+                "analysis_plan_changed",
                 "result_changed",
                 "run_archived",
                 "experiment_archived",
@@ -2308,7 +2327,8 @@
               "timeseries:v1",
               "response_table:v1",
               "kpi:v1",
-              "markdown:v1"
+              "markdown:v1",
+              "effects:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -2696,7 +2716,8 @@
               "timeseries:v1",
               "response_table:v1",
               "kpi:v1",
-              "markdown:v1"
+              "markdown:v1",
+              "effects:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -2756,6 +2777,7 @@
           "spec": {
             "discriminator": {
               "mapping": {
+                "effects:v1": "#/components/schemas/EffectsSpec-Input",
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
@@ -2775,6 +2797,9 @@
               },
               {
                 "$ref": "#/components/schemas/MarkdownSpec-Input"
+              },
+              {
+                "$ref": "#/components/schemas/EffectsSpec-Input"
               }
             ],
             "title": "Spec"
@@ -2854,7 +2879,8 @@
               "timeseries:v1",
               "response_table:v1",
               "kpi:v1",
-              "markdown:v1"
+              "markdown:v1",
+              "effects:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -3075,7 +3101,8 @@
               "timeseries:v1",
               "response_table:v1",
               "kpi:v1",
-              "markdown:v1"
+              "markdown:v1",
+              "effects:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -3262,6 +3289,7 @@
           "spec": {
             "discriminator": {
               "mapping": {
+                "effects:v1": "#/components/schemas/EffectsSpec-Input",
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
@@ -3281,6 +3309,9 @@
               },
               {
                 "$ref": "#/components/schemas/MarkdownSpec-Input"
+              },
+              {
+                "$ref": "#/components/schemas/EffectsSpec-Input"
               }
             ],
             "title": "Spec"
@@ -3361,7 +3392,8 @@
               "timeseries:v1",
               "response_table:v1",
               "kpi:v1",
-              "markdown:v1"
+              "markdown:v1",
+              "effects:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -3369,6 +3401,7 @@
           "spec": {
             "discriminator": {
               "mapping": {
+                "effects:v1": "#/components/schemas/EffectsSpec-Output",
                 "kpi:v1": "#/components/schemas/KpiSpec-Output",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Output",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Output",
@@ -3388,6 +3421,9 @@
               },
               {
                 "$ref": "#/components/schemas/MarkdownSpec-Output"
+              },
+              {
+                "$ref": "#/components/schemas/EffectsSpec-Output"
               }
             ],
             "title": "Spec"
@@ -4952,7 +4988,8 @@
               "timeseries:v1",
               "response_table:v1",
               "kpi:v1",
-              "markdown:v1"
+              "markdown:v1",
+              "effects:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -9777,7 +9814,8 @@
           "cause": {
             "enum": [
               "completion",
-              "plan_revision"
+              "plan_revision",
+              "artifact"
             ],
             "title": "Cause",
             "type": "string"
@@ -10923,6 +10961,89 @@
           "units"
         ],
         "title": "EffectsRefusal",
+        "type": "object"
+      },
+      "EffectsSpec-Input": {
+        "additionalProperties": false,
+        "description": "One response's Effects outcome in its experiment.",
+        "properties": {
+          "experiment_id": {
+            "format": "uuid",
+            "title": "Experiment Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "effects:v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "experiment_id",
+          "response_id"
+        ],
+        "title": "EffectsSpec",
+        "type": "object"
+      },
+      "EffectsSpec-Output": {
+        "additionalProperties": false,
+        "description": "One response's Effects outcome in its experiment.",
+        "properties": {
+          "experiment_id": {
+            "format": "uuid",
+            "title": "Experiment Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "effects:v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "schema_version",
+          "title",
+          "experiment_id",
+          "response_id"
+        ],
+        "title": "EffectsSpec",
         "type": "object"
       },
       "EffectsStationaryCoordinate": {
@@ -21948,6 +22069,7 @@
                 "method_changed",
                 "resolver_changed",
                 "plan_changed",
+                "analysis_plan_changed",
                 "result_changed",
                 "run_archived",
                 "experiment_archived",
@@ -39344,7 +39466,8 @@
               "timeseries:v1",
               "response_table:v1",
               "kpi:v1",
-              "markdown:v1"
+              "markdown:v1",
+              "effects:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -39413,7 +39536,8 @@
               "timeseries:v1",
               "response_table:v1",
               "kpi:v1",
-              "markdown:v1"
+              "markdown:v1",
+              "effects:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -43570,7 +43694,8 @@
                     "timeseries:v1",
                     "response_table:v1",
                     "kpi:v1",
-                    "markdown:v1"
+                    "markdown:v1",
+                    "effects:v1"
                   ],
                   "type": "string"
                 },

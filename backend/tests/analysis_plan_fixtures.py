@@ -188,3 +188,18 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         refresh=refresh,
         effects=effects,
     )
+
+
+@pytest.fixture
+def enable_effects_artifacts(monkeypatch):
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+
+
+def effects_artifact_spec(study, **overrides):
+    return {
+        "kind": "effects:v1",
+        "title": "Peak effects",
+        "experiment_id": str(study.experiment_id),
+        "response_id": study.effects()["response_id"],
+        **overrides,
+    }

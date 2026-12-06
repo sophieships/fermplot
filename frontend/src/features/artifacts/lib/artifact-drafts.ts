@@ -76,6 +76,13 @@ export interface KpiDraft extends TableDraftFields {
   sampleRole: '' | 'treatment' | 'control';
 }
 
+export interface EffectsDraft {
+  kind: 'effects:v1';
+  title: string;
+  experimentId: string;
+  responseId: string;
+}
+
 /** Evidence a citation may name by title. */
 export interface CitableEvidence {
   materializationId: string;
@@ -97,7 +104,12 @@ export interface MarkdownDraft {
   citations: CitedEvidence[];
 }
 
-export type ArtifactDraft = TimeseriesDraft | ResponseTableDraft | KpiDraft | MarkdownDraft;
+export type ArtifactDraft =
+  | TimeseriesDraft
+  | ResponseTableDraft
+  | KpiDraft
+  | MarkdownDraft
+  | EffectsDraft;
 
 const emptyTable: TableDraftFields = {
   experimentId: '',
@@ -130,6 +142,7 @@ export function emptyDraft(kind: ArtifactKindName): ArtifactDraft {
     };
   }
   if (kind === 'response_table:v1') return { kind, title: '', ...emptyTable };
+  if (kind === 'effects:v1') return { kind, title: '', experimentId: '', responseId: '' };
   if (kind === 'kpi:v1') {
     return {
       kind,
@@ -539,6 +552,14 @@ export function draftBody(draft: ArtifactDraft): unknown {
       query: { ...tableQuery(draft), ...draft.matrixControls },
     };
   }
+  if (draft.kind === 'effects:v1') {
+    return {
+      kind: draft.kind,
+      title: draft.title.trim(),
+      experiment_id: draft.experimentId,
+      response_id: draft.responseId,
+    };
+  }
   if (draft.kind === 'kpi:v1') {
     return {
       kind: draft.kind,
@@ -629,6 +650,14 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
       title: spec.title,
       ...tableDraft(spec.query),
       matrixControls: MatrixControlsSchema.parse(spec.query),
+    };
+  }
+  if (spec.kind === 'effects:v1') {
+    return {
+      kind: spec.kind,
+      title: spec.title,
+      experimentId: spec.experiment_id,
+      responseId: spec.response_id,
     };
   }
   if (spec.kind === 'kpi:v1') {

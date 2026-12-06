@@ -1,6 +1,7 @@
 'use client';
 
 import { Link } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 import { ChoiceDetails } from '@/components/choice-details';
 import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
@@ -405,10 +406,12 @@ function ResponsePanel({
   response,
   register,
   plotsOpen,
+  action,
 }: {
   response: ResponseEffects;
   register?: AnalysisChoicesRead;
   plotsOpen: boolean;
+  action?: ReactNode;
 }) {
   const exclusions = Object.entries(EXCLUSION_WORDS)
     .filter(([reason]) => response.exclusions[reason])
@@ -427,6 +430,7 @@ function ResponsePanel({
             ? SCALE_LABELS[response.scale]
             : 'Unknown scale'}
         </p>
+        {action}
       </header>
       {exclusions.length > 0 && (
         <p className="text-muted-foreground text-xs">
@@ -453,7 +457,13 @@ function ResponsePanel({
   );
 }
 
-export function EffectsView({ effects }: { effects: Pick<StudyEffectsRead, 'responses'> }) {
+export function EffectsView({
+  effects,
+  responseAction,
+}: {
+  effects: Pick<StudyEffectsRead, 'responses'>;
+  responseAction?: (response: ResponseEffects) => ReactNode;
+}) {
   const { responses } = effects;
   const register = useAnalysisChoices(responses.some((response) => response.choices.length > 0));
   if (!responses.length)
@@ -471,6 +481,7 @@ export function EffectsView({ effects }: { effects: Pick<StudyEffectsRead, 'resp
           response={response}
           register={register.data}
           plotsOpen={responses.length <= 3}
+          action={responseAction?.(response)}
         />
       ))}
     </div>

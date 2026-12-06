@@ -26,6 +26,8 @@ const REFUSAL_MESSAGES: Record<string, string> = {
   artifact_request_terminal: 'This preparation request has already finished.',
   artifact_source_unverified:
     'A source this selection reads has no retained checksum, so the evidence could not be pinned to a verifiable file.',
+  artifact_effects_results_not_current:
+    'The response’s results must be current before saving Effects.',
   artifact_response_not_selected:
     'The response this KPI names is not one the selected experiment page reports.',
   artifact_kpi_block_not_present: 'The block this KPI names is not one this experiment reports.',

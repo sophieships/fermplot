@@ -106,6 +106,7 @@ export function artifactDependency(
 ): ArtifactDependencyRead {
   return {
     acquisition_id: null,
+    capture_id: null,
     analysis_result_id: null,
     analysis_run_id: null,
     catalogue_epoch: null,
@@ -210,6 +211,7 @@ export function kindsRead(): ArtifactKindsRead {
         ['response_table:v1', 'Response table', true],
         ['kpi:v1', 'Key performance indicator', true],
         ['markdown:v1', 'Narrative', false],
+        ['effects:v1', 'Effects', false],
       ] as const
     ).map(([kind, title, asynchronous]) => ({
       kind,

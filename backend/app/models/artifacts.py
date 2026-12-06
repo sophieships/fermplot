@@ -42,6 +42,7 @@ class ArtifactKind(StrEnum):
     RESPONSE_TABLE = "response_table:v1"
     KPI = "kpi:v1"
     MARKDOWN = "markdown:v1"
+    EFFECTS = "effects:v1"
 
 
 class ArtifactManifestKind(StrEnum):
@@ -61,6 +62,7 @@ class ArtifactEdgeKind(StrEnum):
     EXPERIMENT = "experiment"
     RESPONSE_RESULT = "response_result"
     MATERIALIZATION = "materialization"
+    EFFECTS_CAPTURE = "effects_capture"
 
 
 # ``payload_bytes`` is the canonical encoding preparation measured and refuses above.
@@ -84,6 +86,7 @@ _ARTIFACT_EDGE_IDENTITY_COLUMNS = (
     "analysis_result_id",
     "scientific_input_manifest_id",
     "materialization_id",
+    "capture_id",
     "data_revision",
     "context_revision",
     "catalogue_epoch",
@@ -108,6 +111,7 @@ _ARTIFACT_EDGE_KIND_COLUMNS = {
         ("catalogue_epoch",),
     ),
     "materialization": (("materialization_id", "digest"), ()),
+    "effects_capture": (("capture_id", "response_id", "experiment_id"), ()),
 }
 
 
@@ -532,6 +536,7 @@ class ArtifactDependency(Base):
         analysis_result_id: That execution's single result.
         scientific_input_manifest_id: That execution's own retained input manifest.
         materialization_id: Cited artifact evidence, for narrative citations.
+        capture_id: Retained Effects outcome for the pinned response and experiment.
         data_revision: Run scientific revision frozen at capture.
         context_revision: Experiment context revision frozen at capture.
         catalogue_epoch: Catalogue epoch frozen at capture.
@@ -624,6 +629,17 @@ class ArtifactDependency(Base):
             name="artifact_dependencies_materialization_fkey",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["capture_id", "response_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_effects_captures.id",
+                "experiment_effects_captures.response_id",
+                "experiment_effects_captures.experiment_id",
+                "experiment_effects_captures.workspace_id",
+            ],
+            name="artifact_dependencies_effects_capture_fkey",
+            ondelete="RESTRICT",
+        ),
         Index(
             "idx_artifact_dependencies_data_source",
             "data_source_id",
@@ -663,6 +679,7 @@ class ArtifactDependency(Base):
         UUID(as_uuid=True), nullable=True
     )
     materialization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    capture_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     data_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     context_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     catalogue_epoch: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
