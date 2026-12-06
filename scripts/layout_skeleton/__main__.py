@@ -1,11 +1,14 @@
 """Write a skeleton of an export: the same layout with every value replaced.
 
-Usage: python3 layout_skeleton.pyz EXPORT.csv [-o OUTPUT] [--mask-headers] [--seed N]
+Usage: python3 layout_skeleton.pyz EXPORT.csv [-o OUTPUT] [--mask-headers] [--keep TOKEN]
+[--seed N]
 
 `make layout-skeleton` builds layout_skeleton.pyz, the one file a site runs; from a
 checkout, `python3 scripts/layout_skeleton EXPORT.csv` runs the same code. Header cells,
-units cells and preamble keys are kept and printed; read that list before sharing the
-skeleton. A delimited export needs Python 3.9 or later and nothing else.
+units cells, preamble keys and status words (fermPlot's missing and non-finite markers,
+text repeated in a numeric column, and each `--keep TOKEN`) are kept and printed; read
+that list before sharing the skeleton. A delimited export needs Python 3.9 or later and
+nothing else.
 
 An .xlsx workbook is read by fermPlot's own workbook reader, so it needs the backend
 environment: `cd backend && PYTHONPATH=. uv run python ../scripts/layout_skeleton

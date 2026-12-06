@@ -35,6 +35,7 @@ def print_report(output: Path, report: Report) -> None:
         "group label",
         "header",
         "units",
+        "status word",
         "number format",
         "UTC offset",
         "date part",
@@ -75,6 +76,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "-o", "--output", type=Path, help="where to write (default: NAME.skeleton.EXT)"
     )
     parser.add_argument("--mask-headers", action="store_true", help="replace header cells too")
+    parser.add_argument(
+        "--keep",
+        action="append",
+        default=[],
+        metavar="TOKEN",
+        help="keep TOKEN verbatim wherever it appears in a value cell (repeatable)",
+    )
     parser.add_argument("--seed", type=int, help="seed for reproducible output")
     parser.add_argument("--sheet", help="workbook only: the worksheet (default: its only one)")
     parser.add_argument(
@@ -107,10 +115,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 rows=args.rows,
                 mask_headers=args.mask_headers,
                 seed=args.seed,
+                keep_tokens=args.keep,
             )
         else:
             skeleton = skeletonize(
-                source.read_bytes(), mask_headers=args.mask_headers, seed=args.seed
+                source.read_bytes(),
+                mask_headers=args.mask_headers,
+                seed=args.seed,
+                keep_tokens=args.keep,
             )
             data, report = skeleton.data, skeleton.report
     except SkeletonRefused as error:
