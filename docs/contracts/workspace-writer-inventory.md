@@ -342,6 +342,9 @@ does:
 
 ## Enforced elsewhere
 
+- Signed-in users can read the current or a numbered analysis convention version. The
+  [conventions contract](analysis-conventions.md) describes both global reads and the
+  database rule that keeps their versions immutable.
 - Schema changes and the frozen baseline: `docs/pre-v0-1-migration-policy.md`.
 - The run status vocabulary and archive as a status: ADR-0006 and `chk_runs_status`.
 - Session revocation reasons, the finality of a revocation and of an access-request

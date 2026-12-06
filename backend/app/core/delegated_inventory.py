@@ -244,6 +244,8 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/samples/{sample_id}/corrections",
         "GET /api/assay-results/{result_id}/corrections",
         "POST /api/assay-results/{result_id}/corrections",
+        "GET /api/analysis-conventions",
+        "GET /api/analysis-conventions/{version}",
         "GET /api/settings",
         "GET /api/settings/timezone/default",
         "GET /api/settings/{key}",

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import app.models.analysis_conventions  # noqa: E402,F401
 import app.models.domain  # noqa: E402,F401
 import app.models.settings  # noqa: E402,F401
 from app.models.base import Base  # noqa: E402
