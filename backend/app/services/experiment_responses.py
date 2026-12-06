@@ -69,18 +69,20 @@ def latest_spec_version(db: Session, response_id: UUID) -> ExperimentResponseSpe
 
 
 def latest_spec_versions(
-    response_ids: Collection[UUID],
+    response_ids: Collection[UUID] | None = None,
 ) -> Select[tuple[ExperimentResponseSpecVersion]]:
     """Select the active (highest) spec version of each named response, one row apiece."""
-    return (
+    statement = (
         select(ExperimentResponseSpecVersion)
-        .where(ExperimentResponseSpecVersion.response_id.in_(response_ids))
         .distinct(ExperimentResponseSpecVersion.response_id)
         .order_by(
             ExperimentResponseSpecVersion.response_id,
             ExperimentResponseSpecVersion.version.desc(),
         )
     )
+    if response_ids is not None:
+        statement = statement.where(ExperimentResponseSpecVersion.response_id.in_(response_ids))
+    return statement
 
 
 def check_response_visibility(

@@ -16,12 +16,14 @@ from sqlalchemy import Engine
 from app.core.attempt_policies import reaper_interval
 from app.core.env import env_float
 from app.db.database import DATABASE_URL
+from app.services.system_recompute import WAKE_KIND
 
 # Importing a kind's module registers it.
 from app.workers import artifact_control as artifact_control
 from app.workers import ingestion as ingestion
 from app.workers import preview_control as preview_control
 from app.workers import response_control as response_control
+from app.workers import system_recompute
 from app.workers.attempt_updates import control_engine
 from app.workers.job_kinds import JobKind, registered_kinds
 from app.workers.job_loop import JobReaper, KindLoop
@@ -36,9 +38,9 @@ def _poll_seconds(kind: JobKind) -> float:
 
 
 def start_job_threads(
-    stopping: threading.Event, *, exit_process: ExitProcess = os._exit
+    stopping: threading.Event, *, recompute_engine: Engine, exit_process: ExitProcess = os._exit
 ) -> tuple[list[threading.Thread], list[Engine]]:
-    """Start a loop per job kind, the reaper and the wake listener.
+    """Start a loop per job kind, the reaper, the recompute check and the wake listener.
 
     Returns the started threads and the engines to dispose once they have joined.
 
@@ -57,7 +59,7 @@ def start_job_threads(
         for name, kind in kinds.items()
     }
     reaper = JobReaper(engines["job-reaper"], list(loops.values()))
-    wake = JobWake(DATABASE_URL, [kind.name for kind in kinds.values()])
+    wake = JobWake(DATABASE_URL, [*(kind.name for kind in kinds.values()), WAKE_KIND])
     threads = [
         threading.Thread(
             target=loop.run_until_stopped,
@@ -75,6 +77,14 @@ def start_job_threads(
             target=reaper.run_until_stopped,
             args=(stopping, reaper_interval()),
             name="job-reaper",
+        )
+    )
+    threads.append(
+        threading.Thread(
+            target=system_recompute.run_until_stopped,
+            args=(recompute_engine, stopping),
+            kwargs={"wake": wake.event(WAKE_KIND)},
+            name="system-recompute",
         )
     )
     threads.append(

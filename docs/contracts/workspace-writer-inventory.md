@@ -131,6 +131,12 @@ change. See the [analysis plan contract](analysis-plan.md).
 
 ## System commands
 
+`system_recompute_state` is a global singleton. Migration 0141 seeds it and
+`app/services/system_recompute.py` is its runtime writer. The worker serializes
+checks across processes and records the generations, status and workspace counts.
+The [response jobs contract](scientific-response-jobs.md#system-recompute) defines
+when it admits work.
+
 `execute_system_command` in `app/services/system_commands.py` uses the workspace
 runner for `experiment.responses.system_refresh`. This operation alone accepts
 the system identity. The runner share-locks the active workspace and the active

@@ -37,6 +37,8 @@ from app.models.base import Base
 from app.models.core import vocabulary_check
 from app.schemas.scientific_specs import MethodName
 
+RecomputeState = Literal["settled", "sweeping", "blocked"]
+
 INITIATING_AUTHORITY_CHECK = (
     "(credential_kind = 'session' AND principal_type = 'user' AND session_id IS NOT NULL "
     "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL) OR "
@@ -131,6 +133,36 @@ class ActivePilotCataloguePlan(Base):
     changed_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
+
+
+class SystemRecomputeState(Base):
+    """The generations and per-workspace progress reported by the worker."""
+
+    __tablename__ = "system_recompute_state"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="chk_system_recompute_singleton"),
+        CheckConstraint(
+            "status IN ('settled', 'sweeping', 'blocked')", name="chk_system_recompute_status"
+        ),
+        CheckConstraint(
+            "(status = 'blocked') = (blocked_reason IS NOT NULL)",
+            name="chk_system_recompute_blocked_reason",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    swept_generation: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    sweeping_generation: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    status: Mapped[RecomputeState] = mapped_column(Text)
+    blocked_reason: Mapped[str | None] = mapped_column(Text)
+    progress: Mapped[dict[str, dict[str, int]]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("CURRENT_TIMESTAMP")
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    settled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
 
 
 class ExperimentResponseDefinition(Base):

@@ -15,6 +15,18 @@ vi.mock('@/lib/api/endpoints/catalogue-status', () => ({
 }));
 
 const WORKSPACE_ID = '7b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3';
+const catalogueStatus = {
+  stale: false,
+  pilot_plan: 'current',
+  recompute: {
+    status: 'sweeping',
+    generation: null,
+    pending_experiments: 0,
+    pending_cells: 0,
+    failed_cells: 0,
+    blocked_reason: null,
+  },
+} as const;
 
 function currentUser() {
   return {
@@ -44,7 +56,7 @@ describe('StaleCatalogueBanner', () => {
   afterEach(() => vi.clearAllMocks());
 
   it('reports a stale catalogue with the repair link once the workspace status arrives', async () => {
-    vi.mocked(catalogueStatusAPI.get).mockResolvedValue({ stale: true, pilot_plan: 'current' });
+    vi.mocked(catalogueStatusAPI.get).mockResolvedValue({ ...catalogueStatus, stale: true });
     renderBanner();
     expect(
       await screen.findByRole('status', { name: 'Observations withheld: metric catalog changed' })
@@ -59,7 +71,7 @@ describe('StaleCatalogueBanner', () => {
   });
 
   it('shows nothing when the workspace catalogue is current', async () => {
-    vi.mocked(catalogueStatusAPI.get).mockResolvedValue({ stale: false, pilot_plan: 'current' });
+    vi.mocked(catalogueStatusAPI.get).mockResolvedValue(catalogueStatus);
     const client = createTestQueryClient();
     renderBanner(client);
     await vi.waitFor(() =>

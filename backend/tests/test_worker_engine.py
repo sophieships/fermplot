@@ -114,7 +114,8 @@ def test_main_runs_the_purge_the_sweep_and_the_job_threads_until_stopped(
         built.update(bind=bind, autocommit=autocommit, autoflush=autoflush)
         return "worker-sessions"
 
-    def fake_start_job_threads(stopping):
+    def fake_start_job_threads(stopping, *, recompute_engine):
+        assert recompute_engine is fake_engine
         stopping.set()
         return [], [job_engine]
 

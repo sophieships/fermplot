@@ -29,7 +29,7 @@ worker.reservation_sweep = SimpleNamespace(
     run_until_stopped=boom if sys.argv[1] == "sweep" else idle,
 )
 
-def start_job_threads(stopping):
+def start_job_threads(stopping, *, recompute_engine):
     thread = threading.Thread(target=boom if sys.argv[1] == "jobs" else idle, args=(None, stopping))
     thread.start()
     return [thread], []

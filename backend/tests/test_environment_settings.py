@@ -307,7 +307,7 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
     )
 
     def read():
-        threads, _ = job_threads.start_job_threads(MagicMock())
+        threads, _ = job_threads.start_job_threads(MagicMock(), recompute_engine=MagicMock())
         thread = next(thread for thread in threads if thread.name == family)
         if key == "poll_seconds":
             return thread.kwargs["poll_seconds"]

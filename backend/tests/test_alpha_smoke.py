@@ -205,6 +205,13 @@ def test_an_unreachable_deployment_is_a_failure_not_a_traceback(capsys):
 
 def _demo_deployment() -> dict[tuple[str, str], _Response]:
     routes = _deployment()
+    routes["GET", "/api/catalogue-status"].body["recompute"] = {
+        "status": "settled",
+        "pending_experiments": 0,
+        "pending_cells": 0,
+        "failed_cells": 0,
+        "blocked_reason": None,
+    }
     studies = {
         "setpoint": (
             "FP-510 methanol setpoint optimization",
@@ -336,3 +343,23 @@ def test_demo_readiness_passes_with_current_artifacts_latest_edition_and_counts(
     assert "FAIL" not in capsys.readouterr().out
     editions = [sent for sent in transport.sent if sent["path"] == "/api/report-publications"]
     assert [sent["params"] for sent in editions] == [{"board_id": "board", "limit": 1}]
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"), [("sweeping", None), ("blocked", "capability_disabled")]
+)
+def test_demo_readiness_names_an_unfinished_system_recompute(monkeypatch, capsys, status, reason):
+    routes = _demo_deployment()
+    routes["GET", "/api/catalogue-status"].body["recompute"] = {
+        "status": status,
+        "pending_experiments": 2,
+        "pending_cells": 4,
+        "failed_cells": 1,
+        "blocked_reason": reason,
+    }
+    monkeypatch.setattr(alpha_smoke, "operator_session", lambda *_: _FakeTransport(routes))
+
+    assert alpha_smoke.main(["--base-url", BASE, "--demo-readiness"]) == 1
+    [failure] = [line for line in capsys.readouterr().out.splitlines() if line.startswith("FAIL")]
+    detail = f"system recompute  {status}, 2 pending experiments, 4 pending cells, 1 failed cells"
+    assert failure.endswith(detail + (f" ({reason})" if reason else ""))

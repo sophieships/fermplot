@@ -157,8 +157,12 @@ def main() -> None:
     with engine.connect() as connection:
         assert_workspace_schema_ready(connection)
         catalog_size = assert_metric_catalog_seeded(connection)
+        status, reason = connection.execute(
+            text("SELECT status, blocked_reason FROM system_recompute_state WHERE id = 1")
+        ).one()
     print(f"Workspace enforcement schema includes {REQUIRED_REVISION}")
     print(f"Metric catalog contains {catalog_size} measurement types")
+    print(f"System recompute {status}" + (f" ({reason})" if reason else ""))
 
 
 if __name__ == "__main__":

@@ -41,15 +41,18 @@ scripts/ops/alpha-deploy.sh sha-<short>
    (`to=`, `to_images=`), the kind, the smoke result and whether it went back.
    `to_images=none` means the box did not give the digests of the new tag.
 
-After a deploy that makes demo results stale, follow
-[Recompute and refresh the demo](empty-database-bootstrap.md#recompute-and-refresh-the-demo).
+After a deploy that changes the evaluator or resolver version, the worker starts
+recomputing stale demo results. Check automatic recompute progress with
+[`--demo-readiness`](empty-database-bootstrap.md#recompute-and-refresh-the-demo).
+The deploy smoke check can pass while those jobs are still running.
 
 ### Stale pilot plan
 
 The smoke check asks `/api/catalogue-status` whether the active pilot plan is current.
 A release that writes catalogue rows, such as a migration that updates `species`, moves
 `scientific_catalog_epoch.revision` past the epoch of the active registration. Refresh
-jobs and previews then refuse until the plan is registered and activated again.
+jobs and previews then refuse, and system recompute reports `pilot_plan_stale`
+until a current plan is active.
 
 When this is the only failed check, `alpha-deploy.sh` keeps the new tag, logs
 `smoke=stale-plan rolled_back=no` and exits with an error that names the re-activation

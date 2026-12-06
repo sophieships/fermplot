@@ -49,6 +49,7 @@ RESPONSE_TRANSIENT_FAILURES = frozenset(
 
 SYSTEM_ATTEMPT_INTERRUPTIONS = frozenset(
     {
+        ResponseFailureCode.IMPLEMENTATION_CHANGED,
         ResponseFailureCode.WORKER_STOPPED,
         ResponseFailureCode.LEASE_EXPIRED,
         ResponseFailureCode.LEASE_LOST,

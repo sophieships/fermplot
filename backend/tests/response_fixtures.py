@@ -540,5 +540,5 @@ def job_loop_kinds(monkeypatch, tmp_path) -> dict[str, JobKind]:
     }
     for name, double in doubles.items():
         monkeypatch.setattr(job_threads, name, double)
-    job_threads.start_job_threads(mock.MagicMock())
+    job_threads.start_job_threads(mock.MagicMock(), recompute_engine=mock.MagicMock())
     return {call.args[1].name: call.args[1] for call in loop.call_args_list}
