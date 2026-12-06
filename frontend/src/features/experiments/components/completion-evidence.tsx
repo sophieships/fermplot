@@ -153,7 +153,7 @@ export function CompletionResponseEvidence({
       <CompletionMatrixExport
         experimentId={snapshot.experiment_id}
         snapshotId={snapshot.id}
-        prepared={manifest.schema_version === 2}
+        prepared={manifest.availability === 'prepared'}
         onDenied={onDenied}
       />
     </section>

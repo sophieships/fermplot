@@ -3,10 +3,12 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
 from app.api.command_routes import batch_validation_route
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -20,8 +22,10 @@ from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
+from app.models.effects_captures import ExperimentCompletionEffectsPin, ExperimentEffectsCapture
 from app.schemas.auth import Principal
 from app.schemas.experiment_lifecycle import (
+    CompletionPreparedManifest,
     CompletionScalarPinPage,
     CompletionScalarPinRead,
     CompletionSnapshotDetail,
@@ -31,7 +35,9 @@ from app.schemas.experiment_lifecycle import (
     read_completion_manifest,
 )
 from app.schemas.experiments import CommandReceiptRead
+from app.schemas.study_effects import EffectsCaptureRead
 from app.services.command_receipts import CommandRequest
+from app.services.effects_captures import effects_capture_read
 from app.services.experiment_lifecycle import ADMIN_TRANSITIONS, transition_experiment
 from app.services.experiments import visible_experiment
 
@@ -201,10 +207,32 @@ def get_completion_snapshot(
         .limit(pin_limit)
         .all()
     )
+    manifest = read_completion_manifest(row.response_manifest)
+    captures = {}
+    if isinstance(manifest, CompletionPreparedManifest):
+        pin = ExperimentCompletionEffectsPin
+        capture = ExperimentEffectsCapture
+        captures = {
+            item.id: effects_capture_read(item)
+            for item in db.scalars(
+                select(capture)
+                .join(pin)
+                .where(
+                    pin.workspace_id == workspace_id,
+                    pin.experiment_id == experiment_id,
+                    pin.snapshot_id == snapshot_id,
+                )
+            )
+        }
     return CompletionSnapshotDetail(
         **_snapshot_read(row).model_dump(),
         context=row.context_snapshot,
-        response_manifest=read_completion_manifest(row.response_manifest),
+        response_manifest=manifest,
+        effects_captures=[
+            captures[item.capture_id] for item in manifest.effects if item.capture_id is not None
+        ]
+        if isinstance(manifest, CompletionPreparedManifest)
+        else [],
         scalar_pins=CompletionScalarPinPage(
             pins=[CompletionScalarPinRead.model_validate(pin) for pin in pin_rows],
             total=pin_total,
@@ -212,3 +240,34 @@ def get_completion_snapshot(
             offset=pin_offset,
         ),
     )
+
+
+@router.get(
+    "/experiments/{experiment_id}/effects/captures/{capture_id}",
+    operation_id="get_experiment_effects_capture",
+    responses=refusal_responses(
+        404, "The capture is outside the study scope", coded_refusal("not_found")
+    ),
+)
+@limiter.limit(DATA_LIMIT)
+def get_effects_capture(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    capture_id: UUID,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+) -> EffectsCaptureRead:
+    """Read a retained Effects outcome under its experiment's workspace."""
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
+    capture = ExperimentEffectsCapture
+    row = db.scalar(
+        select(capture).where(
+            capture.workspace_id == workspace_id,
+            capture.experiment_id == experiment_id,
+            capture.id == capture_id,
+        )
+    )
+    if row is None:
+        raise workspace_not_found()
+    return effects_capture_read(row)

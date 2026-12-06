@@ -689,7 +689,7 @@ fields absent from older retained data stay absent on serialization.
 When a scientist completes an experiment, the completion snapshot freezes the response results
 through `prepare_study`. It covers every home run, every current reference run and every
 active response, up to twelve (`prepared_responses_over_capacity` above that). Its
-response manifest, schema version 2, keeps the complete detached table and the response
+response manifest keeps the complete detached table and the response
 labels and objectives. It also keeps the active and consumed specifications, the exact
 outcomes, the freshness reasons and the evidence identities. Archived and reference runs
 stay labeled. Summary eligibility does not change what completion covers.
@@ -709,15 +709,13 @@ it gives `409 completion_acknowledgment_required` with `responses_unavailable` i
 
 The context and the frozen table must consume the same epoch, and a changed plan refuses
 with `completion_plan_changed`. Completion and changes to the published result serialize
-on the experiment. Completion runs no method, reads no observations and writes no job or
-execution. The snapshot, its pins,
+on the experiment. Completion reads no observations and writes no job or execution. The snapshot, its pins,
 the change, the audit entry and the receipt commit or roll back together.
 
 `experiment_completion_scalar_pins` keeps the immutable link between snapshot, run,
 response, specification, execution, result and input manifest. Composite foreign keys and
 a deferred check against the whole manifest keep it. The database admits pins only while
-the server writes that snapshot. A pointer id never serves as a lasting identity. Version
-1 snapshots stay readable as they are. A snapshot keeps the 8 MiB context and 16 MiB
+the server writes that snapshot. A pointer id never serves as a lasting identity. A snapshot keeps the 8 MiB context and 16 MiB
 response-manifest limits, and the frozen table obeys its 5 MiB limit.
 
 The snapshot list returns metadata only. The detail returns the typed response

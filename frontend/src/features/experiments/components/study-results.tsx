@@ -27,7 +27,6 @@ import {
   emptyMatrixSelection,
   type MatrixSelection,
   updateMatrixSelection,
-  useStudyEffects,
   useStudyMatrix,
   useStudyReferences,
   useStudySummary,
@@ -47,16 +46,13 @@ import {
 } from './results-matrix';
 import { SummaryFactorControls, SummaryView } from './results-summary';
 
-const EffectsView = dynamic(
-  () => import('./results-effects').then((module) => module.EffectsView),
-  {
-    loading: () => (
-      <p role="status" className="text-muted-foreground text-sm">
-        Loading effects…
-      </p>
-    ),
-  }
-);
+const StudyEffectsPanel = dynamic(() => import('./study-effects-panel'), {
+  loading: () => (
+    <p role="status" className="text-muted-foreground text-sm">
+      Loading effects…
+    </p>
+  ),
+});
 
 function CommandFeedback({ command }: { command: ReturnType<typeof useResponseJobCommand> }) {
   return (
@@ -84,12 +80,14 @@ function CommandFeedback({ command }: { command: ReturnType<typeof useResponseJo
   );
 }
 
-function ResultsPanel({ experiment, active }: { experiment: Experiment; active: boolean }) {
+type ResultsPanelProps = { experiment: Experiment; active: boolean; captureId?: string };
+
+function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
   const capabilities = useSessionCapabilities();
   const canRecompute = capabilities.can('responses.recompute');
   const canReadJobs = capabilities.retains('response_jobs.read');
   const canCancel = capabilities.can('response_jobs.cancel');
-  const [view, setView] = useState('matrix');
+  const [view, setView] = useState(captureId ? 'effects' : 'matrix');
   const [selection, setSelection] = useState<MatrixSelection>(() =>
     emptyMatrixSelection(MATRIX_PAGE_SIZE)
   );
@@ -119,7 +117,6 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
     factorId ? { factorId, conditionKind, secondFactorId } : null,
     active && view === 'summary' && Boolean(activeFactors)
   );
-  const effects = useStudyEffects(experiment, active && view === 'effects');
   const onDenied = useCallback(() => setDenied(true), []);
   const command = useResponseJobCommand({ experimentId: experiment.id, onDenied });
 
@@ -430,14 +427,8 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
           )}
         </TabsContent>
         <TabsContent value="effects" className="min-w-0 space-y-4">
-          {effects.error ? (
-            <LoadError error={effects.error} onRetry={() => void effects.refetch()} />
-          ) : effects.data ? (
-            <EffectsView effects={effects.data} />
-          ) : (
-            <p role="status" className="text-muted-foreground text-sm">
-              Loading effects…
-            </p>
+          {active && view === 'effects' && (
+            <StudyEffectsPanel experiment={experiment} captureId={captureId} />
           )}
         </TabsContent>
         {canReadJobs && (
@@ -462,7 +453,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
  * Keyed by scope, role and retained response authority: a revoked capability unmounts the
  * private results instead of leaving a stale cohort on screen.
  */
-export function StudyResults({ experiment, active }: { experiment: Experiment; active: boolean }) {
+export function StudyResults({ experiment, active, captureId }: ResultsPanelProps) {
   const { scopeKey, principal } = useCurrentUser();
   const capabilities = useSessionCapabilities();
   const role = principal?.active_workspace?.role;
@@ -471,6 +462,7 @@ export function StudyResults({ experiment, active }: { experiment: Experiment; a
       key={`${scopeKey}:${role}:${experiment.id}:${capabilities.retains('responses.recompute')}`}
       experiment={experiment}
       active={active}
+      captureId={captureId}
     />
   );
 }

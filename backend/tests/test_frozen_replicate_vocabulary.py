@@ -10,20 +10,23 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_bytes, payload_digest, sha256_hex
-from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
 from app.models.domain import (
     ArtifactMaterialization,
     ExperimentCompletionSnapshot,
     ReportPublication,
     ReportPublicationItem,
 )
-from app.services.experiment_context import encoded_context
 from scripts.retained_restore_rehearsal import release_evidence
 from tests.artifact_fixtures import _table_spec
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
 from tests.migration_fixtures import _alembic, remove_analysis_plans_for_historical_fixture
-from tests.planning_fixtures import _planning_role, _transition
+from tests.planning_fixtures import (
+    _planning_role,
+    _transition,
+    replace_completion_manifest,
+    use_v2_completions_for_historical_fixture,
+)
 from tests.report_publication_fixtures import _artifact, _pin, _place, _published
 from tests.report_publication_fixtures import study as study
 from tests.test_replicate_kind_vocabulary_migration import PREVIOUS_REVISION
@@ -59,6 +62,7 @@ def frozen_evidence(study, guarded_database):
         study.client.get(f"{study_path}/completion-snapshots").json()["snapshots"][0]["id"]
     )
 
+    use_v2_completions_for_historical_fixture(guarded_database)
     remove_analysis_plans_for_historical_fixture(guarded_database)
     downgrade = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
     assert downgrade.returncode == 0, downgrade.stderr
@@ -77,19 +81,7 @@ def frozen_evidence(study, guarded_database):
             snapshot = db.get_one(ExperimentCompletionSnapshot, snapshot_id)
             completion = deepcopy(snapshot.response_manifest)
             _legacy_matrix(completion["matrix"], study.run_ids)
-            snapshot.response_manifest = completion
-            snapshot.digest = sha256_hex(
-                encoded_context(
-                    {
-                        "conclusion": snapshot.conclusion,
-                        "reason": snapshot.reason,
-                        "context": snapshot.context_snapshot,
-                        "response_manifest": completion,
-                    },
-                    maximum=CONTEXT_BYTES + MANIFEST_BYTES,
-                )
-            )
-            completion_digest = snapshot.digest
+            completion_digest = replace_completion_manifest(snapshot, completion)
 
             publication = db.get_one(ReportPublication, publication_id)
             pin = db.get_one(ReportPublicationItem, (publication_id, 0))

@@ -21,6 +21,7 @@ export const initial: AnalysisPlanRevision = {
   first_use_operation: 'experiment.factors.edit',
   after_results: false,
   results_evidence: {},
+  effects_captures: {},
   correction: false,
   correction_evidence: null,
   reason: null,

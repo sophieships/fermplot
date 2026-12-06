@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
@@ -22,10 +23,12 @@ import { DesignPageNav, DesignUnavailable } from './design-controls';
 
 function RevisionEntry({
   revision,
+  experimentId,
   factorNames,
   responseNames,
 }: {
   revision: AnalysisPlanRevision;
+  experimentId: string;
   factorNames: ReadonlyMap<string, string>;
   responseNames: ReadonlyMap<string, string>;
 }) {
@@ -70,6 +73,17 @@ function RevisionEntry({
           ))}
         </ul>
       )}
+      {Object.entries(revision.effects_captures).map(([responseId, captureId]) => (
+        <Link
+          key={captureId}
+          to="/experiments/$id"
+          params={{ id: experimentId }}
+          search={{ tab: 'results', effectsCapture: captureId }}
+          className="text-primary block underline underline-offset-4"
+        >
+          {responseNames.get(responseId) ?? 'Response'} Effects before revision {revision.revision}
+        </Link>
+      ))}
       {revision.correction_evidence && <p>Correction evidence: {revision.correction_evidence}</p>}
       {revision.reason && <p>Reason: {revision.reason}</p>}
     </li>
@@ -193,6 +207,7 @@ export function DesignAnalysisPlanPanel({
                 <RevisionEntry
                   key={revision.id}
                   revision={revision}
+                  experimentId={experimentId}
                   factorNames={factorNames}
                   responseNames={responseNames}
                 />

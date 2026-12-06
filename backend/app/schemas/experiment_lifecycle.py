@@ -19,6 +19,7 @@ from app.core.listing import OffsetPage
 from app.schemas.common import Closed, ResponseModel, Revision
 from app.schemas.experiments import _trim
 from app.schemas.prepared_study import PreparedStudy
+from app.schemas.study_effects import EffectsCaptureRead
 
 Reason = Annotated[str, Field(min_length=1, max_length=2000), BeforeValidator(_trim)]
 Conclusion = Annotated[str, Field(min_length=1, max_length=20000), BeforeValidator(_trim)]
@@ -120,7 +121,7 @@ CompletionIncompleteReason = Literal[
 ]
 
 
-class CompletionPreparedManifest(Closed, ResponseModel):
+class CompletionPreparedManifestV2(Closed, ResponseModel):
     """Complete frozen study context and exact retained outcomes at completion."""
 
     schema_version: Literal[2] = 2
@@ -130,8 +131,43 @@ class CompletionPreparedManifest(Closed, ResponseModel):
     matrix: PreparedStudy
 
 
+class CompletionEffectsOutcome(Closed):
+    """A pinned fit or the reason the read supplied no fit."""
+
+    response_id: UUID
+    capture_id: UUID | None = None
+    refusal: str | None = None
+
+    @model_validator(mode="after")
+    def one_outcome(self) -> "CompletionEffectsOutcome":
+        """Require one of a capture and a refusal."""
+        if (self.capture_id is None) == (self.refusal is None):
+            raise ValueError("Provide exactly one capture or refusal")
+        return self
+
+
+class CompletionPreparedManifest(Closed, ResponseModel):
+    """Prepared completion evidence with an Effects outcome for each response."""
+
+    schema_version: Literal[3] = 3
+    availability: Literal["prepared"] = "prepared"
+    acknowledge_incomplete: bool
+    incomplete_reasons: list[CompletionIncompleteReason]
+    matrix: PreparedStudy
+    effects: list[CompletionEffectsOutcome]
+
+    @model_validator(mode="after")
+    def one_effects_outcome_per_response(self) -> "CompletionPreparedManifest":
+        """Match the frozen matrix response identities and order."""
+        if [item.response_id for item in self.effects] != [
+            item.id for item in self.matrix.responses
+        ]:
+            raise ValueError("Effects outcomes must match the matrix responses")
+        return self
+
+
 CompletionResponseManifest = Annotated[
-    CompletionUnavailableManifest | CompletionPreparedManifest,
+    CompletionUnavailableManifest | CompletionPreparedManifestV2 | CompletionPreparedManifest,
     Field(discriminator="schema_version"),
 ]
 
@@ -180,6 +216,7 @@ class CompletionSnapshotDetail(CompletionSnapshotRead):
     context: dict[str, Any]
     response_manifest: CompletionResponseManifest
     scalar_pins: CompletionScalarPinPage
+    effects_captures: list[EffectsCaptureRead]
 
 
 class CompletionSnapshotList(OffsetPage):

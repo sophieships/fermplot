@@ -5,11 +5,13 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
+from app.core.digests import sha256_hex
 from app.core.rate_limit import limiter
+from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import (
@@ -17,11 +19,13 @@ from app.models.domain import (
     CommandReceipt,
     Experiment,
     ExperimentChange,
+    ExperimentCompletionSnapshot,
     Role,
     Run,
     RunEvent,
     WorkspaceMembership,
 )
+from app.services.experiment_context import encoded_context
 
 
 @pytest.fixture
@@ -178,6 +182,52 @@ def _transition(client, experiment_id, body, *, key=None, etag=None):
         json=body,
         headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag},
     )
+
+
+def replace_completion_manifest(snapshot, manifest):
+    """Set historical response evidence and the digest the historical writer would use."""
+    snapshot.response_manifest = manifest
+    snapshot.digest = sha256_hex(
+        encoded_context(
+            {
+                "conclusion": snapshot.conclusion,
+                "reason": snapshot.reason,
+                "context": snapshot.context_snapshot,
+                "response_manifest": manifest,
+            },
+            maximum=CONTEXT_BYTES + MANIFEST_BYTES,
+        )
+    )
+    return snapshot.digest
+
+
+def use_v2_completions_for_historical_fixture(guarded_database):
+    """Replace current completions with v2 evidence in the disposable history fixture."""
+    owner = create_engine(guarded_database.migration_database_url)
+    try:
+        with Session(owner) as db, db.begin():
+            db.execute(text("TRUNCATE experiment_effects_captures CASCADE"))
+            db.execute(
+                text("""
+                ALTER TABLE experiment_completion_snapshots
+                DISABLE TRIGGER trg_completion_snapshots_immutable
+            """)
+            )
+            snapshots = db.scalars(select(ExperimentCompletionSnapshot))
+            for snapshot in snapshots:
+                if snapshot.response_manifest["schema_version"] == 3:
+                    manifest = dict(snapshot.response_manifest, schema_version=2)
+                    del manifest["effects"]
+                    replace_completion_manifest(snapshot, manifest)
+            db.flush()
+            db.execute(
+                text("""
+                ALTER TABLE experiment_completion_snapshots
+                ENABLE TRIGGER trg_completion_snapshots_immutable
+            """)
+            )
+    finally:
+        owner.dispose()
 
 
 def complete_retained_study(study) -> str:

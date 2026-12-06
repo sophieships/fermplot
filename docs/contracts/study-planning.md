@@ -225,3 +225,24 @@ transaction, the clock its change and audit rows use, not the API process's cloc
 move's declaration names every column it writes; classifying a legacy experiment as `archived`
 declares `archived_from_status` as a column its caller chooses. The change and audit rows
 record the same fields as before.
+
+
+## Effects captures
+
+Completion manifest v3 adds one Effects outcome per response in the prepared matrix.
+It names the capture when the live Effects read produced a fit. Otherwise it records
+the read's refusal or withholding code. The fit uses the live read's home cohort.
+The completion detail returns the captured payloads alongside the manifest and scalar
+pins. Version 1 and 2 manifests still read. The Effects screen for a completed study
+shows the latest completion's fits and identifies the milestone by its time.
+
+A capture retains the exact response payload, its inputs digest, the model version,
+the analysis plan revision, and the cause and time of capture. An identical payload
+for the same response reuses the original capture and its provenance. Composite
+foreign keys bind the capture, its response and its citations to the same experiment
+and workspace. The database retains captured evidence with the experiment and refuses
+updates. Completion pins commit in the same transaction as the milestone.
+
+`GET /api/experiments/{experiment_id}/effects/captures/{capture_id}` serves the
+stored response and its provenance. Captures outside the visible experiment return
+a generic 404. The live Effects endpoint keeps fitting from current data.

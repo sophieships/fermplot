@@ -1,5 +1,6 @@
-"""The study effects read: the effects model of each response, fitted on read and never stored."""
+"""Effects model outcomes fitted on read or retained as evidence."""
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -450,3 +451,14 @@ class StudyEffectsRead(ClosedStrict):
     model_version: int
     active_responses: int = Field(ge=0)
     responses: list[ResponseEffects]
+
+
+class EffectsCaptureRead(ClosedStrict):
+    """The exact response outcome and the provenance of its first capture."""
+
+    id: UUID
+    cause: Literal["completion", "plan_revision"]
+    created_at: datetime
+    plan_revision_id: UUID
+    model_version: int
+    response: ResponseEffects

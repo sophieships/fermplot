@@ -16,9 +16,14 @@ from app.core.experiment_status import (
 from app.core.state_machine import MoveRefused, transition
 from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
 from app.models.domain import Experiment, ExperimentCompletionSnapshot
+from app.schemas.experiment_lifecycle import CompletionPreparedManifest
 from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.completion_responses import completion_scalar_pins, freeze_completion_responses
+from app.services.completion_responses import (
+    completion_effects_pins,
+    completion_scalar_pins,
+    freeze_completion_responses,
+)
 from app.services.experiment_context import capture_experiment_context, encoded_context
 from app.services.experiments import (
     assert_experiment_revision,
@@ -138,9 +143,13 @@ def _record_completion(
         )
     )
     db.flush()
-    db.add_all(
-        completion_scalar_pins(prepared_manifest, snapshot_id, experiment.id, context.workspace_id)
-    )
+    if isinstance(prepared_manifest, CompletionPreparedManifest):
+        db.add_all(
+            completion_scalar_pins(
+                prepared_manifest.matrix, snapshot_id, experiment.id, context.workspace_id
+            )
+        )
+        db.add_all(completion_effects_pins(prepared_manifest, snapshot_id, experiment))
     return {"completion_snapshot_id": str(snapshot_id), "completion_digest": digest}
 
 

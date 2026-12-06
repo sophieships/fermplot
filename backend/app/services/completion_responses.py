@@ -15,16 +15,21 @@ from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseResult,
 )
+from app.models.effects_captures import ExperimentCompletionEffectsPin
 from app.schemas.experiment_lifecycle import (
+    CompletionEffectsOutcome,
     CompletionIncompleteReason,
     CompletionPreparedManifest,
     CompletionUnavailableManifest,
 )
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
+from app.services.effects_captures import capture_effects
+from app.services.experiment_refusals import ExperimentRefused
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.prepared_matrix_values import current_value
 from app.services.prepared_study import prepare_study
 from app.services.scientific_catalog import CatalogueEpochChanged, fence_catalog_epoch
+from app.services.study_effects_queries import read_study_effects
 
 
 def completion_incomplete_reasons(matrix: PreparedStudy) -> list[CompletionIncompleteReason]:
@@ -101,11 +106,60 @@ def freeze_completion_responses(
     _require_acknowledgment(body, reasons)
     manifest = CompletionPreparedManifest(
         matrix=matrix,
+        effects=_completion_effects(db, experiment, matrix),
         acknowledge_incomplete=body["acknowledge_incomplete"] is True,
         incomplete_reasons=reasons,
     )
     fence_catalog_epoch(db, epoch)
     return manifest
+
+
+def _completion_effects(
+    db: Session, experiment: Experiment, matrix: PreparedStudy
+) -> list[CompletionEffectsOutcome]:
+    if not matrix.responses:
+        return []
+    try:
+        effects = read_study_effects(
+            db,
+            experiment.workspace_id,
+            experiment.id,
+            PreparedSelection(),
+            prepared=matrix if not matrix.totals.references else None,
+        )
+    except ExperimentRefused as exc:
+        return [
+            CompletionEffectsOutcome(response_id=item.id, refusal=exc.code)
+            for item in matrix.responses
+        ]
+    captures = capture_effects(db, experiment, effects, "completion")
+    return [
+        CompletionEffectsOutcome(
+            response_id=item.response_id,
+            capture_id=captures.get(item.response_id),
+            refusal=item.refusal.reason if item.refusal is not None else item.withheld,
+        )
+        for item in effects.responses
+    ]
+
+
+def completion_effects_pins(
+    manifest: CompletionPreparedManifest,
+    snapshot_id: UUID,
+    experiment: Experiment,
+) -> list[ExperimentCompletionEffectsPin]:
+    """Pin the fits named by the manifest to its immutable snapshot."""
+    return [
+        ExperimentCompletionEffectsPin(
+            snapshot_id=snapshot_id,
+            experiment_id=experiment.id,
+            workspace_id=experiment.workspace_id,
+            response_id=item.response_id,
+            capture_id=item.capture_id,
+        )
+        for item in manifest.effects
+        if item.capture_id is not None
+    ]
 
 
 def _require_acknowledgment(body: Mapping[str, object], reasons: Sequence[str]) -> None:
@@ -117,14 +171,12 @@ def _require_acknowledgment(body: Mapping[str, object], reasons: Sequence[str]) 
 
 
 def completion_scalar_pins(
-    manifest: CompletionPreparedManifest | CompletionUnavailableManifest,
+    matrix: PreparedStudy,
     snapshot_id: UUID,
     experiment_id: UUID,
     workspace_id: UUID,
 ) -> list[ExperimentCompletionScalarPin]:
     """Retain every selected execution identity without depending on a mutable pointer."""
-    if isinstance(manifest, CompletionUnavailableManifest):
-        return []
     return [
         ExperimentCompletionScalarPin(
             snapshot_id=snapshot_id,
@@ -137,7 +189,7 @@ def completion_scalar_pins(
             analysis_result_id=cell.analysis_result_id,
             input_manifest_id=cell.input_manifest_id,
         )
-        for run in manifest.matrix.rows
+        for run in matrix.rows
         for cell in run.cells
         if cell.analysis_run_id is not None
     ]

@@ -116,6 +116,7 @@ class AnalysisPlanRevisionRead(ResponseModel):
     first_use_operation: str | None
     after_results: bool
     results_evidence: dict[UUID, AnalysisPlanResultEvidence]
+    effects_captures: dict[UUID, UUID]
     correction: bool
     correction_evidence: str | None
     reason: str | None

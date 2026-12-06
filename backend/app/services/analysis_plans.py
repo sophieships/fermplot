@@ -1,5 +1,6 @@
 """First-use convention pins and authored analysis plan revisions."""
 
+from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 from uuid import UUID, uuid4
@@ -29,6 +30,7 @@ from app.models.domain import (
     FactorKind,
     SampleRole,
 )
+from app.models.effects_captures import ExperimentAnalysisPlanEffectsPin
 from app.schemas.analysis_plans import (
     AnalysisPlanEquivalenceTarget,
     AnalysisPlanFactorCoding,
@@ -102,6 +104,7 @@ def _stage_revision(
     row: ExperimentAnalysisPlanRevision,
     document: AnalysisPlanV1,
     targets: list[ExperimentAnalysisPlanEquivalenceTarget] | None = None,
+    effects_pins: tuple[ExperimentAnalysisPlanEffectsPin, ...] = (),
 ) -> None:
     codings = [
         ExperimentAnalysisPlanFactorCoding(
@@ -113,9 +116,9 @@ def _stage_revision(
         )
         for item in document.factor_codings
     ]
-    if codings or targets:
+    if codings or targets or effects_pins:
         # Inserting the parent seals its child rows against further writes.
-        db.add_all([*codings, *(targets or [])])
+        db.add_all([*codings, *(targets or []), *effects_pins])
         db.flush()
     db.add(row)
 
@@ -239,7 +242,10 @@ def _results_evidence(db: Session, experiment: Experiment) -> dict[str, JsonValu
 
 
 def revise_analysis_plan(
-    db: Session, context: CommandContext, experiment_id: UUID
+    db: Session,
+    context: CommandContext,
+    experiment_id: UUID,
+    capture_effects: Callable[[Experiment, set[UUID]], dict[UUID, UUID]],
 ) -> CommandResult:
     """Save a changed analysis plan and record the results available when it was authored."""
     experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
@@ -301,13 +307,21 @@ def revise_analysis_plan(
     }
     target_values = body.document.equivalence_targets
     document = body.document.model_dump(mode="json", exclude=_CHILD_FIELDS)
+    changed_responses = {
+        item.response_id for item in set(before.equivalence_targets) ^ set(target_values)
+    }
     if new_version == pinned_version and before.model_dump(
         mode="json", exclude={"equivalence_targets"}
     ) == body.document.model_dump(mode="json", exclude={"equivalence_targets"}):
-        changed_responses = {
-            str(item.response_id) for item in set(before.equivalence_targets) ^ set(target_values)
-        }
-        evidence = {key: value for key, value in evidence.items() if key in changed_responses}
+        evidence = {key: value for key, value in evidence.items() if UUID(key) in changed_responses}
+    affected = {UUID(key) for key in evidence}
+    if (
+        before.effects_model == body.document.effects_model
+        and before.factor_codings == body.document.factor_codings
+        and new_version == pinned_version
+    ):
+        affected &= changed_responses
+    captures = capture_effects(experiment, affected) if affected else {}
     revised = ExperimentAnalysisPlanRevision(
         id=uuid4(),
         workspace_id=experiment.workspace_id,
@@ -339,6 +353,16 @@ def revise_analysis_plan(
             )
             for item in target_values
         ],
+        tuple(
+            ExperimentAnalysisPlanEffectsPin(
+                plan_revision_id=revised.id,
+                experiment_id=experiment.id,
+                workspace_id=experiment.workspace_id,
+                response_id=response_id,
+                capture_id=capture_id,
+            )
+            for response_id, capture_id in captures.items()
+        ),
     )
     return publish_experiment_change(
         db,
@@ -422,6 +446,7 @@ def _revision_read(
             UUID(key): AnalysisPlanResultEvidence.model_validate(value)
             for key, value in row.results_evidence.items()
         },
+        effects_captures={pin.response_id: pin.capture_id for pin in row.effects_pins},
         correction=row.correction,
         correction_evidence=row.correction_evidence,
         reason=row.reason,
@@ -456,6 +481,7 @@ def read_analysis_plan(
             ExperimentChange,
         )
         .options(
+            selectinload(row.effects_pins),
             selectinload(row.factor_codings),
             selectinload(previous.factor_codings),
             selectinload(row.equivalence_targets),

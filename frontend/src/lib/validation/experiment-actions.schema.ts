@@ -127,6 +127,15 @@ const PreparedResponseManifestSchema = z.object({
 const CompletionResponseManifestSchema = z.discriminatedUnion('schema_version', [
   UnavailableResponseManifestSchema,
   PreparedResponseManifestSchema,
+  PreparedResponseManifestSchema.extend({
+    schema_version: z.literal(3),
+    effects: z.array(
+      z.union([
+        z.object({ response_id: UuidSchema, capture_id: UuidSchema, refusal: z.null() }),
+        z.object({ response_id: UuidSchema, capture_id: z.null(), refusal: z.string() }),
+      ])
+    ),
+  }),
 ]);
 export const COMPLETION_PIN_PAGE_SIZE = 50;
 export const CompletionDocumentsSchema = z.looseObject({

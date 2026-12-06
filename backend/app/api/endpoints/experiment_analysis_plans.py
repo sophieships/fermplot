@@ -19,6 +19,7 @@ from app.schemas.auth import Principal
 from app.schemas.experiments import CommandReceiptRead
 from app.services.analysis_plans import read_analysis_plan, revise_analysis_plan
 from app.services.command_receipts import CommandRequest, command_body
+from app.services.effects_captures import capture_revision_effects
 from app.services.study_effects_queries import read_effects_suggestions
 
 _TOO_LARGE = "command_body_too_large"
@@ -82,7 +83,19 @@ def get_analysis_plan(
             "The experiment ETag is stale",
             coded_refusal("precondition_failed", current_record_revision=TEXT, etag=TEXT),
         ),
-        **refusal_responses(413, "The request body is over its bound", coded_refusal(_TOO_LARGE)),
+        **refusal_responses(
+            409,
+            "The Effects cohort cannot be read whole",
+            coded_refusal("prepared_cohort_incomplete"),
+            coded_refusal("prepared_cohort_over_capacity"),
+            coded_refusal("scientific_catalogue_changed"),
+        ),
+        **refusal_responses(
+            413,
+            "The request or Effects read exceeds its bound",
+            coded_refusal(_TOO_LARGE),
+            coded_refusal("prepared_payload_too_large"),
+        ),
         **refusal_responses(
             428, "The experiment ETag is missing", coded_refusal("precondition_required")
         ),
@@ -113,5 +126,10 @@ def put_analysis_plan(
             precondition=if_match,
         ),
         experiment_id,
-        handler=lambda context: revise_analysis_plan(db, context, experiment_id),
+        handler=lambda context: revise_analysis_plan(
+            db,
+            context,
+            experiment_id,
+            lambda experiment, affected: capture_revision_effects(db, experiment, affected),
+        ),
     )

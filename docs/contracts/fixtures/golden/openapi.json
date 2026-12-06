@@ -1317,6 +1317,17 @@
             "title": "Document Digest",
             "type": "string"
           },
+          "effects_captures": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Effects Captures",
+            "type": "object"
+          },
           "first_use_operation": {
             "anyOf": [
               {
@@ -1369,6 +1380,7 @@
           "first_use_operation",
           "after_results",
           "results_evidence",
+          "effects_captures",
           "correction",
           "correction_evidence",
           "reason",
@@ -6897,7 +6909,103 @@
         "title": "CompleteExperiment",
         "type": "object"
       },
+      "CompletionEffectsOutcome": {
+        "additionalProperties": false,
+        "description": "A pinned fit or the reason the read supplied no fit.",
+        "properties": {
+          "capture_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Id"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "response_id"
+        ],
+        "title": "CompletionEffectsOutcome",
+        "type": "object"
+      },
       "CompletionPreparedManifest": {
+        "additionalProperties": false,
+        "description": "Prepared completion evidence with an Effects outcome for each response.",
+        "properties": {
+          "acknowledge_incomplete": {
+            "title": "Acknowledge Incomplete",
+            "type": "boolean"
+          },
+          "availability": {
+            "const": "prepared",
+            "default": "prepared",
+            "title": "Availability",
+            "type": "string"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionEffectsOutcome"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "incomplete_reasons": {
+            "items": {
+              "enum": [
+                "no_response_definitions",
+                "unexecuted_units",
+                "uncomputed_response",
+                "unavailable_response",
+                "stale_response",
+                "non_value_response"
+              ],
+              "type": "string"
+            },
+            "title": "Incomplete Reasons",
+            "type": "array"
+          },
+          "matrix": {
+            "$ref": "#/components/schemas/PreparedStudy"
+          },
+          "schema_version": {
+            "const": 3,
+            "default": 3,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "availability",
+          "acknowledge_incomplete",
+          "incomplete_reasons",
+          "matrix",
+          "effects"
+        ],
+        "title": "CompletionPreparedManifest",
+        "type": "object"
+      },
+      "CompletionPreparedManifestV2": {
         "additionalProperties": false,
         "description": "Complete frozen study context and exact retained outcomes at completion.",
         "properties": {
@@ -6943,7 +7051,7 @@
           "incomplete_reasons",
           "matrix"
         ],
-        "title": "CompletionPreparedManifest",
+        "title": "CompletionPreparedManifestV2",
         "type": "object"
       },
       "CompletionScalarPinPage": {
@@ -7071,6 +7179,13 @@
             "title": "Digest",
             "type": "string"
           },
+          "effects_captures": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsCaptureRead"
+            },
+            "title": "Effects Captures",
+            "type": "array"
+          },
           "experiment_id": {
             "format": "uuid",
             "title": "Experiment Id",
@@ -7106,13 +7221,17 @@
             "discriminator": {
               "mapping": {
                 "1": "#/components/schemas/CompletionUnavailableManifest",
-                "2": "#/components/schemas/CompletionPreparedManifest"
+                "2": "#/components/schemas/CompletionPreparedManifestV2",
+                "3": "#/components/schemas/CompletionPreparedManifest"
               },
               "propertyName": "schema_version"
             },
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CompletionUnavailableManifest"
+              },
+              {
+                "$ref": "#/components/schemas/CompletionPreparedManifestV2"
               },
               {
                 "$ref": "#/components/schemas/CompletionPreparedManifest"
@@ -7139,7 +7258,8 @@
           "created_at",
           "context",
           "response_manifest",
-          "scalar_pins"
+          "scalar_pins",
+          "effects_captures"
         ],
         "title": "CompletionSnapshotDetail",
         "type": "object"
@@ -9648,6 +9768,52 @@
           "surfaces"
         ],
         "title": "EffectsCanonicalAnalysis",
+        "type": "object"
+      },
+      "EffectsCaptureRead": {
+        "additionalProperties": false,
+        "description": "The exact response outcome and the provenance of its first capture.",
+        "properties": {
+          "cause": {
+            "enum": [
+              "completion",
+              "plan_revision"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "integer"
+          },
+          "plan_revision_id": {
+            "format": "uuid",
+            "title": "Plan Revision Id",
+            "type": "string"
+          },
+          "response": {
+            "$ref": "#/components/schemas/ResponseEffects"
+          }
+        },
+        "required": [
+          "id",
+          "cause",
+          "created_at",
+          "plan_revision_id",
+          "model_version",
+          "response"
+        ],
+        "title": "EffectsCaptureRead",
         "type": "object"
       },
       "EffectsCategoricalCoding": {
@@ -52005,6 +52171,66 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_incomplete",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_over_capacity",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_catalogue_changed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/CommandBusy"
                     },
                     {
@@ -52019,7 +52245,10 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "command_busy"
+                                      "command_busy",
+                                      "prepared_cohort_incomplete",
+                                      "prepared_cohort_over_capacity",
+                                      "scientific_catalogue_changed"
                                     ]
                                   }
                                 }
@@ -52033,7 +52262,7 @@
                 }
               }
             },
-            "description": "The request conflicts with the current state, or was busy",
+            "description": "The Effects cohort cannot be read whole",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying a busy command",
@@ -52106,12 +52335,32 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_payload_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "The request body is over its bound"
+            "description": "The request or Effects read exceeds its bound"
           },
           "422": {
             "content": {
@@ -53994,6 +54243,181 @@
           }
         },
         "summary": "Get Experiment Effects",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/effects/captures/{capture_id}": {
+      "get": {
+        "description": "Read a retained Effects outcome under its experiment's workspace.",
+        "operationId": "get_experiment_effects_capture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "capture_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Capture Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectsCaptureRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The capture is outside the study scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Effects Capture",
         "tags": [
           "experiments"
         ]

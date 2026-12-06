@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.study_levels import FactorCoding
 from app.models.base import Base
+from app.models.effects_captures import ExperimentAnalysisPlanEffectsPin
 
 type AnalysisPlanCause = Literal["first_use", "revision"]
 
@@ -93,6 +94,7 @@ class ExperimentAnalysisPlanRevision(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=text("CURRENT_TIMESTAMP")
     )
+    effects_pins: Mapped[list[ExperimentAnalysisPlanEffectsPin]] = relationship(viewonly=True)
     factor_codings: Mapped[list[ExperimentAnalysisPlanFactorCoding]] = relationship(
         viewonly=True, order_by="ExperimentAnalysisPlanFactorCoding.factor_id"
     )

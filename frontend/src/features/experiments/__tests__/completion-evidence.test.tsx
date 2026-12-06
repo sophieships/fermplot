@@ -88,6 +88,7 @@ function snapshot(
     created_at: '2026-09-05T00:00:00Z',
     context,
     response_manifest: manifest,
+    effects_captures: [],
     scalar_pins: pins,
   };
 }
