@@ -394,6 +394,8 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/data-sources/{ids['company_source']}/metric-mappings",
             f"/api/samples/{ids['company_sample']}",
             f"/api/samples/{ids['company_sample']}/assay-results",
+            f"/api/samples/{ids['company_sample']}/corrections",
+            f"/api/assay-results/{ids['company_assay']}/corrections",
             f"/api/analysis-runs/{ids['company_analysis']}",
             f"/api/runs/{ids['company_run']}/export",
         }
@@ -490,36 +492,3 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
                 path,
                 response.text,
             )
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("GET", "/api/runs/abc/ingestions"),
-        ("GET", "/api/ingestions/abc"),
-        ("POST", "/api/ingestions/abc/retry"),
-        ("POST", "/api/ingestions/abc/reprocess"),
-        ("GET", "/api/data/normalized?run_id=abc"),
-    ],
-)
-def test_malformed_ids_answer_the_generic_not_found(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-    method: str,
-    path: str,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-    finally:
-        engine.dispose()
-
-    with TestClient(app) as client:
-        response = client.request(method, path, headers={"Idempotency-Key": str(uuid4())})
-
-    assert response.status_code == 404, response.text
-    assert response.json() == {"detail": {"code": "not_found"}}

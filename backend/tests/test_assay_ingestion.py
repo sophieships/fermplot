@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import DataSource, IngestionJob, Run
+from app.models.domain import AssayResult, DataSource, IngestionJob, Run, Sample
 from app.services import ingestion_pipeline
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import (
@@ -100,6 +100,17 @@ def test_worker_routes_a_queued_assay_generation_to_run_assay(guarded_database):
     assert (call["file_path"], call["run_id"]) == ("/tmp/assay.csv", run_id)
 
 
+@pytest.fixture
+def pipeline():
+    db = MagicMock()
+    samples = MagicMock()
+    samples.options.return_value.filter.return_value.one_or_none.return_value = None
+    assays = MagicMock()
+    assays.filter.return_value = []
+    db.query.side_effect = {Sample: samples, AssayResult: assays}.__getitem__
+    return IngestionPipeline(db)
+
+
 def _fake_creators(monkeypatch):
     created_samples: list = []
     created_results: list = []
@@ -127,7 +138,7 @@ def _fake_creators(monkeypatch):
     return created_samples, created_results
 
 
-def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch, write_csv):
+def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch, write_csv, pipeline):
     path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,method,preparation,"
         "dilution_factor,deviation_note\n"
@@ -143,8 +154,6 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch, write
         id=uuid4(), code="lactate", current_version=1, default_unit_id=unit.id
     )
 
-    pipeline = IngestionPipeline(MagicMock())
-    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -173,7 +182,7 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch, write
     }
 
 
-def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch, write_csv):
+def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch, write_csv, pipeline):
     path = write_csv(
         "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
         "analyte,value,unit\n"
@@ -186,8 +195,6 @@ def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch, wri
         code: SimpleNamespace(id=uuid4(), code=code, current_version=1, default_unit_id=unit.id)
         for code in ("glucose", "lactate", "ethanol")
     }
-    pipeline = IngestionPipeline(MagicMock())
-    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     pipeline._db.execute.return_value.one.return_value = SimpleNamespace(
         origin_ts_utc=None, origin_kind=None
     )
@@ -220,7 +227,7 @@ def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch, wri
     assert kwargs["phase_label"] == "Production"
 
 
-def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch, write_csv):
+def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch, write_csv, pipeline):
     path = write_csv(
         "sample_code,sample_timestamp,analyte,value,unit\n"
         "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
@@ -229,8 +236,6 @@ def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch, write_
     glucose = SimpleNamespace(
         id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
     )
-    pipeline = IngestionPipeline(MagicMock())
-    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     pipeline._db.execute.return_value.one.return_value = SimpleNamespace(
         origin_ts_utc=datetime(2025, 1, 1, tzinfo=timezone.utc), origin_kind="derived"
     )
@@ -255,14 +260,12 @@ def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch, write_
     assert kwargs["source_type"] == "csv_upload"
 
 
-def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch, write_csv):
+def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch, write_csv, pipeline):
     path = write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n")
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
     glucose = SimpleNamespace(
         id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
     )
-    pipeline = IngestionPipeline(MagicMock())
-    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -280,11 +283,9 @@ def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch, write_csv):
     assert kwargs["timezone"] is None
 
 
-def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch, write_csv):
+def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch, write_csv, pipeline):
     path = write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,mystery,4.2,g/L\n")
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
-    pipeline = IngestionPipeline(MagicMock())
-    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(pipeline, "_resolve_assay_lookups", lambda rows: ({}, UnitResolver([unit])))
     _fake_creators(monkeypatch)
 
@@ -298,13 +299,11 @@ def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch, write_csv):
     assert job.error_detail["analyte"] == "mystery"
 
 
-def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch, write_csv):
+def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch, write_csv, pipeline):
     path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,furlongs\n"
     )
     glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1, default_unit_id=None)
-    pipeline = IngestionPipeline(MagicMock())
-    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, UnitResolver([]))
     )
@@ -320,10 +319,8 @@ def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch, write_csv):
     assert job.error_detail["unit"] == "furlongs"
 
 
-def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch, write_csv):
+def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch, write_csv, pipeline):
     path = write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
-    pipeline = IngestionPipeline(MagicMock())
-    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     _fake_creators(monkeypatch)
 
     job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -335,7 +332,7 @@ def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch, write_csv):
     assert job.error_detail["code"] == "assay_csv_invalid"
 
 
-def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch, write_csv):
+def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch, write_csv, pipeline):
     """Summary metadata is derived from the first parse, not a second read (#665)."""
     content = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
     path = write_csv(content)
@@ -344,8 +341,6 @@ def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch, wr
     glucose = SimpleNamespace(
         id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
     )
-    pipeline = IngestionPipeline(MagicMock())
-    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -387,7 +382,7 @@ def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch, wr
     ]
 
 
-def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch, write_csv):
+def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch, write_csv, pipeline):
     """A replacement between intake and parse is coded before row validation (#665)."""
     original = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
     path = write_csv(original)
@@ -396,8 +391,6 @@ def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch, writ
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,9.9,g/L\n",
         encoding="utf-8",
     )
-    pipeline = IngestionPipeline(MagicMock())
-    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     _fake_creators(monkeypatch)
     job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
     ctx = AuditContext(actor_name="worker", source="worker")

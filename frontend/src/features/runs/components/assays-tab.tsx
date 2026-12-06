@@ -8,7 +8,7 @@ import {
   IconPlus,
 } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useId, useMemo, useRef, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { QualityBadge } from '@/components/ui/badge';
@@ -47,7 +47,9 @@ import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { runKeys } from '../lib/query-keys';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
+import { AssayCorrectionDialog } from './assay-correction-dialog';
 import { AssayEntryForm } from './assay-entry-form';
+import { AssayResultsPagination } from './assay-results-pagination';
 
 const TABLE_PAGE_SIZE = 100;
 const NO_SAMPLES: SampleRead[] = [];
@@ -76,6 +78,7 @@ const SORT_LABELS: Record<SortKey, string> = {
 
 interface AssayRow {
   id: string;
+  result: AssayResultRead;
   sampleCode: string;
   sampleTime: number | null;
   analyte: string;
@@ -142,6 +145,7 @@ function compareRows(a: AssayRow, b: AssayRow, key: SortKey): number {
 export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const { scopeKey, principal } = useCurrentUser();
   const canEnter = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
+  const canCorrect = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
   const queryClient = useQueryClient();
   const [sortKey, setSortKey] = useState<SortKey>('time');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -200,6 +204,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
       const sample = sampleById.get(result.sample_id);
       return {
         id: result.id,
+        result,
         sampleCode: sample?.sample_code ?? '--',
         sampleTime: sample?.sample_time_hours ?? null,
         analyte: result.metric_display_name,
@@ -237,8 +242,18 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
     }
   }
 
-  const firstDisplayedResult = (tablePage - 1) * TABLE_PAGE_SIZE + 1;
-  const lastDisplayedResult = Math.min(tablePage * TABLE_PAGE_SIZE, rows.length);
+  function resultAction(row: AssayRow) {
+    if (row.result.measurement_id || row.result.observation_origin?.kind === 'source_cell')
+      return null;
+    return (
+      <AssayCorrectionDialog
+        runId={runId}
+        target={{ result: row.result, sampleCode: row.sampleCode }}
+        canCorrect={canCorrect}
+        onCorrected={onAssaysChanged}
+      />
+    );
+  }
 
   function sortableHeader(key: SortKey, secondary = false) {
     const active = key === sortKey;
@@ -272,8 +287,16 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
 
   return (
     <div ref={containerRef} className="space-y-4">
-      {entryCollapsible && (
-        <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        {!loading && !loadError && samples.length > 0 && (
+          <AssayCorrectionDialog
+            runId={runId}
+            target={{ samples }}
+            canCorrect={canCorrect}
+            onCorrected={onAssaysChanged}
+          />
+        )}
+        {entryCollapsible && (
           <Button
             type="button"
             variant={entryOpen ? 'secondary' : 'outline'}
@@ -285,8 +308,8 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
             <IconPlus aria-hidden="true" />
             Add assay result
           </Button>
-        </div>
-      )}
+        )}
+      </div>
       {entryReady && (
         <div id={entryFormId} hidden={entryCollapsible && !entryOpen}>
           <AssayEntryForm runId={runId} existingSamples={samples} onCreated={handleCreated} />
@@ -356,7 +379,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                   </div>
                   <ul aria-label="Assay results" className="divide-y border-y">
                     {displayedRows.map((row) => (
-                      <AssayResultItem key={row.id} row={row} />
+                      <AssayResultItem key={row.id} row={row} action={resultAction(row)} />
                     ))}
                   </ul>
                 </>
@@ -374,6 +397,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                       <TableHead className={SECONDARY_COLUMN}>Dilution</TableHead>
                       {sortableHeader('quality')}
                       {sortableHeader('created', true)}
+                      <TableHead>Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -397,41 +421,21 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                         <TableCell className={SECONDARY_COLUMN}>
                           {formatTimestamp(row.createdAt)}
                         </TableCell>
+                        <TableCell>{resultAction(row)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               )}
 
-              <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-                <p aria-live="polite">
-                  Showing {firstDisplayedResult}&ndash;{lastDisplayedResult} of {rows.length} loaded
-                  results ({resultTotal} total)
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setTablePage((page) => Math.max(1, page - 1))}
-                    disabled={tablePage === 1}
-                  >
-                    Previous
-                  </Button>
-                  <span>
-                    Page {tablePage} of {tablePageCount}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setTablePage((page) => Math.min(tablePageCount, page + 1))}
-                    disabled={tablePage === tablePageCount}
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
+              <AssayResultsPagination
+                page={tablePage}
+                pageCount={tablePageCount}
+                pageSize={TABLE_PAGE_SIZE}
+                loaded={rows.length}
+                total={resultTotal}
+                onPageChange={setTablePage}
+              />
             </div>
           )}
         </CardContent>
@@ -442,7 +446,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
 
 // The phone row: analyte, value and unit lead; the sample, its time and the quality flag sit
 // beneath; everything the table puts in its secondary columns is one tap away.
-function AssayResultItem({ row }: { row: AssayRow }) {
+function AssayResultItem({ row, action }: { row: AssayRow; action: ReactNode }) {
   const unit = shownUnit(row);
   const [open, setOpen] = useState(false);
   return (
@@ -458,6 +462,7 @@ function AssayResultItem({ row }: { row: AssayRow }) {
         <span>{row.sampleCode}</span>
         {row.sampleTime != null && <span>{row.sampleTime} h</span>}
         <QualityBadge quality={row.quality} />
+        {action}
       </div>
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger

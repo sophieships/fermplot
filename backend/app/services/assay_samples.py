@@ -18,6 +18,8 @@ ASSAY_SAMPLE_FIELDS = (
     "phase_label",
     "volume_ml",
 )
+SAMPLE_TIME_FIELDS = frozenset({"sample_time_hours", "sample_ts_utc"})
+CORRECTABLE_SAMPLE_FIELDS = SAMPLE_TIME_FIELDS | {"volume_ml"}
 
 
 class AssaySampleRefused(CodedError, ValueError):
@@ -81,11 +83,14 @@ def reconcile_assay_sample(
             sample a different value, or ``time_inconsistent`` when the hours and
             timestamp it fills disagree on a declared origin.
     """
+    corrected = CORRECTABLE_SAMPLE_FIELDS.intersection(
+        field for correction in sample.correction_history for field in correction["after"]
+    )
     times_before = (sample.sample_time_hours, sample.sample_ts_utc)
     for field in ASSAY_SAMPLE_FIELDS:
         incoming = getattr(metadata, field)
         existing = getattr(sample, field)
-        if incoming is None:
+        if incoming is None or field in corrected:
             continue
         # A supported run rebase changes elapsed hours, not the physical instant;
         # replaying retained source hours must not undo that rebase (#644).
@@ -121,10 +126,11 @@ def reconcile_assay_sample(
             )
         if existing is None:
             setattr(sample, field, incoming)
-    if sample.sample_ts_raw is None:
-        sample.sample_ts_raw = metadata.sample_ts_raw
-    if sample.timezone is None:
-        sample.timezone = metadata.timestamp_timezone
+    if not SAMPLE_TIME_FIELDS & corrected:
+        if sample.sample_ts_raw is None:
+            sample.sample_ts_raw = metadata.sample_ts_raw
+        if sample.timezone is None:
+            sample.timezone = metadata.timestamp_timezone
     if (sample.sample_time_hours, sample.sample_ts_utc) != times_before:
         sample.sample_time_hours = assay_sample_hours(
             row_number, sample, origin, origin_declared=origin_declared

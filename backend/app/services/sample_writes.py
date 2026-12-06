@@ -110,15 +110,6 @@ def create_assay_result(
         AssayUnitIncompatibleError: the unit cannot convert to the canonical unit.
         ValueError: the configured canonical unit is missing or fails its binding checks.
     """
-    canonical_unit = resolver.canonical_unit(metric)
-    basis = (
-        None
-        if species_fingerprints is None or value_numeric is None
-        else assay_species_basis(metric, canonical_unit, unit, species_fingerprints.formulas)
-    )
-    canonical_value = assay_canonical_value(metric, canonical_unit, unit, value_numeric, basis)
-    if basis is not None and species_fingerprints is not None:
-        catalogue_fingerprint = species_fingerprints.through_species[str(metric.id)]
     result_id = uuid4()
     if data_source_id is None:
         if acquisition_source_segment is not None or ingestion_job_id is not None:
@@ -154,14 +145,8 @@ def create_assay_result(
         measurement_type_id=metric.id,
         measurement_type_version=metric.current_version,
         unit_id=unit.id if unit is not None else None,
-        canonical_unit_id=(
-            canonical_unit.id
-            if canonical_unit is not None and canonical_value is not None
-            else None
-        ),
         value_numeric=value_numeric,
         censoring=censoring,
-        canonical_value_numeric=canonical_value,
         value_text=value_text,
         value_json=value_json,
         method=method,
@@ -169,6 +154,43 @@ def create_assay_result(
         dilution_factor=dilution_factor,
         quality=quality,
         result_metadata=result_metadata or None,
+    )
+    convert_assay_value(
+        result,
+        metric,
+        unit,
+        resolver,
+        catalogue_fingerprint,
+        species_fingerprints,
+    )
+    db.add(result)
+    db.flush()
+    return result
+
+
+def convert_assay_value(
+    result: AssayResult,
+    metric: MeasurementType,
+    unit: Unit | None,
+    resolver: UnitResolver,
+    catalogue_fingerprint: str,
+    species_fingerprints: UnitFingerprints | None,
+) -> None:
+    """Store the canonical value and unit evidence for the result's reported value."""
+    canonical_unit = resolver.canonical_unit(metric)
+    basis = (
+        None
+        if species_fingerprints is None or result.value_numeric is None
+        else assay_species_basis(metric, canonical_unit, unit, species_fingerprints.formulas)
+    )
+    canonical_value = assay_canonical_value(
+        metric, canonical_unit, unit, result.value_numeric, basis
+    )
+    if basis is not None and species_fingerprints is not None:
+        catalogue_fingerprint = species_fingerprints.through_species[str(metric.id)]
+    result.canonical_value_numeric = canonical_value
+    result.canonical_unit_id = (
+        canonical_unit.id if canonical_unit and canonical_value is not None else None
     )
     record_assay_unit_evidence(
         result,
@@ -178,6 +200,3 @@ def create_assay_result(
         catalogue_fingerprint=catalogue_fingerprint,
         basis=basis,
     )
-    db.add(result)
-    db.flush()
-    return result

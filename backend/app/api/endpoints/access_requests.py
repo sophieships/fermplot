@@ -28,6 +28,7 @@ from app.api.invites import invite_response, queue_invite_email
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import require_platform_admin
 from app.core.commands import optional_idempotency_key
+from app.core.digests import canonical_request_hash
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.wire import REPLAYED_HEADER
@@ -55,7 +56,6 @@ from app.services.access_requests import (
     replayed_approval,
 )
 from app.services.audit_context import AuditContext
-from app.services.command_receipts import canonical_request_hash
 from app.services.identity_audit import (
     record_access_request_decided,
     record_invite_issued,

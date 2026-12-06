@@ -82,6 +82,49 @@ def test_an_assay_whose_unit_or_canonical_value_is_unexplained_stays_withheld(
     assert (reviewed.status, reviewed.action) == ("withheld", "contain")
 
 
+@pytest.mark.parametrize("decision", ["safe", "withheld"])
+def test_correcting_a_reported_value_keeps_the_unit_review(historical, client, decision):
+    run_id, _, plan = historical
+    assay_id = _assay(client, run_id, "mg/L", value_numeric=1000)
+    with SessionLocal() as db:
+        assay = db.get_one(AssayResult, assay_id)
+        assay.result_metadata = {}
+        if decision == "withheld":
+            assay.canonical_value_numeric = 5
+        db.commit()
+        _apply(db, _batch(db, historical), plan)
+        db.commit()
+        review = (db.get_one(AssayResult, assay_id).result_metadata or {})["scientific_unit_review"]
+        assert review["decision"] == decision
+
+    headers = {"X-Api-Key": API_KEY}
+    corrected = client.post(
+        f"/api/assay-results/{assay_id}/corrections",
+        headers=keyed(headers),
+        json={"value_numeric": 2000, "reason": "Checked instrument output"},
+    )
+    assert corrected.status_code == 200, corrected.text
+    chart = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1", "metrics": ["glucose"]},
+        headers=headers,
+    )
+    assert chart.status_code == 200, chart.text
+    data = chart.json()
+    if decision == "safe":
+        assert [result["canonical_value_numeric"] for result in data["assay_results"]] == [2]
+    else:
+        assert data["assay_results"] == []
+        assert (
+            data["assay_eligibility_exclusions"][0]["ineligibility_reason"]
+            == "observation_withheld"
+        )
+    with SessionLocal() as db:
+        assay = db.get_one(AssayResult, assay_id)
+        assert (assay.result_metadata or {})["scientific_unit_review"]["decision"] == decision
+        assert assay.canonical_value_numeric == 2
+
+
 @pytest.mark.parametrize("source_link", [True, False])
 def test_inventory_counts_projection_aliases_apart_from_measurements(historical, source_link):
     run_id, workspace_id, plan = historical

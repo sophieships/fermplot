@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Query, Session
+from sqlalchemy.orm import Query, Session, undefer
 
 from app.core.assay_rows import ParsedAssayRow
 from app.core.clock import database_now
@@ -83,6 +83,12 @@ from app.services.assay_csv import (
     parse_assay_csv,
     resolve_sample_metadata,
     summarize_assay_csv,
+)
+from app.services.assay_failure_messages import corrected_assay_conflict_message
+from app.services.assay_replay import (
+    corrected_assays,
+    matches_corrected_value,
+    replace_assay_generation,
 )
 from app.services.assay_samples import (
     ASSAY_SAMPLE_FIELDS,
@@ -1604,6 +1610,8 @@ class IngestionPipeline:
             channel_kind="assay_results",
             coordinate_frame="sample_collection",
         )
+        corrected = corrected_assays(self._db, run_id, data_source_id)
+        conflicts: list[str] = []
         samples_by_code: dict[str, Sample] = {}
         samples_created = 0
         result_count = 0
@@ -1644,6 +1652,7 @@ class IngestionPipeline:
                 sample_metadata = sample_metadata_by_code[row.sample_code]
                 sample = (
                     self._db.query(Sample)
+                    .options(undefer(Sample.correction_history))
                     .filter(Sample.run_id == run_id, Sample.sample_code == row.sample_code)
                     .one_or_none()
                 )
@@ -1689,6 +1698,14 @@ class IngestionPipeline:
                 self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
 
+            correction = corrected.get((sample.id, metric.id))
+            if correction is not None:
+                if matches_corrected_value(correction, row, unit.id):
+                    correction.ingestion_job_id = job.id
+                else:
+                    conflicts.append(f"{row.sample_code} / {row.analyte} (row {row.row_number})")
+                continue
+
             result_metadata = {
                 "source_row_number": row.row_number,
                 "source_field": row.source_field,
@@ -1729,6 +1746,12 @@ class IngestionPipeline:
                 )
             result_count += 1
 
+        if conflicts:
+            code = "assay_corrected_result_conflict"
+            message = corrected_assay_conflict_message(conflicts)
+            context = {"corrected_results": conflicts}
+            self._fail_step(job, step, message, code=code, context=context)
+            raise AssayRowResolutionError(message, code=code, context=context)
         self._check_catalogue_epoch(job, step, catalogue_epoch, "assay conversion")
         stage_required_audit(
             self._db,
@@ -2019,14 +2042,7 @@ class IngestionPipeline:
     ) -> None:
         """Replace older source generations only after the new one is complete."""
         if data_source.source_kind == "assay":
-            self._db.query(AssayResult).filter(
-                AssayResult.data_source_id == data_source.id,
-                AssayResult.ingestion_job_id.is_distinct_from(job.id),
-            ).delete(synchronize_session=False)
-            self._db.query(SampleImport).filter(
-                SampleImport.data_source_id == data_source.id,
-                SampleImport.ingestion_job_id != job.id,
-            ).delete(synchronize_session=False)
+            replace_assay_generation(self._db, data_source, job.id, ctx)
         self._db.query(Measurement).filter(
             Measurement.ingestion_job_id.in_(
                 select(IngestionJob.id).where(
