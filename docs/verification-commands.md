@@ -64,7 +64,10 @@ TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplo
 In CI the full integration suite runs as eight `Backend integration (K)` jobs of whole
 files, three workers each; `CI_SHARD=K/N` selects one locally. The split weighs each file
 by its seconds per case in `backend/tests/integration-durations.json`; a new file weighs
-the mean. When the jobs drift apart, refresh it from a green full run:
+the mean. `CI success` requires a record from every shard. The records must agree on the
+full test collection and the file assignment.
+
+When the jobs drift apart, refresh the durations from a green full run:
 
 ```bash
 gh run download <run-id> -p 'integration-durations-*' -D <dir>

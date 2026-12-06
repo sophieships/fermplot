@@ -359,7 +359,7 @@ jobs:
         wait: audit
 
   # Whole test files split into balanced shards by tests/ci_shards.py. Change the shard
-  # count in the matrix and CI_SHARD together, and the budgets in .repo-gates.toml.
+  # count in the matrix and CI_SHARD_COUNT together, and the budgets in .repo-gates.toml.
   backend-integration:
     name: Backend integration
     needs: detect-changes
@@ -378,6 +378,7 @@ jobs:
     services:
       postgres: *ci-postgres
     env:
+      CI_SHARD_COUNT: &integration-shard-count "8"
       UV_NO_SYNC: "1"
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend-${{ matrix.shard }}
@@ -421,8 +422,9 @@ jobs:
       - name: Run integration tests
         env:
           CI_INTEGRATION_WORKERS: "3"
-          CI_SHARD: ${{ matrix.shard }}/8
+          CI_SHARD: ${{ matrix.shard }}/${{ env.CI_SHARD_COUNT }}
           CI_SHARD_DURATIONS_OUT: ${{ runner.temp }}/integration-durations-${{ matrix.shard }}.json
+          CI_SHARD_SPLIT_OUT: ${{ runner.temp }}/integration-split-${{ matrix.shard }}.json
         run: >-
           uv run python -m app.db.test_database run -- uv run pytest
           -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20
@@ -440,6 +442,16 @@ jobs:
           name: integration-durations-${{ matrix.shard }}
           path: ${{ runner.temp }}/integration-durations-${{ matrix.shard }}.json
           if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload shard split
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-split-${{ matrix.shard }}
+          path: ${{ runner.temp }}/integration-split-${{ matrix.shard }}.json
+          if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
       - name: Upload scientific comparison artifacts
@@ -692,6 +704,36 @@ jobs:
             );
             for (const job of bad) core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
             if (bad.length) core.setFailed(`${bad.length} matrix job(s) did not succeed.`);
+
+      - name: Require identical integration splits
+        if: always() && needs.backend-integration.result != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CI_SHARD_COUNT: *integration-shard-count
+        shell: bash
+        run: |
+          gh run download "$GITHUB_RUN_ID" -p 'integration-split-*' -D "$RUNNER_TEMP/integration-splits"
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"], "integration-splits")
+          count = int(os.environ["CI_SHARD_COUNT"])
+          names = {path.name for path in root.iterdir()}
+          expected = {f"integration-split-{index}" for index in range(1, count + 1)}
+          if names != expected:
+              sys.exit(f"Expected {count} integration splits, found: {', '.join(sorted(names))}")
+          records = {name: (root / name / f"{name}.json").read_bytes() for name in sorted(names)}
+          if len(set(records.values())) != 1:
+              for name, record in records.items():
+                  print(name, record.decode().strip())
+              sys.exit("Integration shards disagree on the test collection or file assignment.")
+          record = json.loads(next(iter(records.values())))
+          if record["shard_count"] != count:
+              sys.exit(f"Expected a split for {count} shards, got {record['shard_count']}.")
+          print(f"All {count} shards agree on the split of {record['test_count']} tests.")
+          PY
 
       # ci-recovery.yml opens a main-red issue when a main run fails twice. Closing it is
       # bookkeeping, so an API error here must not turn a green main red.
