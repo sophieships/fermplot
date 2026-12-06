@@ -79,6 +79,14 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
     },
   });
 
+  const operationMode = helper.display({
+    id: 'operation_mode',
+    size: 128,
+    meta: { width: 128 },
+    header: () => 'Operation mode',
+    cell: ({ row }) => row.original.data?.operationMode ?? NO_SUMMARY,
+  });
+
   const metrics = metricColumns.map((column) => {
     const resolved = summary?.columns.find(
       (entry) => entry.code === column.code && entry.aggregation === column.aggregation
@@ -153,7 +161,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
     });
   });
 
-  return { runColumns: [quality, trend], metricTableColumns: metrics };
+  return { runColumns: [quality, trend, operationMode], metricTableColumns: metrics };
 }
 
 function valueFor(entry: RunSummaryEntry, column: MetricColumn): number | null | undefined {

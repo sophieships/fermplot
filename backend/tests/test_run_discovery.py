@@ -553,6 +553,8 @@ def test_discovery_contract_is_workspace_local_and_bounded(
                         if field == "statuses"
                         else getattr(run.organism, "scientific_name", None)
                         if field == "organism"
+                        else run.operation_mode
+                        if field == "operation_mode"
                         else run.run_metadata[field]
                     )
                     == value

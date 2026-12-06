@@ -27,7 +27,6 @@ from app.core.digests import (
     sha256_hex,
 )
 from app.core.run_status import RunStatus
-from app.db.bulk import insert_models_in_batches
 from app.db.corpus.assays import (
     CorpusAssayUpload,
     assay_artifact_name,
@@ -37,7 +36,12 @@ from app.db.corpus.assays import (
     ingest_assay_upload,
     write_retained_bytes,
 )
-from app.db.corpus.entry_run import build_corpus_run, validate_adopted_run
+from app.db.corpus.entry_run import (
+    build_corpus_run,
+    create_events_and_phases,
+    record_adopted_operation_mode,
+    validate_adopted_run,
+)
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
 )
@@ -66,9 +70,7 @@ from app.models.domain import (
     CorpusLoad,
     CorpusLoadItem,
     DataSource,
-    ProcessPhase,
     Run,
-    RunEvent,
     UploadedFile,
     Workspace,
 )
@@ -958,7 +960,7 @@ def _load_entry(
     uploaded.status = "completed" if job.status == "completed" else "failed"
     if job.status != "completed":
         raise RuntimeError(f"ingestion failed for {entry['corpus_run_key']}")
-    _create_events_and_phases(db, run, entry, timezone_name, run_start, actor)
+    create_events_and_phases(db, run, entry, timezone_name, run_start, actor)
     if assay_upload is not None:
         ingest_assay_upload(
             db,
@@ -1045,56 +1047,7 @@ def _adopt_retained_source(
         if truth_path is not None:
             upload_metadata["synthetic_truth_path"] = f"{source.id}/{truth_path.name}"
         uploaded.upload_metadata = upload_metadata
+        record_adopted_operation_mode(db, run, entry)
         before_commit()
         db.commit()
     return write
-
-
-def _create_events_and_phases(
-    db: Session,
-    run: Run,
-    entry: dict[str, Any],
-    timezone_name: str,
-    run_start: datetime,
-    actor: str,
-) -> None:
-    events = []
-    for event in entry.get("events", []):
-        time_h = event.get("time_hours")
-        events.append(
-            RunEvent(
-                id=uuid4(),
-                run_id=run.id,
-                event_type=event["event_type"],
-                event_ts_utc=run_start + timedelta(hours=float(time_h))
-                if time_h is not None
-                else None,
-                time_source="synthetic",
-                timezone=timezone_name,
-                description=event.get("description"),
-                event_metadata={"synthetic": True},
-                created_by=actor,
-            )
-        )
-
-    phases = []
-    for phase in entry.get("phases", []):
-        start_h = phase.get("start_time_hours")
-        end_h = phase.get("end_time_hours")
-        phases.append(
-            ProcessPhase(
-                id=uuid4(),
-                run_id=run.id,
-                phase_type=phase["phase_type"],
-                start_time_hours=start_h,
-                end_time_hours=end_h,
-                start_ts_utc=run_start + timedelta(hours=float(start_h))
-                if start_h is not None
-                else None,
-                end_ts_utc=run_start + timedelta(hours=float(end_h)) if end_h is not None else None,
-                description=f"Synthetic {phase['phase_type']} phase",
-                phase_metadata={"synthetic": True},
-            )
-        )
-    insert_models_in_batches(db, events)
-    insert_models_in_batches(db, phases)

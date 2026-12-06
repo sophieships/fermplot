@@ -277,6 +277,7 @@ def run_command(
     handler: Callable[[CommandContext, UUID], CommandResult],
     path: dict[str, str] | None = None,
     body: dict[str, Any] | None = None,
+    precondition: str | None = None,
 ) -> RunCommandReceiptRead:
     """Run one run-scoped command from its route and answer the wire receipt.
 
@@ -301,6 +302,7 @@ def run_command(
             idempotency_key=key,
             path={name: str(scoped_id), **(path or {})},
             body=body or {},
+            precondition=precondition,
         ),
         handler=lambda context: handler(context, scoped_id),
         check_visibility=check_visibility,

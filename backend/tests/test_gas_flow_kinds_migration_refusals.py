@@ -4,7 +4,7 @@ reuses or reviews the units and evidence it finds."""
 from fractions import Fraction
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Run, Unit, UnitAlias, Workspace
@@ -200,14 +200,13 @@ def test_upgrade_reports_all_malformed_references_and_unregistered_descendants(g
 
 
 def test_upgrade_makes_custom_metric_evidence_unreviewed_on_a_reused_flow_tree(guarded_database):
-    revision, previous = _revisions(guarded_database)
-    target = prepared_target(guarded_database, "quantity_evidence", previous)
+    _, previous = _revisions(guarded_database)
+    target = prepared_target(guarded_database, "quantity_evidence", "head")
     engine = create_engine(target.migration_database_url)
     try:
         with Session(engine) as db:
-            root = Unit(symbol="mol/h", name="Moles per hour", unit_type="molar_flow")
-            db.add(root)
-            db.flush()
+            root = db.scalars(select(Unit).where(Unit.symbol == "mol/h")).one()
+            db.execute(delete(Unit).where(Unit.base_unit_id == root.id))
             metric = MeasurementType(
                 code="custom_flow", name="Custom flow", default_unit_id=root.id
             )
@@ -225,7 +224,9 @@ def test_upgrade_makes_custom_metric_evidence_unreviewed_on_a_reused_flow_tree(g
             before = point_reasons(db, run_id, unit_evidence_fingerprints(db))
             assert [list(source.values()) for source in before] == [[None], [None]]
 
-        upgrade = _alembic(target, "upgrade", revision)
+        downgrade = _alembic(target, "downgrade", previous)
+        assert downgrade.returncode == 0, downgrade.stderr
+        upgrade = _alembic(target, "upgrade", "head")
 
         assert upgrade.returncode == 0, upgrade.stderr
         with Session(engine) as db:

@@ -162,6 +162,8 @@ These are the only operations open to a delegated credential:
 | `GET /api/experiments/{experiment_id}/summary` | `experiments:read` | workspace |
 | `GET /api/metrics` | `data:read` | workspace, runs |
 | `GET /api/metrics/{code}` | `data:read` | workspace, runs |
+| `GET /api/event-kinds` | `data:read` | workspace, runs |
+| `GET /api/operation-modes` | `data:read` | workspace, runs |
 | `GET /api/organisms` | `data:read` | workspace, runs |
 | `GET /api/organisms/{organism_code}` | `data:read` | workspace, runs |
 | `GET /api/organisms/{organism_code}/dry-weight-factors` | `data:read` | workspace, runs |

@@ -70,6 +70,7 @@ from app.schemas.runs import (
     MAX_SEED,
     MIN_SEED,
     RUN_DETAIL_REPRESENTATION,
+    ClassifiedRunEventRead,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseUpdate,
@@ -269,6 +270,7 @@ def _run_summary_from_model(run: Run) -> RunSummary:
             else None
             for field in DISCOVERY_STRING_FIELDS
         },
+        operation_mode=run.operation_mode,
         organism=None if run.organism is None else run.organism.scientific_name,
         scale_l=(
             value
@@ -390,6 +392,7 @@ def list_run_facets(
             db.query(
                 Run.id.label("id"),
                 Run.run_metadata.label("metadata"),
+                Run.operation_mode,
                 Organism.scientific_name.label("organism"),
             ).outerjoin(Organism, Organism.code == Run.organism_code),
             Run.workspace_id,
@@ -1077,7 +1080,15 @@ def get_run_events(
 
     return RunEventsResponse(
         run_id=str(run.id),
-        events=[run_event_summary(event) for event in events],
+        events=[
+            ClassifiedRunEventRead(
+                **run_event_summary(event).model_dump(),
+                event_kind=event.event_kind,
+                kind_origin=event.kind_origin,
+                trigger=event.trigger,
+            )
+            for event in events
+        ],
         total=len(events),
     )
 

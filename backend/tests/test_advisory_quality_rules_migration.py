@@ -38,10 +38,8 @@ PREVIOUS = "analysis_conventions_20261205_01"
 
 
 @pytest.fixture
-def historical_catalog(guarded_database, monkeypatch, tmp_path):
+def historical_catalog(requires_postgres, monkeypatch, tmp_path):
     key = prepare_ingest_env(monkeypatch, tmp_path)
-    result = _alembic(guarded_database, "downgrade", PREVIOUS)
-    assert result.returncode == 0, result.stderr
     with SessionLocal() as db:
         for code, lo, hi in (("do", 0, 200), ("ph", 0, 14), ("temperature", 10, 40)):
             metric = db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
@@ -55,7 +53,7 @@ def historical_catalog(guarded_database, monkeypatch, tmp_path):
 
 @pytest.fixture
 def client(historical_catalog, monkeypatch, api_client):
-    """Use a workspace member while the database is on the historical auth schema."""
+    """Use a workspace member to stage ingestion and curation at head."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     with SessionLocal() as db:
@@ -77,6 +75,12 @@ def client(historical_catalog, monkeypatch, api_client):
 def _upgrade(target):
     result = _alembic(target, "upgrade", "head")
     assert result.returncode == 0, result.stderr
+
+
+def _replay_backfill(target):
+    result = _alembic(target, "downgrade", PREVIOUS)
+    assert result.returncode == 0, result.stderr
+    _upgrade(target)
 
 
 def _ingest_timeseries(client, key, content):
@@ -136,7 +140,7 @@ def test_advisory_and_obsolete_range_flags_match_fresh_ingestion(
     assert old_points[("pH", 50)][0] == old_points[("pH", 53)][0] == "suspect"
     assert all(old_points[("Temperature (C)", row)][0] == "suspect" for row in (50, 53, 54))
 
-    _upgrade(guarded_database)
+    _replay_backfill(guarded_database)
     fresh_run, fresh_job = _ingest_timeseries(client, key, content)
     points = _stored_points(old_job)
     assert points == _stored_points(fresh_job)
@@ -209,7 +213,7 @@ def test_threshold_backfill_adds_flags_to_previously_flagless_readings(
     assert _normalized_quality(old_run, column) == [("good", None), ("good", None)]
     assert _stored_points(old_job) == {(column, i): ("good", None) for i in range(2)}
 
-    _upgrade(guarded_database)
+    _replay_backfill(guarded_database)
     fresh_run, fresh_job = _ingest_timeseries(client, historical_catalog, content)
     points = _stored_points(old_job)
     assert points == _stored_points(fresh_job)
@@ -256,7 +260,7 @@ def test_unit_faults_match_fresh_ingestion(
         row.norm_metadata is not None and row.norm_metadata["unit_normalized"] is False
         for row in normalized_rows(old_run, column)
     )
-    _upgrade(guarded_database)
+    _replay_backfill(guarded_database)
     fresh_run, fresh_job = _ingest_timeseries(client, key, content)
     normalized = _normalized_quality(old_run, column)
     assert normalized == _normalized_quality(fresh_run, column)
@@ -286,7 +290,7 @@ def test_suspect_assay_quality_matches_fresh_ingestion(
         return UUID(run)
 
     historical = load_assays()
-    _upgrade(guarded_database)
+    _replay_backfill(guarded_database)
     fresh = load_assays()
     with SessionLocal() as db:
         for run in (historical, fresh):
@@ -337,7 +341,7 @@ def test_quality_overrides_match_fresh_ingestion_after_migration(
         historical, _ = _ingest_timeseries(client, key, content)
     before = mark_and_read(historical)
     assert [quality for quality, _, _ in before()] == ["suspect"] * 3
-    _upgrade(guarded_database)
+    _replay_backfill(guarded_database)
     fresh, _ = _ingest_timeseries(client, key, content)
     migrated = before()
     assert migrated == mark_and_read(fresh)()

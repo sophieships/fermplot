@@ -18,6 +18,8 @@ class DelegatedAllowance:
 
 ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
     "GET /api/capabilities": DelegatedAllowance(frozenset(), EITHER_MODE),
+    "GET /api/event-kinds": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "GET /api/operation-modes": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/metrics": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/metrics/{code}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/organisms": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
@@ -225,6 +227,8 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/runs/{run_id}/data-sources",
         "GET /api/runs/{run_id}/events",
         "POST /api/runs/{run_id}/events",
+        "PATCH /api/runs/{run_id}/events/{event_id}",
+        "PUT /api/runs/{run_id}/operation-mode",
         "GET /api/runs/{run_id}/export",
         "GET /api/runs/{run_id}/growth-suggestion",
         "GET /api/runs/{run_id}/ingestions",

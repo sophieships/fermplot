@@ -58,7 +58,6 @@ DISCOVERY_STRING_FIELDS = (
     "site",
     "product",
     "model_key",
-    "operation_mode",
     "anomaly_profile",
     "campaign",
 )
@@ -67,6 +66,7 @@ DISCOVERY_FACET_FIELDS = (
     "scale_l",
     "organism",
     *DISCOVERY_STRING_FIELDS[2:],
+    "operation_mode",
     "seed",
     "tags",
 )
@@ -296,6 +296,8 @@ def apply_run_discovery_filters[Statement: Query[object] | Select[tuple[object, 
         value = getattr(filters, field)
         if value is not None:
             query = query.filter(_metadata_text(field) == value)
+    if filters.operation_mode is not None:
+        query = query.filter(Run.operation_mode == filters.operation_mode)
     if filters.organism is not None:
         query = query.filter(
             Run.organism_code
@@ -367,6 +369,7 @@ def run_summary_query(db: Session) -> Query[Row[tuple[object, ...]]]:
             Run.created_at.label("created_at"),
             Run.experiment_id.label("experiment_id"),
             *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
+            Run.operation_mode,
             Organism.scientific_name.label("organism"),
             _metadata_number("scale_l", Float).label("scale_l"),
             _metadata_number("seed", BigInteger).label("seed"),
@@ -392,8 +395,8 @@ def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
             grouped_value = _metadata_number_expression(metadata, field, Numeric)
         elif field == "seed":
             grouped_value = _metadata_number_expression(metadata, field, BigInteger)
-        elif field == "organism":
-            grouped_value = filtered_runs.c.organism
+        elif field in {"organism", "operation_mode"}:
+            grouped_value = filtered_runs.c[field]
         else:
             grouped_value = _metadata_text_expression(metadata, field)
         value = cast(grouped_value, String)
