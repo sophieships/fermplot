@@ -203,7 +203,7 @@ def test_unit_fallback_preserves_integration_scope(monkeypatch, capsys, path, gr
     ],
     ids=["unclassifiable", "over-the-cap"],
 )
-def test_the_diffs_own_frontend_test_files_run_when_the_selection_falls_back(paths, graph):
+def test_the_whole_frontend_unit_suite_runs_when_the_selection_falls_back(paths, graph):
     paths = [
         *paths,
         "frontend/src/__tests__/route-guard.test.tsx",
@@ -211,13 +211,12 @@ def test_the_diffs_own_frontend_test_files_run_when_the_selection_falls_back(pat
         "frontend/src/__tests__/removed-by-this-diff.test.ts",
     ]
 
-    lanes, _, frontend_tests, *_ = test_changed.gate_plan(paths, {}, graph)
+    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(paths, {}, graph)
 
-    assert frontend_tests == [
-        "frontend/eslint-rules/no-swallowed-errors.test.mjs",
-        "frontend/src/__tests__/route-guard.test.tsx",
-    ]
-    assert {"ci-frontend-static", "test-frontend"} <= set(lanes)
+    assert frontend_tests == []
+    assert {"ci-frontend-static", "ci-frontend-test"} <= set(lanes)
+    assert "test-frontend" not in lanes
+    assert any("whole frontend unit suite" in note for note in notes)
 
 
 def test_a_changed_test_file_runs_in_full_beside_core_when_the_selection_falls_back(
@@ -242,7 +241,7 @@ def test_a_changed_test_file_runs_in_full_beside_core_when_the_selection_falls_b
     assert test_changed.main(["--paths-from-stdin", "--gate"]) == 0
 
     command, kwargs = calls[0]
-    assert {"test-unit", "test-integration", "test-frontend"} <= set(command)
+    assert {"test-unit", "test-integration", "ci-frontend-test"} <= set(command)
     assert "tests/test_workspace_invariants.py" in kwargs["env"]["TEST_PATHS"].split()
     assert "tests/test_workspace_invariants.py" not in kwargs["env"]["CORE_ONLY_TEST_PATHS"].split()
-    assert kwargs["env"]["FRONTEND_TEST_PATHS"] == "src/__tests__/route-guard.test.tsx"
+    assert "FRONTEND_TEST_PATHS" not in kwargs["env"]

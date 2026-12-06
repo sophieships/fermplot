@@ -262,21 +262,20 @@ def gate_plan(
         select_frontend_tests(frontend_paths, frontend) if frontend_paths else ([], False)
     )
     frontend_tests = sorted({*frontend_tests, *golden_reader_tests(paths, frontend)})
-    if fail_open:
-        notes.append(
-            "frontend change the import graph cannot classify: "
-            "static checks and the diff's test files only"
+    over_frontend_cap = len(frontend_tests) > FRONTEND_SELECTION_CAP
+    if fail_open or over_frontend_cap:
+        reason = (
+            "frontend change the import graph cannot classify"
+            if fail_open
+            else f"{len(frontend_tests)} frontend test files exceed the cap of {FRONTEND_SELECTION_CAP}"
         )
+        notes.append(f"{reason}: running the whole frontend unit suite")
+        lanes.append("ci-frontend-test")
         frontend_tests = []
-    elif len(frontend_tests) > FRONTEND_SELECTION_CAP:
-        notes.append(
-            f"{len(frontend_tests)} frontend test files exceed the cap of {FRONTEND_SELECTION_CAP}: "
-            "static checks and the diff's test files only"
-        )
-        frontend_tests = []
-    frontend_tests = sorted({*frontend_tests, *changed_frontend})
-    if frontend_tests:
-        lanes.append("test-frontend")
+    else:
+        frontend_tests = sorted({*frontend_tests, *changed_frontend})
+        if frontend_tests:
+            lanes.append("test-frontend")
     if unknown:
         notes.append("unclassified paths: " + ", ".join(unknown))
     return lanes, selected, frontend_tests, notes, unit_fallback

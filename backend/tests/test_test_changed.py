@@ -379,24 +379,24 @@ def test_a_frontend_selection_within_the_cap_runs_its_tests():
     assert notes == []
 
 
-def test_an_unbounded_frontend_selection_runs_static_checks_only():
+def test_an_unbounded_frontend_selection_runs_the_whole_frontend_unit_suite():
     lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(
         ["frontend/src/lib/units.ts"], {}, _wide_frontend_graph(26)
     )
 
     assert frontend_tests == []
-    assert "ci-frontend-static" in lanes
+    assert {"ci-frontend-static", "ci-frontend-test"} <= set(lanes)
     assert "test-frontend" not in lanes
     assert len(notes) == 1
 
 
 @pytest.mark.parametrize("path", ["frontend/package.json", "frontend/src/index.css"])
-def test_an_unclassifiable_frontend_change_runs_static_checks_only(path):
+def test_an_unclassifiable_frontend_change_runs_the_whole_frontend_unit_suite(path):
     lanes, _, frontend_tests, notes, _ = test_changed.gate_plan([path], {}, FRONTEND_GRAPH)
 
     assert frontend_tests == []
-    assert "ci-frontend-static" in lanes
-    assert not {"test-frontend", "ci-frontend-test"} & set(lanes)
+    assert {"ci-frontend-static", "ci-frontend-test"} <= set(lanes)
+    assert "test-frontend" not in lanes
     assert notes
 
 
