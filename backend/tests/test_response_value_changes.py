@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_bytes
+from app.db.workspace_readiness import REQUIRED_REVISION
 from app.models.domain import (
     ExperimentResponseValueChange,
     Measurement,
@@ -319,8 +320,7 @@ def test_populated_change_table_refuses_downgrade_and_keeps_immutable_rows(
     )
     with study.engine.connect() as connection:
         assert (
-            connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "response_values_20261206_01"
+            connection.scalar(text("SELECT version_num FROM alembic_version")) == REQUIRED_REVISION
         )
     [after] = _changes(study)
     assert (after.id, after.created_at, after.causes, after.new_value) == (

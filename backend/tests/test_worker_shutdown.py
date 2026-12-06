@@ -15,7 +15,7 @@ from app.workers import __main__ as worker
 def idle(_target, stopping, **kwargs):
     stopping.wait()
 
-def start_job_threads(stopping):
+def start_job_threads(stopping, *, recompute_engine):
     thread = threading.Thread(target=idle, args=(None, stopping))
     thread.start()
     return [thread], []

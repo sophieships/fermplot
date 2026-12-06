@@ -50,7 +50,7 @@ from app.services.response_dependencies import (
     current_response_dependencies,
     matching_response_jobs,
     published_results,
-    stale_reasons,
+    system_result_is_stale,
 )
 from app.services.scientific_admission import (
     AdmissionRefused,
@@ -339,14 +339,15 @@ def _prepare_admission(
         pairs = [
             (run_id, version)
             for run_id, version in pairs
-            if (run_id, version.id) in stale and _system_job_eligible(found[run_id, version.id])
+            if (run_id, version.id) in stale and system_job_eligible(found[run_id, version.id])
         ]
     return _Admission(
         experiment, plan, epoch, run_ids, ordered_versions, pairs, dependencies, matching
     )
 
 
-def _system_job_eligible(job: MatchingResponseJob | None) -> bool:
+def system_job_eligible(job: MatchingResponseJob | None) -> bool:
+    """Apply the system retry policy to a matching job."""
     return job is None or (
         job.system_attempts < _MAX_SYSTEM_ATTEMPTS
         and (
@@ -366,7 +367,7 @@ def _enqueue_jobs(
     experiment, plan, pairs = admission.experiment, admission.plan, admission.pairs
     experiment_id = experiment.id
     try:
-        assert_queue_capacity(db, context.workspace_id, len(pairs))
+        assert_queue_capacity(db, context.workspace_id, len(pairs), system=mode == "system")
     except AdmissionRefused as exc:
         raise HTTPException(409, detail=exc.detail) from exc
     batch = ResponseJobBatch(
@@ -475,7 +476,7 @@ def _system_stale_pairs(
             result = published.get((version.response_id, run_id))
             if result is None:
                 continue
-            reasons = stale_reasons(
+            if system_result_is_stale(
                 result.consumed,
                 CurrentCellInputs(
                     spec_version_id=version.id,
@@ -486,8 +487,7 @@ def _system_stale_pairs(
                     plan_registration_id=plan.registration.id,
                     plan_digest=plan.registration.plan_digest,
                 ),
-            )
-            if reasons and "spec_changed" not in reasons:
+            ):
                 stale.add((run_id, version.id))
     return stale
 

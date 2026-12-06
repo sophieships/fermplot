@@ -1,10 +1,35 @@
 """Pydantic schema for the active workspace's metric-catalogue state."""
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.models.responses import RecomputeState
+from app.schemas.common import Digest, Revision
+
 PilotPlanState = Literal["none", "current", "stale"]
+
+
+class RecomputeGeneration(BaseModel):
+    """The numerical releases, catalogue and active registration one sweep covers."""
+
+    evaluator_version: int
+    resolver_version: int
+    catalogue_epoch: Revision
+    plan_registration_id: UUID | None
+    plan_digest: Digest | None
+
+
+class RecomputeStatus(BaseModel):
+    """Global sweep state and the active workspace's counts at the last check."""
+
+    status: RecomputeState
+    generation: RecomputeGeneration | None
+    pending_experiments: int
+    pending_cells: int
+    failed_cells: int
+    blocked_reason: str | None
 
 
 class CatalogueStatus(BaseModel):
@@ -18,3 +43,4 @@ class CatalogueStatus(BaseModel):
 
     stale: bool
     pilot_plan: PilotPlanState
+    recompute: RecomputeStatus

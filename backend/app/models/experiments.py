@@ -31,6 +31,7 @@ from app.models.base import Base
 from app.models.core import vocabulary_check
 
 _EDITABLE_STATUSES = frozenset({ExperimentStatus.PLANNED, ExperimentStatus.ACTIVE})
+SYSTEM_REFRESH_STATUSES = _EDITABLE_STATUSES | {ExperimentStatus.COMPLETED}
 
 
 def experiment_editable(status: str) -> bool:
@@ -40,7 +41,7 @@ def experiment_editable(status: str) -> bool:
 
 def experiment_allows_system_refresh(status: str) -> bool:
     """Whether the system may refresh published responses in this lifecycle state."""
-    return experiment_editable(status) or status == ExperimentStatus.COMPLETED
+    return status in SYSTEM_REFRESH_STATUSES
 
 
 class ExperimentType(StrEnum):

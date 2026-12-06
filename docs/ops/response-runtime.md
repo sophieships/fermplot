@@ -6,8 +6,10 @@ artifact materializations and response previews, each claim one job at a time an
 its job body in the worker process. All three are jobs of the `jobs` table, and each
 runs on the loop every job kind has (`docs/contracts/jobs.md`). A fourth thread, the
 reaper, recovers jobs no loop of this process is running and deletes ended preview jobs
-and expired preparation admissions. A fifth listens for committed enqueues and wakes an
-idle loop. SIGTERM stops all of them with ingestion.
+and expired preparation admissions. A fifth listens for committed wakes, including
+catalogue writes and plan activations. The system recompute thread checks for stale
+results at startup, on either wake and every 30 seconds. SIGTERM stops all of them
+with ingestion.
 
 ## What it needs
 
@@ -21,7 +23,9 @@ idle loop. SIGTERM stops all of them with ingestion.
   preview, so queued jobs wait, and a job already running fails with
   `capability_disabled`.
 - An active registered pilot plan (`docs/ops/pilot-catalogue.md`), otherwise recompute
-  admission refuses with `pilot_plan_inactive`.
+  admission refuses with `pilot_plan_inactive`. The `recompute` field on
+  `GET /api/catalogue-status` reports pending work and plan, capability or identity
+  refusals that block the sweep.
 - Connection budget: eighteen unpooled connections beside the worker's pool. Each job
   thread holds its loop's, its heartbeat's and its body's control and science
   connections; the reaper holds one and the wake listener one.

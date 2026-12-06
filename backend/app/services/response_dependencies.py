@@ -6,7 +6,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import Row, RowMapping, and_, case, func, select
+from sqlalchemy import Row, RowMapping, Select, and_, case, func, select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
@@ -322,6 +322,12 @@ def stale_reasons(
     return reasons
 
 
+def system_result_is_stale(consumed: ConsumedDependencies, current: CurrentCellInputs) -> bool:
+    """Select stale existing results whose response definition has not changed."""
+    reasons = stale_reasons(consumed, current)
+    return bool(reasons) and "spec_changed" not in reasons
+
+
 @dataclass(frozen=True)
 class PublishedResult:
     """The result a cell's pointer names now, and what that result consumed."""
@@ -330,25 +336,29 @@ class PublishedResult:
     consumed: ConsumedDependencies
 
 
+def published_response_dependencies() -> Select[tuple[ExperimentResponseResult, str | None]]:
+    """Select pointers with the resolver identity retained in their input manifest."""
+    pointer, manifest = ExperimentResponseResult, ScientificInputManifest
+    return select(
+        pointer,
+        manifest.context["resolver_implementation_digest"].astext.label("resolver"),
+    ).outerjoin(
+        manifest,
+        and_(
+            manifest.id == pointer.input_manifest_id,
+            manifest.workspace_id == pointer.workspace_id,
+            manifest.run_id == pointer.run_id,
+        ),
+    )
+
+
 def published_results(
     db: Session, workspace_id: UUID, response_ids: Collection[UUID], run_ids: Collection[UUID]
 ) -> dict[tuple[UUID, UUID], PublishedResult]:
     """Read the current pointer of every named response and run, keyed by that pair."""
-    pointer, manifest = ExperimentResponseResult, ScientificInputManifest
+    pointer = ExperimentResponseResult
     rows = db.execute(
-        select(
-            pointer,
-            manifest.context["resolver_implementation_digest"].astext.label("resolver"),
-        )
-        .outerjoin(
-            manifest,
-            and_(
-                manifest.id == pointer.input_manifest_id,
-                manifest.workspace_id == workspace_id,
-                manifest.run_id == pointer.run_id,
-            ),
-        )
-        .where(
+        published_response_dependencies().where(
             pointer.workspace_id == workspace_id,
             pointer.response_id.in_(response_ids),
             pointer.run_id.in_(run_ids),

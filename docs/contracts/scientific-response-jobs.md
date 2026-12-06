@@ -185,13 +185,37 @@ reservation, or a file or source change. Other failures, including input limits,
 deadlines and internal errors, wait for a person's retry or changed inputs.
 
 Each system job gets one claim. The system spends up to three attempts per pair for
-the same inputs. A worker stop, expired lease or lost lease spends no attempt.
+the same inputs. A worker stop, expired lease, lost lease or worker implementation
+mismatch spends no attempt.
 Changed inputs start a new budget.
 
 The receipt key includes the cause, selection and each eligible pair's current
 dependencies. For each pair it also includes a matching live job from a person or
 the most recent matching failed system job. The end of the person's job or a new
 system failure lets the system check the pair again with the same cause.
+
+## System recompute
+
+The worker checks the evaluator version, resolver version, catalogue epoch and active
+plan registration and digest at startup and every 30 seconds. Committed catalogue or
+plan changes also wake it. When this generation changes, the worker scans active
+workspaces for existing results eligible for system refresh. A data edit can make a
+result eligible at the next generation change. A worker with an older evaluator or
+resolver than either checkpoint leaves the work to the newer worker.
+
+The worker submits the stale cells through `experiment.responses.system_refresh` for
+their owning experiments. Each command records a system receipt and audit entry.
+The workspace admission lock keeps the system's queued jobs within both the
+200-place system share and the 500-place response queue. Work that does not fit
+waits for the next check.
+
+Recompute settles when the generation has no queued or running system job and
+no eligible stale cell remains. The worker counts stale cells with terminal jobs
+it cannot retry as failed and settles without them. An unavailable plan, disabled
+responses capability or inactive system identity blocks recompute until the
+condition clears. `GET /api/catalogue-status` reports recompute status,
+generation and blocked reason, plus the caller's active workspace counts
+from the last check.
 
 ## Automatic refresh
 

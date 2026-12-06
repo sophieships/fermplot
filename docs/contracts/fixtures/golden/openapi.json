@@ -5589,6 +5589,9 @@
             "title": "Pilot Plan",
             "type": "string"
           },
+          "recompute": {
+            "$ref": "#/components/schemas/RecomputeStatus"
+          },
           "stale": {
             "title": "Stale",
             "type": "boolean"
@@ -5596,7 +5599,8 @@
         },
         "required": [
           "stale",
-          "pilot_plan"
+          "pilot_plan",
+          "recompute"
         ],
         "title": "CatalogueStatus",
         "type": "object"
@@ -21041,6 +21045,57 @@
         "title": "RecomputeCommand",
         "type": "object"
       },
+      "RecomputeGeneration": {
+        "description": "The numerical releases, catalogue and active registration one sweep covers.",
+        "properties": {
+          "catalogue_epoch": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Catalogue Epoch",
+            "type": "string"
+          },
+          "evaluator_version": {
+            "title": "Evaluator Version",
+            "type": "integer"
+          },
+          "plan_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Digest"
+          },
+          "plan_registration_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Registration Id"
+          },
+          "resolver_version": {
+            "title": "Resolver Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "evaluator_version",
+          "resolver_version",
+          "catalogue_epoch",
+          "plan_registration_id",
+          "plan_digest"
+        ],
+        "title": "RecomputeGeneration",
+        "type": "object"
+      },
       "RecomputeRequest": {
         "additionalProperties": false,
         "description": "Explicit ordered runs and active spec versions to compute, all or nothing.",
@@ -21071,6 +21126,63 @@
           "spec_version_ids"
         ],
         "title": "RecomputeRequest",
+        "type": "object"
+      },
+      "RecomputeStatus": {
+        "description": "Global sweep state and the active workspace's counts at the last check.",
+        "properties": {
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
+          "failed_cells": {
+            "title": "Failed Cells",
+            "type": "integer"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecomputeGeneration"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending_cells": {
+            "title": "Pending Cells",
+            "type": "integer"
+          },
+          "pending_experiments": {
+            "title": "Pending Experiments",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "settled",
+              "sweeping",
+              "blocked"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "generation",
+          "pending_experiments",
+          "pending_cells",
+          "failed_cells",
+          "blocked_reason"
+        ],
+        "title": "RecomputeStatus",
         "type": "object"
       },
       "ReferenceRunAdd": {
@@ -44483,7 +44595,7 @@
     },
     "/api/catalogue-status": {
       "get": {
-        "description": "Report withheld observations in the workspace and whether the pilot plan is current.",
+        "description": "Report withheld observations, pilot plan state and automatic recompute progress.",
         "operationId": "get_catalogue_status_api_catalogue_status_get",
         "parameters": [
           {

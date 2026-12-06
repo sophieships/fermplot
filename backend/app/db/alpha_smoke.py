@@ -7,7 +7,7 @@ needs ``DEMO_USER_EMAIL``, the demo account, and the studies and lead overlay th
 demo opens (docs/ops/empty-database-bootstrap.md).
 
 From a checkout, ``--demo-readiness`` also checks the lead board's evidence, its latest
-report edition and the featured responses' eligible counts.
+report edition, automatic recompute and the featured responses' eligible counts.
 
 It exits 1 when a check fails, and 3 when the only failure is a stale pilot plan: the
 deployment serves its screens, but refresh jobs and previews refuse until the plan is
@@ -159,14 +159,14 @@ class Smoke:
     def run(self, *, demo_readiness: bool = False) -> list[CheckResult]:
         """Run every check, stopping at the first that leaves the rest without input."""
         try:
-            self._run()
+            self._run(demo_readiness=demo_readiness)
             if demo_readiness:
                 self._demo_readiness()
         except SmokeFailed:
             pass
         return self.results
 
-    def _run(self) -> None:
+    def _run(self, *, demo_readiness: bool) -> None:
         self.call("GET /", "GET", "/")
         self.call("GET /api/auth/me signed out", "GET", "/api/auth/me", expect=401)
         availability = self.call("GET /api/auth/demo", "GET", "/api/auth/demo").json()
@@ -179,6 +179,8 @@ class Smoke:
         self.headers = {"X-Workspace-ID": workspace["id"]}
         status = self.call("GET /api/catalogue-status", "GET", "/api/catalogue-status").json()
         self._pilot_plan(status.get("pilot_plan"))
+        if demo_readiness:
+            self._system_recompute(status["recompute"])
         lead = self._lead_overlay()
         query = lead["query"]
         codes = self._metric_codes(query.get("metric_ids") or [])
@@ -323,6 +325,16 @@ class Smoke:
             self.results.append(CheckResult(PILOT_PLAN_CHECK, 0.0, True, PLAN_STATES[state]))
         else:
             self.refuse("pilot plan state", f"answered pilot_plan={state!r}")
+
+    def _system_recompute(self, recompute: dict) -> None:
+        state = recompute["status"]
+        detail = (
+            f"{state}, {recompute['pending_experiments']} pending experiments, "
+            f"{recompute['pending_cells']} pending cells, {recompute['failed_cells']} failed cells"
+        )
+        if recompute["blocked_reason"]:
+            detail += f" ({recompute['blocked_reason']})"
+        self.results.append(CheckResult("system recompute", 0.0, state == "settled", detail))
 
     def _lead_overlay(self) -> dict:
         oldest: dict | None = None

@@ -196,16 +196,21 @@ def active_plan(db: Session, *, lock: bool = False) -> ActivePlan | None:
     return ActivePlan(registration=registration, control_revision=active.control_revision)
 
 
-def active_plan_state(db: Session) -> PilotPlanState:
-    """Report whether the active registration still admits work under this catalogue."""
-    registration = db.execute(
-        select(PilotCatalogueRegistration.catalogue_epoch, PilotCatalogueRegistration.plan)
+def active_plan_registration(db: Session) -> PilotCatalogueRegistration | None:
+    """Read the selected registration, including one that no longer admits work."""
+    return db.scalar(
+        select(PilotCatalogueRegistration)
         .join(
             ActivePilotCataloguePlan,
             ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
         )
         .where(ActivePilotCataloguePlan.id == 1)
-    ).first()
+    )
+
+
+def active_plan_state(db: Session) -> PilotPlanState:
+    """Report whether the active registration still admits work under this catalogue."""
+    registration = active_plan_registration(db)
     if registration is None:
         return "none"
     if not current_schema(registration.plan):

@@ -1,4 +1,4 @@
-"""Run the job threads, the session purge and the reservation sweep."""
+"""Run the job threads, system recompute, session purge and reservation sweep."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ def main() -> int:
     )
     sweep_thread.start()
     try:
-        job_threads, job_engines = start_job_threads(stopping)
+        job_threads, job_engines = start_job_threads(stopping, recompute_engine=engine)
         logger.info("Worker started")
         stopping.wait()
         for thread in job_threads:

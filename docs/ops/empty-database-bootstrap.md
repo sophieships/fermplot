@@ -158,27 +158,19 @@ changed, review the new snapshot and update the plan before registering it.
 
 ### Recompute and refresh the demo
 
-After a deploy that makes demo results stale, get approval for the alpha writes. Restore
-the pilot plan first if it is stale. In each affected demo experiment, select the affected
-runs and responses in Results and run **Recompute selected runs**. Reopen a completed
-experiment before recomputing it. Wait for the jobs to finish and restore its completed
-status with the reviewed conclusion before updating saved evidence.
+When a release, catalogue write or plan change makes demo results stale, the worker
+recomputes eligible results in planned, active and completed experiments. Watch
+`recompute` in `GET /api/catalogue-status`. It reports the generation, pending
+experiments and cells, failed cells, and the reason if the sweep is blocked.
+Completion snapshots, board figures and report editions keep their saved evidence.
 
-After any demo response refresh, use **Update data** on the affected demo artifacts.
-Review the lead board's finding against the new results. If cited evidence changed, save
-a new version of the narrative with the current evidence, then rebind the citations on
-the board and save it. Publish a new report edition from the refreshed lead board.
-
-Then run the read-only readiness check from the matching checkout on the Mac:
+The read-only demo readiness check reports the sweep status along with saved evidence
+and featured response counts:
 
 ```bash
 cd backend
 uv run python -m app.db.alpha_smoke --base-url https://alpha.fermplot.com --demo-readiness
 ```
-
-The check names stale lead-board evidence, an out-of-date latest report edition, and
-featured responses that fall short of their intended eligible counts. Use those failures
-to finish the recompute or refresh.
 
 ## 6. Corpus
 
@@ -260,7 +252,8 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
   uv run python -m app.db.alpha_smoke --base-url http://127.0.0.1:8081 --demo-readiness
 ```
 
-It exits 1 when a check fails or takes over 5 s (`--max-seconds`). It exits 3 when the
+It exits 1 when a check fails or takes over 5 s (`--max-seconds`). Demo readiness
+includes a sweeping or blocked recompute as a failed check. It exits 3 when the
 only failure is `pilot plan current`: `/api/catalogue-status` answers `pilot_plan: stale`
 because the active registration's `catalogue_epoch` is not
 `scientific_catalog_epoch.revision`, or its plan schema is older than the release's.

@@ -10,6 +10,7 @@ from app.schemas.auth import Principal
 from app.schemas.catalogue_status import CatalogueStatus
 from app.services.pilot_catalogue_plans import active_plan_state
 from app.services.scientific_catalog import workspace_has_stale_catalogue
+from app.services.system_recompute import recompute_status
 
 router = APIRouter()
 
@@ -21,8 +22,10 @@ def get_catalogue_status(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> CatalogueStatus:
-    """Report withheld observations in the workspace and whether the pilot plan is current."""
+    """Report withheld observations, pilot plan state and automatic recompute progress."""
+    workspace_id = active_workspace(actor).id
     return CatalogueStatus(
-        stale=workspace_has_stale_catalogue(db, active_workspace(actor).id),
+        stale=workspace_has_stale_catalogue(db, workspace_id),
         pilot_plan=active_plan_state(db),
+        recompute=recompute_status(db, workspace_id),
     )

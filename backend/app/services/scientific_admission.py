@@ -30,6 +30,7 @@ from app.models.domain import (
 from app.services.command_receipts import advisory_lock_key
 
 QUEUE_LIMIT_PER_WORKSPACE = 500
+SYSTEM_QUEUE_SHARE = 200
 ACTIVE_LIMIT_PER_WORKSPACE = 2
 PAIR_LIMIT_PER_COMMAND = 6144
 PREPARATION_MINUTE_LIMITS = {"principal": 60, "workspace": 300}
@@ -83,7 +84,27 @@ def queued_job_count(db: Session, workspace_id: UUID) -> int:
     ).scalar_one()
 
 
-def assert_queue_capacity(db: Session, workspace_id: UUID, requested: int) -> None:
+def _system_queue_capacity(db: Session, workspace_id: UUID) -> tuple[int, int]:
+    system = Job.credential_kind == "system"
+    queued, system_queued = db.execute(
+        select(func.count(), func.count().filter(system)).where(
+            Job.workspace_id == workspace_id,
+            Job.kind == RESPONSE_JOB_KIND,
+            Job.state == JobState.QUEUED,
+        )
+    ).one()
+    available = min(QUEUE_LIMIT_PER_WORKSPACE - queued, SYSTEM_QUEUE_SHARE - system_queued)
+    return queued, max(0, available)
+
+
+def system_queue_available(db: Session, workspace_id: UUID) -> int:
+    """Size a system request before admission checks the capacity under its lock."""
+    return _system_queue_capacity(db, workspace_id)[1]
+
+
+def assert_queue_capacity(
+    db: Session, workspace_id: UUID, requested: int, *, system: bool = False
+) -> None:
     """Refuse a whole request that does not fit the queue; nothing is queued partially.
 
     Raises:
@@ -94,8 +115,11 @@ def assert_queue_capacity(db: Session, workspace_id: UUID, requested: int) -> No
         raise AdmissionRefused(
             "selection_too_large", requested=requested, limit=PAIR_LIMIT_PER_COMMAND
         )
-    queued = queued_job_count(db, workspace_id)
-    available = max(QUEUE_LIMIT_PER_WORKSPACE - queued, 0)
+    if system:
+        queued, available = _system_queue_capacity(db, workspace_id)
+    else:
+        queued = queued_job_count(db, workspace_id)
+        available = max(QUEUE_LIMIT_PER_WORKSPACE - queued, 0)
     if requested > available:
         raise AdmissionRefused(
             "queue_capacity_exceeded",

@@ -491,6 +491,9 @@ from app.models.responses import (
 from app.models.responses import (
     ScientificWorkspaceControl as ScientificWorkspaceControl,
 )
+from app.models.responses import (
+    SystemRecomputeState as SystemRecomputeState,
+)
 from app.models.retained import (
     IngestionUploadDestination as IngestionUploadDestination,
 )
