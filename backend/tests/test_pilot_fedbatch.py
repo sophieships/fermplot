@@ -7,7 +7,7 @@ import tomllib
 from collections import Counter
 from datetime import datetime
 from hashlib import sha256
-from itertools import chain
+from math import isfinite
 from uuid import UUID
 
 import pytest
@@ -142,10 +142,13 @@ def _counts(channels):
 
 
 def _series(chunks):
-    return Series(
-        tuple(chain.from_iterable(chunk.time_hours for chunk in chunks)),
-        tuple(chain.from_iterable(chunk.value for chunk in chunks)),
-    )
+    readings = [
+        (hour, value)
+        for chunk in chunks
+        for hour, value in zip(chunk.time_hours, chunk.value, strict=True)
+        if isfinite(value)
+    ]
+    return Series([hour for hour, _ in readings], [value for _, value in readings])
 
 
 def _assay_series(samples, assays, metric):
@@ -229,6 +232,7 @@ def test_the_pilot_stores_controller_channels_assays_samples_and_events(pilot, t
 
 
 @pytest.mark.integration
+@pytest.mark.core
 @pytest.mark.parametrize("name", ["load_cell_gap", "load_cell_gap_status"])
 def test_a_load_cell_gap_refuses_balance_in_both_encodings(pilot, tmp_path, name):
     client, engine = pilot
@@ -245,14 +249,17 @@ def test_a_load_cell_gap_refuses_balance_in_both_encodings(pilot, tmp_path, name
     upload_offline(client, run_id, FIXTURE / "files")
 
     channels = read_channels(engine, run_id)
-    assert _counts(channels) == CONTROLLER_COUNTS | {
-        ("vessel_weight", "g"): expected["broth_mass_count"],
-    }
+    broth_mass = _series(channels["vessel_weight"])
+    counts = _counts(channels)
+    stored_mass_count = counts["vessel_weight", "g"]
+    assert len(broth_mass.values) == expected["broth_mass_finite_count"]
+    assert stored_mass_count - len(broth_mass.values) == expected["broth_mass_unavailable_count"]
+    assert counts == CONTROLLER_COUNTS | {("vessel_weight", "g"): stored_mass_count}
     samples = listed(client, run_id, "samples")
     assays = listed(client, run_id, "assay-results", limit=200)
     record = ReactorRecord(
         WeightOverDensity(
-            _series(channels["vessel_weight"]),
+            broth_mass,
             DensitySeries(_assay_series(samples, assays, "broth_density")),
         ),
         {"threonine": _assay_series(samples, assays, "pilot_threonine")},

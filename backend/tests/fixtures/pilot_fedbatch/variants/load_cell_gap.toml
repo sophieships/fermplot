@@ -6,6 +6,7 @@ gap = { start_hour = 17.0, end_hour = 19.5, marker = "" }
 [expected]
 code = "bracket_too_wide"
 outcome = "A calculation that needs a broth mass inside the gap refuses."
-broth_mass_count = 1650
+broth_mass_finite_count = 1650
+broth_mass_unavailable_count = 0
 interval_hours = [16.0, 19.0]
 max_bracket_gap_hours = 0.25

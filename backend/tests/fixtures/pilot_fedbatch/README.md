@@ -16,6 +16,10 @@ Use `--variant samples_counted_twice`, `--variant load_cell_gap`, or
 `--variant load_cell_gap_status` for the three implemented faults. Use `--campaign`
 to write eight separate runs with five-minute exports.
 
+Both load-cell gap variants store 1,650 finite broth-mass readings. The blank gap
+stores no unavailable readings, and the `BAD` gap stores 151. The balance refuses
+with `bracket_too_wide` in both cases.
+
 - `case.toml` declares the clock, streams, composition, events, rate fits, samples,
   resolutions, and campaign perturbations.
 - `files/controller.csv` is generated in a temporary directory for tests because
