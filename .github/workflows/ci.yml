@@ -126,10 +126,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A merge-train probe runs only the test files the train names. Each is relative to
-      # where the failing job ran its runner: backend/ for pytest, frontend/ for Vitest,
-      # frontend/e2e/ for Playwright. A file this tree does not have is dropped: the pull
-      # request under test cannot fail it. A probe whose files all dropped runs no lane.
+      # scripts/ci_probe_files.py says what a probe runs.
       - name: Read the merge train probe's test files
         id: probe
         if: >-
@@ -137,34 +134,7 @@ jobs:
           inputs.test_files != ''
         env:
           TEST_FILES: ${{ inputs.test_files }}
-        run: |
-          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
-          import json, os, shlex, sys
-          from pathlib import Path, PurePosixPath
-
-          files = json.loads(os.environ["TEST_FILES"])
-          if not isinstance(files, list) or not all(isinstance(f, str) and f for f in files):
-              sys.exit("test_files must be a JSON array of paths")
-          for f in files:
-              path = PurePosixPath(f)
-              if path.is_absolute() or ".." in path.parts or f.startswith("-") or "\n" in f:
-                  sys.exit(f"test_files: refusing {f!r}")
-
-          def under(root, suffixes):
-              return [f for f in files if f.endswith(suffixes) and Path(root, f).is_file()]
-
-          backend = under("backend", (".py",))
-          frontend = under("frontend", (".test.ts", ".test.tsx", ".test.mjs"))
-          browser = under("frontend/e2e", (".spec.ts",)) + under("frontend", (".spec.ts",))
-          for f in sorted(set(files) - set(backend + frontend + browser)):
-              print(f"probe: {f} is not in this tree; no lane runs it", file=sys.stderr)
-          lanes = (["test-unit", "test-integration"] if backend else []) + (["test-frontend"] if frontend else [])
-          print("probe=true")
-          print("lanes=" + " ".join(lanes))
-          print("backend=" + " ".join(map(shlex.quote, backend)))
-          print("frontend=" + " ".join(map(shlex.quote, frontend)))
-          print("browser=" + ("true" if browser else ""))
-          PY
+        run: python3 scripts/ci_probe_files.py | tee -a "$GITHUB_OUTPUT"
 
       - name: Classify changed files
         id: changes
