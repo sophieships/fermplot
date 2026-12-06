@@ -33,12 +33,16 @@ class SessionStep:
     label: str
 
 
+STATEMENT_GUARD_SECONDS = 30
+
+
 class PostgresSessionBarrier:
     """Run a declared step order across N independent PostgreSQL sessions.
 
     One connection per name is held for the whole context, starting with no transaction
-    in progress. Every held connection gets ``lock_timeout`` and ``statement_timeout`` of
-    ``timeout_seconds`` so a blocked step fails instead of hanging. Harness errors are
+    in progress. Every held connection gets a ``lock_timeout`` of ``timeout_seconds``, so
+    a step blocked on a lock fails with ``55P03`` instead of hanging, and a
+    ``statement_timeout`` of ``STATEMENT_GUARD_SECONDS`` against any other hang. Harness errors are
     ``RuntimeError`` subclasses so a strict ``xfail(raises=AssertionError)`` cannot be
     satisfied by them.
     """
@@ -87,7 +91,9 @@ class PostgresSessionBarrier:
                 connection = self._engine.connect()
                 self._connections[name] = connection
                 connection.execute(text(f"SET lock_timeout = {self._timeout_ms}"))
-                connection.execute(text(f"SET statement_timeout = {self._timeout_ms}"))
+                connection.execute(
+                    text(f"SET statement_timeout = {STATEMENT_GUARD_SECONDS * 1000}")
+                )
                 connection.commit()
                 backend_pid = connection.connection.driver_connection.info.backend_pid
                 if not isinstance(backend_pid, int):

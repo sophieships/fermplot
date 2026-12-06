@@ -282,7 +282,7 @@ def test_preparation_admission_serialises_one_principal_across_workspaces(
                 admit_preparation(
                     db, workspace_id=COMPANY_HISTORY_ID, principal_id=actor.id, ttl_seconds=60
                 )
-            assert caught.value.orig.sqlstate in {"55P03", "57014"}
+            assert caught.value.orig.sqlstate == "55P03"
             db.rollback()
 
         barrier.step("second", "blocked", blocked)

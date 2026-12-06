@@ -237,7 +237,7 @@ def test_run_home_and_binding_are_serialized_from_both_sides(design, first_write
         def blocked(db):
             with pytest.raises(DBAPIError) as caught:
                 second(db)
-            assert caught.value.orig.sqlstate in {"55P03", "57014"}
+            assert caught.value.orig.sqlstate == "55P03"
             db.rollback()
 
         barrier.step("second", "blocked", blocked)
@@ -363,7 +363,7 @@ def test_two_units_cannot_publish_the_same_execution_binding(design):
         def blocked(db):
             with pytest.raises(DBAPIError) as caught:
                 bind(db, other_unit)
-            assert caught.value.orig.sqlstate in {"55P03", "57014"}
+            assert caught.value.orig.sqlstate == "55P03"
             db.rollback()
 
         barrier.step("second", "blocked", blocked)

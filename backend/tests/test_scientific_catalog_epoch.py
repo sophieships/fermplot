@@ -108,7 +108,7 @@ def test_catalogue_final_fence_blocks_publication_until_reader_commits(catalog_e
         def blocked(db):
             with pytest.raises(DBAPIError) as caught:
                 db.execute(text("UPDATE units SET id=id WHERE false"))
-            assert caught.value.orig.sqlstate in {"55P03", "57014"}
+            assert caught.value.orig.sqlstate == "55P03"
             db.rollback()
 
         barrier.step("writer", "blocked", blocked)
