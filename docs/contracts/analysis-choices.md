@@ -66,7 +66,9 @@ origin has one of four kinds.
 The `non_default` flag marks a choice that overrides its default rule. The Effects read
 attributes the log scale to the change that created the response. It attributes the
 authored model to the analysis plan revision that set it. With the model unset,
-`effects_terms_suggested_from_design` version 3 uses the design units to suggest the model.
+`effects_terms_suggested_from_design` version 4 uses the design units and the declared
+`primary_response_objective` to suggest the model. The fact is null when no active
+response is primary.
 The scientist can override it at the experiment level. The analysis plan read exposes the
 suggestion with its design-based reason. The scientist can set `effects_factor_coding`
 for individual factors at the experiment level. Records for this key map factor names

@@ -11,6 +11,7 @@ from app.core.analysis_choice_types import FactName
 from app.core.analysis_choices import ChoiceKey
 from app.core.choice_records import EffectiveChoice, choice_record, effect_choices
 from app.core.digests import ARTIFACT_V1, canonical_digest
+from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorCoding, ordered_study_levels
 from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
@@ -91,12 +92,14 @@ def _digest(
     response_id: UUID,
     scale: Scale,
     plan: EffectsPlan,
+    primary_objective: JsonValue,
 ) -> str:
     return canonical_digest(
         {
             "model_version": STUDY_MODEL_VERSION,
             "analysis_plan_revision": plan.revision,
             "convention_version": plan.convention_version,
+            "primary_response_objective": primary_objective,
             "scale": scale.value,
             "factors": [
                 {
@@ -142,8 +145,10 @@ def _design_facts(
     design: PreparedEffectsDesign,
     factors: Sequence[ActiveFactor],
     selection: StudyEffectsDesign | None,
+    primary_objective: ResponseObjective | None,
 ) -> dict[FactName, JsonValue]:
     facts: dict[FactName, JsonValue] = {
+        "primary_response_objective": primary_objective,
         "factor_kinds": {factor.name: factor.kind for factor in factors},
         "run_cohort_membership": {
             "home_runs": study.totals.home_runs,
@@ -239,7 +244,15 @@ def _response_effects(
                 ),
             ],
             inputs_digest=(
-                _digest(design, units, factors, response.id, scale, plan)
+                _digest(
+                    design,
+                    units,
+                    factors,
+                    response.id,
+                    scale,
+                    plan,
+                    design_facts["primary_response_objective"],
+                )
                 if units is not None and plan is not None
                 else None
             ),
@@ -301,6 +314,7 @@ def study_effects(
     plan: EffectsPlan | None,
     *,
     unit_symbols: Mapping[UUID, str] | None = None,
+    primary_objective: ResponseObjective | None = None,
 ) -> StudyEffectsRead:
     """Fit each response of a complete prepared study on its declared scale.
 
@@ -317,8 +331,12 @@ def study_effects(
         else {}
     )
     design = prepare_effects_design(study.rows, factors, unit_symbols or {}, model, codings)
-    selection = select_effects_model(design, factors, model) if plan is not None else None
-    facts = _design_facts(study, design, factors, selection)
+    selection = (
+        select_effects_model(design, factors, model, primary_objective)
+        if plan is not None
+        else None
+    )
+    facts = _design_facts(study, design, factors, selection, primary_objective)
     min_cell_bytes = len(
         EffectsCell(
             levels=[""] * (len(factors) - len(design.numeric_factors)),

@@ -10,7 +10,12 @@ export const primaryQuestionLabels = {
 export const effectsModelLabels = {
   main_effects: 'Main effects',
   two_factor_interactions: 'Two-factor interactions',
+  full_quadratic: 'Full quadratic',
 } satisfies Record<components['schemas']['EffectsModel'], string>;
+
+export function isEffectsModel(value: unknown): value is components['schemas']['EffectsModel'] {
+  return typeof value === 'string' && Object.hasOwn(effectsModelLabels, value);
+}
 
 export const factorCodingLabels = {
   number: 'Number',
@@ -60,10 +65,7 @@ const fieldLabels: Record<string, string> = {
 
 function changeValue(path: string, value: unknown): string {
   if (value == null) return primaryQuestionLabels[''];
-  if (
-    path === '/document/effects_model' &&
-    (value === 'main_effects' || value === 'two_factor_interactions')
-  ) {
+  if (path === '/document/effects_model' && isEffectsModel(value)) {
     return effectsModelLabels[value];
   }
   if (

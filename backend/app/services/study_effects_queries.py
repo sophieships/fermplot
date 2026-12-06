@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.core.choice_records import person_origin
+from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorCoding
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.analysis_conventions import AnalysisConventionVersion
@@ -83,6 +84,21 @@ def _planned_unit_symbols(db: Session, runs: Sequence[PreparedRun]) -> dict[UUID
     }
 
 
+def _primary_objective(
+    db: Session, workspace_id: UUID, experiment_id: UUID
+) -> ResponseObjective | None:
+    response = ExperimentResponseDefinition
+    objective = db.scalar(
+        select(response.objective).where(
+            response.workspace_id == workspace_id,
+            response.experiment_id == experiment_id,
+            response.retired_at.is_(None),
+            response.is_primary.is_(True),
+        )
+    )
+    return ResponseObjective(objective) if objective is not None else None
+
+
 def read_effects_suggestions(
     db: Session, workspace_id: UUID, experiment_id: UUID
 ) -> tuple[EffectsModelSuggestion | None, list[EffectsFactorCodingSuggestion]]:
@@ -104,7 +120,12 @@ def read_effects_suggestions(
         )
         runs = prepare_design_runs(db, workspace_id, rows)
         model, numeric = effects_suggestions(
-            runs, factors, _planned_unit_symbols(db, runs), requested, codings
+            runs,
+            factors,
+            _planned_unit_symbols(db, runs),
+            requested,
+            codings,
+            _primary_objective(db, workspace_id, experiment_id),
         )
     return model, [
         EffectsFactorCodingSuggestion(
@@ -263,4 +284,5 @@ def read_study_effects(
         scales,
         plan,
         unit_symbols=_planned_unit_symbols(db, study.rows),
+        primary_objective=_primary_objective(db, workspace_id, experiment_id),
     )

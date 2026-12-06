@@ -12,7 +12,7 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, ResponseModel
 
 type PrimaryQuestion = Literal["difference_from_control", "best_condition"]
-type EffectsModel = Literal["main_effects", "two_factor_interactions"]
+type EffectsModel = Literal["main_effects", "two_factor_interactions", "full_quadratic"]
 
 
 class AnalysisPlanFactorCoding(ClosedStrict):
@@ -100,7 +100,9 @@ class EffectsModelSuggestion(ClosedStrict):
     """The default Effects model and what the design units support."""
 
     model: EffectsModel
-    reason: Literal["screening_design", "supports_two_factor_interactions"]
+    reason: Literal[
+        "screening_design", "supports_two_factor_interactions", "supports_full_quadratic"
+    ]
 
 
 @choice_bearing("AnalysisPlanRead.effects_factor_coding_suggestions")

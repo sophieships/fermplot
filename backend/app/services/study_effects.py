@@ -14,8 +14,10 @@ from typing import Literal
 
 import numpy as np
 
+from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import EffectsModel
 from app.schemas.study_effects import (
+    EffectsCanonicalAnalysis,
     EffectsCategoricalCoding,
     EffectsDesignPoint,
     EffectsFitChecks,
@@ -24,12 +26,19 @@ from app.schemas.study_effects import (
     FitWarning,
 )
 from app.services.study_effects_aliases import omitted_interactions
+from app.services.study_effects_canonical import canonical_analysis
 from app.services.study_effects_design import EffectsDesign, Level, numeric_coding_from_design
 from app.services.study_effects_fit_checks import study_fit_checks
-from app.services.study_effects_ols import ROUNDING, EffectsOLS, unsupported_term
+from app.services.study_effects_ols import (
+    ROUNDING,
+    EffectsOLS,
+    TermTest,
+    term_tests,
+    unsupported_term,
+)
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 7
+STUDY_MODEL_VERSION = 8
 
 
 class Scale(StrEnum):
@@ -102,22 +111,6 @@ class Refusal:
     unit_id: str | None = None
     factors: tuple[str, ...] = ()
     levels: tuple[Level, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class TermTest:
-    """One term against the model without it and without the terms that contain it.
-
-    ``factors`` is empty for the block. The denominator is the full model's residual.
-    """
-
-    factors: tuple[str, ...]
-    sum_of_squares: float
-    numerator_df: int
-    denominator_df: int
-    f_statistic: float
-    p_value: float
-    resolved: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,6 +212,7 @@ class StudyEffects:
     left_out: tuple[LeftOutUnit, ...]
     outlier_test: OutlierTest | OutlierUnavailableReason
     fit_checks: EffectsFitChecks
+    canonical_analysis: EffectsCanonicalAnalysis | None
     warnings: list[FitWarning]
 
 
@@ -313,6 +307,7 @@ class StudyEffectsDesign:
         model: EffectsModel | None = None,
         *,
         numeric_factors: Collection[str] = (),
+        primary_objective: ResponseObjective | None = None,
     ) -> None:
         self.units = sorted(units, key=lambda unit: unit.unit_id)
         names = tuple(factors)
@@ -328,18 +323,32 @@ class StudyEffectsDesign:
         self.suggestion: EffectsModel = (
             "main_effects" if self.screening else "two_factor_interactions"
         )
+        quadratic = None
+        quadratic_matrix = matrix
+        if model == "full_quadratic" or (
+            model is None
+            and numeric_factors
+            and primary_objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+        ):
+            quadratic = EffectsDesign(self.planned, names, numeric_factors, quadratic=True)
+            quadratic_matrix = _model_matrix(quadratic, cells)
+            if not isinstance(quadratic_matrix, Refusal):
+                self.suggestion = "full_quadratic"
         self.model = self.suggestion if model is None else model
         self.interaction_refusal = (
             _interaction_refusal(full, cells)
             if model == "two_factor_interactions" and self.screening
             else None
         )
-        self.design = (
-            EffectsDesign(self.planned, names, numeric_factors, interactions=False)
-            if self.model == "main_effects"
-            else full
-        )
-        self.matrix = _model_matrix(self.design, cells) if self.model == "main_effects" else matrix
+        self.design = full
+        if self.model == "main_effects":
+            self.design = EffectsDesign(self.planned, names, numeric_factors, interactions=False)
+            matrix = _model_matrix(self.design, cells)
+        elif self.model == "full_quadratic":
+            assert quadratic is not None
+            self.design = quadratic
+            matrix = quadratic_matrix
+        self.matrix = matrix
         self.cells = cells
 
     @property
@@ -363,31 +372,6 @@ class StudyEffectsDesign:
             ROUNDING,
             codes={index - self.design.offset: codes for index, codes in self.design.codes.items()},
         )
-
-
-def _term_tests(design: EffectsDesign, fit: EffectsOLS) -> list[TermTest]:
-    tests = []
-    for index, term in enumerate(design.terms):
-        reduced = [0] + [
-            column
-            for other_index, other in enumerate(design.powers)
-            if not design.powers[index] <= other
-            for column in design.columns(other_index)
-        ]
-        columns = design.columns(index)
-        sum_of_squares, f_statistic, p_value = fit.nested_test(reduced, columns)
-        tests.append(
-            TermTest(
-                factors=design.names(term),
-                sum_of_squares=sum_of_squares,
-                numerator_df=len(columns),
-                denominator_df=fit.df,
-                f_statistic=f_statistic,
-                p_value=p_value,
-                resolved=p_value < fit.test_level,
-            )
-        )
-    return tests
 
 
 def _margins(
@@ -540,7 +524,7 @@ def fit_effects_design(
         residual_sd=fit.sd,
         residual_df=fit.df,
         residual_sum_of_squares=fit.rss,
-        terms=tuple(_term_tests(design, fit)),
+        terms=term_tests(design, fit),
         omitted_interactions=selection.aliases,
         cells=tuple(cell_means),
         margins=tuple(margins),
@@ -556,5 +540,10 @@ def fit_effects_design(
             refit_rss_without=fit.deleted_residual_sum_of_squares,
         ),
         fit_checks=fit_checks,
+        canonical_analysis=(
+            canonical_analysis(design, fit.beta, [cell.levels for cell in cell_means])
+            if selection.model == "full_quadratic"
+            else None
+        ),
         warnings=warnings,
     )

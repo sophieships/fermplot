@@ -433,7 +433,7 @@ describe('Study effects', () => {
   it('names the run, reason, and refresh status of a withheld fit', async () => {
     await openEffects();
     expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
-      'Temperature repeats the blocks or another factor, so its effect cannot be separated from theirs.'
+      'The design cannot estimate Temperature separately from earlier terms.'
     );
     const withheld = within(screen.getByRole('region', { name: 'Effects of Biomass' }));
     expect(withheld.getByRole('heading', { name: 'Fit withheld' })).toBeVisible();

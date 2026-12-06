@@ -133,3 +133,62 @@ def test_requested_interaction_refusal_names_the_interaction_on_a_screening_desi
     assert result["fit"] is None
     assert result["refusal"]["reason"] == "interaction_not_estimable"
     assert result["refusal"]["factors"] == ["Dose", "Feed"]
+
+
+@pytest.mark.parametrize(
+    ("study", "categories", "expected", "objective"),
+    [
+        (("quadratic", "maximize"), False, "full_quadratic", "maximize"),
+        (("quadratic", "minimize"), False, "full_quadratic", "minimize"),
+        (("quadratic", "descriptive"), False, "two_factor_interactions", "descriptive"),
+        (("quadratic", "maximize"), True, "two_factor_interactions", "maximize"),
+        (("quadratic-saturated", "maximize"), False, "two_factor_interactions", "maximize"),
+    ],
+    indirect=["study"],
+)
+def test_model_suggestion_uses_the_primary_objective_and_design(
+    study, categories, expected, objective
+):
+    if categories:
+        (dose,) = study.client.get(study.root + "/factors").json()["factors"]
+        study.write(
+            "PUT",
+            "/analysis-plan",
+            {
+                "document": {
+                    "schema_version": 1,
+                    "factor_codings": [{"factor_id": dose["id"], "coding": "categories"}],
+                }
+            },
+        )
+    reason = (
+        "supports_full_quadratic"
+        if expected == "full_quadratic"
+        else "supports_two_factor_interactions"
+    )
+    plan = study.client.get(study.root + "/analysis-plan").json()
+    assert plan["effects_model_suggestion"] == {"model": expected, "reason": reason}
+    study.refresh(study.run_ids)
+    result = study.effects()
+    assert result["fit"]["model"] == expected
+    choice = next(choice for choice in result["choices"] if choice["key"] == "effects_model_terms")
+    assert choice["value"] == expected
+    assert {"name": "primary_response_objective", "value": objective} in choice["origin"]["facts"]
+    if expected == "full_quadratic":
+        assert result["fit"]["residual_df"] == 1
+        assert ["Dose", "Dose"] in [term["factors"] for term in result["fit"]["terms"]]
+
+
+@pytest.mark.parametrize("study", [("quadratic-saturated", "maximize")], indirect=True)
+def test_authored_quadratic_refusal_keeps_the_requested_model(study):
+    study.refresh(study.run_ids)
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {"document": {"schema_version": 1, "effects_model": "full_quadratic"}},
+    )
+    result = study.effects()
+    assert result["outcome"] == "refused"
+    assert result["refusal"]["reason"] == "no_residual_degrees_of_freedom"
+    choice = next(choice for choice in result["choices"] if choice["key"] == "effects_model_terms")
+    assert (choice["value"], choice["origin"]["kind"]) == ("full_quadratic", "person")

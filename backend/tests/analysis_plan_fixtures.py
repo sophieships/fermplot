@@ -27,8 +27,10 @@ def insert_convention_version_two(engine):
 @pytest.fixture
 def study(scalar_fixture, monkeypatch, api_client, request):
     fixture = scalar_fixture
-    variant = getattr(request, "param", "raw")
+    variation = getattr(request, "param", "raw")
+    variant, objective = variation if isinstance(variation, tuple) else (variation, "descriptive")
     factorial = variant in ("factorial", "screening")
+    quadratic = variant in ("quadratic", "quadratic-saturated")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     client = api_client(principal=fixture.actor)
     created = client.post(
@@ -44,7 +46,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         db.get_one(Run, fixture.run_id).experiment_id = experiment_id
         flasks = [
             retained_run(db, metric, name=f"Flask {index}", experiment_id=experiment_id)
-            for index in range(7 if variant == "factorial" else 3)
+            for index in range({"factorial": 7, "quadratic-saturated": 2}.get(variant, 3))
         ]
         for flask in flasks:
             attach_retained_source(db, flask, fixture.root, quota=False)
@@ -85,7 +87,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                     "unit": {
                         "position": index + 1,
                         "sample_role": "treatment",
-                        "design_role": "factorial",
+                        "design_role": "center_point" if quadratic and index == 2 else "factorial",
                         "replicate_kind": "independent",
                     },
                 }
@@ -114,7 +116,11 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                     "unit_id": unit["id"],
                     "factor_id": factor["id"],
                     "kind": "planned",
-                    "value_numeric": "10" if (unit["position"] - 1) & bit else "2",
+                    "value_numeric": ("2", "10", "6", "2")[unit["position"] - 1]
+                    if quadratic
+                    else "10"
+                    if (unit["position"] - 1) & bit
+                    else "2",
                 }
                 for unit in client.get(root + "/design-units").json()["units"]
                 for factor, bit in zip(factors, (2, 1) if factorial else (2,), strict=True)
@@ -137,6 +143,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                     "label": "Peak",
                     "position": 1,
                     "is_primary": True,
+                    "objective": objective,
                     "spec": spec,
                     "analysis_scale": "log" if variant == "log" else "raw",
                 },

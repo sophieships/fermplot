@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from uuid import UUID
 
+from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorCoding
 from app.schemas.analysis_plans import EffectsModel, EffectsModelSuggestion
 from app.schemas.prepared_study import PreparedRun, PreparedUnit
@@ -198,7 +199,10 @@ def _model_units(units: Sequence[EffectsDesignUnit], names: Sequence[str]) -> li
 
 
 def select_effects_model(
-    design: PreparedEffectsDesign, factors: Sequence[ActiveFactor], model: EffectsModel | None
+    design: PreparedEffectsDesign,
+    factors: Sequence[ActiveFactor],
+    model: EffectsModel | None,
+    primary_objective: ResponseObjective | None,
 ) -> StudyEffectsDesign | None:
     """Select a model on the admitted design units."""
     if design.refusal is not None or design.units is None:
@@ -209,6 +213,7 @@ def select_effects_model(
         names,
         model,
         numeric_factors=design.numeric_factors,
+        primary_objective=primary_objective,
     )
 
 
@@ -218,10 +223,13 @@ def effects_suggestions(
     unit_symbols: Mapping[UUID, str],
     model: EffectsModel | None,
     codings: Mapping[UUID, FactorCoding],
+    primary_objective: ResponseObjective | None,
 ) -> tuple[EffectsModelSuggestion | None, frozenset[str] | None]:
     """Suggest terms and default factor codings from the design units."""
     design = prepare_effects_design(runs, factors, unit_symbols, None, codings)
-    selection = select_effects_model(design, factors, None) if design.units else None
+    selection = (
+        select_effects_model(design, factors, None, primary_objective) if design.units else None
+    )
     suggestion = (
         None
         if selection is None
@@ -229,6 +237,8 @@ def effects_suggestions(
             model=selection.suggestion,
             reason="screening_design"
             if selection.screening
+            else "supports_full_quadratic"
+            if selection.suggestion == "full_quadratic"
             else "supports_two_factor_interactions",
         )
     )

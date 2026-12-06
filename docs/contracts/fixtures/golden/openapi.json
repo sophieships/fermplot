@@ -882,6 +882,7 @@
                 "reading_source_kind",
                 "replicate_membership",
                 "requested_comparison_time",
+                "primary_response_objective",
                 "response_scale",
                 "run_cohort_membership",
                 "run_origin_base",
@@ -5835,6 +5836,7 @@
               "reading_source_kind",
               "replicate_membership",
               "requested_comparison_time",
+              "primary_response_objective",
               "response_scale",
               "run_cohort_membership",
               "run_origin_base",
@@ -5902,6 +5904,7 @@
                 "reading_source_kind",
                 "replicate_membership",
                 "requested_comparison_time",
+                "primary_response_objective",
                 "response_scale",
                 "run_cohort_membership",
                 "run_origin_base",
@@ -8528,6 +8531,7 @@
                 "reading_source_kind",
                 "replicate_membership",
                 "requested_comparison_time",
+                "primary_response_objective",
                 "response_scale",
                 "run_cohort_membership",
                 "run_origin_base",
@@ -9407,6 +9411,43 @@
         "title": "EffectsAlias",
         "type": "object"
       },
+      "EffectsCanonicalAnalysis": {
+        "additionalProperties": false,
+        "description": "Shared curvature and stationary points of a fitted quadratic.",
+        "properties": {
+          "classification": {
+            "enum": [
+              "maximum",
+              "minimum",
+              "saddle",
+              "ridge"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "eigenvalues": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Eigenvalues",
+            "type": "array"
+          },
+          "surfaces": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsStationarySurface"
+            },
+            "title": "Surfaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "classification",
+          "eigenvalues",
+          "surfaces"
+        ],
+        "title": "EffectsCanonicalAnalysis",
+        "type": "object"
+      },
       "EffectsCategoricalCoding": {
         "additionalProperties": false,
         "description": "Treatment coding against the first planned level.",
@@ -9628,6 +9669,16 @@
         "additionalProperties": false,
         "description": "The fitted model, with the field names of ``app.services.study_effects``.",
         "properties": {
+          "canonical_analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsCanonicalAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cells": {
             "items": {
               "$ref": "#/components/schemas/EffectsCell"
@@ -9812,6 +9863,7 @@
           "left_out",
           "outlier_test",
           "fit_checks",
+          "canonical_analysis",
           "warnings"
         ],
         "title": "EffectsFit",
@@ -10004,7 +10056,8 @@
       "EffectsModel": {
         "enum": [
           "main_effects",
-          "two_factor_interactions"
+          "two_factor_interactions",
+          "full_quadratic"
         ],
         "type": "string"
       },
@@ -10018,7 +10071,8 @@
           "reason": {
             "enum": [
               "screening_design",
-              "supports_two_factor_interactions"
+              "supports_two_factor_interactions",
+              "supports_full_quadratic"
             ],
             "title": "Reason",
             "type": "string"
@@ -10351,6 +10405,70 @@
           "units"
         ],
         "title": "EffectsRefusal",
+        "type": "object"
+      },
+      "EffectsStationaryCoordinate": {
+        "additionalProperties": false,
+        "description": "A stationary coordinate and its position relative to the planned range.",
+        "properties": {
+          "coded": {
+            "title": "Coded",
+            "type": "number"
+          },
+          "factor": {
+            "title": "Factor",
+            "type": "string"
+          },
+          "in_range": {
+            "title": "In Range",
+            "type": "boolean"
+          },
+          "natural": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Natural",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor",
+          "coded",
+          "natural",
+          "in_range"
+        ],
+        "title": "EffectsStationaryCoordinate",
+        "type": "object"
+      },
+      "EffectsStationarySurface": {
+        "additionalProperties": false,
+        "description": "The stationary point at one combination of categorical levels.",
+        "properties": {
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "stationary_point": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EffectsStationaryCoordinate"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stationary Point"
+          }
+        },
+        "required": [
+          "levels",
+          "stationary_point"
+        ],
+        "title": "EffectsStationarySurface",
         "type": "object"
       },
       "EffectsTerm": {

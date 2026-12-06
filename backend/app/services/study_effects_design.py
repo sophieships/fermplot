@@ -67,6 +67,7 @@ class EffectsDesign:
         numeric_factors: Collection[str],
         *,
         interactions: bool = True,
+        quadratic: bool = False,
     ) -> None:
         labels = {block for block, _ in planned}
         unblocked: tuple[Level, ...] = (None,) if None in labels else ()
@@ -100,6 +101,8 @@ class EffectsDesign:
         self.terms += [(index,) for index in indices]
         if interactions:
             self.terms += combinations(indices, 2)
+        if quadratic:
+            self.terms += [(index, index) for index in self.codes]
         self.powers = [Counter(term) for term in self.terms]
         self.ends, end = [], 1
         for term in self.terms:
@@ -121,14 +124,14 @@ class EffectsDesign:
     def row(self, fixed: Mapping[int, Level], *, through: int | None = None) -> np.ndarray:
         """Build a row with unfixed variables averaged equally over their planned levels."""
 
-        def basis(variable: int) -> tuple[float, ...]:
+        def basis(variable: int, power: int = 1) -> tuple[float, ...]:
             levels = self.variables[variable]
             if (codes := self.codes.get(variable)) is not None:
                 if variable not in fixed:
-                    return (math.fsum(codes.values()) / len(codes),)
+                    return (math.fsum(code**power for code in codes.values()) / len(codes),)
                 level = fixed[variable]
                 assert level is not None
-                return (codes[level],)
+                return (codes[level] ** power,)
             if variable not in fixed:
                 return (1 / len(levels),) * (len(levels) - 1)
             return tuple(float(fixed[variable] == level) for level in levels[1:])
@@ -136,7 +139,10 @@ class EffectsDesign:
         bases = [basis(i) for i in range(len(self.variables))]
         values = [1.0]
         for term in self.terms[:through]:
-            values.extend(math.prod(combo) for combo in product(*(bases[v] for v in term)))
+            if len(term) == 2 and term[0] == term[1]:
+                values.extend(basis(term[0], 2))
+            else:
+                values.extend(math.prod(combo) for combo in product(*(bases[v] for v in term)))
         return np.array(values)
 
     def columns(self, index: int) -> list[int]:

@@ -19,6 +19,7 @@ import { processStatusMeta } from '@/lib/status';
 import { useAnalysisChoices } from '../hooks/use-study-results';
 import { formatPValue } from '../lib/effects-display';
 import { ChoiceDetails } from './choice-details';
+import { CanonicalAnalysis } from './results-effects-canonical';
 import { FitChecksDetail } from './results-effects-fit-checks';
 
 const EXCLUSION_WORDS = {
@@ -42,7 +43,10 @@ const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
   raw: 'Raw scale',
 };
 
-const termLabel = (factors: readonly string[]) => (factors.length ? factors.join(' × ') : 'Block');
+function termLabel(factors: readonly string[]) {
+  if (factors.length === 2 && factors[0] === factors[1]) return `${factors[0]}²`;
+  return factors.length ? factors.join(' × ') : 'Block';
+}
 const resolution = (resolved: boolean) => (resolved ? 'Resolved' : 'Not resolved by this design');
 const percent = (fraction: number) => `${formatMeasurementValue(100 * fraction)}%`;
 
@@ -71,7 +75,7 @@ const REFUSAL_TEXT: Record<
   no_residual_degrees_of_freedom: () =>
     'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
   rank_deficient: (refusal) =>
-    `${termLabel(refusal.factors)} repeats the blocks or another factor, so its effect cannot be separated from theirs.`,
+    `The design cannot estimate ${termLabel(refusal.factors)} separately from earlier terms.`,
   interaction_not_estimable: (refusal) =>
     `The design cannot estimate the ${termLabel(refusal.factors)} interaction in the requested model.`,
   non_finite_response: (_, unit) => `${unit} has a value that is not a finite number.`,
@@ -124,7 +128,7 @@ function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
         </thead>
         <tbody className="divide-y">
           {fit.terms.map((term) => (
-            <tr key={termLabel(term.factors)}>
+            <tr key={JSON.stringify(term.factors)}>
               <th scope="row" className="px-3 py-2 text-left font-medium">
                 {termLabel(term.factors)}
               </th>
@@ -364,6 +368,9 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
             </h4>
             <TermsTable fit={fit} label={response.label} />
             <FitChecksDetail fit={fit} />
+            {fit.canonical_analysis && (
+              <CanonicalAnalysis analysis={fit.canonical_analysis} coding={fit.factor_coding} />
+            )}
             <EffectsTable fit={fit} label={response.label} unit={unit} />
             {fit.omitted_interactions.length > 0 && (
               <OmittedInteractions interactions={fit.omitted_interactions} />

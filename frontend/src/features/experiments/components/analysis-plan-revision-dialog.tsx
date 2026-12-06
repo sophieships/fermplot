@@ -31,7 +31,7 @@ import { designSelectClass } from '../lib/design-utils';
 const RevisionForm = z
   .object({
     primaryQuestion: z.enum(['', 'difference_from_control', 'best_condition']),
-    effectsModel: z.enum(['', 'main_effects', 'two_factor_interactions']),
+    effectsModel: z.enum(['', 'main_effects', 'two_factor_interactions', 'full_quadratic']),
     adoptVersion: z.boolean(),
     reason: z.string().trim(),
     correction: z.boolean(),

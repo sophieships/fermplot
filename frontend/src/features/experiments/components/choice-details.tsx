@@ -4,7 +4,7 @@ import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
-import { effectsModelLabels } from '../lib/analysis-plan-display';
+import { effectsModelLabels, isEffectsModel } from '../lib/analysis-plan-display';
 
 type Choice = ResponseEffects['choices'][number];
 
@@ -28,8 +28,7 @@ function choiceOrigin(origin: Choice['origin'], labels?: AnalysisChoicesRead['la
 }
 
 function choiceValue(value: Choice['value']): string {
-  if (value === 'main_effects' || value === 'two_factor_interactions')
-    return effectsModelLabels[value];
+  if (isEffectsModel(value)) return effectsModelLabels[value];
   if (
     typeof value === 'object' &&
     value !== null &&
