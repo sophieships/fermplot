@@ -36,6 +36,8 @@ OPERATIONS = [
     for op in operations()
     if operation_key(op)
     in {
+        "GET /api/analysis-conventions",
+        "GET /api/analysis-conventions/{version}",
         "GET /api/audit-logs",
         "GET /api/workspace-audit-logs",
         "GET /api/docs/schema",
@@ -73,6 +75,7 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
     actor = _principal(series_study, operation)
     client = authed_client(series_study, actor)
     identifiers = ids(series_study)
+    identifiers["version"] = (1, 999)
     identifiers["key"] = (
         "run-comparison:v1" if "/templates" in operation.path else "default_timezone",
         "missing-conformance-key",
@@ -80,6 +83,8 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
     headers = authorized_headers(actor)
 
     def not_found(case, response):
+        if operation.path == "/api/analysis-conventions/{version}":
+            return case.path_parameters["version"] == 999
         return _missing_key(case, response) or _missing_query_resource(case, response, series_study)
 
     passes = [(False, False)]
@@ -103,6 +108,21 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
 
     for missing, invalid_body in passes:
         exercise_pass(missing, invalid_body)
+
+
+@pytest.mark.parametrize("version, status", [(None, 200), (1, 200), (999, 404)])
+def test_pin_analysis_conventions(version, status, series_study, authed_client):
+    if version is None:
+        operation = schema["/api/analysis-conventions"]["get"]
+        path_parameters = {}
+    else:
+        operation = schema["/api/analysis-conventions/{version}"]["get"]
+        path_parameters = {"version": version}
+    case = operation.Case(
+        path_parameters=path_parameters, headers=authorized_headers(series_study.actor)
+    )
+    response = check_case(case, authed_client(series_study))
+    assert response.status_code == status
 
 
 def test_pin_invalid_workspace_capabilities(series_study, authed_client):

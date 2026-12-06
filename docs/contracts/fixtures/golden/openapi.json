@@ -941,6 +941,66 @@
         "title": "AnalysisChoicesRead",
         "type": "object"
       },
+      "AnalysisConventionVersionRead": {
+        "description": "Public fields of an analysis convention version.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "document": {
+            "$ref": "#/components/schemas/AnalysisConventionsV1"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "document",
+          "reason",
+          "created_at"
+        ],
+        "title": "AnalysisConventionVersionRead",
+        "type": "object"
+      },
+      "AnalysisConventionsV1": {
+        "additionalProperties": false,
+        "description": "Analysis conventions with the confidence level and power fermPlot supports.",
+        "properties": {
+          "confidence_level": {
+            "maximum": 0.95,
+            "minimum": 0.95,
+            "title": "Confidence Level",
+            "type": "number"
+          },
+          "power": {
+            "maximum": 0.8,
+            "minimum": 0.8,
+            "title": "Power",
+            "type": "number"
+          },
+          "schema_version": {
+            "maximum": 1.0,
+            "minimum": 1.0,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "confidence_level",
+          "power"
+        ],
+        "title": "AnalysisConventionsV1",
+        "type": "object"
+      },
       "AnalysisResultRead": {
         "description": "Persisted output from one analysis calculation.",
         "properties": {
@@ -37356,6 +37416,178 @@
         "summary": "List Analysis Choices",
         "tags": [
           "analysis-choices"
+        ]
+      }
+    },
+    "/api/analysis-conventions": {
+      "get": {
+        "description": "Get the highest analysis convention version.",
+        "operationId": "get_current_analysis_conventions_api_analysis_conventions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisConventionVersionRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Current Analysis Conventions",
+        "tags": [
+          "analysis-conventions"
+        ]
+      }
+    },
+    "/api/analysis-conventions/{version}": {
+      "get": {
+        "description": "Get an analysis convention version by number.",
+        "operationId": "get_analysis_convention_version_api_analysis_conventions__version__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisConventionVersionRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No such analysis convention version"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Analysis Convention Version",
+        "tags": [
+          "analysis-conventions"
         ]
       }
     },

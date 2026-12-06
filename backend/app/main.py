@@ -25,6 +25,7 @@ from app.api.endpoints import (
     activity,
     analysis,
     analysis_choices,
+    analysis_conventions,
     api_tokens,
     artifact_requests,
     artifact_templates,
@@ -360,6 +361,7 @@ app.include_router(report_publications.router, prefix="/api", tags=["reports"])
 app.include_router(samples.router, prefix="/api", tags=["samples"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(analysis_choices.router, prefix="/api", tags=["analysis-choices"])
+app.include_router(analysis_conventions.router, prefix="/api", tags=["analysis-conventions"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 app.include_router(metric_mappings.router, prefix="/api", tags=["metric-mappings"])
 app.include_router(clock_alignment.router, prefix="/api", tags=["data-sources"])

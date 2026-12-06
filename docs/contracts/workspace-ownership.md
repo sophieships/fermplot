@@ -8,8 +8,8 @@
 
 Workspaces, not users or organizations, own private product data. Users and
 service principals receive access through active workspace memberships. Metric
-definitions, metric revisions, units, organisms, species, platform roles, and system settings
-remain global reference records.
+definitions, metric revisions, units, organisms, species, platform roles, system settings,
+and analysis convention versions remain global reference records.
 
 A deployment serves one organization, and its workspaces are that organization's teams.
 The global records and the platform admins belong to the whole deployment. fermPlot does
@@ -37,6 +37,7 @@ not built.
 | `CorpusLoad`, `CorpusLoadItem` | Direct owner |
 | Run metrics, analysis results, events, phases, ingestion jobs, mappings, raw/normalized measurements, samples, assays | Inherit through their direct-owner parent |
 | Metrics, metric revisions, units, organisms, species, roles, system settings, identity principals | Global |
+| `analysis_convention_versions` | Global |
 
 Directly owned workspace product rows require an owner at insert. A null owner on an
 `AuditLog` entry denotes a platform event.
