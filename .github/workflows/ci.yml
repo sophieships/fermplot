@@ -218,7 +218,39 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'fast'
     runs-on: ubuntu-24.04
-    # Core plus every conformance module beside the frontend lanes runs past ten minutes.
+    timeout-minutes: 20
+    env:
+      CI_VITEST_WORKERS: "2"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+        with:
+          bun: "true"
+
+      - &install-graphviz-step
+        name: Install Graphviz development headers for the docs dependency group
+        run: &install-graphviz |
+          sudo apt-get update
+          sudo apt-get install -y graphviz libgraphviz-dev
+
+      - name: Run the pull-request gate
+        uses: ./.github/actions/pr-gate
+        with:
+          lanes: rest
+        env:
+          CI_UNIT_WORKERS: "2"
+          AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
+
+  pr-gate-integration:
+    name: Pull-request gate integration (core and selected)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.mode == 'fast'
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres: &ci-postgres
@@ -238,9 +270,8 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     env:
-      CI_VITEST_WORKERS: "2"
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
-      SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-pr-gate
+      SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-pr-gate-integration
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -249,13 +280,8 @@ jobs:
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
-        with:
-          bun: "true"
 
-      - name: Install Graphviz development headers for the docs dependency group
-        run: &install-graphviz |
-          sudo apt-get update
-          sudo apt-get install -y graphviz libgraphviz-dev
+      - *install-graphviz-step
 
       # Durability off on the disposable service container: every per-case DROP DATABASE
       # forces a checkpoint + fsync. fsync and full_page_writes only need a reload.
@@ -270,15 +296,12 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SELECT pg_reload_conf()"
           docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SHOW fsync"
 
-      - name: Run the pull-request gate
-        run: make ci-pr CI_PR_DIFF=--github
+      - name: Run the pull-request integration gate
+        uses: ./.github/actions/pr-gate
+        with:
+          lanes: integration
         env:
-          CI_UNIT_WORKERS: "2"
-          CI_INTEGRATION_WORKERS: "2"
-          AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CI_INTEGRATION_WORKERS: "3"
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
 
@@ -754,6 +777,7 @@ jobs:
     needs:
       - detect-changes
       - pr-gate
+      - pr-gate-integration
       - backend
       - backend-integration
       - frontend

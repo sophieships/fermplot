@@ -289,7 +289,13 @@ def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> 
     return subprocess.run(command, cwd=cwd, env=env).returncode
 
 
-def gate(paths: list[str], dry_run: bool, *, sensitive_runs_full_lanes: bool = True) -> int:
+def gate(
+    paths: list[str],
+    dry_run: bool,
+    *,
+    sensitive_runs_full_lanes: bool = True,
+    lane_filter: str = "all",
+) -> int:
     """Run the bounded gate, or the full lanes for a sensitive diff when asked to."""
     label = "ci-pr" if sensitive_runs_full_lanes else "test-changed"
     reasons = sensitive_reasons(paths) if sensitive_runs_full_lanes else []
@@ -308,9 +314,12 @@ def gate(paths: list[str], dry_run: bool, *, sensitive_runs_full_lanes: bool = T
     lanes, selected, frontend_tests, notes, unit_fallback = gate_plan(paths, backend, frontend)
     env = dict(os.environ)
     env["CI_UNIT_FALLBACK"] = "1" if unit_fallback else "0"
-    # An over-cap selection runs every conformance module, the slowest gate on three
-    # workers; the frontend's share of the budget is idle when no frontend lane runs.
-    if "CI_INTEGRATION_WORKERS" in env and not {"test-frontend", "ci-frontend-static"} & set(lanes):
+    # Without frontend lanes, the shared runner can use their CPU budget for integration.
+    if (
+        lane_filter == "all"
+        and "CI_INTEGRATION_WORKERS" in env
+        and not {"test-frontend", "ci-frontend-static"} & set(lanes)
+    ):
         env["CI_INTEGRATION_WORKERS"] = str(
             int(env["CI_INTEGRATION_WORKERS"]) + int(env.get("CI_VITEST_WORKERS", "2"))
         )
@@ -322,6 +331,8 @@ def gate(paths: list[str], dry_run: bool, *, sensitive_runs_full_lanes: bool = T
         env["FRONTEND_TEST_PATHS"] = " ".join(
             shlex.quote(t.removeprefix("frontend/")) for t in frontend_tests
         )
+    if lane_filter != "all":
+        lanes = [lane for lane in lanes if (lane == "test-integration") == (lane_filter == "integration")]
     for note in notes:
         print(f"{label}: {note}; main validates the rest", file=sys.stderr)
     print(
@@ -344,6 +355,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--paths-from-stdin", action="store_true")
     parser.add_argument("--github", action="store_true", help="diff from the Actions event")
     parser.add_argument("--gate", action="store_true", help="run a sensitive diff's full lanes")
+    parser.add_argument(
+        "--lanes", choices=("all", "integration", "rest"), default="all",
+        help="run all bounded lanes, only test-integration, or all other bounded lanes",
+    )
     parser.add_argument("--mode", action="store_true", help="print mode=fast or mode=full")
     args = parser.parse_args(argv)
 
@@ -364,9 +379,15 @@ def main(argv: list[str] | None = None) -> int:
         print("mode=full" if reasons else "mode=fast")
         return 0
     if paths is None:
+        if args.lanes != "all":
+            print(
+                "test-changed: diff unresolvable; a split gate job cannot choose its lanes.",
+                file=sys.stderr,
+            )
+            return 1
         print("test-changed: diff unresolvable; running the full gate.", file=sys.stderr)
         return run([sys.executable, "scripts/ci_gate.py", "ci"], cwd=REPO_ROOT)
-    return gate(paths, args.dry_run, sensitive_runs_full_lanes=args.gate)
+    return gate(paths, args.dry_run, sensitive_runs_full_lanes=args.gate, lane_filter=args.lanes)
 
 
 if __name__ == "__main__":
