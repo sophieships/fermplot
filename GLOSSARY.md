@@ -320,8 +320,8 @@ _Avoid_: campaign, project
 **Analysis plan**:
 An experiment's analysis declarations and pinned conventions.
 
-**Changed after results**:
-A revision a scientist saves after fermPlot publishes a response result.
+**Revised after results were available**:
+A revision a scientist saves when the experiment already has a published response result.
 
 **Correction**:
 A revision marked by its author with evidence.

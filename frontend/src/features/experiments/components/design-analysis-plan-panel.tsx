@@ -29,7 +29,7 @@ function RevisionEntry({ revision }: { revision: AnalysisPlanRevision }) {
         <span className="font-medium">Revision {revision.revision}</span>
         {revision.after_results && (
           <Badge variant="status" tone="caution">
-            Changed after results
+            Revised after results were available
           </Badge>
         )}
         {revision.correction && <Badge variant="secondary">Correction</Badge>}
