@@ -32,7 +32,7 @@ CLASSIFICATION = {
     RetainedManifestContext: {
         "science": "schema_version run_origin_ts_utc run_origin_kind spec metric units acquisition acquisition_reason eligible_acquisition_count output_unit_reason window selected_count resolver_exclusions result plan rate",
         "identity": "workspace_id run_id",
-        "metadata": "run_revision catalogue_fingerprint catalogue_epoch runtime_python runtime_implementation resolver_implementation_digest reservation_id",
+        "metadata": "run_revision catalogue_fingerprint catalogue_epoch runtime_python runtime_implementation resolver_implementation_digest reservation_id choices",
     },
     RetainedObservation: {
         "science": "schema_version kind origin reported_value normalized_value canonical_value output_value native_time_hours evaluation_time_hours timestamp_utc quality nonnumeric_kind value_text exclusion metric_version assay_method unit_resolution unit_evidence unit_review",
