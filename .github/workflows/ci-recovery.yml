@@ -183,6 +183,10 @@ jobs:
               core.notice(`Not rerun: run ${run.id} was cancelled by hand.`);
               return;
             }
+            if ((await currentHead()) !== run.head_sha) {
+              core.notice(`Not rerun: ${run.head_sha} stopped being the head of ${run.head_branch}.`);
+              return;
+            }
             if (onMain) {
               await recoverMain(failed);
             } else {
