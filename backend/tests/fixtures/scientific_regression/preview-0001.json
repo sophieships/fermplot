@@ -4,15 +4,15 @@
   "sources": [
     {
       "path": "sample-data/v3/company_history_preview/run_300001_fp_ecp_101_redwood_0001.csv",
-      "sha256": "e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200"
+      "sha256": "80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa"
     },
     {
       "path": "sample-data/v3/company_history_preview/run_300001_fp_ecp_101_redwood_0001.truth.json",
-      "sha256": "2375dd7d1ed2c454ddb47ac40cc47cc1eb0d3ed937b9450ef9d3709b552bca53"
+      "sha256": "f92cb5ef3b7baca6e199a350f5832ecfaaecc6012156a45d537e1764e0b012af"
     },
     {
       "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-      "sha256": "a2f1093bdcafd1a59a4c1bbe4a7893e400d7e7607b2cc0fc724dcf0c722881dc"
+      "sha256": "553f653e9702a14c07936879d4e38d13c11ca89eede3f4f1e6527bdec1fb3f85"
     }
   ],
   "ingestion": {
@@ -25,7 +25,7 @@
         "status": "completed",
         "steps": {
           "intake": {
-            "checksum": "e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200"
+            "checksum": "80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa"
           },
           "parse": {
             "variables": [
@@ -358,12 +358,12 @@
         "status": "completed",
         "steps": {
           "intake": {
-            "checksum": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5"
+            "checksum": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb"
           },
           "assay_ingest": {
             "rows_parsed": 81,
             "samples_created": 23,
-            "source_checksum": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+            "source_checksum": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
             "original_columns": [
               "sample_code",
               "sample_name",
@@ -595,7 +595,7 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+        "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
         "run_id": "run:preview-0001",
         "source_kind": "assay",
         "identity_status": "recorded",
@@ -640,7 +640,7 @@
         "reason": null,
         "origin_ids": [
           {
-            "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+            "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
             "kind": "assay_result",
             "measurement_type_id": "metric:product_concentration",
             "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T45.00"
@@ -677,13 +677,13 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+          "sha256": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
           "byte_length": 8499,
-          "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
-          "uploaded_file_id": "upload:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5"
+          "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
+          "uploaded_file_id": "upload:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb"
         }
       ],
-      "prepared_input_digest": "a16ff62b7b68d0681f3e950495bfcc4d0fe456bca1c9f19a1c77e189188db3be",
+      "prepared_input_digest": "cff2ade7eca99bc97085ecf13b0ecb9354a35c1cf8d48c99066ca6cead4ccd36",
       "prepared_input_count": 12
     },
     "product-mean": {
@@ -763,7 +763,7 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+        "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
         "run_id": "run:preview-0001",
         "source_kind": "assay",
         "identity_status": "recorded",
@@ -838,13 +838,13 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+          "sha256": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
           "byte_length": 8499,
-          "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
-          "uploaded_file_id": "upload:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5"
+          "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
+          "uploaded_file_id": "upload:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb"
         }
       ],
-      "prepared_input_digest": "a16ff62b7b68d0681f3e950495bfcc4d0fe456bca1c9f19a1c77e189188db3be",
+      "prepared_input_digest": "cff2ade7eca99bc97085ecf13b0ecb9354a35c1cf8d48c99066ca6cead4ccd36",
       "prepared_input_count": 12
     },
     "product-last": {
@@ -924,7 +924,7 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+        "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
         "run_id": "run:preview-0001",
         "source_kind": "assay",
         "identity_status": "recorded",
@@ -969,7 +969,7 @@
         "reason": null,
         "origin_ids": [
           {
-            "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+            "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
             "kind": "assay_result",
             "measurement_type_id": "metric:product_concentration",
             "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T48.00"
@@ -1009,13 +1009,13 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+          "sha256": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
           "byte_length": 8499,
-          "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
-          "uploaded_file_id": "upload:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5"
+          "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
+          "uploaded_file_id": "upload:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb"
         }
       ],
-      "prepared_input_digest": "a16ff62b7b68d0681f3e950495bfcc4d0fe456bca1c9f19a1c77e189188db3be",
+      "prepared_input_digest": "cff2ade7eca99bc97085ecf13b0ecb9354a35c1cf8d48c99066ca6cead4ccd36",
       "prepared_input_count": 12
     },
     "product-min": {
@@ -1095,7 +1095,7 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+        "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
         "run_id": "run:preview-0001",
         "source_kind": "assay",
         "identity_status": "recorded",
@@ -1140,7 +1140,7 @@
         "reason": null,
         "origin_ids": [
           {
-            "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+            "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
             "kind": "assay_result",
             "measurement_type_id": "metric:product_concentration",
             "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T16.95"
@@ -1177,13 +1177,13 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+          "sha256": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
           "byte_length": 8499,
-          "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
-          "uploaded_file_id": "upload:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5"
+          "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
+          "uploaded_file_id": "upload:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb"
         }
       ],
-      "prepared_input_digest": "a16ff62b7b68d0681f3e950495bfcc4d0fe456bca1c9f19a1c77e189188db3be",
+      "prepared_input_digest": "cff2ade7eca99bc97085ecf13b0ecb9354a35c1cf8d48c99066ca6cead4ccd36",
       "prepared_input_count": 12
     },
     "product-interval-mean": {
@@ -1271,7 +1271,7 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+        "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
         "run_id": "run:preview-0001",
         "source_kind": "assay",
         "identity_status": "recorded",
@@ -1352,13 +1352,13 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+          "sha256": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
           "byte_length": 8499,
-          "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
-          "uploaded_file_id": "upload:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5"
+          "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
+          "uploaded_file_id": "upload:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb"
         }
       ],
-      "prepared_input_digest": "a16ff62b7b68d0681f3e950495bfcc4d0fe456bca1c9f19a1c77e189188db3be",
+      "prepared_input_digest": "cff2ade7eca99bc97085ecf13b0ecb9354a35c1cf8d48c99066ca6cead4ccd36",
       "prepared_input_count": 12
     },
     "product-phase-mean": {
@@ -1442,7 +1442,7 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+        "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
         "run_id": "run:preview-0001",
         "source_kind": "assay",
         "identity_status": "recorded",
@@ -1526,13 +1526,13 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+          "sha256": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
           "byte_length": 8499,
-          "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
-          "uploaded_file_id": "upload:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5"
+          "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
+          "uploaded_file_id": "upload:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb"
         }
       ],
-      "prepared_input_digest": "66291def4bdf72d4f2d9b0f39facb35b6ee323db6e72957ea72db7405e016b2c",
+      "prepared_input_digest": "2ce63a1ce76934055f6add3ee7f66329f0c97124ffacebd762cb49228bb3c30f",
       "prepared_input_count": 12
     },
     "product-scaled-max": {
@@ -1612,7 +1612,7 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+        "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
         "run_id": "run:preview-0001",
         "source_kind": "assay",
         "identity_status": "recorded",
@@ -1657,7 +1657,7 @@
         "reason": null,
         "origin_ids": [
           {
-            "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+            "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
             "kind": "assay_result",
             "measurement_type_id": "metric:product_concentration",
             "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T45.00"
@@ -1694,13 +1694,13 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+          "sha256": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
           "byte_length": 8499,
-          "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
-          "uploaded_file_id": "upload:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5"
+          "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
+          "uploaded_file_id": "upload:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb"
         }
       ],
-      "prepared_input_digest": "992810364a93ba2806c8d202451a5d67ec340c80dd4e17c6040c933babcfb9a8",
+      "prepared_input_digest": "da708b9396eaa888b18f5341cbfb9f06cdf84daacc931ff615f9e1128eb6b3cd",
       "prepared_input_count": 12
     },
     "temperature-offset-min": {
@@ -1810,14 +1810,14 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0001:e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200/parser_column:Temperature (C)",
+        "id": "acquisition:source:preview-0001:80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa/parser_column:Temperature (C)",
         "run_id": "run:preview-0001",
         "source_kind": "timeseries",
         "identity_status": "recorded",
         "native_origin": {
           "schema_version": 1,
           "kind": "source_relative",
-          "data_source_id": "source:preview-0001:e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200"
+          "data_source_id": "source:preview-0001:80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa"
         },
         "instrument_label": null,
         "channel_label": null,
@@ -1857,7 +1857,7 @@
         "origin_ids": [
           {
             "column_name": "Temperature (C)",
-            "data_source_id": "source:preview-0001:e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200",
+            "data_source_id": "source:preview-0001:80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa",
             "kind": "source_cell",
             "row_index": 186
           }
@@ -1893,20 +1893,20 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200",
-          "byte_length": 19047,
-          "data_source_id": "source:preview-0001:e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200",
-          "uploaded_file_id": "upload:preview-0001:e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200"
+          "sha256": "80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa",
+          "byte_length": 19064,
+          "data_source_id": "source:preview-0001:80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa",
+          "uploaded_file_id": "upload:preview-0001:80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa"
         },
         {
           "role": "synthetic_truth",
-          "sha256": "2375dd7d1ed2c454ddb47ac40cc47cc1eb0d3ed937b9450ef9d3709b552bca53",
-          "byte_length": 11840,
-          "data_source_id": "source:preview-0001:e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200",
-          "uploaded_file_id": "upload:preview-0001:e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200"
+          "sha256": "f92cb5ef3b7baca6e199a350f5832ecfaaecc6012156a45d537e1764e0b012af",
+          "byte_length": 11864,
+          "data_source_id": "source:preview-0001:80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa",
+          "uploaded_file_id": "upload:preview-0001:80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa"
         }
       ],
-      "prepared_input_digest": "71669f8c16a412afce78d8f0b0c3a94a9a0deef7f6fe69a8d73d0d8da1859b85",
+      "prepared_input_digest": "86d0ab80a86bc643ec2581b15cf74f397ce2c976be323c3431d32b41b5444491",
       "prepared_input_count": 193
     },
     "product-event-nearest": {
@@ -1996,7 +1996,7 @@
         }
       ],
       "acquisition": {
-        "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+        "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
         "run_id": "run:preview-0001",
         "source_kind": "assay",
         "identity_status": "recorded",
@@ -2049,7 +2049,7 @@
         "reason": null,
         "origin_ids": [
           {
-            "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+            "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
             "kind": "assay_result",
             "measurement_type_id": "metric:product_concentration",
             "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T16.95"
@@ -2095,13 +2095,13 @@
       "retained_sources": [
         {
           "role": "original_upload",
-          "sha256": "eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+          "sha256": "ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
           "byte_length": 8499,
-          "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
-          "uploaded_file_id": "upload:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5"
+          "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
+          "uploaded_file_id": "upload:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb"
         }
       ],
-      "prepared_input_digest": "a16ff62b7b68d0681f3e950495bfcc4d0fe456bca1c9f19a1c77e189188db3be",
+      "prepared_input_digest": "cff2ade7eca99bc97085ecf13b0ecb9354a35c1cf8d48c99066ca6cead4ccd36",
       "prepared_input_count": 12
     }
   },
@@ -2135,7 +2135,7 @@
           "reason": null,
           "origin_ids": [
             {
-              "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+              "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
               "kind": "assay_result",
               "measurement_type_id": "metric:product_concentration",
               "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T45.00"
@@ -2162,7 +2162,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+            "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
             "source_kind": "assay",
             "instrument_label": null,
             "channel_label": null,
@@ -2225,7 +2225,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+            "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
             "source_kind": "assay",
             "instrument_label": null,
             "channel_label": null,
@@ -2268,7 +2268,7 @@
           "reason": null,
           "origin_ids": [
             {
-              "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+              "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
               "kind": "assay_result",
               "measurement_type_id": "metric:product_concentration",
               "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T48.00"
@@ -2298,7 +2298,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+            "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
             "source_kind": "assay",
             "instrument_label": null,
             "channel_label": null,
@@ -2341,7 +2341,7 @@
           "reason": null,
           "origin_ids": [
             {
-              "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+              "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
               "kind": "assay_result",
               "measurement_type_id": "metric:product_concentration",
               "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T16.95"
@@ -2368,7 +2368,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+            "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
             "source_kind": "assay",
             "instrument_label": null,
             "channel_label": null,
@@ -2431,7 +2431,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+            "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
             "source_kind": "assay",
             "instrument_label": null,
             "channel_label": null,
@@ -2497,7 +2497,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+            "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
             "source_kind": "assay",
             "instrument_label": null,
             "channel_label": null,
@@ -2552,7 +2552,7 @@
           "reason": null,
           "origin_ids": [
             {
-              "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+              "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
               "kind": "assay_result",
               "measurement_type_id": "metric:product_concentration",
               "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T45.00"
@@ -2579,7 +2579,7 @@
             "offset_denominator": 1
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+            "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
             "source_kind": "assay",
             "instrument_label": null,
             "channel_label": null,
@@ -2623,7 +2623,7 @@
           "origin_ids": [
             {
               "column_name": "Temperature (C)",
-              "data_source_id": "source:preview-0001:e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200",
+              "data_source_id": "source:preview-0001:80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa",
               "kind": "source_cell",
               "row_index": 186
             }
@@ -2649,7 +2649,7 @@
             "offset_denominator": 9
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0001:e7e7244ec61be30768301af43df9f1e56a7cee56d4ed067d6d9775053eca7200/parser_column:Temperature (C)",
+            "id": "acquisition:source:preview-0001:80a069e11f6e077645f10f6cae215caecd0e9906fc241f8255d1457951a0f3fa/parser_column:Temperature (C)",
             "source_kind": "timeseries",
             "instrument_label": null,
             "channel_label": null,
@@ -2692,7 +2692,7 @@
           "reason": null,
           "origin_ids": [
             {
-              "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+              "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
               "kind": "assay_result",
               "measurement_type_id": "metric:product_concentration",
               "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T16.95"
@@ -2728,7 +2728,7 @@
             "offset_denominator": null
           },
           "acquisition": {
-            "id": "acquisition:source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5/assay_results:assay_results",
+            "id": "acquisition:source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb/assay_results:assay_results",
             "source_kind": "assay",
             "instrument_label": null,
             "channel_label": null,
@@ -2777,7 +2777,7 @@
         "reason": null,
         "origin_ids": [
           {
-            "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+            "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
             "kind": "assay_result",
             "measurement_type_id": "metric:product_concentration",
             "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T45.00"
@@ -2829,7 +2829,7 @@
         "reason": null,
         "origin_ids": [
           {
-            "data_source_id": "source:preview-0001:eecb57d924969f2e1e7055cc3fd328c0b24707bb2d78a713a49aa669f78ffad5",
+            "data_source_id": "source:preview-0001:ce2b1e71b7d23e8ba5e1fa1649da307bdf0a40b773f05faf936554f4cecc7ebb",
             "kind": "assay_result",
             "measurement_type_id": "metric:product_concentration",
             "sample_id": "sample:preview-0001:fp-ecp-101_redwood_0001-T16.95"

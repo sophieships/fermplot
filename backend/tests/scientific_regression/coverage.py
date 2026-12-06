@@ -12,11 +12,11 @@ LOG_ERROR = "0x1.fabfa2e1bc555p-57"
 LN2 = "0x1.62e42fefa39efp-1"
 SENTINELS = {
     "preview-0001": (12, "0x1.9b020c49ba5e3p+1", "0x1.af72015d867c4p+0", "0x1.999999999999ap+1"),
-    "preview-0003": (15, "0x1.1645a1cac0831p+2", "0x1.b6f46508dfea3p+0", "0x1.1645a1cac0831p+2"),
-    "preview-0005": (16, "0x1.33f7ced916873p+1", "0x1.454fdf3b645a2p+0", "0x1.33f7ced916873p+1"),
-    "preview-0007": (23, "0x1.1e51eb851eb85p+6", "0x1.156c30155ed4dp+5", "0x1.1e51eb851eb85p+6"),
-    "preview-0009": (20, "0x1.17ced916872b0p+2", "0x1.9a3bcd35a8587p+1", "0x1.af3b645a1cac1p+1"),
-    "preview-0011": (25, "0x1.9d22d0e560419p+4", "0x1.b0a38327674d1p+3", "0x1.6ffbe76c8b439p+4"),
+    "preview-0003": (15, "0x1.165604189374cp+2", "0x1.b70e9bebcb067p+0", "0x1.165604189374cp+2"),
+    "preview-0005": (16, "0x1.33f7ced916873p+1", "0x1.4553f7ced9168p+0", "0x1.33f7ced916873p+1"),
+    "preview-0007": (23, "0x1.1e51eb851eb85p+6", "0x1.1566d8602abdbp+5", "0x1.1e51eb851eb85p+6"),
+    "preview-0009": (20, "0x1.1d1eb851eb852p+2", "0x1.a01a36e2eb1c4p+1", "0x1.b6a7ef9db22d1p+1"),
+    "preview-0011": (25, "0x1.9d26e978d4fdfp+4", "0x1.b0aa64c2f837bp+3", "0x1.7000000000000p+4"),
 }
 
 
