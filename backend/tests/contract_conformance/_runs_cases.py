@@ -665,4 +665,14 @@ PINS = [
         "response": {"detail": {"code": "not_found"}},
         "missing": True,
     },
+    {
+        "id": "runs-95",
+        "method": "PUT",
+        "path": "/api/runs/{run_id}/operation-mode",
+        "query": [],
+        "body": {"operation_mode": None},
+        "status": 404,
+        "response": {"detail": {"code": "not_found"}},
+        "missing": True,
+    },
 ]

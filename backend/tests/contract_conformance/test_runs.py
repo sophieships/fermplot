@@ -1,5 +1,6 @@
 """Golden-contract requests for run discovery, reads and scoped commands."""
 
+from functools import partial
 from uuid import uuid4
 
 import pytest
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
 from app.models.core import Acquisition
-from app.models.domain import Run
+from app.models.domain import Run, Species
 from tests.contract_conformance._harness import (
     assert_nul_refused,
     authorized_headers,
@@ -60,6 +61,68 @@ PINS = sorted(
             "location": ["body", "metadata", "\x00"],
             "missing": False,
         },
+        {
+            "id": "runs-96",
+            "method": "PATCH",
+            "path": "/api/runs/{run_id}/events/{event_id}",
+            "query": [],
+            "body": {"event_kind": "harvest"},
+            "status": 428,
+            "response": {"detail": {"code": "precondition_required"}},
+            "missing": False,
+        },
+        {
+            "id": "runs-97",
+            "method": "PATCH",
+            "path": "/api/runs/{run_id}/events/{event_id}",
+            "query": [],
+            "body": {"event_kind": "harvest"},
+            "status": 404,
+            "response": {"detail": {"code": "not_found"}},
+            "missing": False,
+            "missing_event": True,
+        },
+        *[
+            {
+                "id": f"runs-{number}",
+                "method": method,
+                "path": path,
+                "query": [],
+                "body": body,
+                "status": 404,
+                "response": {"detail": {"code": "not_found"}},
+                "missing": True,
+            }
+            for number, method, path, body in (
+                (98, "GET", "/api/runs/{run_id}/gas-series", None),
+                (99, "GET", "/api/runs/{run_id}/gas-source", None),
+                (100, "GET", "/api/runs/{run_id}/ph-calibration", None),
+                (101, "GET", "/api/runs/{run_id}/opening-amounts", None),
+                (
+                    102,
+                    "PUT",
+                    "/api/runs/{run_id}/opening-amounts",
+                    {"species": "product", "reason": "Absent at inoculation"},
+                ),
+                (
+                    103,
+                    "PUT",
+                    "/api/experiments/{experiment_id}/opening-amounts",
+                    {"species": "product", "reason": "Absent at inoculation"},
+                ),
+            )
+        ],
+        {
+            "id": "runs-104",
+            "method": "GET",
+            "path": "/api/runs/{run_id}/opening-amounts",
+            "query": [["check_species", ""]],
+            "body": None,
+            "status": 404,
+            "response": {"detail": {"code": "not_found"}},
+            "missing": False,
+            "missing_species": True,
+        },
     ],
     key=lambda pin: int(pin["id"].split("-")[1]),
 )
@@ -102,6 +165,18 @@ def _seed_addition(client, run_id, solution_id, headers):
     return created.json()["result"]["id"]
 
 
+def _run_identifiers(path, study, ids, client, headers):
+    if "{event_id}" not in path:
+        return ids(study)
+    created = client.post(
+        f"/api/runs/{study.run_ids[0]}/events",
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+        json={"event_type": "Harvest"},
+    )
+    assert created.status_code == 201, created.text
+    return ids(study, event_id=created.json()["result"]["id"])
+
+
 @pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_runs(operation, series_study, authed_client, ids, principal_factory):
@@ -113,7 +188,7 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     )
     client = authed_client(series_study, actor)
     headers = authorized_headers(actor)
-    identifiers = ids(series_study)
+    identifiers = _run_identifiers(operation.path, series_study, ids, client, headers)
     if operation.path == CALIBRATION:
         identifiers.update(ids(series_study, metric_id=optical_density_metric(series_study)))
     if any(parameter.name == "phase_id" for parameter in operation.path_parameters):
@@ -140,21 +215,11 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
                     Acquisition.run_id == series_study.run_ids[0],
                 )
             }
-    known = _known(identifiers, acquisition_ids)
+    known = _known(identifiers, acquisition_ids, series_study)
 
-    def not_found(case, response):
-        return any(
-            _matches_pin(
-                pin,
-                case,
-                response,
-                identifiers["run_id"][1],
-                identifiers["run_id"][0],
-                acquisition_ids,
-            )
-            for pin in PINS
-            if pin.get("status") == 404
-        )
+    not_found = partial(
+        _not_found, identifiers=identifiers, study=series_study, acquisition_ids=acquisition_ids
+    )
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
@@ -206,15 +271,32 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
         invalid()
 
 
-def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisition_ids):
+def _not_found(case, response, *, identifiers, study, acquisition_ids=()):
+    return any(
+        _matches_pin(pin, case, response, identifiers, acquisition_ids, study)
+        for pin in PINS
+        if pin.get("status") == 404
+    )
+
+
+def _matches_pin(pin, case, response, identifiers, acquisition_ids, study):
     if operation_key(case.operation) != pin["method"] + " " + pin["path"]:
         return False
     if response.status_code != pin["status"]:
         return False
-    if pin["missing"] and (case.path_parameters or {}).get("run_id") != missing_run_id:
+    parameters = case.path_parameters or {}
+    parent = "experiment_id" if "{experiment_id}" in pin["path"] else "run_id"
+    if pin["missing"] and parameters.get(parent) != identifiers[parent][1]:
         return False
+    if pin.get("missing_event") and parameters.get("event_id") != identifiers["event_id"][1]:
+        return False
+    if pin.get("missing_species"):
+        species = (case.query or {}).get("check_species")
+        with Session(study.engine) as db:
+            if species is None or db.get(Species, species) is not None:
+                return False
     if pin.get("missing_acquisition"):
-        if (case.path_parameters or {}).get("run_id") != existing_run_id:
+        if parameters.get("run_id") != identifiers["run_id"][0]:
             return False
         selected = (case.query or {}).get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]
@@ -227,17 +309,12 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     return body == expected
 
 
-def _known(identifiers, acquisition_ids):
+def _known(identifiers, acquisition_ids, study):
     return tuple(
         (
             pin["failure_class"],
             lambda case, response, pin=pin: _matches_pin(
-                pin,
-                case,
-                response,
-                identifiers["run_id"][1],
-                identifiers["run_id"][0],
-                acquisition_ids,
+                pin, case, response, identifiers, acquisition_ids, study
             ),
         )
         for pin in PINS
@@ -261,7 +338,7 @@ def _known(identifiers, acquisition_ids):
         for pin in PINS
     ],
 )
-def test_pin_runs(pin, series_study, authed_client, principal_factory):
+def test_pin_runs(pin, series_study, authed_client, ids, principal_factory):
     actor = principal_factory(
         "admin",
         id=WORKSPACE_ADMIN_USER_ID,
@@ -270,9 +347,13 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     )
     client = authed_client(series_study, actor)
     headers = {**authorized_headers(actor), "Idempotency-Key": str(uuid4())}
+    identifiers = _run_identifiers(pin["path"], series_study, ids, client, headers)
     parameters = {}
-    if "{run_id}" in pin["path"]:
-        parameters["run_id"] = str(uuid4() if pin["missing"] else series_study.run_ids[0])
+    for parent in ("run_id", "experiment_id"):
+        if f"{{{parent}}}" in pin["path"]:
+            parameters[parent] = identifiers[parent][int(pin["missing"])]
+    if "{event_id}" in pin["path"]:
+        parameters["event_id"] = identifiers["event_id"][int(pin.get("missing_event", False))]
     if pin["method"] == "DELETE" and not pin["missing"]:
         with Session(series_study.engine) as db:
             target = Run(
@@ -304,7 +385,14 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     if pin["body"] is not None:
         kwargs.update(body=pin["body"], media_type="application/json")
     case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
-    response = check_case(case, client, invalid_body=pin in INVALID_BODY_PINS)
+    response = check_case(
+        case,
+        client,
+        invalid_body=pin in INVALID_BODY_PINS,
+        not_found=partial(_not_found, identifiers=identifiers, study=series_study)
+        if pin.get("status") == 404 and "issue" not in pin
+        else None,
+    )
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
     elif "issue" not in pin and pin["id"] == "runs-15":
