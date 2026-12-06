@@ -287,6 +287,7 @@ def _response_effects(
     values = [[current_value(cell) for _, cell in row] for row in cells]
     if all(value is None for row in values for value in row):
         return entry(outcome="withheld", withheld="no_current_values")
+    numeric = {factor.name for factor in factors if factor.kind == "numeric"}
     result = fit_effects_design(
         selection,
         values,
@@ -294,7 +295,7 @@ def _response_effects(
         test_level=plan.convention.test_level,
         power=plan.convention.power,
         max_cells=max_cells,
-        declared_numeric={factor.name for factor in factors if factor.kind == "numeric"},
+        declared_numeric=numeric,
     )
     if isinstance(result, Refusal):
         return entry(outcome="refused", refusal=_refusal(result, units))
@@ -303,6 +304,7 @@ def _response_effects(
         {unit.unit_id: [run.id for run in unit.runs] for unit in units},
         {unit.unit_id: unit.name for unit in units},
         design.factor_units,
+        {factor: design.factor_units[factor] for factor in result.factors if factor in numeric},
     )
     return entry(outcome="fitted", fit=fit)
 
@@ -339,7 +341,7 @@ def study_effects(
     facts = _design_facts(study, design, factors, selection, primary_objective)
     min_cell_bytes = len(
         EffectsCell(
-            levels=[""] * (len(factors) - len(design.numeric_factors)),
+            levels=[],
             units=1,
             run=True,
             estimate=0,
@@ -366,7 +368,9 @@ def study_effects(
             raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE) from exc
         responses.append(response)
         if response.fit is not None:
-            remaining_cells -= len(response.fit.cells)
+            remaining_cells -= len(response.fit.cells) + sum(
+                len(pair.cells) for pair in response.fit.interaction_means
+            )
     result = StudyEffectsRead(
         experiment_id=study.experiment_id,
         record_revision=study.record_revision,

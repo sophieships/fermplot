@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
-from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cached_property
-from itertools import product
+from itertools import combinations, product
 from typing import Literal
 
 import numpy as np
@@ -27,6 +26,7 @@ from app.schemas.study_effects import (
 )
 from app.services.study_effects_aliases import omitted_interactions
 from app.services.study_effects_canonical import canonical_analysis
+from app.services.study_effects_cell_means import CellMean, fitted_cell_means
 from app.services.study_effects_design import EffectsDesign, Level, numeric_coding_from_design
 from app.services.study_effects_fit_checks import study_fit_checks
 from app.services.study_effects_ols import (
@@ -38,7 +38,7 @@ from app.services.study_effects_ols import (
 )
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 8
+STUDY_MODEL_VERSION = 9
 
 
 class Scale(StrEnum):
@@ -111,22 +111,6 @@ class Refusal:
     unit_id: str | None = None
     factors: tuple[str, ...] = ()
     levels: tuple[Level, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class CellMean:
-    """The model's mean of one combination of factor levels, averaged over the blocks."""
-
-    levels: tuple[str, ...]
-    units: int
-    estimate: float
-    low: float
-    high: float
-
-    @property
-    def run(self) -> bool:
-        """Whether this cell has a fitted unit."""
-        return self.units > 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +190,7 @@ class StudyEffects:
     terms: tuple[TermTest, ...]
     omitted_interactions: tuple[EffectsOmittedInteraction, ...]
     cells: tuple[CellMean, ...]
+    interaction_means: dict[tuple[str, str], tuple[CellMean, ...]]
     margins: tuple[LevelMean, ...]
     effects: tuple[Effect, ...]
     units: tuple[UnitFit, ...]
@@ -472,24 +457,31 @@ def fit_effects_design(
     if isinstance(x, Refusal):
         return x
     categorical = design.categorical
-    cell_levels = [design.levels[i - design.offset] for i in categorical]
-    if max_cells is not None and math.prod(map(len, cell_levels)) > max_cells:
-        raise CellBudgetExceeded
+    pairs = [
+        pair
+        for pair in combinations(range(design.offset, len(design.variables)), 2)
+        if pair != categorical
+    ]
+    if max_cells is not None:
+        cell_count = sum(
+            math.prod(len(design.variables[i]) for i in variables)
+            for variables in (categorical, *pairs)
+        )
+        if cell_count > max_cells:
+            raise CellBudgetExceeded
     y = np.array([response for _, response, _ in used])
     fit = EffectsOLS(x, y, log_scale=scale is Scale.LOG, test_level=test_level)
     fits = [
         UnitFit(unit.unit_id, response, count, fit.standardized(index))
         for index, (unit, response, count) in enumerate(used)
     ]
-    factor_cells = Counter(tuple(cell[i] for i in categorical) for cell in cells)
-    cell_means = [
-        CellMean(
-            combo,
-            factor_cells[combo],
-            *fit.interval(design.row(dict(zip(categorical, combo, strict=True)))),
+    cell_means = fitted_cell_means(design, fit, cells, categorical)
+    interaction_means = {
+        (design.factors[a - design.offset], design.factors[b - design.offset]): fitted_cell_means(
+            design, fit, cells, (a, b)
         )
-        for combo in product(*cell_levels)
-    ]
+        for a, b in pairs
+    }
     margins, effects = _margins(design, fit, power)
     fit_checks, warnings = study_fit_checks(
         fit,
@@ -516,6 +508,7 @@ def fit_effects_design(
             EffectsDesignPoint(
                 unit_id=unit.unit_id,
                 block=block,
+                center=unit.center,
                 levels=list(levels),
                 coded=design.coded_point(levels),
             )
@@ -526,7 +519,8 @@ def fit_effects_design(
         residual_sum_of_squares=fit.rss,
         terms=term_tests(design, fit),
         omitted_interactions=selection.aliases,
-        cells=tuple(cell_means),
+        cells=cell_means,
+        interaction_means=interaction_means,
         margins=tuple(margins),
         effects=tuple(effects),
         units=tuple(fits),

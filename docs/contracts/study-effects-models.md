@@ -50,7 +50,7 @@ average each square over the numeric levels as the mean of their squared codes.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 8. Changes to authored
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 9. Changes to authored
 codings enter the Effects inputs digest through the analysis plan revision.
 
 ## Canonical analysis

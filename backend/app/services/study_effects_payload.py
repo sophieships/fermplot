@@ -7,6 +7,7 @@ from app.schemas.study_effects import (
     EffectsCell,
     EffectsEffect,
     EffectsFit,
+    EffectsInteractionMeans,
     EffectsLeftOut,
     EffectsMargin,
     EffectsNumericCoding,
@@ -16,6 +17,7 @@ from app.schemas.study_effects import (
     EffectsUnit,
 )
 from app.services.study_effects import StudyEffects, UnitFit
+from app.services.study_effects_cell_means import CellMean
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason
 
 
@@ -37,11 +39,23 @@ def _outlier_payload(
     )
 
 
+def _cell_payload(cell: CellMean) -> EffectsCell:
+    return EffectsCell(
+        levels=list(cell.levels),
+        units=cell.units,
+        run=cell.run,
+        estimate=cell.estimate,
+        low=cell.low,
+        high=cell.high,
+    )
+
+
 def fit_payload(
     effects: StudyEffects,
     runs: Mapping[str, list[UUID]],
     names: Mapping[str, str],
     factor_units: Mapping[str, str | None],
+    numeric_factor_units: dict[str, str | None],
 ) -> EffectsFit:
     """Serialize the fit with the planned units' run IDs, names, and measurement units."""
 
@@ -71,6 +85,7 @@ def fit_payload(
             else coding
             for name, coding in effects.factor_coding.items()
         },
+        numeric_factor_units=numeric_factor_units,
         design_points=list(effects.design_points),
         residual_sd=effects.residual_sd,
         residual_df=effects.residual_df,
@@ -88,16 +103,12 @@ def fit_payload(
             for term in effects.terms
         ],
         omitted_interactions=list(effects.omitted_interactions),
-        cells=[
-            EffectsCell(
-                levels=list(cell.levels),
-                units=cell.units,
-                run=cell.run,
-                estimate=cell.estimate,
-                low=cell.low,
-                high=cell.high,
+        cells=[_cell_payload(cell) for cell in effects.cells],
+        interaction_means=[
+            EffectsInteractionMeans(
+                factors=list(pair), cells=[_cell_payload(cell) for cell in cells]
             )
-            for cell in effects.cells
+            for pair, cells in effects.interaction_means.items()
         ],
         margins=[
             EffectsMargin(

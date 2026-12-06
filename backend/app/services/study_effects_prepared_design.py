@@ -192,7 +192,12 @@ def prepare_effects_design(
 def _model_units(units: Sequence[EffectsDesignUnit], names: Sequence[str]) -> list[StudyUnit]:
     return [
         StudyUnit(
-            unit.unit_id, unit.block, dict(zip(names, unit.levels, strict=True)), (), unit.declared
+            unit.unit_id,
+            unit.block,
+            dict(zip(names, unit.levels, strict=True)),
+            (),
+            unit.declared,
+            center=unit.center,
         )
         for unit in units
     ]
