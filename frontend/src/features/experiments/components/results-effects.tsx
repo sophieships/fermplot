@@ -38,6 +38,7 @@ const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
 
 const termLabel = (factors: readonly string[]) => (factors.length ? factors.join(' × ') : 'Block');
 const resolution = (resolved: boolean) => (resolved ? 'Resolved' : 'Not resolved by this design');
+const percent = (fraction: number) => `${formatMeasurementValue(100 * fraction)}%`;
 
 function cellText(refusal: EffectsRefusal): string {
   if (!refusal.factors.length) return `block ${blockLabel(refusal.levels[0] ?? null)}`;
@@ -58,8 +59,7 @@ const REFUSAL_TEXT: Record<
   no_factors: () => 'The study has no active factor to model. Add a factor to the design.',
   single_level_factor: (refusal) =>
     `${termLabel(refusal.factors)} has only one planned level, so it has no effect to estimate. Plan at least two levels.`,
-  empty_cell: (refusal) =>
-    `No unit with a value is at ${cellText(refusal)}. Every block, factor level and combination of two factors' levels needs at least one.`,
+  empty_cell: (refusal) => `No unit with a value is at ${cellText(refusal)}.`,
   no_residual_degrees_of_freedom: () =>
     'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
   rank_deficient: (refusal) =>
@@ -150,15 +150,16 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
       aria-label={`Effects for ${label}`}
       tabIndex={0}
     >
-      <table className="w-full min-w-[720px] text-left text-sm">
+      <table className="w-full min-w-[800px] text-left text-sm">
         <thead className="text-muted-foreground border-b text-xs">
           <tr>
             {[
               'Factor',
               'Level',
               'Estimate',
-              `${formatMeasurementValue(100 - 100 * fit.test_level)}% interval`,
-              'Smallest resolvable effect',
+              `${percent(1 - fit.test_level)} interval`,
+              'Resolution threshold',
+              `Effect detected ${percent(fit.power)} of the time`,
               'Resolution',
             ].map((heading) => (
               <th key={heading} scope="col" className="px-3 py-2 font-medium">
@@ -181,9 +182,65 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
                 {value(effect.low)} to {value(effect.high)}
               </td>
               <td className="px-3 py-2 font-mono tabular-nums">
-                {value(effect.smallest_resolvable)}
+                {value(effect.resolution_threshold)}
+              </td>
+              <td className="px-3 py-2 font-mono tabular-nums">
+                {value(effect.detectable_effect)}
               </td>
               <td className="px-3 py-2">{resolution(effect.resolved)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
+  const value = (input: number) => formatMeasurement(input, unit);
+  return (
+    <div
+      className="overflow-x-auto rounded-md border bg-card"
+      role="region"
+      aria-label={`Cell means for ${label}`}
+      tabIndex={0}
+    >
+      <table className="w-full min-w-[560px] text-left text-sm">
+        <caption className="border-b px-3 py-2 text-left font-medium">Cell means</caption>
+        <thead className="text-muted-foreground border-b text-xs">
+          <tr>
+            {fit.factors.map((factor) => (
+              <th key={factor} scope="col" className="px-3 py-2 font-medium">
+                {factor}
+              </th>
+            ))}
+            <th scope="col" className="px-3 py-2 font-medium">
+              Mean
+            </th>
+            <th scope="col" className="px-3 py-2 font-medium">
+              {percent(1 - fit.test_level)} interval
+            </th>
+            <th scope="col" className="px-3 py-2 font-medium">
+              Units
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {fit.cells.map((cell) => (
+            <tr key={JSON.stringify(cell.levels)}>
+              {cell.levels.map((level, index) => (
+                <td key={fit.factors[index]} className="px-3 py-2">
+                  {level}
+                </td>
+              ))}
+              <td className="px-3 py-2 font-mono tabular-nums">{value(cell.estimate)}</td>
+              <td className="px-3 py-2 font-mono tabular-nums">
+                {value(cell.low)} to {value(cell.high)}
+              </td>
+              <td className="px-3 py-2">
+                {cell.units}
+                {!cell.run && ' · Predicted, not run'}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -211,21 +268,25 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
 
 function ResponseOutcome({ response }: { response: ResponseEffects }) {
   switch (response.outcome) {
-    case 'fitted':
-      if (response.fit && (response.fit.scale === 'log' || response.fit.scale === 'raw')) {
+    case 'fitted': {
+      const { fit } = response;
+      if (fit && (fit.scale === 'log' || fit.scale === 'raw')) {
+        const unit = response.output_unit?.symbol;
         return (
           <>
-            <TermsTable fit={response.fit} label={response.label} />
-            <EffectsTable
-              fit={response.fit}
-              label={response.label}
-              unit={response.output_unit?.symbol}
-            />
-            <FitDetail fit={response.fit} />
+            <h4 className="text-sm font-medium">
+              Each {fit.screening ? 'factor' : 'effect'} judged alone at{' '}
+              {percent(1 - fit.test_level)}
+            </h4>
+            <TermsTable fit={fit} label={response.label} />
+            <EffectsTable fit={fit} label={response.label} unit={unit} />
+            <CellMeansTable fit={fit} label={response.label} unit={unit} />
+            <FitDetail fit={fit} />
           </>
         );
       }
       return <p className="text-sm">Effect estimates unavailable.</p>;
+    }
     case 'refused': {
       const refusal = response.refusal;
       return (

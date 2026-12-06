@@ -229,6 +229,13 @@ preview, retry and preparation limits. Preview refusals include 413 for request/
 payload limits, 429 admission limits, 503 runtime/busy, 504 deadline, 409 changed
 plan/context and 403 revoked authority.
 
+`GET /api/experiments/{id}/effects` is a viewer read of the selected active responses.
+The response carries the model version and the fit, refusal, or reason each response
+was withheld. Fits report `comparison_family`, `test_level`, `power`, and `screening`.
+Each effect includes its interval, `resolution_threshold`, and `detectable_effect`.
+Cell means include their fitted unit count, with `run: false` when no fitted unit sits
+at those levels. [Effects contract](../../docs/contracts/study-effects.md)
+
 ### Samples and assay results
 
 `GET`/`POST /api/runs/{run_id}/samples`, `GET /api/samples/{sample_id}`,

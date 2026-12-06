@@ -196,7 +196,7 @@ describe('Study effects', () => {
 
     const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
     expect(row(effects, 'Block')).toHaveTextContent(
-      'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/L0.361 g/LNot resolved by this design'
+      'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/L0.2581 g/L0.361 g/LNot resolved by this design'
     );
     expect(row(effects, 'Temperature')).toHaveTextContent(
       '37 vs 300.375 g/L0.1169 g/L to 0.6331 g/L'
@@ -211,6 +211,56 @@ describe('Study effects', () => {
     expect(panel).toHaveTextContent('Left out for no value: Flask 17');
     expect(panel).toHaveTextContent('No outlier at 5% · largest Flask 15, adjusted p 1.0000');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
+  });
+
+  it('describes an unresolved effect without claiming equivalence', async () => {
+    const panel = await openEffects();
+    const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
+    expect(row(effects, 'Block')).toHaveTextContent('Not resolved by this design');
+    expect(panel).not.toHaveTextContent(/\bno (difference|effect)\b/i);
+  });
+
+  it('names the pointwise comparison and the power from each fitted response', async () => {
+    const effects = read();
+    Object.assign(effects.responses[1].fit!, { screening: true, test_level: 0.1, power: 0.9 });
+    const panel = await openEffects(effects);
+    expect(
+      within(panel).getByRole('heading', { name: 'Each effect judged alone at 95%' })
+    ).toBeVisible();
+    expect(within(panel).getByRole('columnheader', { name: 'Resolution threshold' })).toBeVisible();
+    expect(
+      within(panel).getByRole('columnheader', { name: 'Effect detected 80% of the time' })
+    ).toBeVisible();
+    const screening = within(screen.getByRole('region', { name: 'Effects of Titer (log)' }));
+    expect(
+      screening.getByRole('heading', { name: 'Each factor judged alone at 90%' })
+    ).toBeVisible();
+    expect(
+      screening.getByRole('columnheader', { name: 'Effect detected 90% of the time' })
+    ).toBeVisible();
+  });
+
+  it('shows every cell mean with its interval and unit count and marks the unrun cell', async () => {
+    const effects = read();
+    const cell = effects.responses[0].fit!.cells[3];
+    Object.assign(cell, { run: false, units: 0 });
+    const panel = await openEffects(effects);
+    const rows = within(panel).getByRole('table', { name: 'Cell means' });
+    expect(
+      within(rows)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) =>
+          within(row)
+            .getAllByRole('cell')
+            .map((cell) => cell.textContent)
+        )
+    ).toEqual([
+      ['30', '0.1', '4.1 g/L', '3.842 g/L to 4.358 g/L', '4'],
+      ['30', '0.5', '5 g/L', '4.742 g/L to 5.258 g/L', '4'],
+      ['37', '0.1', '3.375 g/L', '3.117 g/L to 3.633 g/L', '4'],
+      ['37', '0.5', '6.475 g/L', '6.217 g/L to 6.733 g/L', '0 · Predicted, not run'],
+    ]);
   });
 
   it.each<{ test: EffectsFit['outlier_test']; message: string }>([
@@ -283,7 +333,9 @@ describe('Study effects', () => {
   it('shows log-scale effects as ratios', async () => {
     await openEffects();
     const effects = screen.getByRole('region', { name: 'Effects for Titer (log)' });
-    expect(row(effects, 'IPTG')).toHaveTextContent('0.5 vs 0.1×1.53×1.45 to ×1.614×1.078Resolved');
+    expect(row(effects, 'IPTG')).toHaveTextContent(
+      '0.5 vs 0.1×1.53×1.45 to ×1.614×1.055×1.078Resolved'
+    );
     expect(screen.getByRole('region', { name: 'Effects of Titer (log)' })).toHaveTextContent(
       'Log scale'
     );

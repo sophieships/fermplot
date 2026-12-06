@@ -842,12 +842,14 @@
                 "compare_compatibility",
                 "compare_requested_unit",
                 "default_timezone",
+                "effects_comparison_family",
                 "effects_model_terms",
                 "effects_outlier_test",
                 "effects_reference_level",
                 "effects_replicate_mean",
                 "effects_run_eligibility",
                 "effects_test_level_and_power",
+                "effects_unresolved_is_not_no_difference",
                 "event_type",
                 "event_value_matching",
                 "event_value_tolerance",
@@ -5890,12 +5892,14 @@
               "compare_compatibility",
               "compare_requested_unit",
               "default_timezone",
+              "effects_comparison_family",
               "effects_model_terms",
               "effects_outlier_test",
               "effects_reference_level",
               "effects_replicate_mean",
               "effects_run_eligibility",
               "effects_test_level_and_power",
+              "effects_unresolved_is_not_no_difference",
               "event_type",
               "event_value_matching",
               "event_value_tolerance",
@@ -9029,6 +9033,10 @@
             "title": "Low",
             "type": "number"
           },
+          "run": {
+            "title": "Run",
+            "type": "boolean"
+          },
           "units": {
             "title": "Units",
             "type": "integer"
@@ -9037,6 +9045,7 @@
         "required": [
           "levels",
           "units",
+          "run",
           "estimate",
           "low",
           "high"
@@ -9046,8 +9055,12 @@
       },
       "EffectsEffect": {
         "additionalProperties": false,
-        "description": "One level's margin against the reference level's, with the smallest resolvable effect.",
+        "description": "One level's margin against the reference level's, with its resolution and power.",
         "properties": {
+          "detectable_effect": {
+            "title": "Detectable Effect",
+            "type": "number"
+          },
           "estimate": {
             "title": "Estimate",
             "type": "number"
@@ -9093,13 +9106,13 @@
             ],
             "title": "Reference"
           },
+          "resolution_threshold": {
+            "title": "Resolution Threshold",
+            "type": "number"
+          },
           "resolved": {
             "title": "Resolved",
             "type": "boolean"
-          },
-          "smallest_resolvable": {
-            "title": "Smallest Resolvable",
-            "type": "number"
           }
         },
         "required": [
@@ -9109,7 +9122,8 @@
           "estimate",
           "low",
           "high",
-          "smallest_resolvable",
+          "resolution_threshold",
+          "detectable_effect",
           "resolved"
         ],
         "title": "EffectsEffect",
@@ -9125,6 +9139,11 @@
             },
             "title": "Cells",
             "type": "array"
+          },
+          "comparison_family": {
+            "const": "each_effect_alone",
+            "title": "Comparison Family",
+            "type": "string"
           },
           "effects": {
             "items": {
@@ -9200,6 +9219,10 @@
             "title": "Scale",
             "type": "string"
           },
+          "screening": {
+            "title": "Screening",
+            "type": "boolean"
+          },
           "terms": {
             "items": {
               "$ref": "#/components/schemas/EffectsTerm"
@@ -9222,8 +9245,10 @@
         "required": [
           "model_version",
           "scale",
+          "comparison_family",
           "test_level",
           "power",
+          "screening",
           "factors",
           "residual_sd",
           "residual_df",

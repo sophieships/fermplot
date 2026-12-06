@@ -83,15 +83,27 @@ ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
         "tests/test_settings_api.py::test_missing_default_timezone_uses_utc",
         facts=("import_timezone_setting",),
     ),
+    "effects_comparison_family": ChoiceEntry.default(
+        "Effects comparison family",
+        _FIXED,
+        _EFFECTS,
+        "effects_each_effect_alone",
+        1,
+        "Effects judges each contrast alone at the test level.",
+        _EFFECTS_MODEL_TEST,
+        schema_paths=("EffectsFit.comparison_family",),
+    ),
     "effects_model_terms": ChoiceEntry.default(
         "Effects model terms",
         _FIXED,
         _EFFECTS,
         "effects_terms_from_design",
-        1,
-        "Effects fits factors, two-factor interactions, and a block term when blocks differ.",
-        _EFFECTS_MODEL_TEST,
+        2,
+        "Before reading responses, Effects includes two-factor interactions when the design's"
+        " units support full rank and at least one residual degree of freedom.",
+        "tests/test_study_effects_screening.py::test_responses_with_different_missing_values_use_the_same_model",
         facts=("design_blocks_and_factors",),
+        schema_paths=("EffectsFit.screening",),
     ),
     "effects_outlier_test": ChoiceEntry.default(
         "Effects outlier test",
@@ -153,9 +165,33 @@ ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
         _EFFECTS,
         "effects_test_level_and_power",
         1,
-        "The initial convention uses a 5% test level and 80% power.",
+        "The initial convention uses a 5% test level for the resolution threshold and"
+        " 80% power at that level for the detectable effect.",
         _EFFECTS_MODEL_TEST,
-        schema_paths=("AnalysisConventionsV1.confidence_level", "AnalysisConventionsV1.power"),
+        schema_paths=(
+            "AnalysisConventionsV1.confidence_level",
+            "AnalysisConventionsV1.power",
+            "EffectsFit.test_level",
+            "EffectsFit.power",
+            "EffectsFit.effects.resolution_threshold",
+            "EffectsFit.effects.detectable_effect",
+        ),
+    ),
+    "effects_unresolved_is_not_no_difference": ChoiceEntry(
+        "guarantee",
+        "An unresolved effect is reported as unresolved",
+        _FIXED,
+        frozenset({"display", "board_figure"}),
+        enforced_by=(
+            (
+                "frontend/src/features/experiments/__tests__/study-results-effects.test.tsx"
+                "::describes an unresolved effect without claiming equivalence"
+            ),
+            (
+                "tests/test_author_demo_boards.py"
+                "::test_the_lead_report_states_an_unresolved_difference_and_cites_its_evidence"
+            ),
+        ),
     ),
     "event_type": ChoiceEntry(
         "declaration",

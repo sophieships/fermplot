@@ -30,10 +30,12 @@ export const logResponse: ResponseEffects = {
   },
   outcome: 'fitted',
   fit: {
-    model_version: 3,
+    model_version: 4,
     scale: 'log',
+    comparison_family: 'each_effect_alone',
     test_level: 0.05,
     power: 0.8,
+    screening: false,
     factors: ['Temperature', 'IPTG'],
     residual_sd: 0.04865401042647669,
     residual_df: 11,
@@ -80,6 +82,7 @@ export const logResponse: ResponseEffects = {
       {
         levels: ['30', '0.1'],
         units: 4,
+        run: true,
         estimate: 4.095814535210733,
         low: 3.882278524128118,
         high: 4.321095615006397,
@@ -87,6 +90,7 @@ export const logResponse: ResponseEffects = {
       {
         levels: ['30', '0.5'],
         units: 4,
+        run: true,
         estimate: 4.9964361915910835,
         low: 4.735946112069874,
         high: 5.271253942906539,
@@ -94,6 +98,7 @@ export const logResponse: ResponseEffects = {
       {
         levels: ['37', '0.1'],
         units: 4,
+        run: true,
         estimate: 3.3694696176119234,
         low: 3.1938017265432435,
         high: 3.5547997264995903,
@@ -101,6 +106,7 @@ export const logResponse: ResponseEffects = {
       {
         levels: ['37', '0.5'],
         units: 4,
+        run: true,
         estimate: 6.466675413848996,
         low: 6.129534153919294,
         high: 6.822360371601854,
@@ -158,7 +164,8 @@ export const logResponse: ResponseEffects = {
         estimate: 0.9481079129769701,
         low: 0.8986781401997832,
         high: 1.0002564593923597,
-        smallest_resolvable: 1.077763410221757,
+        resolution_threshold: 1.0550027548573615,
+        detectable_effect: 1.077763410221757,
         resolved: false,
       },
       {
@@ -168,7 +175,8 @@ export const logResponse: ResponseEffects = {
         estimate: 1.0318605039676907,
         low: 0.9780642751304829,
         high: 1.0886156735521402,
-        smallest_resolvable: 1.077763410221757,
+        resolution_threshold: 1.0550027548573615,
+        detectable_effect: 1.077763410221757,
         resolved: false,
       },
       {
@@ -178,7 +186,8 @@ export const logResponse: ResponseEffects = {
         estimate: 1.5300999123866803,
         low: 1.450327884371232,
         high: 1.6142596216446061,
-        smallest_resolvable: 1.077763410221757,
+        resolution_threshold: 1.0550027548573615,
+        detectable_effect: 1.077763410221757,
         resolved: true,
       },
     ],

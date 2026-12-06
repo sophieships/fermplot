@@ -43,6 +43,7 @@ class EffectsCell(ClosedStrict):
 
     levels: list[str]
     units: int
+    run: bool
     estimate: FiniteFloat
     low: FiniteFloat
     high: FiniteFloat
@@ -59,7 +60,7 @@ class EffectsMargin(ClosedStrict):
 
 
 class EffectsEffect(ClosedStrict):
-    """One level's margin against the reference level's, with the smallest resolvable effect."""
+    """One level's margin against the reference level's, with its resolution and power."""
 
     factor: str | None
     level: str | None
@@ -67,7 +68,8 @@ class EffectsEffect(ClosedStrict):
     estimate: FiniteFloat
     low: FiniteFloat
     high: FiniteFloat
-    smallest_resolvable: FiniteFloat
+    resolution_threshold: FiniteFloat
+    detectable_effect: FiniteFloat
     resolved: bool
 
 
@@ -122,8 +124,10 @@ class EffectsFit(ClosedStrict):
 
     model_version: int
     scale: Literal["raw", "log"]
+    comparison_family: Literal["each_effect_alone"]
     test_level: FiniteFloat
     power: FiniteFloat
+    screening: bool
     factors: list[str]
     residual_sd: FiniteFloat
     residual_df: int
