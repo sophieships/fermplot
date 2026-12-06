@@ -31,7 +31,7 @@ def effect_result(design, estimate, se, half_width, detectable):
 
 
 def curvature(design, x, pe, extra_ss, test):
-    """Compare corner means to the center after checking both model ranks."""
+    """Test curvature only when estimable and orthogonal to lower-order effects."""
     if not design.curvature:
         return None
     center = design.centers
@@ -39,7 +39,13 @@ def curvature(design, x, pe, extra_ss, test):
     if np.linalg.matrix_rank(np.column_stack([x, center])) == x.shape[1] or np.linalg.matrix_rank(
         np.column_stack([basis, center])
     ) == np.linalg.matrix_rank(basis):
-        return {"refusal": "curvature_not_estimable"}
+        return {"refusal": "curvature_not_estimable", "reason": "indicator_adds_no_rank"}
+    contrast = center - basis @ (np.linalg.pinv(basis) @ center)
+    columns = design.two_factor
+    if (
+        abs(contrast @ columns) > 1e-9 * np.linalg.norm(contrast) * np.linalg.norm(columns, axis=0)
+    ).any():
+        return {"refusal": "curvature_not_estimable", "reason": "non_centre_points_unbalanced"}
     center_count = center.sum()
     run_mean_ss = (
         center_count

@@ -54,7 +54,10 @@ def compute(inputs, model):
 
     groups = {"intercept": ((), {"intercept": np.ones(n)})}
     if block_columns:
-        groups["block"] = (("block",), {"block": block_columns[0]})
+        labels = (
+            ["block"] if len(block_columns) == 1 else [f"block[{label}]" for label in blocks[1:]]
+        )
+        groups["block"] = (("block",), dict(zip(labels, block_columns, strict=True)))
     numeric, category_keys, point_keys = [], [], []
     factor_names = [factor["name"] for factor in inputs["factors"]]
     for axis, factor in enumerate(inputs["factors"]):
@@ -167,8 +170,24 @@ def compute(inputs, model):
                 _fit(expanded(x), y)[1] == x.shape[1]
                 or _fit(expanded(base), y)[1] == _fit(base, y)[1]
             ):
-                curvature = {"refusal": "curvature_not_estimable"}
+                curvature = {
+                    "refusal": "curvature_not_estimable",
+                    "reason": "indicator_adds_no_rank",
+                }
             else:
+                fitted = base @ lstsq(base, center.astype(float), lapack_driver="gelsy")[0]
+                weights = center - fitted
+                for column in two_factor.T:
+                    if abs(weights @ column) > 1e-9 * np.linalg.norm(weights) * np.linalg.norm(
+                        column
+                    ):
+                        curvature = {
+                            "refusal": "curvature_not_estimable",
+                            "reason": "non_centre_points_unbalanced",
+                        }
+                        break
+
+            if curvature is None:
 
                 def extra(columns):
                     return cut(rss(columns) - rss(expanded(columns)))

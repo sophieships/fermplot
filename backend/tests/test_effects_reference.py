@@ -138,7 +138,69 @@ def test_curvature_refuses_a_dependent_center_indicator(name, model):
     for compute in (closed_form.compute, least_squares.compute, independent_check.compute):
         assert compute(inputs, inputs["models"][model])["curvature"] == {
             "refusal": "curvature_not_estimable",
+            "reason": "indicator_adds_no_rank",
         }
+
+
+@pytest.mark.parametrize("fixture", ["I", "A1"])
+def test_curvature_excludes_planar_effects(fixture):
+    inputs, _ = DATASETS[fixture]
+    units = []
+    for i, unit in enumerate(inputs["units"]):
+        a, b, c = [
+            (level == factor["levels"][-1]) - (level == factor["levels"][0])
+            for level, factor in zip(unit["levels"], inputs["factors"], strict=True)
+        ]
+        response = 5 + a + 0.6 * b - 0.4 * c
+        if (a, b, c) == (0, 0, 0):
+            response += (-1) ** i * 0.02
+        units.append({**unit, "response": response if unit["response"] is not None else None})
+    for compute in (closed_form.compute, least_squares.compute, independent_check.compute):
+        result = compute({**inputs, "units": units}, inputs["models"]["main"])
+        if fixture == "I":
+            assert result["curvature"] == {
+                "refusal": "curvature_not_estimable",
+                "reason": "non_centre_points_unbalanced",
+            }
+            assert result["lack_of_fit"]["f"] == pytest.approx(0, abs=1e-12)
+        else:
+            assert result["curvature"]["f"] == pytest.approx(0, abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    "fixture, ss",
+    [
+        pytest.param("J", 0.42082016666666733, id="abc-confounded-blocks"),
+        ("J-unequal", 0.5938463674242407),
+        ("H1", 0.7820012820512824),
+    ],
+)
+def test_curvature_with_complete_corners_stays_estimable(fixture, ss):
+    inputs, _ = DATASETS[fixture]
+    for model in inputs["models"].values():
+        for compute in (closed_form.compute, least_squares.compute, independent_check.compute):
+            assert compute(inputs, model)["curvature"]["ss"] == pytest.approx(ss, abs=1e-12)
+
+
+def test_three_blocks_share_the_block_term_and_preserve_curvature():
+    inputs, _ = DATASETS["J"]
+    units = [
+        {
+            **unit,
+            "id": f"{block}-{unit['id']}",
+            "block": block,
+            "response": unit["response"] + index,
+        }
+        for index, block in enumerate(("early", "late", "middle"))
+        for unit in inputs["units"]
+    ]
+    for compute in (closed_form.compute, least_squares.compute, independent_check.compute):
+        result = compute({**inputs, "units": units}, inputs["models"]["main"])
+        assert result["type_ii"]["block"]["df"] == 2
+        assert result["coefficients"]["block[late]"] == pytest.approx(1)
+        assert result["coefficients"]["block[middle]"] == pytest.approx(2)
+        assert result["pure_error"]["df"] == 25
+        assert result["curvature"]["f"] > 0
 
 
 def test_curvature_uses_saturated_corners_independently_of_model_terms():

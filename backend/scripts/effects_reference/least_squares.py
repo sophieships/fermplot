@@ -34,12 +34,11 @@ def pure_error_matrix(design):
     points = np.array(
         [[point == level for level in point_levels] for point in design.points], float
     )
-    return (
-        np.column_stack([points, design.block])
-        if design.blocked
-        and np.linalg.matrix_rank(np.column_stack([points, design.block])) > points.shape[1]
-        else points
-    )
+    for block in design.block.T:
+        expanded = np.column_stack([points, block])
+        if np.linalg.matrix_rank(expanded) > points.shape[1]:
+            points = expanded
+    return points
 
 
 def test_result(ss, df, error, error_df):

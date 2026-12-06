@@ -24,11 +24,11 @@ def _pure_error(design):
     block = design.block.copy()
     for indices in groups.values():
         y[indices] -= y[indices].mean()
-        block[indices] -= block[indices].mean()
+        block[indices] -= block[indices].mean(axis=0)
     df = len(y) - len(groups)
     if block.any():
-        y -= block * ((block @ y) / (block @ block))
-        df -= 1
+        y -= block @ (np.linalg.pinv(block.T @ block, hermitian=True) @ (block.T @ y))
+        df -= np.linalg.matrix_rank(block)
     ss = numerical_zero(y @ y, design.y)
     available = df > 0 and ss > 0
     return {"ss": ss if available else 0.0, "df": df, "available": bool(available)}

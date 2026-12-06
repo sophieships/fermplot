@@ -79,21 +79,11 @@ class Design:
         self.missing = [unit["id"] for unit in units if unit["response"] is None]
         self.blocks = [unit["block"] for unit in fitted]
         self.block_levels = sorted(set(self.blocks))
-        if len(self.block_levels) > 2:
-            raise ValueError("The reference models support up to two blocks")
-        self.block = np.array(
-            [label == self.block_levels[-1] for label in self.blocks], dtype=float
-        )
+        self.block = _indicators(self.blocks, self.block_levels[1:])
 
-        natural, coded, midpoints, half_ranges, flags, parts, values_by_factor = (
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-        )
+        natural, coded = [], []
+        midpoints, half_ranges = [], []
+        flags, parts, values_by_factor = [], [], []
         for index, name in enumerate(self.factors):
             values = [unit["levels"][index] for unit in fitted]
             levels = [unit["levels"][index] for unit in units]
@@ -123,13 +113,12 @@ class Design:
         self.categorical = np.array(flags)
         self.numeric = np.flatnonzero(~self.categorical)
         self.factor_width = len(flags)
-        self.coded_levels = [set(column) for column in coded]
-        self.blocked = len(self.block_levels) > 1
-        if self.blocked:
-            natural.append(self.block)
-            coded.append(self.block)
-            midpoints.append(0.0)
-            half_ranges.append(1.0)
+        block_width = self.block.shape[1]
+        self.blocked = bool(block_width)
+        natural.extend(self.block.T)
+        coded.extend(self.block.T)
+        midpoints.extend([0.0] * block_width)
+        half_ranges.extend([1.0] * block_width)
         self.natural, self.coded = np.array(natural).T, np.array(coded).T
         self.midpoints, self.half_ranges = np.array(midpoints), np.array(half_ranges)
         numeric = self.numeric
@@ -165,7 +154,18 @@ class Design:
         }
         groups = {"intercept": (np.zeros(width), {"intercept": (0,) * len(basis)})}
         if self.blocked:
-            groups["block"] = (np.eye(width)[-1], {"block": tuple(basis[-1])})
+            labels = (
+                ["block"]
+                if block_width == 1
+                else [f"block[{label}]" for label in self.block_levels[1:]]
+            )
+            groups["block"] = (
+                np.eye(width)[-1],
+                {
+                    label: tuple(axis)
+                    for label, axis in zip(labels, basis[self.factor_width :], strict=True)
+                },
+            )
         groups.update(
             {
                 name: (factors[name], {part: self.main[part] for part in group})
@@ -237,8 +237,7 @@ class Design:
             if category:
                 middle[start : start + width] = 1 / (width + 1)
             start += width
-        if self.blocked:
-            middle[-1] = 0.5
+        middle[self.factor_width :] = 1 / len(self.block_levels)
         for name, category in zip(self.factors, self.factor_categories, strict=True):
             indices = [list(self.main).index(part) for part in self.parts[name]]
             for part, index in zip(self.parts[name], indices, strict=True):
@@ -255,8 +254,8 @@ class Design:
         same_category = (
             rows[self.centers][:, None, self.categorical] == points[:, self.categorical]
         ).all(axis=2)
-        weights[self.centers] = same_category / same_category.sum(axis=1, keepdims=True)
-        return np.column_stack([weights, self.block]) if self.blocked else weights
+        weights[self.centers] = same_category / same_category.sum(axis=1, keepdims=True).clip(min=1)
+        return np.column_stack([weights, self.block])
 
     def alias_pairs(self):
         """Return the alias pairs relevant to the screening and regular fraction designs."""
