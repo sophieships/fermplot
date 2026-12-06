@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { derivedGas, dryAirGasSource, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
+import { derivedGas, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -47,7 +47,6 @@ it('overlays derived OUR for two runs and shows the third run’s gas source ref
     if (runId !== RUN_A && runId !== RUN_B) throw new Error(`Unexpected request to ${url}`);
     return jsonResponse({
       run_id: runId,
-      gas_source: dryAirGasSource,
       series: [
         derivedGas('vessel_our', 'mol/h', runId === RUN_A ? 0.0586264 : 0.04),
         {

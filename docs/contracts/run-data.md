@@ -855,11 +855,13 @@ acquisition on this run. Use `{"constant":0.2095}` for oxygen and
 [gas unit evidence rules](scientific-unit-evidence.md#gas-flow-2026-11-27)
 apply to process flows.
 
-`GET /api/runs/{run_id}/gas-series` returns the declaration and series to a
-workspace viewer. A missing declaration gives `422 gas_source_missing`. An
-unusable channel reference gives `422 gas_source_invalid` with the field name.
-Both routes give the generic `404 not_found` for a run outside the caller's
-workspace.
+A workspace viewer can read the stored declaration with
+`GET /api/runs/{run_id}/gas-source`, even if a declared channel is unavailable.
+`GET /api/runs/{run_id}/gas-series` returns the derived and reported series to a
+workspace viewer. An unusable channel reference gives `422 gas_source_invalid`
+with the field name and message. Both reads give `422 gas_source_missing` when
+the run has no declaration. All three operations give the generic
+`404 not_found` for a run outside the caller's workspace.
 
 The derived series share the outlet oxygen channel's elapsed-hour grid. The
 reader uses the current curated channels and default quality selection. The reader

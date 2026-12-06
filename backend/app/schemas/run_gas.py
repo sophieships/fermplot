@@ -38,8 +38,7 @@ class GasSeries(BaseModel):
 
 
 class RunGasSeriesRead(BaseModel):
-    """A run's declaration and its derived and reported gas series."""
+    """A run's derived and reported gas series."""
 
     run_id: UUID
-    gas_source: RunGasSourceDeclare
     series: list[GasSeries]

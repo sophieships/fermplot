@@ -30,6 +30,7 @@ export const runKeys = {
   gasSeriesAll: (scopeKey: string, runId: string) => ['run-gas-series', scopeKey, runId] as const,
   gasSeries: (scopeKey: string, runId: string, revision?: DataRevision) =>
     [...runKeys.gasSeriesAll(scopeKey, runId), revision] as const,
+  gasSource: (scopeKey: string, runId: string) => ['run-gas-source', scopeKey, runId] as const,
   volumeSource: (scopeKey: string, runId: string) =>
     ['run-volume-source', scopeKey, runId] as const,
   volumeMetrics: (scopeKey: string) => ['run-volume-metrics', scopeKey] as const,
