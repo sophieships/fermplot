@@ -9,6 +9,7 @@ import {
 import type { PreparedBatch } from './design-drafts';
 import {
   buildSpec,
+  eventToleranceHours,
   type MetricChoice,
   rateAuthoringError,
   type SpecDraft,
@@ -59,6 +60,25 @@ export function responseDraft(definition?: ResponseDefinition, position = 1): Re
     analysisScale: definition?.analysis_scale ?? 'raw',
     spec: specDraft(definition?.active_spec.spec),
     retire: false,
+  };
+}
+
+export function harvestTiterDraft(position: number): ResponseDraft {
+  const draft = responseDraft(undefined, position);
+  return {
+    ...draft,
+    label: 'Harvest titer',
+    spec: {
+      ...draft.spec,
+      method: 'event_value:v1',
+      sourceKind: 'assay_results',
+      titerBasis: 'concentration',
+      windowKind: 'event',
+      eventKind: 'final_harvest',
+      eventSelection: 'prior',
+      defaultTolerance: true,
+      toleranceHours: eventToleranceHours('assay_results'),
+    },
   };
 }
 

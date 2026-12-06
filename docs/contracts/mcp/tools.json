@@ -5489,6 +5489,19 @@
               "tolerance_hours": {
                 "title": "Tolerance Hours",
                 "type": "number"
+              },
+              "tolerance_rule": {
+                "anyOf": [
+                  {
+                    "const": "event_value_tolerance_by_source:v1",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Tolerance Rule"
               }
             },
             "required": [
@@ -5975,62 +5988,9 @@
             "title": "RunPhaseBinding",
             "type": "object"
           },
-          "ScientificSpecV1": {
+          "ScalarSpecInput": {
             "additionalProperties": false,
-            "description": "The complete effective specification of one scalar response.",
-            "properties": {
-              "calculation": {
-                "discriminator": {
-                  "mapping": {
-                    "event_value:v1": "#/$defs/EventValueCalculation",
-                    "last:v1": "#/$defs/ParameterlessCalculation",
-                    "max:v1": "#/$defs/ParameterlessCalculation",
-                    "min:v1": "#/$defs/ParameterlessCalculation",
-                    "rate:v1": "#/$defs/RateCalculation",
-                    "sample_mean:v1": "#/$defs/ParameterlessCalculation"
-                  },
-                  "propertyName": "method"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/ParameterlessCalculation"
-                  },
-                  {
-                    "$ref": "#/$defs/EventValueCalculation"
-                  },
-                  {
-                    "$ref": "#/$defs/RateCalculation"
-                  }
-                ],
-                "title": "Calculation"
-              },
-              "input": {
-                "$ref": "#/$defs/SpecInput"
-              },
-              "output": {
-                "$ref": "#/$defs/SpecOutput"
-              },
-              "schema_version": {
-                "const": 1,
-                "default": 1,
-                "title": "Schema Version",
-                "type": "integer"
-              },
-              "selection": {
-                "$ref": "#/$defs/SpecSelection"
-              }
-            },
-            "required": [
-              "input",
-              "calculation",
-              "output"
-            ],
-            "title": "ScientificSpecV1",
-            "type": "object"
-          },
-          "SpecInput": {
-            "additionalProperties": false,
-            "description": "Which observations are candidates: metric, source kind, acquisition, assay method.",
+            "description": "An observation input with an optional titer basis for scalar responses.",
             "properties": {
               "acquisition_selection": {
                 "discriminator": {
@@ -6063,6 +6023,19 @@
                 "default": null,
                 "title": "Assay Method"
               },
+              "density_kg_per_l": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Density Kg Per L"
+              },
               "metric_id": {
                 "format": "uuid",
                 "title": "Metric Id",
@@ -6075,13 +6048,84 @@
                 ],
                 "title": "Source Kind",
                 "type": "string"
+              },
+              "titer_basis": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "concentration",
+                      "cell_content",
+                      "mass_fraction",
+                      "active_titer"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Titer Basis"
               }
             },
             "required": [
               "metric_id",
               "source_kind"
             ],
-            "title": "SpecInput",
+            "title": "ScalarSpecInput",
+            "type": "object"
+          },
+          "ScientificSpecV1": {
+            "additionalProperties": false,
+            "description": "The complete effective specification of one scalar response.",
+            "properties": {
+              "calculation": {
+                "discriminator": {
+                  "mapping": {
+                    "event_value:v1": "#/$defs/EventValueCalculation",
+                    "last:v1": "#/$defs/ParameterlessCalculation",
+                    "max:v1": "#/$defs/ParameterlessCalculation",
+                    "min:v1": "#/$defs/ParameterlessCalculation",
+                    "rate:v1": "#/$defs/RateCalculation",
+                    "sample_mean:v1": "#/$defs/ParameterlessCalculation"
+                  },
+                  "propertyName": "method"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ParameterlessCalculation"
+                  },
+                  {
+                    "$ref": "#/$defs/EventValueCalculation"
+                  },
+                  {
+                    "$ref": "#/$defs/RateCalculation"
+                  }
+                ],
+                "title": "Calculation"
+              },
+              "input": {
+                "$ref": "#/$defs/ScalarSpecInput"
+              },
+              "output": {
+                "$ref": "#/$defs/SpecOutput"
+              },
+              "schema_version": {
+                "const": 1,
+                "default": 1,
+                "title": "Schema Version",
+                "type": "integer"
+              },
+              "selection": {
+                "$ref": "#/$defs/SpecSelection"
+              }
+            },
+            "required": [
+              "input",
+              "calculation",
+              "output"
+            ],
+            "title": "ScientificSpecV1",
             "type": "object"
           },
           "SpecOutput": {

@@ -42,12 +42,12 @@ from app.schemas.scientific_specs import ScientificSpecV1
 from app.services import retained_publication, retained_records
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.response_result_choices import result_choices
+from app.services.retained_assays import AssayInputs, titer_partner_approval
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_input_files import MAX_CHUNK_BYTES, MAX_CHUNKS, RetainedFile
 from app.services.retained_reservation import ScalarReservation, retained_bytes
 from app.services.retained_snapshot import (
     MAX_CONTEXT_BYTES,
-    AssayInputs,
     RecordContext,
     catalogue,
     output_reason,
@@ -133,7 +133,6 @@ def _scientific_snapshot(
                 with Session(connection, autoflush=False) as db:
                     yield db
     finally:
-        # Closing only a Session bound to an external connection does not close its snapshot.
         guard.clear_backend()
 
 
@@ -151,9 +150,9 @@ def _stream_scalar_snapshot(
 ) -> _StreamedSnapshot:
     """Resolve and evaluate a scalar, with a chunk writer for durable executions."""
     run = db.execute(
-        select(Run.id, Run.data_revision, Run.origin_ts_utc, Run.origin_kind).where(
-            Run.id == run_id, Run.workspace_id == workspace_id
-        )
+        select(
+            Run.id, Run.data_revision, Run.origin_ts_utc, Run.origin_kind, Run.operation_mode
+        ).where(Run.id == run_id, Run.workspace_id == workspace_id)
     ).one_or_none()
     if run is None:
         raise workspace_not_found()
@@ -173,7 +172,7 @@ def _stream_scalar_snapshot(
         ),
         None,
     )
-    unit_reason = output_reason(spec, approval, units, rate_relation)
+    unit_reason = output_reason(spec, approval, units, rate_relation, metric=metric)
     log_incompatible = ()
     if spec.calculation.method == "rate:v1" and spec.calculation.parameters.fit == "log_linear":
         log_incompatible = tuple(
@@ -185,7 +184,14 @@ def _stream_scalar_snapshot(
     inputs = (
         ChannelInputs(db, workspace_id, run_id, metric, fingerprints)
         if spec.input.source_kind == "measurements"
-        else AssayInputs(db, workspace_id, run_id, spec, fingerprints)
+        else AssayInputs(
+            db,
+            workspace_id,
+            run_id,
+            spec,
+            fingerprints,
+            partner=titer_partner_approval(db, spec, catalogue_plan),
+        )
     )
     identities = inputs.source_ids(1025)
     if writer is not None:
@@ -239,15 +245,14 @@ def _stream_scalar_snapshot(
                     )
                 )
                 proofs.append(proof)
-    # Both paths stream provenance so both refuse an oversized record identically; only
-    # the durable path retains what it read.
+    # Preview checks the same provenance limits as the durable path.
     retained_records._provenance(
         db,
         retained_records._provenance_scopes(inputs, workspace_id, run_id, source_ids),
         writer,
         checkpoint,
     )
-    # Channel rows are read whole before their first record, so every path counts them first.
+    # Channel rows are read whole before their first record.
     if budget.count_before_extraction or isinstance(inputs, ChannelInputs):
         checkpoint()
         if inputs.exceeds(budget.row_limit):

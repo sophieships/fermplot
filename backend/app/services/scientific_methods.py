@@ -12,7 +12,6 @@ import math
 from array import array
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 from fractions import Fraction
 from typing import Literal, Protocol, TypedDict
 from uuid import UUID
@@ -34,8 +33,25 @@ from app.schemas.scientific_specs import (
     ScientificSpecV1,
     SourceKind,
     SpecInput,
+    TiterBasis,
+    TiterPartner,
     Window,
     evaluator_input_basis,
+)
+from app.services.scientific_outcomes import (
+    ACQUISITION_REASONS,
+    EVENT_REASONS,
+    PHASE_REASONS,
+    UNIT_REASONS,
+)
+from app.services.scientific_outcomes import (
+    REASON_OUTCOME as REASON_OUTCOME,
+)
+from app.services.scientific_outcomes import (
+    Outcome as Outcome,
+)
+from app.services.scientific_outcomes import (
+    ReasonCode as ReasonCode,
 )
 
 EVALUATOR_VERSION = 2
@@ -58,96 +74,6 @@ def _require_number(value: object, field: str) -> None:
         raise ValueError(f"{field} must be a number, not {type(value).__name__}")
 
 
-class Outcome(StrEnum):
-    """What one evaluation produced; only ``VALUE`` carries a number."""
-
-    VALUE = "value"
-    MISSING = "missing"
-    INCOMPATIBLE = "incompatible"
-    AMBIGUOUS = "ambiguous"
-
-
-class ReasonCode(StrEnum):
-    """Closed stable codes explaining every non-value outcome."""
-
-    INSUFFICIENT_RATE_OBSERVATIONS = "insufficient_rate_observations"
-    DEGENERATE_RATE_TIME = "degenerate_rate_time"
-    OUTPUT_UNIT_INCOMPATIBLE = "output_unit_incompatible"
-    ACQUISITION_NONE_ELIGIBLE = "acquisition_none_eligible"
-    ACQUISITION_AMBIGUOUS = "acquisition_ambiguous"
-    ACQUISITION_BINDING_MISSING = "acquisition_binding_missing"
-    PHASE_MISSING = "phase_missing"
-    PHASE_REPEATED = "phase_repeated"
-    PHASE_OPEN = "phase_open"
-    PHASE_BINDING_MISSING = "phase_binding_missing"
-    EVENT_MISSING = "event_missing"
-    EVENT_REPEATED = "event_repeated"
-    EVENT_UNTIMED = "event_untimed"
-    EVENT_BINDING_MISSING = "event_binding_missing"
-    EVENT_KIND_MISMATCH = "event_kind_mismatch"
-    NATIVE_TIME_FRAME_INCOMPATIBLE = "native_time_frame_incompatible"
-    NO_ELIGIBLE_OBSERVATIONS = "no_eligible_observations"
-    NO_CANDIDATE_WITHIN_TOLERANCE = "no_candidate_within_tolerance"
-    NON_FINITE_VALUE = "non_finite_value"
-    UNTIMED_OBSERVATION = "untimed_observation"
-    TIED_WINNING_TIME = "tied_winning_time"
-    TIED_WINNING_CANDIDATE = "tied_winning_candidate"
-
-
-REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
-    ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS: Outcome.MISSING,
-    ReasonCode.DEGENERATE_RATE_TIME: Outcome.INCOMPATIBLE,
-    ReasonCode.OUTPUT_UNIT_INCOMPATIBLE: Outcome.INCOMPATIBLE,
-    ReasonCode.ACQUISITION_NONE_ELIGIBLE: Outcome.MISSING,
-    ReasonCode.ACQUISITION_AMBIGUOUS: Outcome.AMBIGUOUS,
-    ReasonCode.ACQUISITION_BINDING_MISSING: Outcome.INCOMPATIBLE,
-    ReasonCode.PHASE_MISSING: Outcome.MISSING,
-    ReasonCode.PHASE_REPEATED: Outcome.AMBIGUOUS,
-    ReasonCode.PHASE_OPEN: Outcome.INCOMPATIBLE,
-    ReasonCode.PHASE_BINDING_MISSING: Outcome.INCOMPATIBLE,
-    ReasonCode.EVENT_MISSING: Outcome.MISSING,
-    ReasonCode.EVENT_REPEATED: Outcome.AMBIGUOUS,
-    ReasonCode.EVENT_UNTIMED: Outcome.INCOMPATIBLE,
-    ReasonCode.EVENT_BINDING_MISSING: Outcome.INCOMPATIBLE,
-    ReasonCode.EVENT_KIND_MISMATCH: Outcome.MISSING,
-    ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE: Outcome.INCOMPATIBLE,
-    ReasonCode.NO_ELIGIBLE_OBSERVATIONS: Outcome.MISSING,
-    ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE: Outcome.MISSING,
-    ReasonCode.NON_FINITE_VALUE: Outcome.INCOMPATIBLE,
-    ReasonCode.UNTIMED_OBSERVATION: Outcome.INCOMPATIBLE,
-    ReasonCode.TIED_WINNING_TIME: Outcome.AMBIGUOUS,
-    ReasonCode.TIED_WINNING_CANDIDATE: Outcome.AMBIGUOUS,
-}
-
-UNIT_REASONS = frozenset({ReasonCode.OUTPUT_UNIT_INCOMPATIBLE})
-ACQUISITION_REASONS = frozenset(
-    {
-        ReasonCode.ACQUISITION_NONE_ELIGIBLE,
-        ReasonCode.ACQUISITION_AMBIGUOUS,
-        ReasonCode.ACQUISITION_BINDING_MISSING,
-    }
-)
-PHASE_REASONS = frozenset(
-    {
-        ReasonCode.PHASE_MISSING,
-        ReasonCode.PHASE_REPEATED,
-        ReasonCode.PHASE_OPEN,
-        ReasonCode.PHASE_BINDING_MISSING,
-        ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE,
-    }
-)
-EVENT_REASONS = frozenset(
-    {
-        ReasonCode.EVENT_MISSING,
-        ReasonCode.EVENT_REPEATED,
-        ReasonCode.EVENT_UNTIMED,
-        ReasonCode.EVENT_BINDING_MISSING,
-        ReasonCode.EVENT_KIND_MISMATCH,
-        ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE,
-    }
-)
-
-
 @dataclass(frozen=True, slots=True)
 class Observation:
     """One full-resolution observation of the selected acquisition.
@@ -162,6 +88,7 @@ class Observation:
     quality: MeasurementQuality
     value: float | None
     time_hours: float | None = None
+    titer_partner: TiterPartner | None = None
 
     def __post_init__(self) -> None:
         """Reject invalid origins, quality labels and numeric inputs."""
@@ -334,6 +261,8 @@ class ScalarResult:
     distance_hours: float | None = None
     evaluator_version: int = EVALUATOR_VERSION
     implementation_digest: str = IMPLEMENTATION_DIGEST
+    titer_basis: TiterBasis | None = None
+    titer_partners: tuple[TiterPartner, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,6 +283,7 @@ class _Reduced:
     event_time_hours: float | None = None
     distance_hours: float | None = None
     fit: RateFitEvidence | None = None
+    titer_partners: tuple[TiterPartner, ...] | None = None
 
 
 class _Best:
@@ -364,6 +294,7 @@ class _Best:
         self.observation: Observation | None = None
         self.tie_count = 0
         self.origin_ids: list[str] = []
+        self.partners: list[TiterPartner] = []
 
     def offer(self, key: Fraction | float | int, observation: Observation) -> None:
         if self.observation is None or key < self.key:
@@ -371,10 +302,13 @@ class _Best:
             self.observation = observation
             self.tie_count = 1
             self.origin_ids = [observation.origin_id]
+            self.partners = [observation.titer_partner] if observation.titer_partner else []
         elif key == self.key:
             self.tie_count += 1
             if len(self.origin_ids) < ORIGIN_SAMPLE_LIMIT:
                 self.origin_ids.append(observation.origin_id)
+                if observation.titer_partner:
+                    self.partners.append(observation.titer_partner)
 
     def winner(self) -> Observation:
         assert self.observation is not None, "finish is only reached with an included observation"
@@ -401,6 +335,7 @@ class _Extremum:
             value=self.best.winner().value,
             origin_ids=tuple(self.best.origin_ids),
             tie_count=self.best.tie_count,
+            titer_partners=tuple(self.best.partners) or None,
         )
 
 
@@ -410,13 +345,20 @@ class _SampleMean:
     def __init__(self) -> None:
         self.total = Fraction(0)
         self.count = 0
+        self.partners: list[TiterPartner] = []
 
-    def observe(self, _observation: Observation, value: float, _time: float | None = None) -> None:
+    def observe(self, observation: Observation, value: float, _time: float | None = None) -> None:
+        if observation.titer_partner and len(self.partners) < ORIGIN_SAMPLE_LIMIT:
+            self.partners.append(observation.titer_partner)
         self.total += Fraction(value)
         self.count += 1
 
     def finish(self) -> _Reduced:
-        return _Reduced(Outcome.VALUE, value=float(self.total / self.count))
+        return _Reduced(
+            Outcome.VALUE,
+            value=float(self.total / self.count),
+            titer_partners=tuple(self.partners) or None,
+        )
 
 
 def _sqrt(value: Fraction) -> float:
@@ -546,6 +488,7 @@ class _Last:
             value=winner.value,
             origin_ids=tuple(self.best.origin_ids),
             tie_count=self.best.tie_count,
+            titer_partners=tuple(self.best.partners) or None,
             time_hours=winner.time_hours,
         )
 
@@ -572,6 +515,7 @@ class _EventValue:
             value=winner.value,
             origin_ids=tuple(self.best.origin_ids),
             tie_count=self.best.tie_count,
+            titer_partners=tuple(self.best.partners) or None,
             time_hours=winner.time_hours,
             event_time_hours=self.event_time_hours,
             distance_hours=float(self.best.key),
@@ -710,6 +654,9 @@ def input_context_reason(
 def _input_context(
     spec_input: SpecInput, window: Window, run_input: RunEvaluationInput
 ) -> tuple[UUID, ResolvedInterval | ResolvedEventInstant | None] | ReasonCode:
+    instance = run_input.window_instance
+    if isinstance(instance, Unresolved) and instance.reason == ReasonCode.HARVEST_CONTINUOUS_RUN:
+        return instance.reason
     acquisition = run_input.acquisition
     acquisition_selection = spec_input.acquisition_selection
     if isinstance(acquisition_selection, ExplicitAcquisitions):
@@ -779,6 +726,8 @@ class _ResultFields(TypedDict):
     event_time_hours: float | None
     distance_hours: float | None
     implementation_digest: str
+    titer_basis: TiterBasis | None
+    titer_partners: tuple[TiterPartner, ...] | None
 
 
 def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarResult:
@@ -820,6 +769,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
     if is_rate:
         counts["nonpositive"] = 0
 
+    missing_partner = None
     for observation in run_input.observations:
         if observation.acquisition_id != acquisition_id:
             raise ValueError(
@@ -838,6 +788,9 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
                 counts["untimed"] += 1
             elif reading == "nonfinite":
                 counts["non_finite"] += 1
+            elif observation.titer_partner and observation.titer_partner.value is None:
+                missing_partner = missing_partner or observation.titer_partner
+                counts["missing_value"] += 1
             else:
                 untimed.observe(observation, value)
                 counts["included"] += 1
@@ -845,6 +798,9 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             counts["outside_window"] += 1
         elif reading == "nonfinite":
             counts["non_finite"] += 1
+        elif observation.titer_partner and observation.titer_partner.value is None:
+            missing_partner = missing_partner or observation.titer_partner
+            counts["missing_value"] += 1
         elif log_fit and value <= 0:
             counts["nonpositive"] += 1
         else:
@@ -853,6 +809,13 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
 
     accounting = (RateObservationAccounting if is_rate else ObservationAccounting)(**counts)
     fit = rate.unavailable() if rate is not None else None
+    if missing_partner is not None:
+        reason = (
+            ReasonCode.TITER_PARTNER_AMBIGUOUS
+            if missing_partner.ambiguous
+            else ReasonCode.TITER_PARTNER_MISSING
+        )
+        return _non_value(spec, run_input, reason, accounting, partner=missing_partner)
     if accounting.non_finite:
         return _non_value(spec, run_input, ReasonCode.NON_FINITE_VALUE, accounting, fit)
     if accounting.untimed and bounds is None and not is_rate:
@@ -872,6 +835,8 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         event_time_hours=reduced.event_time_hours,
         distance_hours=reduced.distance_hours,
         implementation_digest=definition.implementation_digest,
+        titer_basis=spec.input.titer_basis,
+        titer_partners=reduced.titer_partners,
     )
     args = (run_input.run_id, method, outcome, accounting)
     if reduced.fit is not None:
@@ -885,9 +850,16 @@ def _non_value(
     reason: ReasonCode,
     accounting: ObservationAccounting,
     fit: RateFitEvidence | None = None,
+    *,
+    partner: TiterPartner | None = None,
 ) -> ScalarResult:
     method = spec.calculation.method
     args = (run_input.run_id, method, REASON_OUTCOME[reason], accounting)
     if method == "rate:v1":
         return RateScalarResult(*args, reason=reason, fit=fit or RateFitEvidence())
-    return ScalarResult(*args, reason=reason)
+    return ScalarResult(
+        *args,
+        reason=reason,
+        titer_basis=spec.input.titer_basis,
+        titer_partners=(partner,) if partner else None,
+    )

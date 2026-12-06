@@ -111,6 +111,8 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
             f"{_SPEC}.input.metric_id",
             f"{_SPEC}.input.source_kind",
             f"{_SPEC}.input.assay_method",
+            f"{_SPEC}.input.titer_basis",
+            f"{_SPEC}.input.density_kg_per_l",
         ),
     ),
     "response_method": ChoiceEntry(

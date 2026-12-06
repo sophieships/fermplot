@@ -27,6 +27,7 @@ import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { designReadOnlyReason } from '../lib/design-utils';
 import {
+  harvestTiterDraft,
   OBJECTIVE_LABELS,
   prepareResponses,
   RESPONSE_CAPACITY,
@@ -334,6 +335,24 @@ function ResponsesPanel({
                     onClick={() => begin(activeRows.map((row) => responseDraft(row)))}
                   >
                     Edit all active
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      activeCount === undefined ||
+                      activeCount >= RESPONSE_CAPACITY ||
+                      !catalogReady ||
+                      !canEditActive
+                    }
+                    onClick={() =>
+                      begin([
+                        ...activeRows.map((row) => responseDraft(row)),
+                        harvestTiterDraft((activeRows.at(-1)?.position ?? 0) + 1),
+                      ])
+                    }
+                  >
+                    Harvest titer
                   </Button>
                   <Button
                     size="sm"

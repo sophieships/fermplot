@@ -870,6 +870,7 @@
                 "effect_residuals",
                 "factor_kinds",
                 "import_timezone_setting",
+                "metric_code",
                 "metric_kinds",
                 "event_selection",
                 "event_source_label",
@@ -5916,6 +5917,7 @@
               "effect_residuals",
               "factor_kinds",
               "import_timezone_setting",
+              "metric_code",
               "metric_kinds",
               "event_selection",
               "event_source_label",
@@ -5984,6 +5986,7 @@
                 "effect_residuals",
                 "factor_kinds",
                 "import_timezone_setting",
+                "metric_code",
                 "metric_kinds",
                 "event_selection",
                 "event_source_label",
@@ -8611,6 +8614,7 @@
                 "effect_residuals",
                 "factor_kinds",
                 "import_timezone_setting",
+                "metric_code",
                 "metric_kinds",
                 "event_selection",
                 "event_source_label",
@@ -11004,6 +11008,18 @@
           "tolerance_hours": {
             "title": "Tolerance Hours",
             "type": "number"
+          },
+          "tolerance_rule": {
+            "anyOf": [
+              {
+                "const": "event_value_tolerance_by_source:v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerance Rule"
           }
         },
         "required": [
@@ -16060,6 +16076,9 @@
               {
                 "enum": [
                   "concentration",
+                  "cell_content",
+                  "mass_fraction",
+                  "active_titer",
                   "amount_in_vessel",
                   "cumulative_amount_delivered",
                   "cumulative_amount_removed",
@@ -16272,6 +16291,9 @@
               {
                 "enum": [
                   "concentration",
+                  "cell_content",
+                  "mass_fraction",
+                  "active_titer",
                   "amount_in_vessel",
                   "cumulative_amount_delivered",
                   "cumulative_amount_removed",
@@ -17342,6 +17364,9 @@
               {
                 "enum": [
                   "concentration",
+                  "cell_content",
+                  "mass_fraction",
+                  "active_titer",
                   "amount_in_vessel",
                   "cumulative_amount_delivered",
                   "cumulative_amount_removed",
@@ -17743,6 +17768,9 @@
               {
                 "enum": [
                   "concentration",
+                  "cell_content",
+                  "mass_fraction",
+                  "active_titer",
                   "amount_in_vessel",
                   "cumulative_amount_delivered",
                   "cumulative_amount_removed",
@@ -22471,6 +22499,9 @@
           "phase_open",
           "phase_binding_missing",
           "event_missing",
+          "harvest_continuous_run",
+          "titer_partner_missing",
+          "titer_partner_ambiguous",
           "event_repeated",
           "event_untimed",
           "event_binding_missing",
@@ -26241,6 +26272,38 @@
               }
             ],
             "title": "Time Hours"
+          },
+          "titer_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "cell_content",
+                  "mass_fraction",
+                  "active_titer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titer Basis"
+          },
+          "titer_partners": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TiterPartner"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titer Partners"
           },
           "value": {
             "anyOf": [
@@ -31856,6 +31919,176 @@
         "title": "ScalarSourceEvidence",
         "type": "object"
       },
+      "ScalarSpecInput-Input": {
+        "additionalProperties": false,
+        "description": "An observation input with an optional titer basis for scalar responses.",
+        "properties": {
+          "acquisition_selection": {
+            "discriminator": {
+              "mapping": {
+                "explicit_per_run:v1": "#/components/schemas/ExplicitAcquisitions",
+                "unique_eligible_acquisition:v1": "#/components/schemas/UniqueEligibleAcquisition-Input"
+              },
+              "propertyName": "policy"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UniqueEligibleAcquisition-Input"
+              },
+              {
+                "$ref": "#/components/schemas/ExplicitAcquisitions"
+              }
+            ],
+            "title": "Acquisition Selection"
+          },
+          "assay_method": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assay Method"
+          },
+          "density_kg_per_l": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Density Kg Per L"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "source_kind": {
+            "enum": [
+              "measurements",
+              "assay_results"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "titer_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "cell_content",
+                  "mass_fraction",
+                  "active_titer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titer Basis"
+          }
+        },
+        "required": [
+          "metric_id",
+          "source_kind"
+        ],
+        "title": "ScalarSpecInput",
+        "type": "object"
+      },
+      "ScalarSpecInput-Output": {
+        "additionalProperties": false,
+        "description": "An observation input with an optional titer basis for scalar responses.",
+        "properties": {
+          "acquisition_selection": {
+            "discriminator": {
+              "mapping": {
+                "explicit_per_run:v1": "#/components/schemas/ExplicitAcquisitions",
+                "unique_eligible_acquisition:v1": "#/components/schemas/UniqueEligibleAcquisition-Output"
+              },
+              "propertyName": "policy"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UniqueEligibleAcquisition-Output"
+              },
+              {
+                "$ref": "#/components/schemas/ExplicitAcquisitions"
+              }
+            ],
+            "title": "Acquisition Selection"
+          },
+          "assay_method": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assay Method"
+          },
+          "density_kg_per_l": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Density Kg Per L"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "source_kind": {
+            "enum": [
+              "measurements",
+              "assay_results"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "titer_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "cell_content",
+                  "mass_fraction",
+                  "active_titer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titer Basis"
+          }
+        },
+        "required": [
+          "metric_id",
+          "source_kind",
+          "acquisition_selection",
+          "assay_method"
+        ],
+        "title": "ScalarSpecInput",
+        "type": "object"
+      },
       "ScientificMetricDefinition": {
         "description": "Catalog classification owned by a scientific dataset's catalog digest.",
         "properties": {
@@ -31918,7 +32151,7 @@
             "title": "Calculation"
           },
           "input": {
-            "$ref": "#/components/schemas/SpecInput-Input"
+            "$ref": "#/components/schemas/ScalarSpecInput-Input"
           },
           "output": {
             "$ref": "#/components/schemas/SpecOutput-Input"
@@ -31971,7 +32204,7 @@
             "title": "Calculation"
           },
           "input": {
-            "$ref": "#/components/schemas/SpecInput-Output"
+            "$ref": "#/components/schemas/ScalarSpecInput-Output"
           },
           "output": {
             "$ref": "#/components/schemas/SpecOutput-Output"
@@ -38920,6 +39153,69 @@
           "query"
         ],
         "title": "TimeseriesSpec",
+        "type": "object"
+      },
+      "TiterPartner": {
+        "additionalProperties": false,
+        "description": "The value and same-sample assay consumed by a titer conversion.",
+        "properties": {
+          "ambiguous": {
+            "default": false,
+            "title": "Ambiguous",
+            "type": "boolean"
+          },
+          "assay_result_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assay Result Id"
+          },
+          "sample_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Code"
+          },
+          "sample_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Id"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "sample_id",
+          "sample_code"
+        ],
+        "title": "TiterPartner",
         "type": "object"
       },
       "UniqueEligibleAcquisition-Input": {

@@ -17,6 +17,7 @@ FactName = Literal[
     "effect_residuals",
     "factor_kinds",
     "import_timezone_setting",
+    "metric_code",
     "metric_kinds",
     "event_selection",
     "event_source_label",

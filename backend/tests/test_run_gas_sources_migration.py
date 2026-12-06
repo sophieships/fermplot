@@ -14,6 +14,7 @@ pytestmark = pytest.mark.integration
 
 def test_upgrade_downgrade_and_reupgrade_keep_runs_and_molar_rq(guarded_database):
     parent = "sample_storage_ph_20261206_01"
+    revision = "run_gas_sources_20261206"
     target = prepared_target(guarded_database, "run_gas_sources", parent)
     engine = create_engine(target.migration_database_url)
     ids = {"run": uuid4(), "other": uuid4(), "acquisition": uuid4()}
@@ -68,7 +69,7 @@ def test_upgrade_downgrade_and_reupgrade_keep_runs_and_molar_rq(guarded_database
                 ids,
             )
 
-        upgraded = _alembic(target, "upgrade", "head")
+        upgraded = _alembic(target, "upgrade", revision)
         assert upgraded.returncode == 0, upgraded.stderr
         with pytest.raises(IntegrityError), engine.begin() as db:
             db.execute(declaration, {"target": ids["other"], "declaration": source(ids["other"])})
@@ -97,7 +98,7 @@ def test_upgrade_downgrade_and_reupgrade_keep_runs_and_molar_rq(guarded_database
                 == 0
             )
 
-        upgraded = _alembic(target, "upgrade", "head")
+        upgraded = _alembic(target, "upgrade", revision)
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as db:
             assert (

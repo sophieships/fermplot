@@ -26,8 +26,8 @@ from uuid import UUID
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.schemas.scientific_specs import (
     ParameterlessCalculation,
+    ScalarSpecInput,
     ScientificSpecV1,
-    SpecInput,
     SpecOutput,
     SpecSelection,
 )
@@ -307,7 +307,7 @@ def evaluate_response(
 ) -> tuple[float | None, str | None]:
     """The product's value of one response over a sampled series, or its reason for none."""
     spec = ScientificSpecV1(
-        input=SpecInput(metric_id=_SERIES, source_kind="measurements"),
+        input=ScalarSpecInput(metric_id=_SERIES, source_kind="measurements"),
         selection=SpecSelection(),
         calculation=ParameterlessCalculation(method=response.method),
         output=SpecOutput(unit_id=_SERIES),

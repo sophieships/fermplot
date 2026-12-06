@@ -19,7 +19,13 @@ from app.schemas.catalogue_readiness import (
     RateUnitPin,
 )
 from app.schemas.common import Closed, ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
-from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
+from app.schemas.scientific_specs import (
+    MethodName,
+    ScientificSpecV1,
+    TiterBasis,
+    TiterPartner,
+    evaluator_input_basis,
+)
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.scientific_methods import Outcome, ReasonCode, ScalarResult
 
@@ -164,6 +170,7 @@ class RetainedObservation(_RetainedModel):
     unit_resolution: str | None
     unit_evidence: dict[str, JsonValue] | None
     unit_review: dict[str, JsonValue] | None
+    titer_partner: TiterPartner | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _output_requires_resolution(self) -> Self:
@@ -381,6 +388,10 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
     event_time_hours: FiniteFloat | None = None
     distance_hours: FiniteFloat | None = None
     evaluator_version: Literal[1, 2]
+    titer_basis: TiterBasis | None = Field(default=None, exclude_if=lambda value: value is None)
+    titer_partners: tuple[TiterPartner, ...] | None = Field(
+        default=None, max_length=8, exclude_if=lambda value: value is None
+    )
     implementation_digest: Digest
     fit: RetainedRateFit | RetainedRateFitV1 | None = Field(
         default=None, exclude_if=lambda v: v is None

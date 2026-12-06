@@ -19,6 +19,7 @@ from app.models.domain import Acquisition, CurationAction, DataSource, MetricMap
 from app.schemas.retained_inputs import RetainedObservation, RetainedProvenance, RetainedWindow
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead
+from app.services.retained_assays import AssayInputs
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_input_files import (
     MAX_CHUNK_BYTES,
@@ -27,7 +28,7 @@ from app.services.retained_input_files import (
     verify_retained_file,
 )
 from app.services.retained_publication import _ChunkWriter
-from app.services.retained_snapshot import AssayInputs, bounded_json
+from app.services.retained_snapshot import bounded_json
 from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
 from app.services.scientific_methods import (
     Observation,
@@ -289,5 +290,6 @@ def _observation(record: RetainedObservation) -> Observation:
         acquisition_id=record.acquisition_id,
         quality=record.quality,
         value=output.decode(),
+        titer_partner=record.titer_partner,
         time_hours=native if native is not None and math.isfinite(native) else None,
     )

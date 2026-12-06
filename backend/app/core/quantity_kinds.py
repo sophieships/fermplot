@@ -4,6 +4,9 @@ from typing import Literal, get_args
 
 SpeciesQuantityKind = Literal[
     "concentration",
+    "cell_content",
+    "mass_fraction",
+    "active_titer",
     "amount_in_vessel",
     "cumulative_amount_delivered",
     "cumulative_amount_removed",

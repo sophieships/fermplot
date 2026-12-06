@@ -9,7 +9,6 @@ import type {
   PreparedCell,
   PreparedSampleRole,
   ReasonCode,
-  RetainedScalarResult,
 } from '@/lib/validation/prepared-study.schema';
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
@@ -45,6 +44,9 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   phase_open: 'the recorded phase has no end',
   phase_binding_missing: 'this run has no bound phase',
   event_missing: 'the named event was not recorded for this run',
+  harvest_continuous_run: 'continuous runs have no final harvest',
+  titer_partner_missing: 'the same-sample assay needed to calculate titer is missing',
+  titer_partner_ambiguous: 'multiple same-sample assays can be used to calculate titer',
   event_repeated: 'the named event was recorded more than once',
   event_untimed: 'the recorded event has no timestamp',
   event_binding_missing: 'this run has no bound event',
@@ -142,10 +144,21 @@ export type CellDisplay = {
  * reason text never guesses one it did not record.
  */
 export function scalarDisplay(
-  scalar: Pick<RetainedScalarResult, 'reason' | 'outcome' | 'value'>,
+  scalar: Pick<
+    components['schemas']['RetainedScalarResult'],
+    'reason' | 'outcome' | 'value' | 'titer_basis' | 'titer_partners'
+  >,
   output: { symbol: string | null; dimensionless: boolean; unknownReason?: string }
 ): CellDisplay {
-  const detail = scalar.reason === null ? null : reasonLabel(scalar.reason, output.unknownReason);
+  let detail = scalar.reason === null ? null : reasonLabel(scalar.reason, output.unknownReason);
+  if (scalar.reason === 'titer_partner_missing' || scalar.reason === 'titer_partner_ambiguous') {
+    const partner = scalar.titer_basis === 'cell_content' ? 'dry cell weight' : 'broth density';
+    const sample = scalar.titer_partners?.[0]?.sample_code;
+    detail =
+      scalar.reason === 'titer_partner_missing'
+        ? `Missing ${partner} for sample ${sample}`
+        : `Multiple ${partner} assays for sample ${sample}`;
+  }
   if (!Object.hasOwn(OUTCOME_LABELS, scalar.outcome))
     return { outcome: null, text: 'Unknown outcome', detail };
   if (scalar.outcome !== 'value')
@@ -159,7 +172,10 @@ export function scalarDisplay(
 
 export function cellDisplay(cell: {
   freshness: PreparedCell['freshness'];
-  scalar: Pick<RetainedScalarResult, 'outcome' | 'reason' | 'value'> | null;
+  scalar: Pick<
+    components['schemas']['RetainedScalarResult'],
+    'outcome' | 'reason' | 'value'
+  > | null;
   evidence: {
     output_unit: { symbol: string } | null;
     output: { dimensionless: boolean };

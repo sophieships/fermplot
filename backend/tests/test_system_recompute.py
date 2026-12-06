@@ -518,6 +518,7 @@ def test_digest_migration_keeps_evidence_and_recomputes_legacy_results_once(
             assert previous.returncode == 0, previous.stderr
 
     assert _status(study.client)["generation"] is None
+    _activate_plan(study.engine, study.catalogue, **study.plan)
     _check(study)
     assert _status(study.client)["pending_cells"] == 1
     publish_next_response(study)

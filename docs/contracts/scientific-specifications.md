@@ -279,7 +279,9 @@ not enter the digest.
 The result reads as `catalogue_changed` when the same catalogue scope gives a different
 digest and as `plan_changed` when the active plan gives a different approval digest or
 omits the approval. The catalogue epoch fences publication and keys cached comparisons.
-The full plan identity still fences response admission and publication.
+The full plan identity still fences response admission and publication. Titer
+conversions from cell content or mass fraction use the catalogue epoch in their
+catalogue digest, covering their reference units and any partner metric.
 
 ## Event windows
 
@@ -299,6 +301,45 @@ match. They trim whitespace and lowercase both the event's `event_type` and the
 selector's. Two labels that match give `event_repeated`. New and edited specs must
 use `unique_event_kind:v1` or an explicit binding. Phase windows still match
 `phase_type` exactly.
+
+## Titer
+
+A titer response declares `input.titer_basis`. The metric's quantity kind must
+match the basis. Existing specifications without a basis keep their original
+observation and unit rules.
+
+| Basis | Input | Reported titer |
+| --- | --- | --- |
+| `concentration` | Product mass per litre of broth | Mass concentration |
+| `cell_content` | Grams of product per gram of dry cells | Cell content × dry cell weight in g/L |
+| `mass_fraction` | Product wt% in broth | wt% × broth density in kg/L × 10, in g/L |
+| `active_titer` | Activity per volume, such as U/mL | Activity concentration |
+
+Cell content takes the reviewed `dry_cell_weight` assay from the same sample.
+Mass fraction takes the reviewed `broth_density` assay from the same sample or
+uses the positive constant `input.density_kg_per_l` declared in the spec. Partner
+assays follow the response's quality selection and must have a finite numeric
+value. If an eligible sample in the response window has no usable partner, the
+result gives `titer_partner_missing` and names the sample. Several eligible partners
+give `titer_partner_ambiguous`. Activity and mass use disjoint unit conversion trees.
+
+Retained observations record the partner values in g/L or kg/L and the identity
+of each partner assay used. The result records the basis and up to eight partner
+records for the selected observations. For a sample mean the result samples the
+partner evidence, and the retained observations carry the complete record.
+
+### Harvest titer
+
+The Harvest titer template uses `event_value:v1` with `prior` and selects the
+single `final_harvest` event. A continuous run returns `harvest_continuous_run`.
+Assay selection uses the sample's draw time. The tolerance boundary is inclusive.
+
+The rule `event_value_tolerance_by_source` v1 sets the draft to 4 hours for assay
+results, 10 minutes for DO, pH and temperature time series, or 1 hour for other
+time series. The spec stores the effective tolerance. A default carries the
+`event_value_tolerance_by_source:v1` rule and the choice record names the source
+and metric. Editing the tolerance removes the rule from the spec and credits the
+person in the choice record. Exact matching retains its zero-tolerance rule.
 
 ## Balance quantities on several inputs (2026-11-16)
 

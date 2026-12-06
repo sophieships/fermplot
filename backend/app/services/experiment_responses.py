@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from app.core.analysis_event_choices import event_value_tolerance_by_source
 from app.core.authorization import workspace_not_found
 from app.core.choice_records import person_origin
 from app.core.clock import utc_now
@@ -142,6 +143,20 @@ def event_window_authoring_issue(
     window = spec.selection.window
     if window.kind != "event":
         return None
+    if spec.calculation.method == "event_value:v1":
+        params = spec.calculation.parameters
+        if params.tolerance_rule is not None:
+            metric = db.get(MeasurementType, spec.input.metric_id)
+            if (
+                metric is None
+                or params.selection == "exact"
+                or params.tolerance_hours
+                != event_value_tolerance_by_source(spec.input.source_kind, metric.code)
+            ):
+                return {
+                    "pointer": f"{spec_pointer}/calculation/parameters/tolerance_hours",
+                    "code": "event_tolerance_default_mismatch",
+                }
     selector = window.event
     pointer = f"{spec_pointer}/selection/window/event"
     if selector.policy == "unique_event_type:v1":
@@ -313,6 +328,9 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
                         spec,
                         authored,
                         version_choices(db, previous) if previous is not None else (),
+                        metric_code=db.get_one(
+                            MeasurementType, UUID(spec["input"]["metric_id"])
+                        ).code,
                     )
                 ],
                 spec_digest=digest,

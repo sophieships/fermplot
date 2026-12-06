@@ -117,6 +117,9 @@ platform admin edits them as any other metric field, with a revision and a new v
 These kinds require a species:
 
 - `concentration`: amount per volume of broth.
+- `cell_content`: product mass per dry cell mass (`product_cell_content`, g/g).
+- `mass_fraction`: product mass per broth mass (`product_mass_fraction`, wt%).
+- `active_titer`: activity per volume (`product_active_titer`, U/mL).
 - `amount_in_vessel`: amount in the vessel at that time.
 - `cumulative_amount_delivered`: amount fed since the start of the record.
 - `cumulative_amount_removed`: amount withdrawn since the start of the record.
@@ -125,6 +128,10 @@ These kinds require a species:
 - `volumetric_consumption_rate` and `volumetric_evolution_rate`: rate per volume of broth.
 - `vessel_consumption_rate` and `vessel_evolution_rate`: molar rate for the whole vessel.
 - `optical_density`: optical density of the culture as a proxy for the named species.
+
+The [titer specification](scientific-specifications.md#titer) defines how a
+response combines these quantities with dry cell weight or broth density. Each
+activity unit tree is separate from mass concentration. U/mL converts to U/L.
 
 These kinds carry no species:
 
