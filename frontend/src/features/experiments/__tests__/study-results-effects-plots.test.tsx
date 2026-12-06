@@ -7,7 +7,7 @@ import { renderAt } from '@/__tests__/memory-router';
 import { EffectsView } from '../components/results-effects';
 import { effectsPayload } from './study-effects-fixtures';
 
-vi.mock('../hooks/use-study-results', () => ({
+vi.mock('@/hooks/use-analysis-choices', () => ({
   useAnalysisChoices: () => ({ data: undefined }),
 }));
 
