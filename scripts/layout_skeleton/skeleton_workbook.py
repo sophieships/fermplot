@@ -159,7 +159,7 @@ def check(
     source: Sheet,
     kept: list[int],
     data: bytes,
-    exclude: WrittenValues,
+    exclude: set[str],
     report: Report,
     mask_headers: bool,
 ) -> None:
@@ -225,6 +225,66 @@ def check(
                 raise SkeletonRefused(f"{where}: a value could survive; could not be skeletonized")
 
 
+class WorkbookExport:
+    """A worksheet and the rows and clock ordering its skeleton must keep."""
+
+    def __init__(self, data: bytes, sheet: str | None, rows: int | None) -> None:
+        """Read the selected worksheet and prepare it for shared replacements."""
+        from skeleton_rewrite import Table
+
+        name = sheet if sheet is not None else only_worksheet(data)
+        self.source = source = read_sheet(data, name)
+        self.kept = source.chosen_rows(rows)
+        cells = source.tokens()
+        self.clocks = clock_cells(source, self.kept)
+        self.clock_rejections = 0
+        self.steps = clock_steps(
+            (column, as_span(source.rows[self.kept[row]][column])) for row, column, _ in self.clocks
+        )
+        header = source.layout.header
+        self.table = Table(
+            cells,
+            source.layout,
+            [] if header is None else source.rows[header],
+            WrittenValues(input_values(cells, source.layout)),
+            kept_rows=self.kept,
+            cell_kind=source.kind,
+            accepts_shift=self.accepts_shift if self.clocks else None,
+        )
+
+    def accepts_shift(self, shifted: dict[str, str]) -> bool:
+        """Tell whether the shift keeps the order of times in each clock column."""
+        spans = (
+            (column, parse_span(shifted[self.table.cells[self.kept[row]][column]]), clock)
+            for row, column, clock in self.clocks
+        )
+        if (
+            clock_steps((c, span % DAY if clock else span) for c, span, clock in spans)
+            == self.steps
+        ):
+            return True
+        self.clock_rejections += 1
+        if self.clock_rejections == ATTEMPTS:
+            raise SkeletonRefused("no shift keeps every time of day on its side of midnight")
+        return False
+
+    def render(
+        self,
+        planned: list[list[str]],
+        report: Report,
+        rng: random.Random,
+        exclude: set[str],
+        mask_headers: bool,
+    ) -> WorkbookSkeleton:
+        """Write the planned worksheet and verify that it reads as expected."""
+        with localcontext() as context:
+            longest = max((len(token) for row in planned for token in row), default=0)
+            context.prec = max(context.prec, 2 * longest + 10)
+            data = write(self.source, self.kept, planned, rng, report, mask_headers)
+        check(self.source, self.kept, data, exclude, report, mask_headers)
+        return WorkbookSkeleton(data, self.source.name, report)
+
+
 def skeletonize_workbook(
     data: bytes,
     *,
@@ -244,36 +304,9 @@ def skeletonize_workbook(
         SkeletonRefused: When the sheet cannot be read, holds a cell that cannot be
             replaced in kind, or a value could survive.
     """
-    name = sheet if sheet is not None else only_worksheet(data)
-    source = read_sheet(data, name)
-    kept = source.chosen_rows(rows)
-    table = source.tokens()
-    longest = max((len(token) for cells in table for token in cells), default=0)
-    with localcontext() as context:
-        context.prec = max(context.prec, 2 * longest + 10)
-        rng = random.Random(seed)
-        exclude = WrittenValues(input_values(table, source.layout))
-        cells = clock_cells(source, kept)
-        before = clock_steps((c, as_span(source.rows[kept[r]][c])) for r, c, _ in cells)
-        for _ in range(ATTEMPTS):
-            planned, report = plan(
-                table,
-                source.layout,
-                mask_headers,
-                rng,
-                exclude,
-                keep_tokens=keep_tokens,
-                cell_kind=source.kind,
-                kept_rows=kept,
-            )
-            spans = ((c, parse_span(planned[r][c]), clock) for r, c, clock in cells)
-            if (
-                clock_steps((c, span % DAY if clock else span) for c, span, clock in spans)
-                == before
-            ):
-                break
-        else:
-            raise SkeletonRefused("no shift keeps every time of day on its side of midnight")
-        written = write(source, kept, planned, rng, report, mask_headers)
-    check(source, kept, written, exclude, report, mask_headers)
-    return WorkbookSkeleton(written, name, report)
+    from skeleton_set import SetPlan
+
+    source = WorkbookExport(data, sheet, rows)
+    shared = SetPlan([source.table], random.Random(seed), mask_headers, keep_tokens)
+    planned, report = plan(source.table, shared)
+    return source.render(planned, report, shared.rng, shared.exclude, shared.mask_headers)
