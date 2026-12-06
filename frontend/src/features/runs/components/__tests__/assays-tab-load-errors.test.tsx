@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
@@ -86,5 +86,8 @@ describe('AssaysTab load errors', () => {
 
     expect(await screen.findByText('Glucose')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    const samples = within(screen.getByRole('table', { name: 'Samples' }));
+    expect(samples.getByText('Analytical sample')).toBeInTheDocument();
+    expect(samples.getByText('Default')).toBeInTheDocument();
   });
 });

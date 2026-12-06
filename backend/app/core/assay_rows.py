@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Literal, SupportsIndex, overload
+
+from app.core.withdrawal_kinds import WithdrawalKind
 
 Censoring = Literal["left", "right"]
 
@@ -27,6 +30,7 @@ class ParsedAssayRow:
     source_offset: str | None = None
     phase_label: str | None = None
     volume_ml: float | None = None
+    withdrawal_kind: WithdrawalKind | None = None
     method: str | None = None
     preparation: str | None = None
     dilution_factor: float | None = None
@@ -42,6 +46,35 @@ class AssayRead:
 
     columns: tuple[str, ...]
     rows: list[ParsedAssayRow]
+
+
+@dataclass(frozen=True)
+class AssayParseResult:
+    """One immutable parse of retained bytes, including provenance and columns."""
+
+    rows: tuple[ParsedAssayRow, ...]
+    original_columns: tuple[str, ...]
+    checksum: str
+
+    def __iter__(self) -> Iterator[ParsedAssayRow]:
+        """Iterate rows for compatibility with row-oriented consumers."""
+        return iter(self.rows)
+
+    def __len__(self) -> int:
+        """Return the number of parsed assay result rows."""
+        return len(self.rows)
+
+    @overload
+    def __getitem__(self, index: SupportsIndex) -> ParsedAssayRow: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[ParsedAssayRow, ...]: ...
+
+    def __getitem__(
+        self, index: SupportsIndex | slice
+    ) -> ParsedAssayRow | tuple[ParsedAssayRow, ...]:
+        """Return one row or row slice."""
+        return self.rows[index]
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,12 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 
 from app.core.assay_rows import Censoring
+from app.core.clock import utc_now
+from app.core.withdrawal_kinds import (
+    WITHDRAWAL_KIND_DEFAULT,
+    WITHDRAWAL_KIND_ORIGIN,
+    WithdrawalKind,
+)
 from app.models.domain import (
     AcquisitionSourceSegment,
     AssayResult,
@@ -27,9 +33,17 @@ from app.services.unit_resolution import (
 )
 
 
+def withdrawal_kind_origin(kind: WithdrawalKind | None, actor: str) -> dict[str, str | int]:
+    """Attribute a declared withdrawal kind to its actor, or record the default rule."""
+    if kind is None:
+        return WITHDRAWAL_KIND_ORIGIN.copy()
+    return {"kind": "person", "actor": actor, "at": utc_now().isoformat()}
+
+
 def create_sample(
     db: Session,
     *,
+    actor: str = "system",
     run_id: UUID | str,
     run_origin: datetime | None,
     sample_code: str,
@@ -42,6 +56,7 @@ def create_sample(
     source_type: str | None = None,
     phase_label: str | None = None,
     volume_ml: float | None = None,
+    withdrawal_kind: WithdrawalKind | None = None,
     data_source_id: UUID | str | None = None,
     ingestion_job_id: UUID | str | None = None,
     metadata: dict[str, Any] | None = None,
@@ -67,6 +82,8 @@ def create_sample(
         source_type=source_type,
         phase_label=phase_label,
         volume_ml=volume_ml,
+        withdrawal_kind=withdrawal_kind or WITHDRAWAL_KIND_DEFAULT,
+        kind_origin=withdrawal_kind_origin(withdrawal_kind, actor),
         sample_metadata=metadata,
     )
     db.add(sample)

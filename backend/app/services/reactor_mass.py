@@ -141,15 +141,15 @@ def _mass(
 def _sampled(
     record: ReactorRecord, density: Density, start: float, end: float, reader: _Reader
 ) -> float:
-    if record.withdrawals is not None:
-        grams = []
-        for time, litres in event_pairs(record.withdrawals, start, end, record.sample_order):
-            check_step(time, litres, Channel.SAMPLED_VOLUME)
-            grams.append(litres * _read(density_at(density, time)))
-        return math.fsum(grams)
+    listed = []
+    pairs = (*(record.withdrawals or ()), *record.harvested)
+    for time, litres in event_pairs(pairs, start, end, record.sample_order):
+        check_step(time, litres, Channel.SAMPLED_VOLUME)
+        listed.append(litres * _read(density_at(density, time)))
+    grams = math.fsum(listed)
     sampled = record.sampled_volume_l
     if sampled is None:
-        return 0.0
+        return grams
     clock = density.g_per_l.times_hours if isinstance(density, DensitySeries) else ()
     points = knots(start, end, sampled.times_hours, clock)
     middles = [(earlier + later) / 2 for earlier, later in pairwise(points)]
@@ -157,7 +157,7 @@ def _sampled(
         reader.online(sampled, middle, Channel.SAMPLED_VOLUME, None)
     reader.counted(sampled, start, end, Channel.SAMPLED_VOLUME)
     densities = {time: _read(density_at(density, time)) for time in (*points, *middles)}
-    return simpson(points, sampled, densities.__getitem__)
+    return grams + simpson(points, sampled, densities.__getitem__)
 
 
 def mass_closure(
@@ -193,6 +193,10 @@ def mass_closure(
     """
     check_call(start_hours, end_hours, max_bracket_gap_hours)
     _check(gas_exchange_g, absent)
+    if record.final_harvest_hours is not None:
+        end_hours = min(end_hours, record.final_harvest_hours)
+        if end_hours <= start_hours:
+            return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS)
     try:
         volume = record.volume
         if volume is None:

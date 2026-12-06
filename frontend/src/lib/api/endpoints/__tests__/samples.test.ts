@@ -38,6 +38,8 @@ const sampleRead: SampleRead = {
   run_id: RUN_ID,
   data_source_id: null,
   sample_code: 'S-001',
+  withdrawal_kind: 'analytical_sample',
+  kind_origin: { kind: 'default_rule', rule_id: 'withdrawal_kind_default', version: 1 },
   sample_name: null,
   sample_time_hours: 24,
   sample_ts_utc: null,
@@ -131,25 +133,28 @@ describe('samplesAPI / assayResultsAPI', () => {
     });
   });
 
-  it('posts a sample create payload to the run samples route', async () => {
+  it('declares a sample kind at the run data revision', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID) satisfies SampleReceipt)
     );
 
     const answered = await samplesAPI.create(
       RUN_ID,
-      { sample_code: 'S-001', sample_time_hours: 24 },
-      'sample-key'
+      { sample_code: 'S-001', sample_time_hours: 24, withdrawal_kind: 'partial_harvest' },
+      'sample-key',
+      '0'
     );
 
     const [url, init] = mockFetch.mock.calls[0];
     expect(url).toBe('http://localhost:3100/api/runs/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/samples');
     expect(new Headers(init.headers).get('Idempotency-Key')).toBe('sample-key');
+    expect(new Headers(init.headers).get('If-Match')).toBe(`"run:${RUN_ID}:0"`);
     expect(answered.result).toEqual({ kind: 'sample', id: SAMPLE_ID, data_revision: '1' });
     const body = JSON.parse(init.body as string);
     expect(body).toMatchObject({
       sample_code: 'S-001',
       sample_time_hours: 24,
+      withdrawal_kind: 'partial_harvest',
       time_source: 'manual',
       source_type: 'manual',
     });

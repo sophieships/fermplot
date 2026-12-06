@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.clock import database_now
+from app.core.commands import assert_record_revision
 from app.core.digests import ASCII_COMPACT, canonical_bytes
 from app.core.elapsed import project_instant
 from app.kernel.refusals import Refusal, RefusalKind
@@ -32,7 +33,7 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_frame_hours import hours_on_origin
-from app.services.sample_writes import convert_assay_value
+from app.services.sample_writes import convert_assay_value, withdrawal_kind_origin
 from app.services.sample_writes import (
     create_assay_result as write_assay_result,
 )
@@ -115,6 +116,8 @@ def create_sample(
         ElapsedHoursDisagree: The supplied hours disagree with the timestamp.
     """
     run = locked_run(db, context, run_id)
+    if payload.withdrawal_kind is not None or context.request.precondition is not None:
+        assert_record_revision("run", run.id, run.data_revision, context.request.precondition)
     duplicate = (
         db.query(Sample.id)
         .filter(Sample.run_id == run.id, Sample.sample_code == payload.sample_code)
@@ -124,6 +127,7 @@ def create_sample(
         raise SampleCodeExists(payload.sample_code)
     sample = write_sample(
         db,
+        actor=context.audit.actor_name,
         run_id=run.id,
         run_origin=run.origin_ts_utc,
         sample_code=payload.sample_code,
@@ -136,6 +140,7 @@ def create_sample(
         source_type=payload.source_type,
         phase_label=payload.phase_label,
         volume_ml=payload.volume_ml,
+        withdrawal_kind=payload.withdrawal_kind,
         metadata=payload.metadata,
     )
     stage_required_audit(
@@ -150,6 +155,8 @@ def create_sample(
             "sample_time_hours": sample.sample_time_hours,
             "time_source": sample.time_source,
             "volume_ml": sample.volume_ml,
+            "withdrawal_kind": sample.withdrawal_kind,
+            "kind_origin": sample.kind_origin,
         },
         workspace_id=run.workspace_id,
     )
@@ -344,9 +351,11 @@ def _sample_time(sample: Sample) -> dict[str, Any]:
 def correct_sample(
     db: Session, context: CommandContext, sample_id: UUID, payload: SampleCorrectRequest
 ) -> CommandResult:
-    """Replace a sample's time or volume and keep the evidence on the locked run."""
+    """Correct a sample on the locked run and keep the correction evidence."""
     run = locked_run(db, context, visible_sample(db, context.workspace_id, sample_id).run_id)
     sample = visible_sample(db, context.workspace_id, sample_id)
+    if payload.withdrawal_kind is not None or context.request.precondition is not None:
+        assert_record_revision("run", run.id, run.data_revision, context.request.precondition)
     before: dict[str, Any] = {}
     after: dict[str, Any] = {}
     if payload.sample_time_hours is not None or payload.sample_ts_utc is not None:
@@ -382,6 +391,14 @@ def correct_sample(
     if payload.volume_ml is not None and payload.volume_ml != sample.volume_ml:
         before["volume_ml"] = sample.volume_ml
         sample.volume_ml = after["volume_ml"] = payload.volume_ml
+    kind = payload.withdrawal_kind
+    if kind is not None and (
+        kind != sample.withdrawal_kind or sample.kind_origin["kind"] != "person"
+    ):
+        before.update(withdrawal_kind=sample.withdrawal_kind, kind_origin=sample.kind_origin)
+        sample.withdrawal_kind = kind
+        sample.kind_origin = withdrawal_kind_origin(kind, context.audit.actor_name)
+        after.update(withdrawal_kind=kind, kind_origin=sample.kind_origin)
     if not after:
         return CommandResult(200, "sample", sample.id, run.data_revision, None)
     return _record_correction(

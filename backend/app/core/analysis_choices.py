@@ -13,6 +13,13 @@ from app.core.analysis_choice_types import (
 )
 from app.core.analysis_view_choices import VIEW_CHOICES
 from app.core.run_event_limits import EVENT_KIND_RULE, EVENT_KIND_RULE_VERSION
+from app.core.withdrawal_kinds import (
+    SAMPLE_SHARE_WARNING,
+    SAMPLE_SHARE_WARNING_RULE,
+    SAMPLE_SHARE_WARNING_VERSION,
+    WITHDRAWAL_KIND_RULE,
+    WITHDRAWAL_KIND_VERSION,
+)
 
 FACTS: Mapping[FactName, FactClass] = {
     "acquisition_eligibility": "recorded",
@@ -66,6 +73,28 @@ _AUTHORING = "ResponseBatch.responses[ResponseUpsert]"
 
 ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
     **VIEW_CHOICES,
+    "withdrawal_kind": ChoiceEntry(
+        "declaration",
+        "Withdrawal kind",
+        _RUN,
+        frozenset({"response_results", "display"}),
+        rule=DefaultRule(
+            WITHDRAWAL_KIND_RULE,
+            WITHDRAWAL_KIND_VERSION,
+            "An unstated withdrawal kind is an analytical sample.",
+            (),
+            "tests/test_withdrawal_kinds.py::test_withdrawal_kinds_and_correction",
+        ),
+    ),
+    "sample_share_warning": ChoiceEntry.default(
+        "Analytical sample share warning",
+        _FIXED,
+        frozenset({"display"}),
+        SAMPLE_SHARE_WARNING_RULE,
+        SAMPLE_SHARE_WARNING_VERSION,
+        f"Warn when one analytical sample exceeds {SAMPLE_SHARE_WARNING:.0%} of working volume.",
+        "tests/test_withdrawal_kinds.py::test_balance_withdrawals_and_sample_share",
+    ),
     "analysis_scale": ChoiceEntry.default(
         "Effects analysis scale",
         _RESPONSE,

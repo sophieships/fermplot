@@ -10,7 +10,8 @@ import pytest
 from app.models.domain import Sample
 from app.schemas.run_solutions import BottleScale, RunSolutionDeclare
 from app.schemas.run_volumes import RunVolumeSourceDeclare
-from app.services.reactor_balance import SpeciesBalance, species_balance
+from app.services.reactor_balance import species_balance
+from app.services.reactor_balance_results import SpeciesBalance
 from app.services.reactor_inputs import (
     BottleReversal,
     bottle_delivered,
@@ -38,7 +39,12 @@ HOURS = [float(t) for t in range(11)]
 
 
 def _sample(code: str, hours: float | None, volume_ml: float | None) -> Sample:
-    return Sample(sample_code=code, sample_time_hours=hours, volume_ml=volume_ml)
+    return Sample(
+        sample_code=code,
+        sample_time_hours=hours,
+        volume_ml=volume_ml,
+        withdrawal_kind="analytical_sample",
+    )
 
 
 def test_samples_become_litres_in_time_order():

@@ -14,7 +14,8 @@ from app.schemas.run_solutions import (
     SpeciesLineDeclaration,
     StockLineDeclaration,
 )
-from app.services.reactor_balance import SpeciesBalance, species_balance
+from app.services.reactor_balance import species_balance
+from app.services.reactor_balance_results import SpeciesBalance
 from app.services.reactor_elements import (
     ClosureEntry,
     Element,

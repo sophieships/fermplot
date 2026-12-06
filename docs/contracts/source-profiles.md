@@ -20,6 +20,22 @@ change. A revision's body holds both: canonical JSON
 `{"layout": <canonical layout profile>, "channels": {...}}`, with `channels` left out when
 the revision has no rule, and a database-generated SHA-256 (`body_digest`).
 
+## Samples layouts
+
+A `samples` layout can read one `sample_volume` column and one `withdrawal_kind`
+column alongside its sample code, time, and analyte columns. The volume role declares
+`unit` as `L`, `mL`, `uL`, `µL`, or `μL`. The reader stores the positive volume in mL.
+This is the volume withdrawn from the vessel.
+
+The kind role accepts codes and their space-separated labels. A profile can also map
+lab labels to codes with its `labels` object. The reader strips and case-folds both
+the labels in the profile and the cells it reads. A blank or missing marker uses
+`withdrawal_kind_default:v1`. An unknown label refuses the read with
+`unknown_withdrawal_kind`, the row, column, value, and reason.
+
+Preview reads a saved samples layout with the same sample volume and kind checks as
+ingestion. It lists the analyte readings by metric code.
+
 ## Channel rules
 
 `channels` is keyed by the exact channel name the producer emits, the raw row's

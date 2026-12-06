@@ -83,6 +83,7 @@ describe('AssayCorrectionDialog', () => {
       <QueryClientProvider client={createTestQueryClient()}>
         <AssayCorrectionDialog
           runId={sample.run_id}
+          dataRevision="4"
           target={{ samples: [sample] }}
           canCorrect
           onCorrected={changed}
@@ -94,14 +95,19 @@ describe('AssayCorrectionDialog', () => {
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Sample' }));
     await userEvent.click(await screen.findByRole('option', { name: 'S-2' }));
     await userEvent.type(within(dialog).getByLabelText('Withdrawal volume (mL)'), '25');
+    await userEvent.selectOptions(
+      within(dialog).getByLabelText('Withdrawal kind'),
+      'partial_harvest'
+    );
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'Checked collection log');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save correction' }));
 
     await waitFor(() => expect(changed).toHaveBeenCalledWith('5'));
     expect(samplesAPI.correct).toHaveBeenCalledWith(
       's2',
-      { volume_ml: 25, reason: 'Checked collection log' },
-      expect.any(String)
+      { volume_ml: 25, withdrawal_kind: 'partial_harvest', reason: 'Checked collection log' },
+      expect.any(String),
+      { runId: sample.run_id, revision: '4' }
     );
     expect(samplesAPI.create).not.toHaveBeenCalled();
   });

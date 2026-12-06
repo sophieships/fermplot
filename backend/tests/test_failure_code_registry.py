@@ -52,6 +52,7 @@ _CODE_SOURCES = (
     "core/source_file.py",
     "core/strict_timestamp.py",
     "core/vi_cell_xr.py",
+    "core/withdrawal_kinds.py",
     "services/acquisitions.py",
     "services/assay_csv.py",
     "services/assay_samples.py",

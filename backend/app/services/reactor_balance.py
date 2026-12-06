@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from itertools import accumulate, pairwise
 
+from app.core.withdrawal_kinds import SAMPLE_SHARE_WARNING
+from app.services.reactor_balance_results import SampleShareWarning, SpeciesBalance, SpeciesYield
 from app.services.reactor_reading import (
     assay_clocks,
     check_call,
@@ -37,45 +38,12 @@ from app.services.reactor_record import (
     Series,
     SpeciesSort,
     VolumeReading,
-    VolumeSource,
     WeightOverDensity,
-    WithdrawalSource,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 MIN_BALANCE_OBSERVATIONS = 2
 MIN_GROWTH_OBSERVATIONS = 3
-
-
-@dataclass(frozen=True, slots=True)
-class SpeciesBalance:
-    """One species' terms in grams over the interval its call shares.
-
-    Net formation is end minus start amount, minus delivered, plus withdrawn, plus removed.
-    An unassayed species starts with its charges and deliveries included in the opening
-    state. Its end amount, withdrawn amount and net formation are unknown.
-    """
-
-    species: str
-    start_hours: float
-    end_hours: float
-    start_amount_g: float
-    end_amount_g: float | None
-    delivered_g: float
-    withdrawn_g: float | None
-    removed_g: float
-    net_formation_g: float | None
-    withdrawal_source: WithdrawalSource
-    volume_source: VolumeSource
-
-
-@dataclass(frozen=True, slots=True)
-class SpeciesYield:
-    """Net formation of one species per gram of another consumed, on one shared interval."""
-
-    value_g_per_g: float
-    formed: SpeciesBalance
-    consumed: SpeciesBalance
 
 
 class BalanceRefused(Exception):
@@ -193,23 +161,39 @@ class _Vessel:
             raise _refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
         return volume
 
-    def samples(self, start: float, end: float) -> list[tuple[float, float]]:
-        taken = event_pairs(self.record.withdrawals or (), start, end, self.record.sample_order)
+    def withdrawn_events(self, start: float, end: float) -> list[tuple[float, float]]:
+        pairs = (*(self.record.withdrawals or ()), *self.record.harvested)
+        taken = event_pairs(pairs, start, end, self.record.sample_order)
         _check_steps(taken, Channel.SAMPLED_VOLUME)
         return taken
 
+    def sample_share_warnings(self, start: float, end: float) -> tuple[SampleShareWarning, ...]:
+        warnings = []
+        for time, litres in event_pairs(
+            self.record.withdrawals or (), start, end, self.record.sample_order
+        ):
+            try:
+                share = litres / self.volume_at(time)
+            except BalanceRefused:
+                continue
+            if share > SAMPLE_SHARE_WARNING:
+                warnings.append(SampleShareWarning(time, share))
+        return tuple(warnings)
+
     def dilution(self, times: Sequence[float]) -> list[float]:
         sampled = self.sampled
+        steps = (
+            math.fsum(litres / self.volume_at(time) for time, litres in self.withdrawn_events(a, b))
+            for a, b in pairwise(times)
+        )
+        listed = list(accumulate(steps, initial=0.0))
         if sampled is None:
-            steps = (
-                math.fsum(litres / self.volume_at(time) for time, litres in self.samples(a, b))
-                for a, b in pairwise(times)
-            )
-            return list(accumulate(steps, initial=0.0))
+            return listed
         _spanned(self.series, Channel.VOLUME, None, times[0], times[-1], self.gap)
         _spanned(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1], self.gap)
         check_counter(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1])
-        return dilution(times, sampled, self.clock, self.volume_at)
+        cumulative = dilution(times, sampled, self.clock, self.volume_at)
+        return [a + b for a, b in zip(listed, cumulative, strict=True)]
 
 
 class _Species:
@@ -256,14 +240,15 @@ class _Species:
     def withdrawn(self, start: float, end: float) -> float:
         """Simpson's rule, because between the merged knots each piece is a quadratic."""
         sampled = self.vessel.sampled
+        taken = self.vessel.withdrawn_events(start, end)
+        listed = math.fsum(self.in_broth(time) * litres for time, litres in taken)
         if sampled is None:
-            taken = self.vessel.samples(start, end)
-            return math.fsum(self.in_broth(time) * litres for time, litres in taken)
+            return listed
         _spanned(sampled, Channel.SAMPLED_VOLUME, None, start, end, self.vessel.gap)
         check_counter(sampled, Channel.SAMPLED_VOLUME, None, start, end)
         fraction = () if self.fraction is None else self.fraction.times_hours
         points = knots(start, end, sampled.times_hours, self.concentration.times_hours, fraction)
-        return simpson(points, sampled, self.in_broth)
+        return listed + simpson(points, sampled, self.in_broth)
 
     def removed_between(self, start: float, end: float) -> float:
         if self.removed is None:
@@ -274,7 +259,9 @@ class _Species:
         )
         return end_g - start_g
 
-    def balance(self, start: float, end: float) -> SpeciesBalance:
+    def balance(
+        self, start: float, end: float, warnings: tuple[SampleShareWarning, ...]
+    ) -> SpeciesBalance:
         assayed = self.sort is None
         start_amount, end_amount = (self.amount(start), self.amount(end)) if assayed else (0.0, 0.0)
         before, delivered = self.delivered(start, end)
@@ -307,6 +294,7 @@ class _Species:
             net_formation_g=None if unknown else net,
             withdrawal_source=record.withdrawal_source,
             volume_source=self.vessel.source,
+            sample_share_warnings=warnings,
         )
 
 
@@ -332,6 +320,8 @@ def species_balances(
     try:
         vessel = _Vessel(record, max_bracket_gap_hours)
         readers = [_Species(vessel, record, name) for name in species]
+        if record.final_harvest_hours is not None:
+            end_hours = min(end_hours, record.final_harvest_hours)
         clocks = assay_clocks(record, species, start_hours, end_hours)
         for name, times in clocks.items():
             if len(times) < MIN_BALANCE_OBSERVATIONS:
@@ -339,7 +329,9 @@ def species_balances(
         shared = shared_times(clocks.values())
         if len(shared) < MIN_BALANCE_OBSERVATIONS:
             return Refusal(RefusalReason.NO_SHARED_INTERVAL)
-        return {reader.species: reader.balance(shared[0], shared[-1]) for reader in readers}
+        start, end = shared[0], shared[-1]
+        warnings = vessel.sample_share_warnings(start, end)
+        return {reader.species: reader.balance(start, end, warnings) for reader in readers}
     except BalanceRefused as refused:
         return refused.refusal
 
@@ -403,7 +395,7 @@ def corrected_log_amounts(
     *,
     max_bracket_gap_hours: float,
 ) -> Series | Refusal:
-    """Return ln(amount) plus the integral of sampled over working volume at each observation.
+    """Return ln(amount) plus the withdrawal correction at each observation.
 
     The integral runs from the first observation kept, so each value is the log of the
     amount the culture would hold had nothing been withdrawn, and the slope on time is the
@@ -417,6 +409,8 @@ def corrected_log_amounts(
     try:
         vessel = _Vessel(record, max_bracket_gap_hours)
         amounts = _Species(vessel, record, species)
+        if record.final_harvest_hours is not None:
+            end_hours = min(end_hours, record.final_harvest_hours)
         window = observations(amounts.concentration.times_hours, start_hours, end_hours)
         if len(window) < MIN_GROWTH_OBSERVATIONS:
             raise _refuse(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=species)

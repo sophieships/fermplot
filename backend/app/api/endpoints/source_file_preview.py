@@ -15,7 +15,6 @@ from app.core.layout_profile.admission import admit_name
 from app.core.layout_profile.grammar import MAX_SHEET_NAME_CHARS, require_splittable
 from app.core.layout_profile.refusal import (
     LAYOUT_HEADER_ROW_OUT_OF_RANGE,
-    LAYOUT_PROFILE_INVALID,
     LAYOUT_SHEET_NOT_FOUND,
     LayoutRefusal,
 )
@@ -130,7 +129,6 @@ def inspect_source_file(
         **validation_responses(
             _INVALID,
             *upload_options.LAYOUT_DOCUMENT_REFUSALS,
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=TEXT, target=TEXT),
             upload_options.CONTAINER_MISMATCH,
             RULE_REFUSED,
         ),

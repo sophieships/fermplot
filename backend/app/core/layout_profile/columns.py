@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator
 
 from app.core.layout_profile.grammar_model import GrammarModel
+from app.core.withdrawal_kinds import WithdrawalKind
 
 METRIC_CODE_CHARS = 50
 UNIT_CHARS = 50
@@ -146,6 +147,30 @@ class AnalyteColumn(GrammarModel):
         return text
 
 
+class SampleVolumeColumn(GrammarModel):
+    """A column of volumes removed from the vessel."""
+
+    role: Literal["sample_volume"]
+    unit: Literal["L", "mL", "uL", "µL", "μL"]
+
+
+class WithdrawalKindColumn(GrammarModel):
+    """A column of withdrawal codes or labels declared by the profile."""
+
+    role: Literal["withdrawal_kind"]
+    labels: dict[str, WithdrawalKind] = Field(default_factory=dict)
+
+    @field_validator("labels")
+    @classmethod
+    def _normalized(cls, labels: dict[str, WithdrawalKind]) -> dict[str, WithdrawalKind]:
+        normalized = {label.strip().casefold(): code for label, code in labels.items()}
+        if "" in normalized or len(normalized) != len(labels):
+            raise ValueError(
+                "withdrawal kind labels must be nonblank and unique after normalization"
+            )
+        return normalized
+
+
 class UnreadColumn(GrammarModel):
     """A column that cannot be read as numbers, with the reason."""
 
@@ -162,6 +187,8 @@ Column = Annotated[
     | UnitColumn
     | SampleCodeColumn
     | AnalyteColumn
+    | SampleVolumeColumn
+    | WithdrawalKindColumn
     | UnreadColumn,
     Field(discriminator="role"),
 ]

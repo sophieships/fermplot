@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import SupportsIndex, overload
 
-from app.core.assay_rows import ParsedAssayRow
+from app.core.assay_rows import AssayParseResult, ParsedAssayRow
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
@@ -18,40 +17,17 @@ from app.core.strict_timestamp import (
     TimestampParseError,
     parse_timestamp,
 )
+from app.core.withdrawal_kinds import (
+    UNKNOWN_WITHDRAWAL_KIND,
+    WITHDRAWAL_KIND_REASON,
+    WithdrawalKind,
+    withdrawal_kind_from_label,
+)
 from app.kernel.refusals import CodedError
 from app.services.csv_reader import CsvStructureError, read_csv_document
 
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
-
-
-@dataclass(frozen=True)
-class AssayParseResult:
-    """One immutable parse of retained bytes, including provenance and columns."""
-
-    rows: tuple[ParsedAssayRow, ...]
-    original_columns: tuple[str, ...]
-    checksum: str
-
-    def __iter__(self) -> Iterator[ParsedAssayRow]:
-        """Iterate rows for compatibility with row-oriented consumers."""
-        return iter(self.rows)
-
-    def __len__(self) -> int:
-        """Return the number of parsed assay result rows."""
-        return len(self.rows)
-
-    @overload
-    def __getitem__(self, index: SupportsIndex) -> ParsedAssayRow: ...
-
-    @overload
-    def __getitem__(self, index: slice) -> tuple[ParsedAssayRow, ...]: ...
-
-    def __getitem__(
-        self, index: SupportsIndex | slice
-    ) -> ParsedAssayRow | tuple[ParsedAssayRow, ...]:
-        """Return one row or row slice."""
-        return self.rows[index]
 
 
 @dataclass(frozen=True)
@@ -67,6 +43,7 @@ class ResolvedSampleMetadata:
     source_offset: str | None
     phase_label: str | None
     volume_ml: float | None = None
+    withdrawal_kind: WithdrawalKind | None = None
 
 
 class AssayCSVError(CodedError, ValueError):
@@ -210,6 +187,25 @@ def _parse_volume(row: dict[str, str], columns: set[str], row_number: int) -> fl
     return volume
 
 
+def _parse_kind(raw: str, row_number: int) -> WithdrawalKind | None:
+    if not raw.strip():
+        return None
+    kind = withdrawal_kind_from_label(raw)
+    if kind is None:
+        raise AssayCSVError(
+            f"Row {row_number}: withdrawal_kind {raw!r} {WITHDRAWAL_KIND_REASON}",
+            code=UNKNOWN_WITHDRAWAL_KIND,
+            context={
+                "row": row_number,
+                "field": "withdrawal_kind",
+                "column": "withdrawal_kind",
+                "value": raw,
+                "rule": WITHDRAWAL_KIND_REASON,
+            },
+        )
+    return kind
+
+
 def _parse_quality(row: dict[str, str], columns: set[str], row_number: int) -> str:
     """Parse the optional quality cell against the locked quality vocabulary."""
     if "quality" not in columns:
@@ -265,6 +261,7 @@ def _parse_row(
         source_offset=source_offset,
         phase_label=_optional(row.get("phase_label", "")),
         volume_ml=_parse_volume(row, columns, row_number),
+        withdrawal_kind=_parse_kind(row.get("withdrawal_kind", ""), row_number),
         method=_optional(row.get("method", "")),
         preparation=_optional(row.get("preparation", "")),
         dilution_factor=_parse_dilution(row, columns, row_number),
@@ -373,6 +370,7 @@ def _validate_sample_metadata(rows: Sequence[ParsedAssayRow]) -> None:
             ("sample_timestamp", row.sample_ts_utc, row.sample_ts_raw),
             ("phase_label", row.phase_label, row.phase_label),
             ("sample_volume_ml", row.volume_ml, row.volume_ml),
+            ("withdrawal_kind", row.withdrawal_kind, row.withdrawal_kind),
         )
         values_by_field = seen.setdefault(row.sample_code, {})
         for field, semantic_value, display_value in sample_values:
@@ -410,6 +408,7 @@ def resolve_sample_metadata(
                 source_offset=row.source_offset,
                 phase_label=row.phase_label,
                 volume_ml=row.volume_ml,
+                withdrawal_kind=row.withdrawal_kind,
             )
             continue
 
@@ -444,6 +443,7 @@ def resolve_sample_metadata(
                 current.phase_label if current.phase_label is not None else row.phase_label
             ),
             volume_ml=current.volume_ml if current.volume_ml is not None else row.volume_ml,
+            withdrawal_kind=current.withdrawal_kind or row.withdrawal_kind,
         )
     return resolved
 

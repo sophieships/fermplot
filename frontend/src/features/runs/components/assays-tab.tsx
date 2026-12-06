@@ -50,6 +50,7 @@ import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { AssayCorrectionDialog } from './assay-correction-dialog';
 import { AssayEntryForm } from './assay-entry-form';
 import { AssayResultsPagination } from './assay-results-pagination';
+import { SamplesTable } from './samples-table';
 
 const TABLE_PAGE_SIZE = 100;
 const NO_SAMPLES: SampleRead[] = [];
@@ -61,6 +62,7 @@ const SECONDARY_COLUMN = 'hidden md:table-cell';
 
 interface AssaysTabProps {
   runId: string;
+  dataRevision?: DataRevision;
   onAssaysChanged: (dataRevision: DataRevision) => void;
 }
 
@@ -142,7 +144,7 @@ function compareRows(a: AssayRow, b: AssayRow, key: SortKey): number {
   }
 }
 
-export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
+export function AssaysTab({ runId, dataRevision, onAssaysChanged }: AssaysTabProps) {
   const { scopeKey, principal } = useCurrentUser();
   const canEnter = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const canCorrect = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
@@ -288,14 +290,6 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   return (
     <div ref={containerRef} className="space-y-4">
       <div className="flex flex-wrap justify-end gap-2">
-        {!loading && !loadError && samples.length > 0 && (
-          <AssayCorrectionDialog
-            runId={runId}
-            target={{ samples }}
-            canCorrect={canCorrect}
-            onCorrected={onAssaysChanged}
-          />
-        )}
         {entryCollapsible && (
           <Button
             type="button"
@@ -319,6 +313,16 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
             onDuplicate={() => setEntryOpen(true)}
           />
         </div>
+      )}
+
+      {!loading && !loadError && samples.length > 0 && (
+        <SamplesTable
+          runId={runId}
+          dataRevision={dataRevision}
+          samples={samples}
+          canCorrect={canCorrect}
+          onCorrected={onAssaysChanged}
+        />
       )}
 
       <Card>
@@ -389,7 +393,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                   </ul>
                 </>
               ) : (
-                <Table>
+                <Table aria-label="Assay results">
                   <TableHeader>
                     <TableRow>
                       {sortableHeader('sample')}

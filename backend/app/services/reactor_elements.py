@@ -19,7 +19,8 @@ from app.core.composition import (
     element_moles_per_gram,
     molar_mass,
 )
-from app.services.reactor_balance import SpeciesBalance, species_balances
+from app.services.reactor_balance import species_balances
+from app.services.reactor_balance_results import SpeciesBalance
 from app.services.reactor_reading import assay_clocks, shared_times
 from app.services.reactor_record import (
     ReactorRecord,

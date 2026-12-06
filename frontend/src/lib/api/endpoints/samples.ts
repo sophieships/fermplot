@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { DataRevisionSchema, DatetimeSchema } from '@/lib/validation/common.schema';
+import {
+  type DataRevision,
+  DataRevisionSchema,
+  DatetimeSchema,
+} from '@/lib/validation/common.schema';
 import {
   type AssayResultCreateRequest,
   AssayResultCreateRequestSchema,
@@ -8,6 +12,7 @@ import {
   type SampleCreateRequest,
   SampleCreateRequestSchema,
 } from '@/lib/validation/samples.schema';
+import { runDataCommandHeaders } from '../entity-tag';
 import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
@@ -19,6 +24,7 @@ export type {
 
 type Schemas = components['schemas'];
 export type SampleRead = Schemas['SampleRead'];
+export type WithdrawalKind = SampleRead['withdrawal_kind'];
 export type SampleReceipt = Schemas['RunCommandReceiptRead'];
 export type AssayResultRead = Schemas['AssayResultRead'];
 export type SampleCorrectRequest = Schemas['SampleCorrectRequest'];
@@ -125,13 +131,23 @@ export const samplesAPI = {
       params: { path: { sample_id: sampleId } },
     }),
 
-  correct: (sampleId: string, body: SampleCorrectRequest, key: string) =>
+  correct: (
+    sampleId: string,
+    body: SampleCorrectRequest,
+    key: string,
+    precondition?: { runId: string; revision: DataRevision }
+  ) =>
     openapiRequest(
       'post',
       '/api/samples/{sample_id}/corrections',
       {
         body,
-        params: { path: { sample_id: sampleId }, header: { 'Idempotency-Key': key } },
+        params: {
+          path: { sample_id: sampleId },
+          header: precondition
+            ? runDataCommandHeaders(precondition.runId, precondition.revision, key)
+            : { 'Idempotency-Key': key },
+        },
       },
       { schema: SampleCompletionSchema }
     ),
@@ -163,7 +179,12 @@ export const samplesAPI = {
       };
     }),
 
-  create: async (runId: string, request: SampleCreateRequest, key: string) => {
+  create: async (
+    runId: string,
+    request: SampleCreateRequest,
+    key: string,
+    revision?: DataRevision
+  ) => {
     let body: ParsedSampleCreateRequest;
     try {
       body = SampleCreateRequestSchema.parse(request);
@@ -175,7 +196,13 @@ export const samplesAPI = {
       '/api/runs/{run_id}/samples',
       {
         body,
-        params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+        params: {
+          path: { run_id: runId },
+          header:
+            revision === undefined
+              ? { 'Idempotency-Key': key }
+              : runDataCommandHeaders(runId, revision, key),
+        },
       },
       { schema: SampleCompletionSchema }
     );

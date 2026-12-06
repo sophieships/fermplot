@@ -120,6 +120,9 @@ ASSAYS_HEADER = (
     "reported_unit",
     "reported_value",
     "censoring",
+    "sample_volume_ml",
+    "withdrawal_kind",
+    "kind_origin",
 )
 EVENTS_HEADER = (
     "id",
@@ -810,6 +813,9 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
             reported_unit.symbol if reported_unit else None,
             result.value_numeric if result.value_numeric is not None else result.value_text,
             result.censoring,
+            sample.volume_ml,
+            sample.withdrawal_kind,
+            json.dumps(sample.kind_origin, sort_keys=True),
         )
 
 

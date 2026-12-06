@@ -91,10 +91,10 @@ from app.services.assay_replay import (
     replace_assay_generation,
 )
 from app.services.assay_samples import (
-    ASSAY_SAMPLE_FIELDS,
     AssaySampleRefused,
     assay_sample_hours,
     reconcile_assay_sample,
+    sample_metadata_snapshot,
 )
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit import log_event, stage_required_audit
@@ -1671,6 +1671,7 @@ class IngestionPipeline:
                     else:
                         sample = create_sample(
                             self._db,
+                            actor=ctx.actor_name,
                             run_id=run_id,
                             run_origin=origin,
                             sample_code=row.sample_code,
@@ -1688,6 +1689,7 @@ class IngestionPipeline:
                             source_type="csv_upload",
                             phase_label=sample_metadata.phase_label,
                             volume_ml=sample_metadata.volume_ml,
+                            withdrawal_kind=sample_metadata.withdrawal_kind,
                         )
                         samples_created += 1
                 except AssaySampleRefused as exc:
@@ -1803,9 +1805,8 @@ class IngestionPipeline:
         origin: datetime | None,
         origin_declared: bool,
     ) -> None:
-        """Settle the file's metadata on an existing sample and audit what it filled."""
-        snapshot_fields = (*ASSAY_SAMPLE_FIELDS, "sample_ts_raw", "timezone")
-        before = {field: getattr(sample, field) for field in snapshot_fields}
+        """Fill sample metadata and audit the change."""
+        before = sample_metadata_snapshot(sample)
         reconcile_assay_sample(
             self._db,
             sample,
@@ -1814,8 +1815,9 @@ class IngestionPipeline:
             data_source_id,
             origin,
             origin_declared=origin_declared,
+            actor=ctx.actor_name,
         )
-        after = {field: getattr(sample, field) for field in snapshot_fields}
+        after = sample_metadata_snapshot(sample)
         if before != after:
             log_event(
                 self._db,

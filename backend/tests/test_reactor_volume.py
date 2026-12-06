@@ -9,11 +9,11 @@ from dataclasses import replace
 import pytest
 
 from app.services.reactor_balance import (
-    SpeciesBalance,
     corrected_log_amounts,
     density_at,
     species_balance,
 )
+from app.services.reactor_balance_results import SpeciesBalance
 from app.services.reactor_record import (
     ControllerVolume,
     DensityConstant,

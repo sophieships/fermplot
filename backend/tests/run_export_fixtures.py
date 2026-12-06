@@ -1,15 +1,45 @@
 """Shared lazy query doubles and stored channels for run export tests."""
 
+from datetime import datetime, timedelta, timezone
 from itertools import islice
 from types import SimpleNamespace
 from typing import ClassVar
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import numpy as np
 
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.series import AcquisitionRead
 from app.services import run_export
+
+NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
+
+
+def export_run(**overrides):
+    values = {
+        "id": uuid4(),
+        "workspace_id": uuid4(),
+        "name": "Fed-batch #7",
+        "description": "pilot",
+        "status": "completed",
+        "data_revision": 0,
+        "timezone": "UTC",
+        "origin_ts_utc": NOW,
+        "origin_kind": "declared",
+        "run_start_ts_utc": NOW,
+        "run_end_ts_utc": NOW + timedelta(hours=48),
+        "duration_hours": 48.0,
+        "organism": None,
+        "strain": None,
+        "operation_mode": None,
+        "operation_mode_origin": None,
+        "run_metadata": {"program": "alpha"},
+        "experiment_id": uuid4(),
+        "created_at": NOW,
+        "updated_at": NOW,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
 
 
 class FakeQuery:

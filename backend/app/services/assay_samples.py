@@ -10,20 +10,28 @@ from app.kernel.refusals import CodedError
 from app.models.domain import Sample, SampleImport
 from app.services.assay_csv import ResolvedSampleMetadata
 from app.services.run_frame_hours import ElapsedHoursDisagree, hours_on_origin
+from app.services.sample_writes import withdrawal_kind_origin
 
-ASSAY_SAMPLE_FIELDS = (
+_ASSAY_SAMPLE_FIELDS = (
     "sample_name",
     "sample_time_hours",
     "sample_ts_utc",
     "phase_label",
     "volume_ml",
+    "withdrawal_kind",
 )
 SAMPLE_TIME_FIELDS = frozenset({"sample_time_hours", "sample_ts_utc"})
-CORRECTABLE_SAMPLE_FIELDS = SAMPLE_TIME_FIELDS | {"volume_ml"}
+CORRECTABLE_SAMPLE_FIELDS = SAMPLE_TIME_FIELDS | {"volume_ml", "withdrawal_kind"}
 
 
 class AssaySampleRefused(CodedError, ValueError):
     """An assay file's sample cannot be stored on the run as the file gives it."""
+
+
+def sample_metadata_snapshot(sample: Sample) -> dict[str, object]:
+    """Keep the sample fields an assay import can fill for the audit."""
+    fields = (*_ASSAY_SAMPLE_FIELDS, "kind_origin", "sample_ts_raw", "timezone")
+    return {field: getattr(sample, field) for field in fields}
 
 
 def assay_sample_hours(
@@ -73,6 +81,7 @@ def reconcile_assay_sample(
     origin: datetime | None,
     *,
     origin_declared: bool,
+    actor: str = "system",
 ) -> None:
     """Fill the stored sample's absent metadata from the file's resolved metadata.
 
@@ -86,8 +95,16 @@ def reconcile_assay_sample(
     corrected = CORRECTABLE_SAMPLE_FIELDS.intersection(
         field for correction in sample.correction_history for field in correction["after"]
     )
+    kind = metadata.withdrawal_kind
+    if (
+        kind is not None
+        and "withdrawal_kind" not in corrected
+        and sample.kind_origin["kind"] == "default_rule"
+    ):
+        sample.withdrawal_kind = kind
+        sample.kind_origin = withdrawal_kind_origin(kind, actor)
     times_before = (sample.sample_time_hours, sample.sample_ts_utc)
-    for field in ASSAY_SAMPLE_FIELDS:
+    for field in _ASSAY_SAMPLE_FIELDS:
         incoming = getattr(metadata, field)
         existing = getattr(sample, field)
         if incoming is None or field in corrected:

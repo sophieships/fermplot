@@ -52,6 +52,7 @@ ChoiceKey = Literal[
     "run_design",
     "run_summary_statistic",
     "run_time_origin",
+    "sample_share_warning",
     "series_acquisition",
     "series_metric_selection",
     "series_overlays",
@@ -62,6 +63,7 @@ ChoiceKey = Literal[
     "series_time_range",
     "technical_replicates_in_response",
     "view_preserves_stored_numbers",
+    "withdrawal_kind",
 ]
 
 ChoiceKind = Literal["guarantee", "default", "declaration"]

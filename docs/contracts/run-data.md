@@ -604,7 +604,9 @@ The comparison contract defines [pins, fingerprints and freshness](run-compariso
   the row ends with `event_kind`, `kind_origin`, and `trigger` in that order.
   The origin and trigger contain JSON. A missing trigger is JSON `null`.
 - An assay row keeps its reported value and unit, and `censoring` (`left`, `right` or
-  empty). The manifest counts the projections, and `assays.csv` never repeats one.
+  empty). It also carries the sample's `sample_volume_ml`, `withdrawal_kind`, and
+  JSON `kind_origin`. The manifest counts the projections, and `assays.csv` never
+  repeats one.
 - Only an active workspace admin can receive `audit.jsonl`. If another caller requests
   it, the manifest marks the component omitted and gives the reason.
 - The manifest records the CSV formula escaping rule. The exporter checks the

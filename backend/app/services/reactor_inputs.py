@@ -11,6 +11,7 @@ from operator import itemgetter
 from uuid import UUID
 
 from app.core.quality import classify_reading
+from app.core.withdrawal_kinds import WithdrawalKind
 from app.kernel.refusals import CodedError
 from app.models.domain import Sample, Unit
 from app.schemas.run_calibrations import RunCalibrationRead
@@ -138,17 +139,18 @@ def biomass_from_optical_density(
 
 @dataclass(frozen=True, slots=True)
 class Withdrawals:
-    """How a run's sampling reaches the balance, and which samples kept it from the list.
+    """The run's analytical draws, harvests, and withdrawals lacking time or volume.
 
-    ``withdrawals`` is the ``ReactorRecord.withdrawals`` list, one (hours, litres) pair per
-    sample in time order, and is set only when ``source`` is ``samples``. The sample codes
-    in ``without_time`` and ``without_volume`` are those that cannot be placed in it.
+    Listed events are (hours, liters) pairs in time order. ``withdrawals`` holds the
+    analytical draws when no cumulative sampling channel takes their place.
     """
 
     source: WithdrawalSource
     withdrawals: Pairs | None
     without_time: tuple[str, ...] = ()
     without_volume: tuple[str, ...] = ()
+    harvested: Pairs = ()
+    final_harvest_hours: float | None = None
 
     @property
     def samples_without_volume(self) -> int:
@@ -159,29 +161,38 @@ class Withdrawals:
 def sample_withdrawals(samples: Sequence[Sample], *, has_sampled_volume: bool) -> Withdrawals:
     """Return the balance's withdrawal input from a run's samples.
 
-    A run with a ``sampled_volume`` channel counts sampling from the channel, and its
-    samples are not read. Otherwise every sample must have a time and a volume: one that
-    lacks either makes the source ``not_supplied``, because a list without it would count
-    too little withdrawn. A run with no samples withdrew nothing.
+    A sampled volume channel replaces the analytical rows. Harvests come from the
+    recorded list, and the first timed final harvest sets the end of the run.
     """
-    if has_sampled_volume:
-        return Withdrawals(WithdrawalSource.CHANNEL, None)
-    pairs: list[tuple[float, float]] = []
+    sampled: list[tuple[float, float]] = []
+    harvested: list[tuple[float, float]] = []
     without_time: list[str] = []
     without_volume: list[str] = []
+    final_times: list[float] = []
     for sample in sorted(samples, key=lambda sample: sample.sample_code):
         time, volume = sample.sample_time_hours, sample.volume_ml
+        analytical = sample.withdrawal_kind == WithdrawalKind.ANALYTICAL_SAMPLE
+        if analytical and has_sampled_volume:
+            continue
+        if sample.withdrawal_kind == WithdrawalKind.FINAL_HARVEST and time is not None:
+            final_times.append(time)
         if time is None:
             without_time.append(sample.sample_code)
         if volume is None:
             without_volume.append(sample.sample_code)
         if time is not None and volume is not None:
-            pairs.append((time, volume / _ML_PER_L))
+            (sampled if analytical else harvested).append((time, volume / _ML_PER_L))
+    source = WithdrawalSource.CHANNEL if has_sampled_volume else WithdrawalSource.SAMPLES
     if without_time or without_volume:
-        return Withdrawals(
-            WithdrawalSource.NOT_SUPPLIED, None, tuple(without_time), tuple(without_volume)
-        )
-    return Withdrawals(WithdrawalSource.SAMPLES, tuple(sorted(pairs, key=lambda pair: pair[0])))
+        source = WithdrawalSource.NOT_SUPPLIED
+    return Withdrawals(
+        source,
+        tuple(sorted(sampled)) if source is WithdrawalSource.SAMPLES else None,
+        tuple(without_time),
+        tuple(without_volume),
+        tuple(sorted(harvested)) if source is not WithdrawalSource.NOT_SUPPLIED else (),
+        min(final_times, default=None),
+    )
 
 
 def _density(

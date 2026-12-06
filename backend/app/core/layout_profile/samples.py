@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from math import isfinite
 from typing import Any
 
 from app.core.assay_rows import ParsedAssayRow
 from app.core.layout_profile.cells import CellRejected, When, is_missing
-from app.core.layout_profile.columns import AnalyteColumn
+from app.core.layout_profile.columns import AnalyteColumn, SampleVolumeColumn, WithdrawalKindColumn
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.executor import MAX_RECORDS, _Execution, read_file
 from app.core.layout_profile.grammar import LayoutProfile
@@ -21,12 +22,26 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.workbook import SheetTable
-from app.core.layout_profile.workbook_cells import Cell, cell_result, cell_text, cell_time
+from app.core.layout_profile.workbook_cells import (
+    Cell,
+    cell_result,
+    cell_text,
+    cell_time,
+    cell_value,
+)
 from app.core.parse_refusal_codes import TIME_MISSING
+from app.core.record_producers import ParseResult
 from app.core.strict_timestamp import ParsedTimestamp
+from app.core.withdrawal_kinds import (
+    UNKNOWN_WITHDRAWAL_KIND,
+    WITHDRAWAL_KIND_REASON,
+    WithdrawalKind,
+    withdrawal_kind_from_label,
+)
 
 # The width of samples.sample_code; app.core does not import the models.
 SAMPLE_CODE_CHARS = 100
+_ML_PER_UNIT = {"L": 1000.0, "mL": 1.0, "uL": 0.001, "µL": 0.001, "μL": 0.001}
 
 
 class _SampleExecution(_Execution):
@@ -39,35 +54,48 @@ class _SampleExecution(_Execution):
         timezone: str | None,
         *,
         censored: bool,
+        preview_limit: int | None = None,
     ) -> None:
         super().__init__(profile, table, timezone)
         self.censored = censored
+        self.preview_limit = preview_limit
         self.code_position = profile.positions("sample_code")[0]
         self.time_position = self.times[0]
         self.analytes = {
-            position: (column.metric, self._analyte_unit(position, column))
+            position: (
+                column.metric,
+                self._column_unit(position, column.unit, metric=column.metric),
+            )
             for position, column in enumerate(profile.columns)
             if isinstance(column, AnalyteColumn)
         }
+        self.volume_position = next(iter(profile.positions("sample_volume")), None)
+        self.kind_position = next(iter(profile.positions("withdrawal_kind")), None)
+        self.volume_factor = 1.0
+        if self.volume_position is not None:
+            column = profile.columns[self.volume_position]
+            assert isinstance(column, SampleVolumeColumn)
+            self._column_unit(self.volume_position, column.unit)
+            self.volume_factor = _ML_PER_UNIT[column.unit]
         self.rows: list[ParsedAssayRow] = []
 
-    def _analyte_unit(self, position: int, column: AnalyteColumn) -> str:
+    def _column_unit(self, position: int, declared: str | None, **extra: Any) -> str:
         stated = self.units[position]
         units_row = self.table.units
         header_end = self.table.header_index + self.table.header_rows - 1
         row_index = header_end + (0 if units_row is None else 1)
-        if stated is not None and column.unit is not None and stated != column.unit:
+        if stated is not None and declared is not None and stated != declared:
             raise self._unit_refusal(
                 LAYOUT_UNIT_CONFLICT,
-                f"differs from {echo(column.unit)!r}, the unit the profile declares",
+                f"differs from {echo(declared)!r}, the unit the profile declares",
                 row_index,
                 position,
                 stated,
                 "unit",
-                metric=column.metric,
-                declared_unit=echo(column.unit),
+                **extra,
+                declared_unit=echo(declared),
             )
-        unit = stated or column.unit
+        unit = stated or declared
         if unit is None:
             text, field = (
                 (self.find[position], "header")
@@ -81,7 +109,7 @@ class _SampleExecution(_Execution):
                 position,
                 text,
                 field,
-                metric=column.metric,
+                **extra,
             )
         return unit
 
@@ -110,6 +138,8 @@ class _SampleExecution(_Execution):
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         code = self._sample_code(index, cells)
         when = self._sample_time(index, cells)
+        volume = self._sample_volume(index, cells)
+        kind = self._withdrawal_kind(index, cells)
         for position, (metric, unit) in self.analytes.items():
             cell = cells[position]
             text = cell_text(cell)
@@ -131,8 +161,17 @@ class _SampleExecution(_Execution):
                     self._time_field(self.time_position),
                     value_column=echo(self.find[position]),
                 )
-            if len(self.rows) >= MAX_RECORDS:
-                raise bound_refusal("records", MAX_RECORDS, len(self.rows) + 1, row=index + 1)
+            count = len(self.rows) + len(self.records)
+            limit = self.preview_limit if self.preview_limit is not None else MAX_RECORDS
+            if count >= limit:
+                raise bound_refusal("records", limit, count + 1, row=index + 1)
+            if self.preview_limit is not None:
+                self.records.append(
+                    self._record(
+                        index, cells, position, self.time_position, when, metric, unit, value
+                    )
+                )
+                continue
             row = ParsedAssayRow(
                 row_number=index + 1,
                 sample_code=code,
@@ -141,6 +180,8 @@ class _SampleExecution(_Execution):
                 unit=unit,
                 censoring=censoring,
                 source_field=self.find[position],
+                volume_ml=volume,
+                withdrawal_kind=kind,
             )
             if isinstance(when, ParsedTimestamp):
                 row.sample_ts_utc = when.utc
@@ -150,6 +191,50 @@ class _SampleExecution(_Execution):
             else:
                 row.sample_time_hours = when
             self.rows.append(row)
+
+    def _sample_volume(self, index: int, cells: Sequence[Cell]) -> float | None:
+        position = self.volume_position
+        if position is None:
+            return None
+        cell = cells[position]
+        text = cell_text(cell)
+        if isinstance(cell, str) and is_missing(cell, self.missing):
+            return None
+        try:
+            volume = cell_value(cell, self.profile.number.decimal) * self.volume_factor
+        except CellRejected as exc:
+            raise self._refuse(exc.code, exc.rule, index, position, text, "sample_volume") from exc
+        if not isfinite(volume) or volume <= 0:
+            raise self._refuse(
+                "sample_volume_invalid",
+                "must be positive and finite in mL",
+                index,
+                position,
+                text,
+                "sample_volume",
+            )
+        return volume
+
+    def _withdrawal_kind(self, index: int, cells: Sequence[Cell]) -> WithdrawalKind | None:
+        position = self.kind_position
+        if position is None:
+            return None
+        text = cell_text(cells[position])
+        if is_missing(text, self.missing):
+            return None
+        column = self.profile.columns[position]
+        assert isinstance(column, WithdrawalKindColumn)
+        kind = withdrawal_kind_from_label(text, column.labels)
+        if kind is None:
+            raise self._refuse(
+                UNKNOWN_WITHDRAWAL_KIND,
+                WITHDRAWAL_KIND_REASON,
+                index,
+                position,
+                text,
+                "withdrawal_kind",
+            )
+        return kind
 
     def _sample_code(self, index: int, cells: Sequence[Cell]) -> str:
         position = self.code_position
@@ -214,3 +299,14 @@ def read_samples(
     execution = _SampleExecution(profile, read_file(data, profile), timezone, censored=censored)
     execution.run()
     return execution.rows
+
+
+def preview_samples(
+    data: bytes, profile: LayoutProfile, timezone: str | None, *, limit: int
+) -> ParseResult:
+    """Read assay channels for a bounded preview, validating the sample fields as well."""
+    execution = _SampleExecution(
+        profile, read_file(data, profile), timezone, censored=True, preview_limit=limit
+    )
+    execution.run()
+    return execution.result(None, None)
