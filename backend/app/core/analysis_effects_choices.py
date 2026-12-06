@@ -10,6 +10,7 @@ EffectsChoiceKey = Literal[
     "cohort_exclusion",
     "effects_comparison_family",
     "effects_factor_coding",
+    "effects_lack_of_fit",
     "effects_model_terms",
     "effects_outlier_test",
     "effects_reference_level",
@@ -71,6 +72,17 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
             "EffectsFit.factor_coding[numeric].kind",
             "EffectsFit.factor_coding[categorical].kind",
         ),
+    ),
+    "effects_lack_of_fit": ChoiceEntry.default(
+        "Effects lack of fit",
+        _FIXED,
+        _EFFECTS,
+        "pure_error_from_repeated_design_points",
+        1,
+        "Use the residual from an additive block and a mean for each fitted design point"
+        " as pure error for the lack-of-fit and curvature tests.",
+        "tests/test_study_effects_reference.py::test_fit_checks_match_the_reference",
+        facts=("design_levels", "replicate_membership", "effect_residuals"),
     ),
     "effects_model_terms": ChoiceEntry.default(
         "Effects model terms",

@@ -141,6 +141,14 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
     }
     assert choices["effects_test_level_and_power"]["origin"] == {"kind": "convention", "version": 1}
     assert choices["effects_test_level_and_power"]["value"] == {"test_level": 0.05, "power": 0.80}
+    assert choices["effects_lack_of_fit"]["origin"]["rule_id"] == (
+        "pure_error_from_repeated_design_points"
+    )
+    assert choices["effects_lack_of_fit"]["origin"]["rule_version"] == 1
+    fit = fitted["fit"]
+    assert fit["fit_checks"]["pure_error"]["reason"] == "zero_pure_error"
+    assert fit["fit_checks"]["lack_of_fit"]["reason"] == "no_lack_of_fit_df"
+    assert fit["warnings"] == []
     assert choices["one_definition_per_response"]["origin"] == {"kind": "guarantee"}
     assert all(not choice["non_default"] for choice in choices.values())
     for key in (

@@ -17,6 +17,9 @@ from app.services.study_effects import (
     StudyUnit,
     fit_study_effects,
 )
+from app.services.study_effects_design import EffectsDesign
+from app.services.study_effects_fit_checks import study_fit_checks
+from app.services.study_effects_ols import EffectsOLS
 
 FIXTURES = Path(__file__).with_name("fixtures") / "effects_reference"
 
@@ -331,3 +334,88 @@ def test_box_behnken_preserves_the_estimable_categorical_model(model):
     assert actual.keys() == expected.keys()
     for key, interval in expected.items():
         assert actual[key] == pytest.approx(interval, rel=1e-9, abs=1e-12)
+
+
+FIT_CHECK_CASES = [
+    *(
+        (name, model)
+        for name in ("A1", "A2", "A3", "H1", "J", "J-confounded", "J-unequal", "Exact", "I")
+        for model in ("main", "two_factor")
+    ),
+    ("A-corners", "categorical"),
+    ("A-corners", "numeric"),
+    *((name, "main") for name in ("B4-center", "B5-center", "G", "Q1-center", "Saturated")),
+    ("J-three-blocks", "two_factor"),
+]
+
+
+def _assert_check(actual, reference, reason):
+    assert actual.reason == reason
+    assert actual.df == (reference.get("df") if reference else None)
+    for field, key, tolerance in (
+        ("sum_of_squares", "ss", 1e-9),
+        ("f_statistic", "f", 1e-9),
+        ("p_value", "p", 1e-8),
+    ):
+        value = reference.get(key) if reference else None
+        if value is None:
+            assert getattr(actual, field) is None
+        else:
+            assert getattr(actual, field) == pytest.approx(value, rel=tolerance, abs=1e-12)
+
+
+@pytest.mark.parametrize(("name", "reference"), FIT_CHECK_CASES)
+def test_fit_checks_match_the_reference(name, reference):
+    fixture = _fixture(name)
+    inputs, expected = fixture["inputs"], fixture["expected"][reference]
+    result = _fit(
+        inputs,
+        model="main_effects" if reference == "main" else "two_factor_interactions",
+        numeric=reference != "categorical",
+    )
+    checks = result.fit_checks
+    pure_error = expected["pure_error"]
+    pure_error_reason = {
+        "G": "no_repeated_design_points",
+        "Saturated": "no_repeated_design_points",
+        "Exact": "zero_pure_error",
+    }.get(name)
+    _assert_check(checks.pure_error, pure_error, pure_error_reason)
+    lack_of_fit = expected["lack_of_fit"]
+    _assert_check(
+        checks.lack_of_fit,
+        lack_of_fit,
+        "no_lack_of_fit_df" if (name, reference) == ("Exact", "two_factor") else pure_error_reason,
+    )
+    curvature = expected["curvature"]
+    curvature_reason = "curvature_not_applicable" if curvature is None else curvature.get("refusal")
+    _assert_check(checks.curvature, curvature, curvature_reason)
+    warnings = ["lack_of_fit_resolved"] if lack_of_fit["warn"] else []
+    if curvature and curvature.get("p", 1.0) < inputs["test_level"]:
+        warnings.append("curvature_resolved")
+    assert result.warnings == warnings
+
+
+def test_one_factor_quadratic_has_pure_error_but_no_curvature_test():
+    fixture = _fixture("Q1-center")
+    inputs, expected = fixture["inputs"], fixture["expected"]["quadratic"]
+    planned = [(row["block"], tuple(row["levels"])) for row in inputs["units"]]
+    design = EffectsDesign(planned, ("A",), {"A"})
+    cells = [design.values(block, levels) for block, levels in planned]
+    linear = np.array([design.row(dict(enumerate(cell))) for cell in cells])
+    quadratic = np.column_stack([linear, linear[:, -1] ** 2])
+    fit = EffectsOLS(
+        quadratic,
+        np.array([row["response"] for row in inputs["units"]]),
+        log_scale=False,
+        test_level=inputs["test_level"],
+    )
+
+    checks, warnings = study_fit_checks(
+        fit, design, cells, all_numeric_coded=True, two_factor_matrix=lambda: linear
+    )
+
+    _assert_check(checks.pure_error, expected["pure_error"], None)
+    _assert_check(checks.lack_of_fit, expected["lack_of_fit"], "no_lack_of_fit_df")
+    _assert_check(checks.curvature, expected["curvature"], "curvature_not_estimable")
+    assert not warnings
