@@ -10,6 +10,7 @@ from app.core.listing import OffsetPage
 from app.schemas.common import ClosedStrict, Digest, ResponseModel
 
 type PrimaryQuestion = Literal["difference_from_control", "best_condition"]
+type EffectsModel = Literal["main_effects", "two_factor_interactions"]
 
 
 class AnalysisPlanV1(ClosedStrict):
@@ -19,6 +20,7 @@ class AnalysisPlanV1(ClosedStrict):
     primary_question: PrimaryQuestion | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    effects_model: EffectsModel | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AnalysisPlanRevise(ClosedStrict):
@@ -67,12 +69,20 @@ class AnalysisPlanRevisionRead(ResponseModel):
     created_at: datetime
 
 
+class EffectsModelSuggestion(ClosedStrict):
+    """The default Effects model and what the design units support."""
+
+    model: EffectsModel
+    reason: Literal["screening_design", "supports_two_factor_interactions"]
+
+
 class AnalysisPlanRead(OffsetPage):
     """Current pin, outstanding declarations and a newest-first revision page."""
 
     current: AnalysisPlanRevisionRead | None
     current_convention_version: int
     missing_declarations: list[Literal["primary_question"]]
+    effects_model_suggestion: EffectsModelSuggestion | None
     revisions: list[AnalysisPlanRevisionRead]
 
     paging_after = "revisions"

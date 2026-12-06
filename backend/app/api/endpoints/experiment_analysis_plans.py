@@ -19,6 +19,7 @@ from app.schemas.auth import Principal
 from app.schemas.experiments import CommandReceiptRead
 from app.services.analysis_plans import read_analysis_plan, revise_analysis_plan
 from app.services.command_receipts import CommandRequest, command_body
+from app.services.study_effects_queries import read_effects_model_suggestion
 
 _TOO_LARGE = "command_body_too_large"
 
@@ -44,7 +45,14 @@ def get_analysis_plan(
 ) -> AnalysisPlanRead:
     """Read the current analysis plan, any missing declarations and its revision history."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
-    return read_analysis_plan(db, workspace_id, experiment_id, limit=limit, offset=offset)
+    return read_analysis_plan(
+        db,
+        workspace_id,
+        experiment_id,
+        limit=limit,
+        offset=offset,
+        effects_model_suggestion=read_effects_model_suggestion(db, workspace_id, experiment_id),
+    )
 
 
 @router.put(

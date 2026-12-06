@@ -90,10 +90,15 @@ beforeEach(() => {
       effects_model_terms: {
         label: 'Effects model terms',
         kind: 'default',
-        settable_at: [],
-        made_before_results: false,
+        settable_at: ['experiment'],
+        made_before_results: true,
         affects: ['effects_read'],
-        rule: { id: 'effects_terms_from_design', version: 1, reason: 'Model terms', facts: [] },
+        rule: {
+          id: 'effects_terms_suggested_from_design',
+          version: 3,
+          reason: 'Model terms',
+          facts: [],
+        },
       },
     },
     facts: {},
@@ -131,8 +136,8 @@ describe('Study effects', () => {
     expect(within(panel).getByText('5% test level · 80% power')).toBeVisible();
     expect(within(panel).getByText('Convention v1')).toBeVisible();
     expect(within(panel).getByText('Effects model terms')).toBeVisible();
-    expect(within(panel).getByText('Fit factors and two-factor interactions')).toBeVisible();
-    expect(within(panel).getByText('Rule effects_terms_from_design v1')).toBeVisible();
+    expect(within(panel).getByText('Two-factor interactions')).toBeVisible();
+    expect(within(panel).getByText('Rule effects_terms_suggested_from_design v3')).toBeVisible();
 
     const logPanel = screen.getByRole('region', { name: 'Effects of Titer (log)' });
     await user.click(within(logPanel).getByText('Choices'));
@@ -222,7 +227,12 @@ describe('Study effects', () => {
 
   it('names the pointwise comparison and the power from each fitted response', async () => {
     const effects = read();
-    Object.assign(effects.responses[1].fit!, { screening: true, test_level: 0.1, power: 0.9 });
+    Object.assign(effects.responses[1].fit!, {
+      model: 'main_effects',
+      screening: true,
+      test_level: 0.1,
+      power: 0.9,
+    });
     const panel = await openEffects(effects);
     expect(
       within(panel).getByRole('heading', { name: 'Each effect judged alone at 95%' })
@@ -238,6 +248,40 @@ describe('Study effects', () => {
     expect(
       screening.getByRole('columnheader', { name: 'Effect detected 90% of the time' })
     ).toBeVisible();
+  });
+
+  it('lists omitted interactions and their full and partial aliases', async () => {
+    const effects = read();
+    const fit = effects.responses[0].fit!;
+    fit.model = 'main_effects';
+    fit.omitted_interactions = [
+      {
+        factors: ['Temperature', 'IPTG'],
+        aliases: [
+          {
+            levels: ['37', '0.5'],
+            with_factors: ['Feed'],
+            with_levels: ['High'],
+            correlation: -1,
+            kind: 'full',
+          },
+          {
+            levels: ['37', '0.5'],
+            with_factors: ['Agitation'],
+            with_levels: ['Fast'],
+            correlation: 1 / 3,
+            kind: 'partial',
+          },
+        ],
+      },
+      { factors: ['Temperature', 'Feed'], aliases: [] },
+    ];
+    const panel = within(await openEffects(effects));
+
+    expect(panel.getByRole('heading', { name: 'Interactions assumed absent' })).toBeVisible();
+    expect(panel.getByText(/Fully aliased with Feed \(High\) \(r = -1\)/)).toBeVisible();
+    expect(panel.getByText(/Partially aliased with Agitation \(Fast\) \(r = 0\.333/)).toBeVisible();
+    expect(panel.getByText('Temperature × Feed')).toBeVisible();
   });
 
   it('shows every cell mean with its interval and unit count and marks the unrun cell', async () => {

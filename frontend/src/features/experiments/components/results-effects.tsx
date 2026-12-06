@@ -17,6 +17,7 @@ import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/forma
 import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import { useStudyEffectChoices } from '../hooks/use-study-results';
+import { effectsModelLabels } from '../lib/analysis-plan-display';
 
 const EXCLUSION_WORDS = {
   reference: 'reference',
@@ -67,6 +68,8 @@ const REFUSAL_TEXT: Record<
     'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
   rank_deficient: (refusal) =>
     `${termLabel(refusal.factors)} repeats the blocks or another factor, so its effect cannot be separated from theirs.`,
+  interaction_not_estimable: (refusal) =>
+    `The design cannot estimate the ${termLabel(refusal.factors)} interaction in the requested model.`,
   non_finite_response: (_, unit) => `${unit} has a value that is not a finite number.`,
   non_positive_response: (_, unit) =>
     `${unit} has a value at or below zero, which the log scale cannot take.`,
@@ -269,6 +272,38 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
   );
 }
 
+function OmittedInteractions({
+  interactions,
+}: {
+  interactions: EffectsFit['omitted_interactions'];
+}) {
+  return (
+    <div className="space-y-2">
+      <h4 className="text-sm font-medium">Interactions assumed absent</h4>
+      <ul className="divide-y rounded-md border bg-card px-3 text-sm">
+        {interactions.map(({ factors, aliases }) => (
+          <li key={JSON.stringify(factors)} className="space-y-1 py-2 wrap-anywhere">
+            <div className="font-medium">{termLabel(factors)}</div>
+            {aliases.length > 0 && (
+              <ul>
+                {aliases.map(({ levels, with_factors, with_levels, correlation, kind }) => (
+                  <li key={JSON.stringify([levels, with_factors, with_levels])}>
+                    {termLabel(factors.map((factor, i) => `${factor} (${levels[i]})`))}
+                    {' · '}
+                    {kind === 'full' ? 'Fully aliased with' : 'Partially aliased with'}{' '}
+                    {termLabel(with_factors.map((factor, i) => `${factor} (${with_levels[i]})`))} (r
+                    = {formatMeasurementValue(correlation)})
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function WithheldFit({ response }: { response: ResponseEffects }) {
   return (
     <>
@@ -315,11 +350,14 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
         return (
           <>
             <h4 className="text-sm font-medium">
-              Each {fit.screening ? 'factor' : 'effect'} judged alone at{' '}
+              Each {fit.model === 'main_effects' ? 'factor' : 'effect'} judged alone at{' '}
               {percent(1 - fit.test_level)}
             </h4>
             <TermsTable fit={fit} label={response.label} />
             <EffectsTable fit={fit} label={response.label} unit={unit} />
+            {fit.omitted_interactions.length > 0 && (
+              <OmittedInteractions interactions={fit.omitted_interactions} />
+            )}
             <CellMeansTable fit={fit} label={response.label} unit={unit} />
             <FitDetail fit={fit} />
           </>
@@ -361,6 +399,8 @@ function choiceOrigin(origin: Choice['origin']): string {
 }
 
 function choiceValue(value: Choice['value']): string {
+  if (value === 'main_effects' || value === 'two_factor_interactions')
+    return effectsModelLabels[value];
   if (
     typeof value === 'object' &&
     value !== null &&

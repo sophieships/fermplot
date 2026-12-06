@@ -6,7 +6,7 @@ export const effectsPayload: StudyEffectsRead = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '7',
   context_revision: '3',
-  model_version: 4,
+  model_version: 5,
   active_responses: 4,
   responses: [
     {
@@ -19,11 +19,11 @@ export const effectsPayload: StudyEffectsRead = {
         testLevelChoice,
         {
           key: 'effects_model_terms',
-          value: 'Fit factors and two-factor interactions',
+          value: 'two_factor_interactions',
           origin: {
             kind: 'default',
-            rule_id: 'effects_terms_from_design',
-            rule_version: 1,
+            rule_id: 'effects_terms_suggested_from_design',
+            rule_version: 3,
             facts: [],
           },
           non_default: false,
@@ -45,7 +45,8 @@ export const effectsPayload: StudyEffectsRead = {
       },
       outcome: 'fitted',
       fit: {
-        model_version: 4,
+        model_version: 5,
+        model: 'two_factor_interactions',
         scale: 'raw',
         comparison_family: 'each_effect_alone',
         test_level: 0.05,
@@ -55,6 +56,7 @@ export const effectsPayload: StudyEffectsRead = {
         residual_sd: 0.23452078799117165,
         residual_df: 11,
         residual_sum_of_squares: 0.6050000000000009,
+        omitted_interactions: [],
         terms: [
           {
             factors: [],

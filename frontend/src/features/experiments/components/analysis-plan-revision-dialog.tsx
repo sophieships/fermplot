@@ -17,13 +17,19 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { AnalysisPlanRevise } from '@/lib/api/endpoints/experiment-analysis-plan';
+import type { components } from '@/lib/api/generated/openapi';
 import { useReviseAnalysisPlan } from '../hooks/use-analysis-plan';
-import { primaryQuestionLabels } from '../lib/analysis-plan-display';
+import {
+  effectsModelLabels,
+  effectsSuggestionLabel,
+  primaryQuestionLabels,
+} from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
 
 const RevisionForm = z
   .object({
     primaryQuestion: z.enum(['', 'difference_from_control', 'best_condition']),
+    effectsModel: z.enum(['', 'main_effects', 'two_factor_interactions']),
     adoptVersion: z.boolean(),
     reason: z.string().trim(),
     correction: z.boolean(),
@@ -38,10 +44,12 @@ type RevisionTarget = {
   etag: string;
   document: AnalysisPlanRevise['document'];
   availableVersion: number | null;
+  effectsSuggestion: components['schemas']['EffectsModelSuggestion'] | null;
 };
 type RevisionDraft = RevisionTarget &
-  Omit<z.input<typeof RevisionForm>, 'primaryQuestion'> & {
+  Omit<z.input<typeof RevisionForm>, 'primaryQuestion' | 'effectsModel'> & {
     primaryQuestion: string;
+    effectsModel: string;
   };
 
 export function AnalysisPlanRevisionDialog({
@@ -65,6 +73,7 @@ export function AnalysisPlanRevisionDialog({
   const unchanged =
     draft &&
     draft.primaryQuestion === (draft.document.primary_question ?? '') &&
+    draft.effectsModel === (draft.document.effects_model ?? '') &&
     !draft.adoptVersion;
   const canSave = !blocked && !unchanged;
 
@@ -74,6 +83,7 @@ export function AnalysisPlanRevisionDialog({
       setDraft({
         ...target,
         primaryQuestion: target.document.primary_question ?? '',
+        effectsModel: target.document.effects_model ?? '',
         adoptVersion: false,
         reason: '',
         correction: false,
@@ -90,10 +100,15 @@ export function AnalysisPlanRevisionDialog({
     if (!draft || !parsed || !canSave) return;
     setAttempted(true);
     if (!parsed.success) return;
-    const { primaryQuestion, adoptVersion, reason, correction, evidence } = parsed.data;
+    const { primaryQuestion, effectsModel, adoptVersion, reason, correction, evidence } =
+      parsed.data;
     const receipt = await command.revise(
       {
-        document: { ...draft.document, primary_question: primaryQuestion || undefined },
+        document: {
+          ...draft.document,
+          primary_question: primaryQuestion || undefined,
+          effects_model: effectsModel || undefined,
+        },
         ...(adoptVersion && { convention_version: draft.availableVersion }),
         ...(reason && { reason }),
         ...(correction && { correction, correction_evidence: evidence }),
@@ -131,6 +146,22 @@ export function AnalysisPlanRevisionDialog({
                   onChange={(event) => setDraft({ ...draft, primaryQuestion: event.target.value })}
                 >
                   {Object.entries(primaryQuestionLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${id}-effects-model`}>Effects model</Label>
+                <select
+                  id={`${id}-effects-model`}
+                  className={designSelectClass}
+                  value={draft.effectsModel}
+                  onChange={(event) => setDraft({ ...draft, effectsModel: event.target.value })}
+                >
+                  <option value="">{effectsSuggestionLabel(draft.effectsSuggestion)}</option>
+                  {Object.entries(effectsModelLabels).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
                     </option>

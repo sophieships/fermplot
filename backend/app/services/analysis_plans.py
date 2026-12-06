@@ -27,6 +27,7 @@ from app.schemas.analysis_plans import (
     AnalysisPlanRevise,
     AnalysisPlanRevisionRead,
     AnalysisPlanV1,
+    EffectsModelSuggestion,
 )
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.command_receipts import CommandContext, CommandResult
@@ -260,7 +261,13 @@ def _revision_read(
 
 
 def read_analysis_plan(
-    db: Session, workspace_id: UUID, experiment_id: UUID, *, limit: int, offset: int
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    *,
+    limit: int,
+    offset: int,
+    effects_model_suggestion: EffectsModelSuggestion | None,
 ) -> AnalysisPlanRead:
     """Read the current pin and a page with deltas from each row's predecessor."""
     row = ExperimentAnalysisPlanRevision
@@ -294,6 +301,7 @@ def read_analysis_plan(
         current=current,
         current_convention_version=current_analysis_convention(db).version,
         missing_declarations=_missing_declarations(db, workspace_id, experiment_id, current),
+        effects_model_suggestion=effects_model_suggestion,
         revisions=revisions,
         total=total,
         limit=limit,

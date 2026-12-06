@@ -50,23 +50,38 @@ order when the design supports the full model:
 2. each factor, as a categorical term at its designed levels;
 3. each two-factor interaction of the declared factors, in factor order.
 
-Effects chooses the model from the design's units before reading any response values.
-All units supplied to the model count toward rank and residual degrees of freedom at
-this step. If the model with every two-factor interaction lacks full column rank or at
-least one residual degree of freedom, the design is a screening design (`screening: true`)
-and Effects selects only the block and factor terms. Otherwise it selects the full model.
-All responses use that selection. A response whose fitted units cannot support the
-selected model is refused. The caller cannot select individual terms. One factor has
-no interaction. Omitted interactions can contribute to reported terms when their
-columns are correlated on the fitted units. Columns are treatment-coded against each
-reference level.
+The [analysis plan](analysis-plan.md) can select `main_effects` (block and factor terms)
+or `two_factor_interactions` (all terms). When it leaves `effects_model` unset, Effects
+uses the suggestion from the admitted design units. A design is a screening design
+(`screening: true`) when the model with all two-factor interactions lacks full column
+rank or at least one residual degree of freedom. It gets `main_effects` with reason
+`screening_design`. Other designs get `two_factor_interactions` with reason
+`supports_two_factor_interactions`.
+
+Effects selects the model once for all responses, before reading their values. A request
+for `two_factor_interactions` on a screening design with interactions is refused for each
+response. The refusal names the first interaction whose model prefix lacks rank or residual
+degrees of freedom on the design's units. A response whose fitted units cannot support the
+selected model is refused. A single factor has no interaction. Fits use treatment columns
+coded against each reference level.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 4 and is bumped whenever a
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 5 and is bumped whenever a
 change alters a reported number or changes the fit's output.
 
 ## What it reports
+
+**Omitted interactions.** A main-effects fit names every two-factor interaction as
+assumed absent. For each nonreference level the alias calculation uses its indicator
+minus `1 / number of levels`. An interaction column is the product of two such columns.
+The reported correlation is signed Pearson `r` over all admitted design units, including
+units without a response value. Each omitted column lists its nonzero correlations with
+main-effect columns. The read also lists exact aliases between columns of different
+omitted interactions once, in model order. An absolute correlation of one is a full
+alias. Other nonzero correlations with main effects are partial aliases. Zero correlations
+are implicit. The calculation treats correlations within `10⁻¹²` of zero or unit magnitude
+as rounding error and skips constant columns.
 
 **Residual.** Standard deviation `s`, degrees of freedom `n − p` (units used minus
 columns) and sum of squares, on the analysis scale.
@@ -184,6 +199,7 @@ decided it. Model refusals apply to the terms selected from the design.
 | Code | When |
 | --- | --- |
 | `undeclared_replicates` | a unit's replicate structure is undeclared |
+| `interaction_not_estimable` | the requested two-factor model cannot fit an interaction on the design's units |
 | `non_finite_response` | a unit has a NaN or infinite value |
 | `non_positive_response` | on the log scale, a unit has a value at or below zero |
 | `single_level_factor` | a factor has fewer than two designed levels |
@@ -268,15 +284,16 @@ When no current cell has a value, the response is withheld as `no_current_values
 **Order.** Without an analysis plan revision, every response is refused as
 `analysis_plan_missing`. With a plan, the read checks `replicate_group_inconsistent`
 first. It then checks for active
-factors (`no_factors`) and declared replicate kinds (`undeclared_replicates`). For each
-response it then checks `responses_not_current` and `no_current_values` before applying
-the model's refusals.
+factors (`no_factors`) and declared replicate kinds (`undeclared_replicates`), then whether
+the design can support explicitly requested interactions. For each response it checks
+`responses_not_current` and `no_current_values` before applying refusals based on response values.
 
 **Choices.** Each response names the current analysis plan revision and its pinned
 convention version, including when the fit is refused or withheld. The choices cover the
 applicable rules and settings marked `effects_read` in the [register](analysis-choices.md).
-Test level and power cite the pinned convention. Default methods cite their rules and the
-facts the read can name. The design levels follow the reference-level rule's order.
+Test level and power cite the pinned convention. The model choice records the selected
+terms and cites the design rule or the revision that set `effects_model`. Default methods
+cite their rules and the facts the read can name. The design levels follow the reference-level rule's order.
 Raw scale cites the default rule. Log scale cites the change that created the response
 and carries `non_default: true`. The fit also reports the test level and power it used.
 A response without a plan has null versions and omits the convention choice. It retains

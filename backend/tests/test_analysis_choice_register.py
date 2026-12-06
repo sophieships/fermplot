@@ -15,6 +15,7 @@ from pydantic.fields import FieldInfo
 from app.core.analysis_choice_types import ChoiceEffect, ChoiceKind, ChoiceLevel
 from app.core.analysis_choices import ANALYSIS_CHOICES, FACTS
 from app.schemas.analysis_conventions import AnalysisConventionsV1
+from app.schemas.analysis_plans import AnalysisPlanRead, AnalysisPlanV1
 from app.schemas.artifacts import KpiSpec
 from app.schemas.experiment_responses import ResponseBatch
 from app.schemas.run_summaries import RunSummaryColumnSelection
@@ -25,6 +26,8 @@ from app.schemas.study_effects import EffectsFit
 
 NOT_CHOICES = {
     "AnalysisConventionsV1.schema_version": "Identifies the format of the conventions.",
+    "AnalysisPlanV1.schema_version": "Identifies the format of the analysis plan.",
+    "AnalysisPlanV1.primary_question": "Records the primary question before comparisons use it.",
     "EffectsFit.model_version": "Identifies the version of the fitted model.",
     "EffectsFit.scale": "Echoes the scale declared on the response.",
     "EffectsFit.factors": "Names the fitted factors in order.",
@@ -44,6 +47,12 @@ NOT_CHOICES = {
             "terms.f_statistic",
             "terms.p_value",
             "terms.resolved",
+            "omitted_interactions.factors",
+            "omitted_interactions.aliases.levels",
+            "omitted_interactions.aliases.with_factors",
+            "omitted_interactions.aliases.with_levels",
+            "omitted_interactions.aliases.correlation",
+            "omitted_interactions.aliases.kind",
             "cells.levels",
             "cells.units",
             "cells.estimate",
@@ -193,10 +202,16 @@ def test_each_choice_bearing_leaf_has_one_classification():
             SeriesQuery,
             KpiSpec,
             AnalysisConventionsV1,
+            AnalysisPlanV1,
             EffectsFit,
         )
         for leaf in _leaf_paths(model, model.__name__)
     }
+    leaves.update(
+        path
+        for path in _leaf_paths(AnalysisPlanRead, "AnalysisPlanRead")
+        if path.startswith("AnalysisPlanRead.effects_model_suggestion.")
+    )
     leaves.update(
         f"RunSummaryColumnSelection.{field}" for field in RunSummaryColumnSelection._fields
     )

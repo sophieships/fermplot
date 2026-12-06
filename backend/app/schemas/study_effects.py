@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.schemas.analysis_choice_records import ChoiceRecord
+from app.schemas.analysis_plans import EffectsModel
 from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.prepared_study import Freshness, FreshnessReason, RefreshStatus
 from app.schemas.retained_inputs import RetainedUnit
@@ -23,6 +24,7 @@ EffectsRefusalReason = Literal[
     "empty_cell",
     "no_residual_degrees_of_freedom",
     "rank_deficient",
+    "interaction_not_estimable",
 ]
 WithheldReason = Literal["responses_not_current", "no_current_values"]
 
@@ -120,10 +122,28 @@ class EffectsOutlierUnavailable(ClosedStrict):
     ]
 
 
+class EffectsAlias(ClosedStrict):
+    """A correlation between an omitted interaction column and another model column."""
+
+    levels: list[str] = Field(min_length=2, max_length=2)
+    with_factors: list[str]
+    with_levels: list[str]
+    correlation: FiniteFloat
+    kind: Literal["full", "partial"]
+
+
+class EffectsOmittedInteraction(ClosedStrict):
+    """A two-factor interaction assumed absent from a main-effects fit."""
+
+    factors: list[str] = Field(min_length=2, max_length=2)
+    aliases: list[EffectsAlias]
+
+
 class EffectsFit(ClosedStrict):
     """The fitted model, with the field names of ``app.services.study_effects``."""
 
     model_version: int
+    model: EffectsModel
     scale: Literal["raw", "log"]
     comparison_family: Literal["each_effect_alone"]
     test_level: FiniteFloat
@@ -134,6 +154,7 @@ class EffectsFit(ClosedStrict):
     residual_df: int
     residual_sum_of_squares: FiniteFloat
     terms: list[EffectsTerm]
+    omitted_interactions: list[EffectsOmittedInteraction]
     cells: list[EffectsCell]
     margins: list[EffectsMargin]
     effects: list[EffectsEffect]

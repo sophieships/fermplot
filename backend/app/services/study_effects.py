@@ -1,30 +1,27 @@
-"""Fit the study effects model to one response of one study: a value or a named refusal.
-
-Plain units in, no database. Ordinary least squares on the block, each factor as a
-categorical term and every two-factor interaction, over independent units in a
-canonical order (``docs/contracts/study-effects.md``).
-"""
+"""Select study effects terms on declared units and fit responses by ordinary least squares."""
 
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import cached_property
 from itertools import combinations, product
 from typing import Literal
 
 import numpy as np
-from scipy import optimize, stats
-from scipy.linalg import solve_triangular
 
 from app.core.study_levels import ordered_study_levels
+from app.schemas.analysis_plans import EffectsModel
+from app.schemas.study_effects import EffectsOmittedInteraction
+from app.services.study_effects_aliases import omitted_interactions
+from app.services.study_effects_ols import ROUNDING, EffectsOLS, unsupported_term
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 4
-LEVERAGE_ONE = 1e-9
-ROUNDING = 1e-12
+STUDY_MODEL_VERSION = 5
 
 Level = str | None
 
@@ -46,6 +43,7 @@ class RefusalReason(StrEnum):
     EMPTY_CELL = "empty_cell"
     NO_RESIDUAL_DEGREES_OF_FREEDOM = "no_residual_degrees_of_freedom"
     RANK_DEFICIENT = "rank_deficient"
+    INTERACTION_NOT_ESTIMABLE = "interaction_not_estimable"
 
 
 class CellBudgetExceeded(Exception):
@@ -193,6 +191,7 @@ class StudyEffects:
     """
 
     model_version: int
+    model: EffectsModel
     scale: Scale
     comparison_family: Literal["each_effect_alone"]
     test_level: float
@@ -203,6 +202,7 @@ class StudyEffects:
     residual_df: int
     residual_sum_of_squares: float
     terms: tuple[TermTest, ...]
+    omitted_interactions: tuple[EffectsOmittedInteraction, ...]
     cells: tuple[CellMean, ...]
     margins: tuple[LevelMean, ...]
     effects: tuple[Effect, ...]
@@ -248,7 +248,7 @@ class _Design:
     def factor(self, variable: int) -> str | None:
         return None if variable < self.offset else self.factors[variable - self.offset]
 
-    def row(self, fixed: Mapping[int, Level]) -> np.ndarray:
+    def row(self, fixed: Mapping[int, Level], *, through: int | None = None) -> np.ndarray:
         """Design row with ``fixed`` variables at a level and the rest averaged equally."""
 
         def weight(variable: int, level: int) -> float:
@@ -258,7 +258,7 @@ class _Design:
             return 1.0 if levels.index(fixed[variable]) == level else 0.0
 
         values = [1.0]
-        for term in self.terms:
+        for term in self.terms[:through]:
             for combo in product(*(range(1, len(self.variables[v])) for v in term)):
                 weights = (weight(v, level) for v, level in zip(term, combo, strict=True))
                 values.append(math.prod(weights))
@@ -279,14 +279,14 @@ def _check_call(units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
 
 
 def _responses(
-    units: Sequence[StudyUnit], scale: Scale
+    units: Sequence[StudyUnit], responses: Sequence[Sequence[float | None]], scale: Scale
 ) -> tuple[list[tuple[StudyUnit, float, int]], list[LeftOutUnit]] | Refusal:
     for unit in units:
         if not unit.replicates_declared:
             return Refusal(RefusalReason.UNDECLARED_REPLICATES, unit_id=unit.unit_id)
     used, left_out = [], []
-    for unit in units:
-        values = [value for value in unit.responses if value is not None]
+    for unit, row in zip(units, responses, strict=True):
+        values = [value for value in row if value is not None]
         if not all(map(math.isfinite, values)):
             return Refusal(RefusalReason.NON_FINITE_RESPONSE, unit_id=unit.unit_id)
         if scale is Scale.LOG and any(value <= 0 for value in values):
@@ -317,83 +317,82 @@ def _model_matrix(design: _Design, cells: list[tuple[Level, ...]]) -> np.ndarray
         return refusal
     if len(cells) <= design.ends[-1]:
         return Refusal(RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM)
-    x = np.array([design.row(dict(enumerate(cell))) for cell in cells])
-    for term, end in zip(design.terms, design.ends, strict=True):
-        if np.linalg.matrix_rank(x[:, :end]) < end:
-            return Refusal(RefusalReason.RANK_DEFICIENT, factors=design.names(term))
+    x = _design_matrix(design, cells)
+    index = unsupported_term(x, design.ends)
+    if index is not None:
+        return Refusal(RefusalReason.RANK_DEFICIENT, factors=design.names(design.terms[index]))
     return x
 
 
-def _projection(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    q, _ = np.linalg.qr(x)
-    return q @ (q.T @ y)
+def _design_matrix(
+    design: _Design, cells: list[tuple[Level, ...]], *, through: int | None = None
+) -> np.ndarray:
+    return np.array([design.row(dict(enumerate(cell)), through=through) for cell in cells])
 
 
-def _deleted_residual_sum_of_squares(x: np.ndarray, y: np.ndarray, index: int) -> float:
-    kept = np.arange(len(y)) != index
-    responses = y[kept]
-    residuals = responses - _projection(x[kept], responses)
-    return float(residuals @ residuals)
+def _interaction_refusal(design: _Design, cells: list[tuple[Level, ...]]) -> Refusal | None:
+    first = len(design.variables)
+    if first == len(design.terms):
+        return None
+    through = bisect_left(design.ends, len(cells))
+    if through <= first or any(len(levels) < 2 for levels in design.levels):
+        return Refusal(
+            RefusalReason.INTERACTION_NOT_ESTIMABLE, factors=design.names(design.terms[first])
+        )
+    x = _design_matrix(design, cells, through=through)
+    index = unsupported_term(x, design.ends[first:])
+    assert index is not None
+    return Refusal(
+        RefusalReason.INTERACTION_NOT_ESTIMABLE, factors=design.names(design.terms[first + index])
+    )
 
 
-def _detectable_multiplier(df: int, critical: float, level: float, power: float) -> float:
-    if power == level:
-        return 0.0
+class StudyEffectsDesign:
+    """Select an Effects model on the declared units, independently of any response."""
 
-    def shortfall(delta: float) -> float:
-        return float(stats.nct.sf(critical, df, delta) + stats.nct.sf(critical, df, -delta)) - power
+    def __init__(
+        self,
+        units: Sequence[StudyUnit],
+        factors: Sequence[str],
+        model: EffectsModel | None = None,
+    ) -> None:
+        self.units = sorted(units, key=lambda unit: unit.unit_id)
+        names = tuple(factors)
+        _check_call(self.units, names)
+        full = _Design(self.units, names)
+        cells = [full.values(unit) for unit in self.units]
+        matrix = _model_matrix(full, cells)
+        self.screening = isinstance(matrix, Refusal)
+        self.suggestion: EffectsModel = (
+            "main_effects" if self.screening else "two_factor_interactions"
+        )
+        self.model = self.suggestion if model is None else model
+        self.interaction_refusal = (
+            _interaction_refusal(full, cells)
+            if model == "two_factor_interactions" and self.screening
+            else None
+        )
+        self.design = (
+            _Design(self.units, names, interactions=False) if self.model == "main_effects" else full
+        )
+        self.matrix = _model_matrix(self.design, cells) if self.model == "main_effects" else matrix
+        self.cells = cells
 
-    upper = 1.0
-    while shortfall(upper) < 0:
-        upper *= 2
-    return optimize.brentq(shortfall, 0.0, upper, xtol=1e-13)
-
-
-class _Fit:
-    def __init__(self, x: np.ndarray, y: np.ndarray, scale: Scale, test_level: float) -> None:
-        q, r = np.linalg.qr(x)
-        self.beta = solve_triangular(r, q.T @ y)
-        self.r_inv = solve_triangular(r, np.eye(r.shape[0]))
-        # Least squares leaves rounding error where the model reproduces the data, and
-        # the ratio of two such errors would read as a test statistic.
-        self.floor = ROUNDING * float(np.linalg.norm(y)) / math.sqrt(len(y))
-        residuals = y - q @ (q.T @ y)
-        rss = self.sum_of_squares(residuals)
-        self.residuals = residuals if rss > 0 else np.zeros_like(residuals)
-        self.leverage = np.sum(q * q, axis=1)
-        self.df = x.shape[0] - x.shape[1]
-        self.rss = rss
-        self.sd = math.sqrt(self.rss / self.df)
-        self.test_level = test_level
-        self.critical = float(stats.t.isf(test_level / 2, self.df))
-        self.back = math.exp if scale is Scale.LOG else float
-
-    def sum_of_squares(self, values: np.ndarray) -> float:
-        total = float(values @ values)
-        return total if total > len(values) * self.floor**2 else 0.0
-
-    def estimate(self, row: np.ndarray) -> tuple[float, float]:
-        value = float(row @ self.beta)
-        error = self.sd * float(np.linalg.norm(self.r_inv.T @ row))
-        return (value if abs(value) > self.floor else 0.0), error
-
-    def interval(self, row: np.ndarray) -> tuple[float, float, float]:
-        value, error = self.estimate(row)
-        width = self.critical * error
-        return self.back(value), self.back(value - width), self.back(value + width)
-
-    def standardised(self, index: int) -> float | None:
-        # A unit alone in a cell a term needs has leverage one and a zero residual by
-        # construction; dividing rounding error by rounding error would flag it.
-        spare = 1.0 - float(self.leverage[index])
-        if self.sd == 0 or spare <= LEVERAGE_ONE:
-            return None
-        return float(self.residuals[index]) / (self.sd * math.sqrt(spare))
+    @cached_property
+    def aliases(self) -> tuple[EffectsOmittedInteraction, ...]:
+        """Report omitted terms and their design aliases for main-effects fits."""
+        if self.model != "main_effects":
+            return ()
+        return omitted_interactions(
+            self.design.factors,
+            self.design.levels,
+            [cell[self.design.offset :] for cell in self.cells],
+            ROUNDING,
+        )
 
 
-def _term_tests(design: _Design, x: np.ndarray, y: np.ndarray, fit: _Fit) -> list[TermTest]:
+def _term_tests(design: _Design, fit: EffectsOLS) -> list[TermTest]:
     tests = []
-    mean_error = fit.rss / fit.df
     for index, term in enumerate(design.terms):
         reduced = [0] + [
             column
@@ -401,20 +400,13 @@ def _term_tests(design: _Design, x: np.ndarray, y: np.ndarray, fit: _Fit) -> lis
             if not set(term) <= set(other)
             for column in design.columns(other_index)
         ]
-        augmented = sorted(reduced + design.columns(index))
-        change = _projection(x[:, augmented], y) - _projection(x[:, reduced], y)
-        sum_of_squares = fit.sum_of_squares(change)
-        df = len(design.columns(index))
-        if mean_error > 0:
-            f_statistic = sum_of_squares / df / mean_error
-        else:
-            f_statistic = math.inf if sum_of_squares > 0 else 0.0
-        p_value = float(stats.f.sf(f_statistic, df, fit.df))
+        columns = design.columns(index)
+        sum_of_squares, f_statistic, p_value = fit.nested_test(reduced, columns)
         tests.append(
             TermTest(
                 factors=design.names(term),
                 sum_of_squares=sum_of_squares,
-                numerator_df=df,
+                numerator_df=len(columns),
                 denominator_df=fit.df,
                 f_statistic=f_statistic,
                 p_value=p_value,
@@ -424,9 +416,11 @@ def _term_tests(design: _Design, x: np.ndarray, y: np.ndarray, fit: _Fit) -> lis
     return tests
 
 
-def _margins(design: _Design, fit: _Fit, power: float) -> tuple[list[LevelMean], list[Effect]]:
+def _margins(
+    design: _Design, fit: EffectsOLS, power: float
+) -> tuple[list[LevelMean], list[Effect]]:
     margins, effects = [], []
-    multiplier = _detectable_multiplier(fit.df, fit.critical, fit.test_level, power)
+    multiplier = fit.detectable_multiplier(power)
     for variable, levels in enumerate(design.variables):
         factor = design.factor(variable)
         rows = [design.row({variable: level}) for level in levels]
@@ -458,43 +452,58 @@ def fit_study_effects(
     test_level: float,
     power: float,
     max_cells: int | None = None,
+    model: EffectsModel | None = None,
 ) -> StudyEffects | Refusal:
     """Return the study effects model of one response, or why it gives no number.
 
-    Select the model from every unit given, including units whose response is missing.
-    Fit the selected model to the units with values.
+    Use the requested model or the design's suggestion, and fit to the units with values.
 
     Raises:
         ValueError: no factor, a factor named twice, a repeated unit id, a unit without
             exactly one level per factor, an invalid scale, or an invalid test level or power.
         CellBudgetExceeded: the fitted design has more cells than ``max_cells`` allows.
     """
-    names = tuple(factors)
+    design = StudyEffectsDesign(units, factors, model)
+    return fit_effects_design(
+        design,
+        [unit.responses for unit in design.units],
+        scale,
+        test_level=test_level,
+        power=power,
+        max_cells=max_cells,
+    )
+
+
+def fit_effects_design(
+    selection: StudyEffectsDesign,
+    values: Sequence[Sequence[float | None]],
+    scale: Scale,
+    *,
+    test_level: float,
+    power: float,
+    max_cells: int | None,
+) -> StudyEffects | Refusal:
+    """Fit response values supplied in the design's unit ID order."""
     scale = Scale(scale)
     if not 0 < test_level <= power < 1:
         raise ValueError("Require 0 < test level <= power < 1")
-    ordered = sorted(units, key=lambda unit: unit.unit_id)
-    _check_call(ordered, names)
-    design = _Design(ordered, names)
-    x = _model_matrix(design, [design.values(unit) for unit in ordered])
-    screening = isinstance(x, Refusal)
-    if screening:
-        design = _Design(ordered, names, interactions=False)
-    responses = _responses(ordered, scale)
+    if selection.interaction_refusal is not None:
+        return selection.interaction_refusal
+    design = selection.design
+    responses = _responses(selection.units, values, scale)
     if isinstance(responses, Refusal):
         return responses
     used, left_out = responses
     cells = [design.values(unit) for unit, _, _ in used]
-    if screening or left_out:
-        x = _model_matrix(design, cells)
+    x = _model_matrix(design, cells) if left_out else selection.matrix
     if isinstance(x, Refusal):
         return x
     if max_cells is not None and math.prod(map(len, design.levels)) > max_cells:
         raise CellBudgetExceeded
     y = np.array([response for _, response, _ in used])
-    fit = _Fit(x, y, scale, test_level)
+    fit = EffectsOLS(x, y, log_scale=scale is Scale.LOG, test_level=test_level)
     fits = [
-        UnitFit(unit.unit_id, response, count, fit.standardised(index))
+        UnitFit(unit.unit_id, response, count, fit.standardized(index))
         for index, (unit, response, count) in enumerate(used)
     ]
     factor_cells = Counter(cell[design.offset :] for cell in cells)
@@ -509,16 +518,18 @@ def fit_study_effects(
     margins, effects = _margins(design, fit, power)
     return StudyEffects(
         model_version=STUDY_MODEL_VERSION,
+        model=selection.model,
         scale=scale,
         comparison_family="each_effect_alone",
         test_level=test_level,
         power=power,
-        screening=screening,
-        factors=names,
+        screening=selection.screening,
+        factors=design.factors,
         residual_sd=fit.sd,
         residual_df=fit.df,
         residual_sum_of_squares=fit.rss,
-        terms=tuple(_term_tests(design, x, y, fit)),
+        terms=tuple(_term_tests(design, fit)),
+        omitted_interactions=selection.aliases,
         cells=tuple(cell_means),
         margins=tuple(margins),
         effects=tuple(effects),
@@ -530,6 +541,6 @@ def fit_study_effects(
             residual_sum_of_squares=fit.rss,
             significance_level=test_level,
             deleted_rss_floor=(len(y) - 1) * fit.floor**2,
-            refit_rss_without=lambda index: _deleted_residual_sum_of_squares(x, y, index),
+            refit_rss_without=fit.deleted_residual_sum_of_squares,
         ),
     )
