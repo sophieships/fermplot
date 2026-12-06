@@ -4,7 +4,7 @@ on:
   # No paths filter on pull_request: "CI success" is the required check on main and
   # only resolves if the workflow runs.
   pull_request:
-    types: [ opened, synchronize, reopened, ready_for_review ]
+    types: [ opened, synchronize, reopened, ready_for_review, converted_to_draft ]
   push:
     branches: [ main ]
   workflow_dispatch:
@@ -24,11 +24,12 @@ permissions:
   contents: read
 
 concurrency:
-  # Duplicate events for one ready head must finish without canceling a required check.
-  # Main keeps the active run and newest pending snapshot. A draft keeps only its newest run.
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.ref }}-${{ github.event.pull_request.draft && 'draft' || github.event.pull_request.head.sha }}
-  cancel-in-progress: ${{ github.event.pull_request.draft == true }}
-  queue: ${{ (github.event_name == 'push' || github.event.pull_request.draft) && 'single' || 'max' }}
+  # Duplicate events for one head must finish without canceling a required check, and
+  # GitHub does not order runs into a group by event time. Main keeps the active run and
+  # newest pending snapshot.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'main' || github.ref }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+  queue: ${{ github.event_name == 'push' && 'single' || 'max' }}
 
 jobs:
   detect-changes:
@@ -87,7 +88,8 @@ jobs:
 
       # A run for an older head can no longer gate the merge, and its test jobs would hold
       # runners the new head is waiting for. Runs for this head are left alone: a
-      # cancelled ready run fails `CI success` for the head it shares with this run.
+      # cancelled ready run fails `CI success` for the head it shares with this run. A run
+      # started after this one can be for a head pushed after the live check above.
       # Fork PR tokens have read-only Actions access.
       - name: Cancel this pull request's runs for older heads
         if: >-
@@ -110,6 +112,7 @@ jobs:
               });
               for (const run of runs) {
                 if (run.head_repository?.id !== head.repo.id || run.head_sha === head.sha) continue;
+                if (run.id >= context.runId) continue;
                 try {
                   await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
                   core.notice(`Cancelled run ${run.id} for the older head ${run.head_sha}.`);
