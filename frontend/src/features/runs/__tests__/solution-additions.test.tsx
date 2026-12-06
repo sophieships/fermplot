@@ -28,6 +28,7 @@ const addition = {
   time_hours: 14,
   amount: 50,
   unit: 'mL',
+  kind: 'addition' as const,
   actor_name: 'Scientist',
   declared_at: '2026-12-02T10:00:00Z',
 };
@@ -93,6 +94,7 @@ describe('Stated additions', () => {
           time_hours: 14,
           amount: 1,
           unit: 'L',
+          kind: 'initial_charge',
           actor_name: 'Operator',
           declared_at: '2026-12-02T11:00:00Z',
         },
@@ -105,12 +107,12 @@ describe('Stated additions', () => {
       rows.map((row) =>
         within(row)
           .getAllByRole('cell')
-          .slice(0, 4)
+          .slice(0, 5)
           .map((cell) => cell.textContent)
       )
     ).toEqual([
-      ['14', '50', 'mL', 'Scientist'],
-      ['14', '1', 'L', 'Operator'],
+      ['14', '50', 'mL', 'Addition', 'Scientist'],
+      ['14', '1', 'L', 'Initial charge', 'Operator'],
     ]);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByText('2 stated additions')).toBeVisible();

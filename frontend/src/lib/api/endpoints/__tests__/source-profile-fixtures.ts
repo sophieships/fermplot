@@ -93,6 +93,7 @@ export function profileMatch(
             timezone: 'UTC',
             layout,
             channels,
+            sample_order: null,
           }
         : null,
   };
@@ -117,5 +118,6 @@ export function answerProfileCommands(api: ProfilesDouble, layout: LayoutFields 
     profile_id: PROFILE_ID,
     layout,
     channels: {},
+    sample_order: null,
   } satisfies SourceProfileRevision);
 }

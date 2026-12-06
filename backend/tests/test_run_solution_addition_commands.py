@@ -7,6 +7,13 @@ from sqlalchemy import func, select
 
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, MeasurementType, Run, RunSolutionAddition, Workspace
+from app.schemas.run_solutions import AdditionDeclare
+from app.services.reactor_balance import species_balance
+from app.services.reactor_balance_results import SpeciesBalance
+from app.services.reactor_inputs import added_species
+from app.services.reactor_record import ControllerVolume, ReactorRecord, Series
+from app.services.solution_strengths import Strengths
+from app.services.unit_resolution import load_unit_resolver
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     authorize_ingest_api_key,
@@ -107,6 +114,53 @@ def test_adding_a_bolus_moves_the_revision_once(client, run_id):
         "mL",
     )
     assert audit.after_json == {**listed, "solution_id": solution}
+
+
+def test_stated_kinds_put_initial_charges_in_the_opening_state(client, run_id):
+    solution = _declare(client, run_id, "Medium", GLUCOSE)
+    for body in (
+        MEDIUM,
+        {**BOLUS, "time_hours": 2},
+        {**BOLUS, "time_hours": 3, "kind": "initial_charge"},
+        {**BOLUS, "time_hours": 0, "kind": "addition"},
+    ):
+        response = _add(client, run_id, solution, body)
+        assert response.status_code == 201, response.text
+
+    (listed,) = _send(client, "GET", run_id).json()["solutions"]
+    assert [(item["time_hours"], item["kind"]) for item in listed["additions"]] == [
+        (0, "initial_charge"),
+        (0, "addition"),
+        (2, "addition"),
+        (3, "initial_charge"),
+    ]
+    declarations = [
+        AdditionDeclare.model_validate(
+            {field: row[field] for field in ("time_hours", "amount", "unit", "kind")}
+        )
+        for row in listed["additions"]
+    ]
+    holds = listed["holds"]
+    strengths = Strengths(holds["per_gram"], holds["per_liter"], None, (), {})
+    with SessionLocal() as db:
+        resolver = load_unit_resolver(db)
+        units = {
+            symbol: unit
+            for symbol in ("L", "mL")
+            if (unit := resolver.resolve(symbol).unit) is not None
+        }
+        added = added_species({"Medium": declarations}, {"Medium": strengths}, units)
+    record = ReactorRecord(
+        volume=ControllerVolume(Series([0, 4], [1, 1])),
+        concentrations_g_per_l={"glucose": Series([0, 4], [525, 575])},
+        charges_g=added.charges_g,
+        delivered_g=added.delivered_g,
+    )
+    result = species_balance(record, "glucose", 0, 4, max_bracket_gap_hours=4)
+    assert isinstance(result, SpeciesBalance)
+    assert result.start_amount_g == 525
+    assert result.delivered_g == pytest.approx(50)
+    assert result.net_formation_g == pytest.approx(0, abs=1e-12)
 
 
 @pytest.mark.parametrize("amount", [0, -50])

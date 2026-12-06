@@ -40,6 +40,8 @@ declare a different kind. The response window choice reads the recorded kind.
 A window may name a catalog kind or bind a specific event and its expected kind.
 
 `withdrawal_kind_default:v1` supplies `analytical_sample` when a sample states no kind.
+`sample_order_default:v1` supplies `reading_before_sample` when the run's volume
+readings lack a common source profile declaration.
 `sample_share_warning:v1` sets the analytical draw warning threshold at 5% until
 conventions v2 carries it.
 

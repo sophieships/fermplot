@@ -83,8 +83,8 @@ so each is a value or a refusal.
 ## Unassayed ingredients
 
 An unassayed species that the cells use (`yes`) counts as used up. It enters `in` with its
-opening amount and its deliveries over the interval. The opening amount includes charges
-at or before the first reading and deliveries that the first reading already reflects.
+opening amount and its deliveries over the interval. The opening amount includes all
+initial charges and deliveries that the first reading already reflects.
 Its end and withdrawn amounts, which the balance reports as unknown, count as 0. That is
 a stated assumption, not a missing term. `unassayed_share` is the share of `in` from these
 species.

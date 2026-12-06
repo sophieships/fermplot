@@ -117,7 +117,7 @@ from app.services.ingestion_artifacts import (
 from app.services.measurement_channels import write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
-from app.services.run_time_frame_publication import RunOriginChanged, publish_run_time_frame
+from app.services.run_time_frame_publication import RunOriginChanged, publish_ingestion_time_frame
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
@@ -2113,33 +2113,11 @@ class IngestionPipeline:
         data_source: DataSource,
         parsed_origin: tuple[datetime | None, str | None],
     ) -> None:
-        """Move the run's time frame onto this generation, which has already succeeded.
-
-        Parsing reads the origin and writes none of it, so an attempt that ends
-        up failed never reaches here and never leaves the run rebased against
-        rows no reader can see.
-        """
-        details = dict(job.step_details or {})
-        parse = dict(details.get("parse") or {})
-        candidate_value = parse.get("origin_candidate_ts_utc")
         try:
-            published = publish_run_time_frame(
-                self._db,
-                data_source.run_id,
-                datetime.fromisoformat(candidate_value)
-                if isinstance(candidate_value, str)
-                else None,
-                parsed_origin,
-            )
+            publish_ingestion_time_frame(self._db, job, data_source, parsed_origin)
         except RunOriginChanged as exc:
             self._fail_step(job, "parse", str(exc), code=exc.code)
             raise
-        parse["origin_rebased"] = published.origin_changed
-        parse["origin_rows_rebased"] = published.rows_rebased
-        parse["relative_rows_projected"] = published.rows_projected
-        details["parse"] = parse
-        job.step_details = details
-        self._db.flush()
 
     def _find_completed_job(self, data_source: DataSource) -> IngestionJob | None:
         """Return existing completed job if checksum matches."""

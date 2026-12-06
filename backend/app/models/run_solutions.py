@@ -188,6 +188,7 @@ class RunSolutionAddition(Base):
         solution_id: Solution added to the vessel.
         run_id: Run that owns the solution.
         time_hours: Elapsed hour of the addition as stated.
+        kind: Initial charge or delivery during the run.
         amount: Positive amount in the stated unit.
         unit_id: Catalog unit of the amount.
         principal_id: Principal who declared the addition.
@@ -211,6 +212,9 @@ class RunSolutionAddition(Base):
         CheckConstraint(
             "amount > 0 AND amount < 'Infinity'", name="chk_run_solution_additions_amount"
         ),
+        CheckConstraint(
+            "kind IN ('initial_charge', 'addition')", name="chk_run_solution_additions_kind"
+        ),
         Index("ix_run_solution_additions_solution_time", "solution_id", "time_hours"),
     )
 
@@ -218,6 +222,7 @@ class RunSolutionAddition(Base):
     solution_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     time_hours: Mapped[float] = mapped_column(Float)
+    kind: Mapped[Literal["initial_charge", "addition"]] = mapped_column(String(14))
     amount: Mapped[float] = mapped_column(Float)
     unit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("units.id"))
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))

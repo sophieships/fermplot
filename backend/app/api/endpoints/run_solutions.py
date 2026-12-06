@@ -210,7 +210,7 @@ def add_run_solution_addition(
         minimum_role="scientist",
         visible=visible_run,
         path={"solution_id": str(solution_id)},
-        body=command_body(addition),
+        body=addition.model_dump(mode="json", exclude_none=True),
         handler=lambda context, scoped_id: add_addition(
             db, context, scoped_id, solution_id, addition
         ),

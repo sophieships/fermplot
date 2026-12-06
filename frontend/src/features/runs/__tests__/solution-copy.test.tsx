@@ -154,6 +154,7 @@ describe('Copy solutions from another run', () => {
           time_hours: 14,
           amount: 50,
           unit: 'mL',
+          kind: 'addition' as const,
           actor_name: 'Scientist',
           declared_at: '2026-12-02T09:00:00Z',
         },

@@ -28,7 +28,7 @@ from app.schemas.source_profile_matches import (
     SourceProfileRevisionRef,
 )
 from app.services.channel_rules import revision_rules
-from app.services.source_profiles import revision_layout
+from app.services.source_profiles import revision_layout, revision_sample_order
 from app.services.staged_source_files import TableLayout
 
 MATCHED_REVISIONS = 64
@@ -117,6 +117,7 @@ def _next_revision(
         timezone=revision.example_timezone,
         layout=adapted.layout.model_dump(mode="json"),
         channels=rules,
+        sample_order=revision_sample_order(revision),
     )
 
 

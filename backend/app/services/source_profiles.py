@@ -15,6 +15,7 @@ from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.fingerprint import fingerprint
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.listing import keyset_page
+from app.core.sample_order import SampleOrder
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
@@ -48,16 +49,24 @@ _APPROVED = SourceProfileRevisionState.APPROVED
 _REJECTED = SourceProfileRevisionState.REJECTED
 
 
-def _body(layout: LayoutProfile, rules: Rules) -> str:
+def _body(layout: LayoutProfile, rules: Rules, sample_order: SampleOrder | None) -> str:
     body: dict[str, Any] = {"layout": layout.model_dump(mode="json")}
     if rules:
         body["channels"] = rules_document(rules)
+    if sample_order is not None:
+        body["sample_order"] = sample_order.value
     return canonical_bytes(body, UTF8_COMPACT).decode()
 
 
 def revision_layout(revision: SourceProfileRevision) -> LayoutProfile:
     """Return the layout profile a revision's body holds."""
     return parse_profile(canonical_bytes(json.loads(revision.body)["layout"], UTF8_COMPACT))
+
+
+def revision_sample_order(revision: SourceProfileRevision) -> SampleOrder | None:
+    """Return the revision's declared sample order, when present."""
+    value = json.loads(revision.body).get("sample_order")
+    return None if value is None else SampleOrder(value)
 
 
 def _live(profile: SourceProfile) -> None:
@@ -262,12 +271,13 @@ def _propose(
     layout: LayoutProfile,
     rules: Rules,
     example: Example,
+    sample_order: SampleOrder | None,
 ) -> SourceProfileRevision:
     revision = SourceProfileRevision(
         workspace_id=context.workspace_id,
         profile_id=profile_id,
         revision_number=number,
-        body=_body(layout, rules),
+        body=_body(layout, rules, sample_order),
         proposed_by=context.audit.actor_name,
         example_sha256=example.sha256,
         example_timezone=example.timezone,
@@ -283,12 +293,14 @@ def _propose(
 
 
 def _proposal_audit(revision: SourceProfileRevision) -> dict:
+    sample_order = revision_sample_order(revision)
     return {
         "revision_id": str(revision.id),
         "revision_number": revision.revision_number,
         "state": _PROPOSED.value,
         "example_sha256": revision.example_sha256,
         "preview_digest": revision.preview_digest,
+        **({"sample_order": sample_order.value} if sample_order is not None else {}),
     }
 
 
@@ -299,6 +311,8 @@ def create_profile(
     layout: LayoutProfile,
     rules: Rules,
     example: Example,
+    *,
+    sample_order: SampleOrder | None = None,
 ) -> CommandResult:
     """Stage a new profile under its unique name, with its first revision proposed.
 
@@ -313,7 +327,7 @@ def create_profile(
     )
     if profile_id is None:
         raise Refusal(RefusalKind.CONFLICT, "source_profile_name_taken")
-    revision = _propose(db, context, profile_id, 1, layout, rules, example)
+    revision = _propose(db, context, profile_id, 1, layout, rules, example, sample_order)
     _audit(db, context, profile_id, AuditAction.CREATE, {"name": name, **_proposal_audit(revision)})
     return CommandResult(201, PROFILE_KIND, profile_id, 1, None)
 
@@ -325,6 +339,8 @@ def propose_revision(
     layout: LayoutProfile,
     rules: Rules,
     example: Example,
+    *,
+    sample_order: SampleOrder | None = None,
 ) -> CommandResult:
     """Stage the next numbered revision of a live profile the ``If-Match`` names."""
     profile = visible_profile(db, context.workspace_id, profile_id, lock=True)
@@ -337,7 +353,9 @@ def propose_revision(
             SourceProfileRevision.profile_id == profile.id
         )
     )
-    revision = _propose(db, context, profile.id, (latest or 0) + 1, layout, rules, example)
+    revision = _propose(
+        db, context, profile.id, (latest or 0) + 1, layout, rules, example, sample_order
+    )
     profile.record_revision += 1
     _audit(db, context, profile.id, AuditAction.UPDATE, _proposal_audit(revision))
     return CommandResult(201, REVISION_KIND, revision.id, profile.record_revision, None)
@@ -491,4 +509,5 @@ def read_revision(
         profile_id=revision.profile_id,
         layout=json.loads(revision.body)["layout"],
         channels=revision_rules(revision),
+        sample_order=revision_sample_order(revision),
     )

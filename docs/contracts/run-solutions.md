@@ -34,8 +34,10 @@ and unit have no defaults.
 A solution is delivered through a channel or through stated additions. Each stated
 addition records a positive amount in a mass or volume unit and a finite elapsed hour.
 The hour may be negative and keeps its stated value when the run's origin is declared
-or changed. A batch medium or inoculum has one addition at the start of the run. An
-addition leaves the run's working-volume series unchanged.
+or changed. The kind is `initial_charge` for batch medium, inoculum and other opening
+charges, or `addition` for a delivery during the run. When a command omits the kind,
+hours at or below zero default to `initial_charge` and later hours to `addition`.
+A stated delivery leaves the run's working-volume series unchanged.
 
 ## Read
 
@@ -46,8 +48,8 @@ without solutions returns an empty list. A run the caller cannot see returns the
 generic `404 not_found`.
 
 Each solution lists `additions` in elapsed-hour order, with ties ordered by declaration
-time and then ID. Each addition gives its amount, unit symbol, elapsed hour, ID, and who
-declared it and when. A solution with a channel has an empty list.
+time and then ID. Each addition gives its kind, amount, unit symbol, elapsed hour, ID,
+and who declared it and when. A solution with a channel has an empty list.
 
 `holds` gives the calculated strengths in grams of species per gram or liter of
 solution, and the names of recipes with no lines. When a recipe cannot build against
@@ -131,12 +133,11 @@ linear interpolation at the merged reading times in that span. A species with
 disjoint deliveries raises `solution_deliveries_disjoint`. A delivered species
 with no assay is unassayed in the balance.
 
-Stated additions give the balance elapsed-hour and gram pairs for each species.
+Stated deliveries give the balance elapsed-hour and gram pairs for each species.
 The builder converts each amount to grams or liters, applies the strength on that
-basis, and puts the pairs in time order. The balance counts additions in `[t0, t1)`
-because the vessel readings precede events at their own times. A source declared
-`after` counts additions in `(t0, t1]`. The balance takes batch medium and inoculum
-as separate initial charges. Charges at or before `t0` belong to the opening state
-and are excluded from delivered mass. For an unassayed species the unassayed share
-includes its opening amount and the additions counted within the interval. The run
-reader uses the builders in #64 slice 2.
+basis, and puts the pairs in time order by kind. The balance counts additions in
+`[t0, t1)` by default and in `(t0, t1]` when the volume source declares
+`reading_after_sample`. Initial charges always belong to the opening state and are
+excluded from delivered mass. For an unassayed species the unassayed share includes
+its opening amount and the additions counted within the interval. The run reader
+uses the builders in #64 slice 2.

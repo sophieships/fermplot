@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field, StringConstraints, model_validator
 
 from app.models.domain import ChannelIgnoreReason
+from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import Closed, Digest, ResponseModel
 
 CHANNEL_RULES_MAX = 1024
@@ -22,11 +23,15 @@ class MetricRule(Closed, ResponseModel):
     that metric with no rule does, and an unresolved unit waits at unit review.
     """
 
-    action: Literal["metric"]
-    metric_id: UUID
-    unit_id: UUID | None = None
-    metric_fingerprint: Digest | None = None
-    unit_fingerprint: Digest | None = None
+    action: Annotated[Literal["metric"], NotAChoice("Identifies a channel binding rule.")]
+    metric_id: Annotated[UUID, NotAChoice("Identifies the metric measured by the source.")]
+    unit_id: Annotated[UUID | None, NotAChoice("Identifies the unit used by the source.")] = None
+    metric_fingerprint: Annotated[
+        Digest | None, NotAChoice("Identifies the reviewed metric revision.")
+    ] = None
+    unit_fingerprint: Annotated[
+        Digest | None, NotAChoice("Identifies the reviewed conversion tree.")
+    ] = None
 
     @model_validator(mode="after")
     def _unit_fingerprint_pins_a_unit(self) -> "MetricRule":
@@ -38,8 +43,8 @@ class MetricRule(Closed, ResponseModel):
 class IgnoreRule(Closed):
     """The channel is not wanted: it keeps its raw rows and normalises to nothing."""
 
-    action: Literal["ignore"]
-    reason: ChannelIgnoreReason
+    action: Annotated[Literal["ignore"], NotAChoice("Identifies a channel exclusion rule.")]
+    reason: Annotated[ChannelIgnoreReason, NotAChoice("Records why ingestion ignores the channel.")]
 
 
 ChannelRule = Annotated[MetricRule | IgnoreRule, Field(discriminator="action")]

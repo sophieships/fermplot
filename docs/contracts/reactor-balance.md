@@ -79,16 +79,21 @@ the time that is at or below 0, or a liquid fraction above 1, is `out_of_range`.
 By default a reading gives the vessel state just before the samples and additions at
 its time. The interval from `t0` to `t1` counts listed events in `[t0, t1)`. An event at
 the opening reading changes the state during the interval, and an event at the closing
-reading changes the state after it. A source that reads after its events declares
-`sample_order = after`, so the counted interval is `(t0, t1]`. A cumulative channel is
-read at the same instant as the vessel state at each bound. A list uses its event times
-directly, with no interpolation or gap cap.
+reading changes the state after it. The source profile for the run's volume readings
+can declare `reading_after_sample`, which counts listed events in `(t0, t1]`, or
+`reading_before_sample`, which keeps `[t0, t1)`. A cumulative channel is read at the
+same instant as the vessel state at each bound. A list uses its event times directly,
+with no interpolation or gap cap.
 
-Initial charges at or before `t0` are part of the opening state and are excluded from
-delivered mass. The measured opening amount already includes them. For an unassayed
-species the balance sums their mass into its opening amount.
-Charges after `t0` count as delivered mass in `(t0, t1)` for `before` and `(t0, t1]` for
-`after`.
+When the volume readings lack a common declaration, `sample_order_default:v1` assumes
+`reading_before_sample`. The reactor record carries one `sample_order_assumption` for
+the run when a sample time coincides with a volume reading. It gives the rule version
+and the count of distinct coinciding times.
+
+Initial charges belong to the opening state regardless of their recorded times or
+the window bounds. They are excluded from delivered mass. The measured opening amount
+already includes them. For an unassayed species the balance sums their mass into its
+opening amount.
 
 **Gap cap.** A segment is the span between two consecutive readings of one online series.
 The cap is the caller's `max_bracket_gap_hours`, which has no default. The cap applies to

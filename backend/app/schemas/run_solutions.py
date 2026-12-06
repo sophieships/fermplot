@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, FiniteNumber
 from app.schemas.run_volumes import DensityFromConstant, MetricReference
 from app.schemas.species import SpeciesCode
@@ -15,6 +16,7 @@ SolutionName = Annotated[
 ]
 UnitSymbol = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 LotText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+AdditionKind = Literal["initial_charge", "addition"]
 
 
 class SpeciesLineDeclaration(Closed):
@@ -60,12 +62,19 @@ class RunSolutionDeclare(Closed):
     bottle: BottleScale | None = None
 
 
+@choice_bearing()
 class AdditionDeclare(Closed):
     """An amount of the solution put into the vessel at an elapsed hour."""
 
-    time_hours: FiniteNumber
-    amount: FiniteNumber
-    unit: UnitSymbol
+    time_hours: Annotated[FiniteNumber, NotAChoice("Records when the solution was delivered.")]
+    amount: Annotated[FiniteNumber, NotAChoice("Records the amount that was delivered.")]
+    unit: Annotated[UnitSymbol, NotAChoice("States the unit of the recorded amount.")]
+    kind: AdditionKind | None = None
+
+    @property
+    def effective_kind(self) -> AdditionKind:
+        """Use the stated kind or classify a delivery from its elapsed hour."""
+        return self.kind or ("initial_charge" if self.time_hours <= 0 else "addition")
 
 
 class RunSolutionAdditionRead(BaseModel):
@@ -73,6 +82,7 @@ class RunSolutionAdditionRead(BaseModel):
 
     id: UUID
     time_hours: float
+    kind: Annotated[AdditionKind, NotAChoice("Echoes the stored delivery kind.")]
     amount: float
     unit: str
     actor_name: str

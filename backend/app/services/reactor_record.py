@@ -12,7 +12,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import pairwise
-from typing import ClassVar
+from typing import Annotated, ClassVar, TypedDict
+
+from app.core.sample_order import DEFAULT_SAMPLE_ORDER
+from app.core.sample_order import SampleOrder as SampleOrder
+from app.schemas.choice_coverage import NotAChoice
 
 
 def require_number(value: object, name: str) -> None:
@@ -72,13 +76,6 @@ class WithdrawalSource(StrEnum):
     CHANNEL = "channel"
     SAMPLES = "samples"
     NOT_SUPPLIED = "not_supplied"
-
-
-class SampleOrder(StrEnum):
-    """Whether readings precede or follow samples and additions at the same time."""
-
-    BEFORE = "before"
-    AFTER = "after"
 
 
 class SpeciesSort(StrEnum):
@@ -190,6 +187,14 @@ def _pairs(pairs: Pairs) -> tuple[tuple[float, float], ...]:
     return tuple(sorted(stored, key=lambda pair: pair[0]))
 
 
+class SampleOrderAssumption(TypedDict):
+    """Evidence that sample order was assumed for a run with coincident readings."""
+
+    coincident_sample_times: Annotated[int, NotAChoice("Counts distinct recorded sample times.")]
+    rule_id: Annotated[str, NotAChoice("Identifies the default rule that was applied.")]
+    rule_version: Annotated[int, NotAChoice("Identifies the version of the applied rule.")]
+
+
 @dataclass(frozen=True, slots=True)
 class ReactorRecord:
     """Everything one run contributes to a balance, keyed by the caller's species identity.
@@ -215,10 +220,13 @@ class ReactorRecord:
     removed_g: Mapping[str, Series] = field(default_factory=dict)
     liquid_fractions: Mapping[str, Series] = field(default_factory=dict)
     sorts: Mapping[str, SpeciesSort] = field(default_factory=dict)
-    sample_order: SampleOrder = SampleOrder.BEFORE
+    sample_order: SampleOrder = DEFAULT_SAMPLE_ORDER
     charges_g: Mapping[str, Pairs] = field(default_factory=dict)
     harvested: Pairs = ()
     final_harvest_hours: float | None = None
+    sample_order_assumption: Annotated[
+        SampleOrderAssumption | None, NotAChoice("Records why the run used the default order.")
+    ] = None
 
     def __post_init__(self) -> None:
         """Store pairs in time order, normalize enum values and reject contradictions.
