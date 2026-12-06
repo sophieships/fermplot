@@ -10,12 +10,7 @@ import pytest
 from app.models.domain import Sample
 from app.schemas.run_solutions import BottleScale, RunSolutionDeclare
 from app.schemas.run_volumes import RunVolumeSourceDeclare
-from app.services.reactor_balance import (
-    Refusal,
-    RefusalReason,
-    SpeciesBalance,
-    species_balance,
-)
+from app.services.reactor_balance import SpeciesBalance, species_balance
 from app.services.reactor_inputs import (
     BottleReversal,
     bottle_delivered,
@@ -36,6 +31,7 @@ from app.services.reactor_record import (
     WeightOverDensity,
     WithdrawalSource,
 )
+from app.services.reactor_refusals import Refusal, RefusalReason
 from app.services.solution_strengths import SolutionRefused, Strengths
 
 HOURS = [float(t) for t in range(11)]

@@ -1,0 +1,56 @@
+"""Refusal codes and input context for reactor balances."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class RefusalReason(StrEnum):
+    """Closed stable codes for every way the balance declines to give a value."""
+
+    NO_VOLUME_CHANNEL = "no_volume_channel"
+    NO_ONLINE_BRACKET = "no_online_bracket"
+    BRACKET_TOO_WIDE = "bracket_too_wide"
+    INSUFFICIENT_OBSERVATIONS = "insufficient_observations"
+    NO_SHARED_INTERVAL = "no_shared_interval"
+    NON_POSITIVE_CONSUMPTION = "non_positive_consumption"
+    NON_POSITIVE_AMOUNT = "non_positive_amount"
+    NON_POSITIVE_VOLUME = "non_positive_volume"
+    REPEATED_TIME = "repeated_time"
+    DECREASING_COUNTER = "decreasing_counter"
+    GASSED_LEVEL = "gassed_level"
+    NO_OFFLINE_BRACKET = "no_offline_bracket"
+    OUT_OF_RANGE = "out_of_range"
+    GAS_BASIS_UNRESOLVED = "gas_basis_unresolved"
+    NON_POSITIVE_OUTLET_INERT = "non_positive_outlet_inert"
+    NON_POSITIVE_INPUT = "non_positive_input"
+    END_MASS_NOT_INDEPENDENT = "end_mass_not_independent"
+
+
+class Channel(StrEnum):
+    """The kind of input series a refusal points at."""
+
+    VOLUME = "volume"
+    SAMPLED_VOLUME = "sampled_volume"
+    CONCENTRATION = "concentration"
+    DELIVERED = "delivered"
+    REMOVED = "removed"
+    LIQUID_FRACTION = "liquid_fraction"
+    DENSITY = "density"
+
+
+@dataclass(frozen=True, slots=True)
+class Refusal:
+    """Why a quantity has no value, with the input and time that decided it when known.
+
+    A segment wider than the cap is named by the two readings that bound it in place of a
+    time.
+    """
+
+    reason: RefusalReason
+    channel: Channel | None = None
+    species: str | None = None
+    time_hours: float | None = None
+    segment_start_hours: float | None = None
+    segment_end_hours: float | None = None

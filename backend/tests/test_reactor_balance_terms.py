@@ -8,9 +8,6 @@ import math
 import pytest
 
 from app.services.reactor_balance import (
-    Channel,
-    Refusal,
-    RefusalReason,
     SpeciesBalance,
     corrected_log_amounts,
     cumulative_from_rate,
@@ -27,6 +24,7 @@ from app.services.reactor_record import (
     VolumeReading,
     WithdrawalSource,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 
 def _measured(times, litres):
