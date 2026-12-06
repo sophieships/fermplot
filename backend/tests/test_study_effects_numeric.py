@@ -3,6 +3,8 @@
 from dataclasses import replace
 from uuid import uuid4
 
+import pytest
+
 from app.schemas.analysis_choice_records import DefaultOrigin
 from app.services.study_effects_read import ActiveFactor, study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN
@@ -59,3 +61,38 @@ def test_the_read_codings_follow_the_estimability_of_the_requested_model(prepare
     assert requested.fit is not None
     assert requested.fit.model == "two_factor_interactions"
     assert all(coding.kind == "numeric" for coding in requested.fit.factor_coding.values())
+
+
+@pytest.mark.parametrize(
+    ("confidence", "warnings"),
+    [
+        (0.95, ["lack_of_fit_resolved", "curvature_resolved"]),
+        (0.998, ["curvature_resolved"]),
+        (0.999, []),
+    ],
+)
+def test_the_read_warns_at_the_pinned_test_level(prepared_studies, confidence, warnings):
+    inputs = _fixture("A1")["inputs"]
+    factors = [ActiveFactor(uuid4(), item["name"], 1, "numeric") for item in inputs["factors"]]
+    titer = prepared_studies.response("Titer")
+    runs = [
+        prepared_studies.run(
+            {titer.id: row["response"]},
+            {factor.id: level for factor, level in zip(factors, row["levels"], strict=True)},
+            design_role=("center_point" if row["levels"] == ["32", "6.7", "0.4"] else "factorial"),
+        )
+        for row in inputs["units"]
+    ]
+    study = prepared_studies.study([titer], runs)
+    plan = replace(
+        EFFECTS_PLAN,
+        model="main_effects",
+        convention=EFFECTS_PLAN.convention.model_copy(update={"confidence_level": confidence}),
+    )
+
+    (entry,) = study_effects(study, factors, prepared_studies.raw(study), plan).responses
+
+    assert entry.fit is not None
+    assert entry.fit.fit_checks.lack_of_fit.p_value == pytest.approx(0.004319071755194142)
+    assert entry.fit.fit_checks.curvature.p_value == pytest.approx(0.0014425266771876158)
+    assert entry.fit.warnings == warnings

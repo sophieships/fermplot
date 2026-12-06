@@ -464,6 +464,7 @@ def _response_effects(
         test_level=plan.convention.test_level,
         power=plan.convention.power,
         max_cells=max_cells,
+        declared_numeric={factor.name for factor in factors if factor.kind == "numeric"},
     )
     if isinstance(result, Refusal):
         return entry(outcome="refused", refusal=_refusal(result, units))

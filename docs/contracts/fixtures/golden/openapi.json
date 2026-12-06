@@ -9513,6 +9513,9 @@
             "title": "Factors",
             "type": "array"
           },
+          "fit_checks": {
+            "$ref": "#/components/schemas/EffectsFitChecks"
+          },
           "left_out": {
             "items": {
               "$ref": "#/components/schemas/EffectsLeftOut"
@@ -9604,6 +9607,17 @@
             },
             "title": "Units",
             "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "enum": [
+                "lack_of_fit_resolved",
+                "curvature_resolved"
+              ],
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -9627,9 +9641,111 @@
           "effects",
           "units",
           "left_out",
-          "outlier_test"
+          "outlier_test",
+          "fit_checks",
+          "warnings"
         ],
         "title": "EffectsFit",
+        "type": "object"
+      },
+      "EffectsFitCheck": {
+        "additionalProperties": false,
+        "description": "Sum of squares and degrees of freedom, with a test or its unavailability reason.",
+        "properties": {
+          "df": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Df"
+          },
+          "f_statistic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F Statistic"
+          },
+          "p_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Value"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_repeated_design_points",
+                  "no_pure_error_df",
+                  "zero_pure_error",
+                  "no_lack_of_fit_df",
+                  "curvature_not_applicable",
+                  "curvature_not_estimable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "sum_of_squares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sum Of Squares"
+          }
+        },
+        "required": [
+          "sum_of_squares",
+          "df",
+          "f_statistic",
+          "p_value",
+          "reason"
+        ],
+        "title": "EffectsFitCheck",
+        "type": "object"
+      },
+      "EffectsFitChecks": {
+        "additionalProperties": false,
+        "description": "Pure error and the two checks that use it as their error term.",
+        "properties": {
+          "curvature": {
+            "$ref": "#/components/schemas/EffectsFitCheck"
+          },
+          "lack_of_fit": {
+            "$ref": "#/components/schemas/EffectsFitCheck"
+          },
+          "pure_error": {
+            "$ref": "#/components/schemas/EffectsFitCheck"
+          }
+        },
+        "required": [
+          "pure_error",
+          "lack_of_fit",
+          "curvature"
+        ],
+        "title": "EffectsFitChecks",
         "type": "object"
       },
       "EffectsLeftOut": {

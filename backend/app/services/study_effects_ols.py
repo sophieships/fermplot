@@ -38,7 +38,7 @@ class EffectsOLS:
         # The ratio of rounding errors from two exact fits would read as a test statistic.
         self.floor = ROUNDING * float(np.linalg.norm(y)) / math.sqrt(len(y))
         residuals = y - q @ (q.T @ y)
-        rss = self._sum_of_squares(residuals)
+        rss = self.sum_of_squares(residuals)
         self.residuals = residuals if rss > 0 else np.zeros_like(residuals)
         self.leverage = np.sum(q * q, axis=1)
         self.df = x.shape[0] - x.shape[1]
@@ -48,7 +48,8 @@ class EffectsOLS:
         self.critical = float(stats.t.isf(test_level / 2, self.df))
         self.back = math.exp if log_scale else float
 
-    def _sum_of_squares(self, values: np.ndarray) -> float:
+    def sum_of_squares(self, values: np.ndarray) -> float:
+        """Apply the response-relative RMS floor to a sum of squares."""
         total = float(values @ values)
         return total if total > len(values) * self.floor**2 else 0.0
 
@@ -103,7 +104,7 @@ class EffectsOLS:
         """Return a term's sum of squares, F statistic, and p-value."""
         augmented = sorted(reduced + added)
         change = _projection(self.x[:, augmented], self.y) - _projection(self.x[:, reduced], self.y)
-        sum_of_squares = self._sum_of_squares(change)
+        sum_of_squares = self.sum_of_squares(change)
         mean_error = self.rss / self.df
         if mean_error > 0:
             statistic = sum_of_squares / len(added) / mean_error
