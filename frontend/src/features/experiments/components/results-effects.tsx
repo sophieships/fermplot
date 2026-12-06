@@ -69,6 +69,31 @@ function pValue(value: number): string {
   return value < 0.0001 ? '< 0.0001' : value.toFixed(4);
 }
 
+type OutlierTest = EffectsFit['outlier_test'];
+
+const OUTLIER_UNAVAILABLE_TEXT: Record<
+  Extract<OutlierTest, { kind: 'unavailable' }>['reason'],
+  string
+> = {
+  insufficient_residual_df: 'fewer than two residual degrees of freedom',
+  zero_residual_sum_of_squares: 'the residual sum of squares is zero',
+  exact_fit_without_one_unit: 'the other runs fit the model exactly',
+  no_defined_residuals: 'no unit has a defined standardized residual',
+};
+
+function outlierText(test: OutlierTest): string {
+  if (test.kind === 'unavailable') {
+    return `Outlier test unavailable: ${OUTLIER_UNAVAILABLE_TEXT[test.reason]}`;
+  }
+  const level = formatMeasurementValue(100 * test.significance_level);
+  const p = pValue(test.adjusted_p_value);
+  if (test.flagged) {
+    const residual = formatMeasurementValue(test.studentized_residual);
+    return `Possible outlier at ${level}%: ${test.unit_name} (studentized residual ${residual}, adjusted p ${p})`;
+  }
+  return `No outlier at ${level}% · largest ${test.unit_name}, adjusted p ${p}`;
+}
+
 function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
   return (
     <div
@@ -164,7 +189,6 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
 }
 
 function FitDetail({ fit }: { fit: EffectsFit }) {
-  const largest = fit.largest_residual;
   const runCount = fit.units.reduce((total, unit) => total + unit.value_count, 0);
   return (
     <ul className="space-y-1 text-sm">
@@ -176,12 +200,7 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
       {fit.left_out.length > 0 && (
         <li>Left out for no value: {fit.left_out.map((unit) => unit.unit_name).join(', ')}</li>
       )}
-      {largest?.standardised_residual != null && (
-        <li>
-          Largest standardized residual: {largest.unit_name} (
-          {formatMeasurementValue(largest.standardised_residual)})
-        </li>
-      )}
+      <li>{outlierText(fit.outlier_test)}</li>
     </ul>
   );
 }

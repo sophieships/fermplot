@@ -18,7 +18,9 @@ import numpy as np
 from scipy import optimize, stats
 from scipy.linalg import solve_triangular
 
-STUDY_MODEL_VERSION = 1
+from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
+
+STUDY_MODEL_VERSION = 2
 TEST_LEVEL = 0.05
 POWER = 0.80
 LEVERAGE_ONE = 1e-9
@@ -183,7 +185,6 @@ class StudyEffects:
     """The fitted model; estimates and intervals are on the reported scale of ``scale``.
 
     The residual figures are on the analysis scale, natural logs for ``Scale.LOG``.
-    ``largest_residual`` is the unit with the largest absolute standardised residual.
     """
 
     model_version: int
@@ -198,7 +199,7 @@ class StudyEffects:
     effects: tuple[Effect, ...]
     units: tuple[UnitFit, ...]
     left_out: tuple[LeftOutUnit, ...]
-    largest_residual: UnitFit | None
+    outlier_test: OutlierTest | OutlierUnavailableReason
 
 
 def _ordered(labels: set[str]) -> tuple[str, ...]:
@@ -317,6 +318,13 @@ def _rank_refusal(design: _Design, x: np.ndarray) -> Refusal | None:
 def _projection(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     q, _ = np.linalg.qr(x)
     return q @ (q.T @ y)
+
+
+def _deleted_residual_sum_of_squares(x: np.ndarray, y: np.ndarray, index: int) -> float:
+    kept = np.arange(len(y)) != index
+    responses = y[kept]
+    residuals = responses - _projection(x[kept], responses)
+    return float(residuals @ residuals)
 
 
 def _resolvable_multiplier(df: int) -> float:
@@ -474,7 +482,6 @@ def fit_study_effects(
         UnitFit(unit.unit_id, response, count, fit.standardised(index))
         for index, (unit, response, count) in enumerate(used)
     ]
-    flagged = [unit for unit in fits if unit.standardised_residual is not None]
     factor_cells = [cell[design.offset :] for cell in cells]
     cell_means = [
         CellMean(
@@ -498,7 +505,12 @@ def fit_study_effects(
         effects=tuple(effects),
         units=tuple(fits),
         left_out=tuple(left_out),
-        largest_residual=max(
-            flagged, key=lambda unit: abs(unit.standardised_residual or 0.0), default=None
+        outlier_test=study_outlier_test(
+            ((unit.unit_id, unit.standardised_residual) for unit in fits),
+            residual_df=fit.df,
+            residual_sum_of_squares=fit.rss,
+            significance_level=TEST_LEVEL,
+            deleted_rss_floor=(len(y) - 1) * fit.floor**2,
+            refit_rss_without=lambda index: _deleted_residual_sum_of_squares(x, y, index),
         ),
     )

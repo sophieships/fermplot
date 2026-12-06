@@ -8163,16 +8163,6 @@
             "title": "Factors",
             "type": "array"
           },
-          "largest_residual": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EffectsUnit"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "left_out": {
             "items": {
               "$ref": "#/components/schemas/EffectsLeftOut"
@@ -8190,6 +8180,24 @@
           "model_version": {
             "title": "Model Version",
             "type": "integer"
+          },
+          "outlier_test": {
+            "discriminator": {
+              "mapping": {
+                "tested": "#/components/schemas/EffectsOutlierTest",
+                "unavailable": "#/components/schemas/EffectsOutlierUnavailable"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffectsOutlierTest"
+              },
+              {
+                "$ref": "#/components/schemas/EffectsOutlierUnavailable"
+              }
+            ],
+            "title": "Outlier Test"
           },
           "residual_df": {
             "title": "Residual Df",
@@ -8239,7 +8247,7 @@
           "effects",
           "units",
           "left_out",
-          "largest_residual"
+          "outlier_test"
         ],
         "title": "EffectsFit",
         "type": "object"
@@ -8326,6 +8334,89 @@
           "high"
         ],
         "title": "EffectsMargin",
+        "type": "object"
+      },
+      "EffectsOutlierTest": {
+        "additionalProperties": false,
+        "description": "The test result for the unit with the largest absolute studentized residual.",
+        "properties": {
+          "adjusted_p_value": {
+            "title": "Adjusted P Value",
+            "type": "number"
+          },
+          "df": {
+            "title": "Df",
+            "type": "integer"
+          },
+          "flagged": {
+            "title": "Flagged",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "tested",
+            "title": "Kind",
+            "type": "string"
+          },
+          "p_value": {
+            "title": "P Value",
+            "type": "number"
+          },
+          "significance_level": {
+            "title": "Significance Level",
+            "type": "number"
+          },
+          "studentized_residual": {
+            "title": "Studentized Residual",
+            "type": "number"
+          },
+          "unit_id": {
+            "title": "Unit Id",
+            "type": "string"
+          },
+          "unit_name": {
+            "title": "Unit Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "unit_id",
+          "unit_name",
+          "studentized_residual",
+          "df",
+          "p_value",
+          "adjusted_p_value",
+          "significance_level",
+          "flagged"
+        ],
+        "title": "EffectsOutlierTest",
+        "type": "object"
+      },
+      "EffectsOutlierUnavailable": {
+        "additionalProperties": false,
+        "description": "The reason a fit has no outlier test result.",
+        "properties": {
+          "kind": {
+            "const": "unavailable",
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "insufficient_residual_df",
+              "zero_residual_sum_of_squares",
+              "exact_fit_without_one_unit",
+              "no_defined_residuals"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "title": "EffectsOutlierUnavailable",
         "type": "object"
       },
       "EffectsRefusal": {

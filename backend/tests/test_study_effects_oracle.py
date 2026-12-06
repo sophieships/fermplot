@@ -4,6 +4,7 @@ The published tables are Montgomery, Design and Analysis of Experiments, the bat
 life experiment and the target detection experiment run in blocks of operators, and Box,
 Hunter and Hunter, Statistics for Experimenters, the penicillin yield experiment.
 Expected numbers are the printed ones, to the printed precision.
+The outlier test references come from statsmodels OLSInfluence and OLSResults.outlier_test.
 """
 
 from itertools import product
@@ -12,6 +13,7 @@ import numpy as np
 import pytest
 
 from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.study_outliers import OutlierTest
 
 BATTERY = {
     ("1", "15"): (130, 155, 74, 180),
@@ -221,3 +223,73 @@ def test_an_unbalanced_blocked_design_matches_an_independent_fit():
             if mean.level == point[(None, "A", "B").index(mean.factor)]
         ]
         assert mean.estimate == pytest.approx(sum(grid) / len(grid))
+
+
+def _outlier_design(last_response):
+    return [
+        StudyUnit(f"{level}-{index}", None, {"A": level}, [value], True)
+        for level, values in (
+            ("1", (9, 10, 11)),
+            ("2", (12, 13, 14)),
+            ("3", (18, 19, 20)),
+            ("4", (24, 25, last_response)),
+        )
+        for index, value in enumerate(values)
+    ]
+
+
+def test_a_planted_outlier_matches_the_reference_and_stays_in_the_fit():
+    result = _fit(_outlier_design(40), ("A",))
+    test = result.outlier_test
+
+    assert isinstance(test, OutlierTest)
+    assert test.unit_id == "4-2"
+    assert test.studentized_residual == pytest.approx(13.133437458913004, rel=1e-9)
+    assert test.df == 7
+    assert test.p_value == pytest.approx(3.4622241802193046e-06, rel=1e-9)
+    assert test.adjusted_p_value == pytest.approx(4.154669016263165e-05, rel=1e-9)
+    assert test.flagged
+    assert next(cell.estimate for cell in result.cells if cell.levels == ("4",)) == pytest.approx(
+        89 / 3
+    )
+
+
+def test_the_same_design_without_the_planted_outlier_has_no_flag():
+    test = _fit(_outlier_design(26), ("A",)).outlier_test
+
+    assert isinstance(test, OutlierTest)
+    assert test.adjusted_p_value == 1.0
+    assert not test.flagged
+
+
+def test_one_residual_degree_of_freedom_makes_the_outlier_test_unavailable():
+    units = [
+        StudyUnit("1-0", None, {"A": "1"}, [8.0], True),
+        StudyUnit("1-1", None, {"A": "1"}, [12.0], True),
+        StudyUnit("2-0", None, {"A": "2"}, [14.0], True),
+    ]
+    result = _fit(units, ("A",))
+
+    assert result.outlier_test == "insufficient_residual_df"
+    assert result.units[0].standardised_residual == pytest.approx(-1.0)
+
+
+def test_a_unit_with_leverage_one_has_no_standardised_residual_and_is_not_counted():
+    values = {
+        ("a1", "b1"): (4.0, 5.0),
+        ("a1", "b2"): (7.0, 9.0),
+        ("a2", "b1"): (6.0, 6.5),
+        ("a2", "b2"): (12.0,),
+    }
+    units = [
+        StudyUnit(f"{a}{b}-{i}", None, {"A": a, "B": b}, [value], True)
+        for (a, b), group in values.items()
+        for i, value in enumerate(group)
+    ]
+    result = _fit(units, ("A", "B"))
+
+    alone = next(unit for unit in result.units if unit.unit_id == "a2b2-0")
+    assert alone.standardised_residual is None
+    test = result.outlier_test
+    assert isinstance(test, OutlierTest)
+    assert test.adjusted_p_value == pytest.approx(0.762770634336181, rel=1e-9)

@@ -6,7 +6,7 @@ export const effectsPayload: StudyEffectsRead = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '7',
   context_revision: '3',
-  model_version: 1,
+  model_version: 2,
   active_responses: 4,
   responses: [
     {
@@ -29,7 +29,7 @@ export const effectsPayload: StudyEffectsRead = {
       },
       outcome: 'fitted',
       fit: {
-        model_version: 1,
+        model_version: 2,
         scale: 'raw',
         factors: ['Temperature', 'IPTG'],
         residual_sd: 0.23452078799117165,
@@ -317,13 +317,16 @@ export const effectsPayload: StudyEffectsRead = {
             reason: 'missing_response',
           },
         ],
-        largest_residual: {
+        outlier_test: {
+          kind: 'tested',
           unit_id: 'U15',
           unit_name: 'Flask 15',
-          run_ids: ['00000000-0000-0000-0000-00000000100f'],
-          response: 6.0,
-          value_count: 1,
-          standardised_residual: -1.7999081702930269,
+          studentized_residual: -2.0431969770714544,
+          df: 10,
+          p_value: 0.06828123485932049,
+          adjusted_p_value: 1,
+          significance_level: 0.05,
+          flagged: false,
         },
       },
       refusal: null,

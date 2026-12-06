@@ -5,7 +5,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
-import type { StudyEffectsRead } from '@/lib/api/endpoints/study-results';
+import type { EffectsFit, StudyEffectsRead } from '@/lib/api/endpoints/study-results';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { StudyResults } from '../components/study-results';
 import { effectsPayload } from './study-effects-fixtures';
@@ -128,8 +128,53 @@ describe('Study effects', () => {
       'Residual standard deviation 0.2345 on 11 df · 16 independent values from 16 runs used'
     );
     expect(panel).toHaveTextContent('Left out for no value: Flask 17');
-    expect(panel).toHaveTextContent('Largest standardized residual: Flask 15 (-1.8)');
+    expect(panel).toHaveTextContent('No outlier at 5% · largest Flask 15, adjusted p 1.0000');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
+  });
+
+  it.each<{ test: EffectsFit['outlier_test']; message: string }>([
+    {
+      test: {
+        kind: 'tested',
+        unit_id: 'U15',
+        unit_name: 'Flask 15',
+        studentized_residual: -5.25,
+        df: 10,
+        p_value: 0.00037,
+        adjusted_p_value: 0.00592,
+        significance_level: 0.025,
+        flagged: true,
+      },
+      message: 'Possible outlier at 2.5%: Flask 15 (studentized residual -5.25, adjusted p 0.0059)',
+    },
+    {
+      test: {
+        kind: 'tested',
+        unit_id: 'U15',
+        unit_name: 'Flask 15',
+        studentized_residual: -2.04,
+        df: 10,
+        p_value: 0.068,
+        adjusted_p_value: 1,
+        significance_level: 0.1,
+        flagged: false,
+      },
+      message: 'No outlier at 10% · largest Flask 15, adjusted p 1.0000',
+    },
+    {
+      test: { kind: 'unavailable', reason: 'insufficient_residual_df' },
+      message: 'Outlier test unavailable: fewer than two residual degrees of freedom',
+    },
+    {
+      test: { kind: 'unavailable', reason: 'exact_fit_without_one_unit' },
+      message: 'Outlier test unavailable: the other runs fit the model exactly',
+    },
+  ])('renders $message from the outlier test result', async ({ test, message }) => {
+    const effects = read();
+    const fit = effects.responses[0].fit;
+    if (fit) fit.outlier_test = test;
+
+    expect(await openEffects(effects)).toHaveTextContent(message);
   });
 
   it.each([

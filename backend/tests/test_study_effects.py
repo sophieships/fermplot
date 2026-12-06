@@ -146,8 +146,6 @@ def test_balanced_blocked_factorial_matches_the_textbook_two_way_analysis():
     }
     for unit in result.units:
         assert unit.standardised_residual == pytest.approx(standardised[unit.unit_id], rel=1e-9)
-    largest = max(standardised, key=lambda key: abs(standardised[key]))
-    assert result.largest_residual.unit_id == largest
     assert result.left_out == ()
 
 
@@ -386,21 +384,6 @@ def test_a_unit_without_a_response_is_left_out_and_counted():
     partial = next(unit for unit in result.units if unit.unit_id == "20-9")
     assert (partial.response, partial.value_count) == (5.0, 1)
     assert (result.terms, result.effects) == (complete.terms, complete.effects)
-
-
-def test_a_unit_alone_in_a_cell_has_no_standardised_residual():
-    values = {("a1", "b1"): (4.0, 5.0), ("a1", "b2"): (7.0, 9.0), ("a2", "b1"): (6.0, 6.5)}
-    units = [
-        _unit(f"{a}{b}-{i}", {"A": a, "B": b}, v)
-        for (a, b), vs in values.items()
-        for i, v in enumerate(vs)
-    ] + [_unit("a2b2-0", {"A": "a2", "B": "b2"}, 12.0)]
-    result = _fit(units)
-
-    alone = next(unit for unit in result.units if unit.unit_id == "a2b2-0")
-    assert alone.standardised_residual is None
-    assert result.largest_residual is not None
-    assert result.largest_residual.unit_id != "a2b2-0"
 
 
 def test_shuffled_input_gives_the_same_result_to_the_bit():
