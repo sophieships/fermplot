@@ -1,13 +1,17 @@
 import { FieldList } from '@/components/field-list';
 import type { AnalysisChoicesRead, ChoiceRecord } from '@/lib/api/endpoints/analysis-choices';
-import { choiceLabel, choiceOrigin, effectsModelLabels } from '@/lib/choice-display';
+import {
+  choiceLabel,
+  choiceOrigin,
+  effectsModelLabels,
+  isEffectsModel,
+} from '@/lib/choice-display';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 
 function choiceValue(value: ChoiceRecord['value']): string {
-  if (value === 'main_effects' || value === 'two_factor_interactions')
-    return effectsModelLabels[value];
+  if (isEffectsModel(value)) return effectsModelLabels[value];
   if (
     typeof value === 'object' &&
     value !== null &&

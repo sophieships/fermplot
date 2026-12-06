@@ -14,12 +14,11 @@ from app.services.study_effects import (
     RefusalReason,
     Scale,
     StudyEffects,
+    StudyEffectsDesign,
     StudyUnit,
+    fit_effects_design,
     fit_study_effects,
 )
-from app.services.study_effects_design import EffectsDesign
-from app.services.study_effects_fit_checks import study_fit_checks
-from app.services.study_effects_ols import EffectsOLS
 
 FIXTURES = Path(__file__).with_name("fixtures") / "effects_reference"
 
@@ -28,7 +27,7 @@ def _fixture(name):
     return json.loads((FIXTURES / f"{name}.json").read_text())
 
 
-def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None, numeric=False):
+def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None, numeric=False, authored=False):
     factors = [item["name"] for item in inputs["factors"]]
     declared_numeric = {
         item["name"] for item in inputs["factors"] if numeric and item["kind"] == "numeric"
@@ -58,15 +57,22 @@ def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None, numeric=False)
         for row in inputs["units"]
         for index in range(repetitions)
     ]
-    result = fit_study_effects(
-        units,
-        factors,
-        Scale.RAW,
-        test_level=inputs["test_level"],
-        power=inputs["power"],
-        model=model,
-        declared_numeric=declared_numeric,
-    )
+    scale = Scale(inputs.get("scale", "raw"))
+    settings = dict(test_level=inputs["test_level"], power=inputs["power"])
+    if authored:
+        design = StudyEffectsDesign(units, factors, model, numeric_factors=declared_numeric)
+        result = fit_effects_design(
+            design,
+            [unit.responses for unit in design.units],
+            scale,
+            max_cells=None,
+            declared_numeric=declared_numeric,
+            **settings,
+        )
+    else:
+        result = fit_study_effects(
+            units, factors, scale, model=model, declared_numeric=declared_numeric, **settings
+        )
     assert isinstance(result, kind), result
     return result
 
@@ -398,24 +404,12 @@ def test_fit_checks_match_the_reference(name, reference):
 
 def test_one_factor_quadratic_has_pure_error_but_no_curvature_test():
     fixture = _fixture("Q1-center")
-    inputs, expected = fixture["inputs"], fixture["expected"]["quadratic"]
-    planned = [(row["block"], tuple(row["levels"])) for row in inputs["units"]]
-    design = EffectsDesign(planned, ("A",), {"A"})
-    cells = [design.values(block, levels) for block, levels in planned]
-    linear = np.array([design.row(dict(enumerate(cell))) for cell in cells])
-    quadratic = np.column_stack([linear, linear[:, -1] ** 2])
-    fit = EffectsOLS(
-        quadratic,
-        np.array([row["response"] for row in inputs["units"]]),
-        log_scale=False,
-        test_level=inputs["test_level"],
-    )
-
-    checks, warnings = study_fit_checks(
-        fit, design, cells, all_numeric_coded=True, two_factor_matrix=lambda: linear
-    )
+    expected = fixture["expected"]["quadratic"]
+    result = _fit(fixture["inputs"], model="full_quadratic", numeric=True)
+    checks = result.fit_checks
 
     _assert_check(checks.pure_error, expected["pure_error"], None)
     _assert_check(checks.lack_of_fit, expected["lack_of_fit"], "no_lack_of_fit_df")
     _assert_check(checks.curvature, expected["curvature"], "curvature_not_estimable")
-    assert not warnings
+    assert not result.warnings
+    assert result.canonical_analysis is None

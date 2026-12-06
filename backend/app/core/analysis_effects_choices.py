@@ -91,11 +91,13 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         _EXPERIMENT,
         _EFFECTS,
         "effects_terms_suggested_from_design",
-        3,
-        "Effects suggests main effects for screening designs and two-factor interactions when"
-        " the design's units support full rank and at least one residual degree of freedom.",
-        "tests/test_study_effects_screening.py::test_responses_with_different_missing_values_use_the_same_model",
-        facts=("design_blocks_and_factors",),
+        4,
+        "Effects suggests full quadratic for a primary response that maximizes or minimizes"
+        " when at least one factor is numeric and the design supports the fit."
+        " Otherwise it suggests two-factor interactions when the design supports that fit,"
+        " and main effects for screening designs.",
+        "tests/test_study_effects_plan_api.py::test_model_suggestion_uses_the_primary_objective_and_design",
+        facts=("design_blocks_and_factors", "primary_response_objective"),
         schema_paths=(
             "AnalysisPlanV1.effects_model",
             "AnalysisPlanRead.effects_model_suggestion.model",

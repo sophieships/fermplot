@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { components } from '@/lib/api/generated/openapi';
-import { effectsModelLabels } from '@/lib/choice-display';
+import { effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
 
 export const primaryQuestionLabels = {
   '': 'Not set',
@@ -56,10 +56,7 @@ const fieldLabels: Record<string, string> = {
 
 function changeValue(path: string, value: unknown): string {
   if (value == null) return primaryQuestionLabels[''];
-  if (
-    path === '/document/effects_model' &&
-    (value === 'main_effects' || value === 'two_factor_interactions')
-  ) {
+  if (path === '/document/effects_model' && isEffectsModel(value)) {
     return effectsModelLabels[value];
   }
   if (

@@ -30,7 +30,7 @@ export const logResponse: ResponseEffects = {
   },
   outcome: 'fitted',
   fit: {
-    model_version: 7,
+    model_version: 8,
     model: 'two_factor_interactions',
     scale: 'log',
     comparison_family: 'each_effect_alone',
@@ -347,6 +347,7 @@ export const logResponse: ResponseEffects = {
       significance_level: 0.05,
       flagged: false,
     },
+    canonical_analysis: null,
     fit_checks: {
       pure_error: {
         sum_of_squares: 0.02603934,

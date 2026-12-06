@@ -256,6 +256,33 @@ class EffectsFitChecks(ClosedStrict):
     curvature: EffectsFitCheck
 
 
+_CANONICAL_OUTPUT = NotAChoice("Reports the canonical analysis of the fitted surface.")
+
+
+class EffectsStationaryCoordinate(ClosedStrict):
+    """A stationary coordinate and its position relative to the planned range."""
+
+    factor: Annotated[str, _CANONICAL_OUTPUT]
+    coded: Annotated[FiniteFloat, _CANONICAL_OUTPUT]
+    natural: Annotated[Decimal, _CANONICAL_OUTPUT]
+    in_range: Annotated[bool, _CANONICAL_OUTPUT]
+
+
+class EffectsStationarySurface(ClosedStrict):
+    """The stationary point at one combination of categorical levels."""
+
+    levels: Annotated[list[str], _CANONICAL_OUTPUT]
+    stationary_point: Annotated[list[EffectsStationaryCoordinate] | None, _CANONICAL_OUTPUT]
+
+
+class EffectsCanonicalAnalysis(ClosedStrict):
+    """Shared curvature and stationary points of a fitted quadratic."""
+
+    classification: Annotated[Literal["maximum", "minimum", "saddle", "ridge"], _CANONICAL_OUTPUT]
+    eigenvalues: Annotated[list[FiniteFloat], _CANONICAL_OUTPUT]
+    surfaces: list[EffectsStationarySurface]
+
+
 @choice_bearing()
 class EffectsFit(ClosedStrict):
     """The fitted model, with the field names of ``app.services.study_effects``."""
@@ -292,6 +319,7 @@ class EffectsFit(ClosedStrict):
         EffectsOutlierTest | EffectsOutlierUnavailable, Field(discriminator="kind")
     ]
     fit_checks: EffectsFitChecks
+    canonical_analysis: Annotated[EffectsCanonicalAnalysis | None, _CANONICAL_OUTPUT]
     warnings: Annotated[list[FitWarning], NotAChoice("Reports resolved fit checks.")]
 
 

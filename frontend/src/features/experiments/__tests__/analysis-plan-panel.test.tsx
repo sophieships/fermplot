@@ -122,19 +122,22 @@ it('sends the revised document and reason with the read ETag and an idempotency 
   expect(headers.get('Idempotency-Key')).toMatch(/^ui-[\da-f-]{36}$/);
 });
 
-it('defaults to the design suggestion and saves an explicit Effects model', async () => {
+it.each([
+  ['Two-factor interactions', 'two_factor_interactions'],
+  ['Full quadratic', 'full_quadratic'],
+])('defaults to the design suggestion and saves %s when selected', async (label, model) => {
   const { writes } = setupRequests();
   const { user, dialog } = await openRevision();
   const select = dialog.getByRole('combobox', { name: 'Effects model' });
   expect(select).toHaveDisplayValue('Main effects (suggested for screening)');
   expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled();
 
-  await user.selectOptions(select, 'two_factor_interactions');
+  await user.selectOptions(select, within(select).getByRole('option', { name: label }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
 
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({
-    document: { schema_version: 1, effects_model: 'two_factor_interactions' },
+    document: { schema_version: 1, effects_model: model },
   });
 });
 

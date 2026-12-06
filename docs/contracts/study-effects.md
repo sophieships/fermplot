@@ -43,47 +43,8 @@ contributed to those units. A run with no value can still appear among its group
 
 ## The model
 
-Ordinary least squares on the unit responses with an intercept and these terms, in this
-order when the design supports the full model:
-
-1. the block, when the experiment has more than one;
-2. each factor, with one centered linear column or treatment columns for its levels;
-3. each two-factor interaction of the declared factors, in factor order.
-
-The [analysis plan](analysis-plan.md) can select `main_effects` (block and factor terms)
-or `two_factor_interactions` (all terms). When it leaves `effects_model` unset, Effects
-uses the suggestion from the admitted design units. A design is a screening design
-(`screening: true`) when the model with all two-factor interactions lacks full column
-rank or at least one residual degree of freedom. It gets `main_effects` with reason
-`screening_design`. Other designs get `two_factor_interactions` with reason
-`supports_two_factor_interactions`.
-
-Effects selects the model once for all responses, before reading their values. A request
-for `two_factor_interactions` on a screening design with interactions is refused for each
-response. The refusal names the first interaction whose model prefix lacks rank or residual
-degrees of freedom on the design's units. A response whose fitted units cannot support the
-selected model is refused. A single factor has no interaction.
-
-**Factor coding.** An [analysis plan](analysis-plan.md) can set a factor's coding to
-`number` or `categories` for every response. A model that the chosen coding makes
-unfittable returns its fit refusal. For unset factors, the default rule
-`numeric_coding_from_design` version 1 codes a
-declared numeric factor as numbers when it has exactly two distinct non-center levels.
-For other declared numeric factors, Effects first checks the plan's model, or the
-categorical model suggestion when the plan leaves the choice unset, using categorical
-coding and the units that coding admits. If that model lacks rank, residual degrees of
-freedom, or a required combination of levels, Effects also codes a numeric factor as
-numbers when its non-center levels do not cross every level of another factor.
-Every other factor is categorical and uses treatment columns against its reference level.
-Numeric columns use `(x − center) / half-range`. The center is the midpoint of the smallest
-and largest admitted planned levels, and the half-range is half their difference.
-Effects parses the planned level text and computes the coding in decimal before
-converting it to binary64. Each interaction is a product of its parent terms' columns.
-
-Units are put in order of their ids before anything is computed, and the fit is a
-Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 7. Changes to authored
-codings enter the Effects inputs digest through the analysis plan revision.
+The [Effects models contract](study-effects-models.md) defines the candidate terms,
+coding, model suggestion, and canonical analysis.
 
 ## What it reports
 
@@ -137,13 +98,14 @@ test's `p` is below the fit's pinned test level.
 **Terms.** For each term, its sum of squares, degrees of freedom, `F` and `p`. Each row
 compares the model holding every term that does not contain this one, with and without
 this term. Type II sums of squares respect marginality by comparing terms by monomial
-divisibility.
+divisibility. A divides both A² and A × B. A² does not divide A × B.
 
 | Term | With | Without |
 | --- | --- | --- |
 | Block | the full model | the full model without the block |
 | Factor A | every term not containing A, plus A | every term not containing A |
 | A × B | the full model | the full model without A × B |
+| A² | the full model | the full model without A² |
 
 `F` is the term's mean square over the full model's residual mean square, and `p` is from
 `F(term df, residual df)`. In a balanced design these rows are the textbook analysis of
@@ -329,7 +291,7 @@ the counts of left-out runs under `exclusions`.
 
 The model derives levels from every admitted unit, including units without a response.
 It requires at least one fitted unit in each block and at each categorical level.
-The full two-factor model also requires a fitted unit for each combination of levels of
+Both interaction models also require a fitted unit for each combination of levels of
 every two categorical factors. Numeric columns and any interactions that include them
 are checked for rank and residual degrees of freedom.
 
@@ -362,8 +324,8 @@ A response without a plan has null versions and omits the convention choice. It 
 its exclusions and the available design facts.
 
 **Inputs digest.** Each response carries the canonical digest (`ARTIFACT_V1`) of the
-model version, analysis plan revision, convention version, scale, each active factor's
-ID, latest version, and planned unit symbol, followed by the units in ID order.
+model version, analysis plan revision, convention version, primary response objective, scale,
+each active factor's ID, latest version, and planned unit symbol, followed by the units in ID order.
 For each unit the digest includes its ID, block, center status, whether its replicate
 structure is declared, and its levels by factor ID. For each run it includes the
 cell's retained result ID, freshness and sorted freshness reasons from the results matrix. A recomputed result, a changed level, factor
@@ -383,6 +345,7 @@ unit with that id, as the results matrix names the run.
 **The tab.** The experiment's Effects tab shows each response's scale and the runs outside
 the model. It lists each term with `F`, degrees of freedom, `p`, and the call, and each
 effect with its interval, resolution threshold, detectable effect, call, and factor coding.
+For a full quadratic, it shows the square terms and the canonical analysis when available.
 It also shows cell means with intervals and fitted unit counts, the residual standard
 deviation, the units left out, the outlier test, and the three fit checks with their warnings.
 Tests that are unavailable give their reasons. The headings give the confidence level
@@ -418,6 +381,6 @@ including designs with center runs and a missing response.
 
 Mixed models or random blocks, optimization across responses, model selection, outlier
 removal, free-form regression, power-driven design, adjustment across responses,
-effects or terms, covariates, quadratic terms, pure error, lack of fit, curvature, and
-interactions of three factors. Each response is fitted alone. The read reports the number
+effects or terms, covariates, optima, the joint studied region, and interactions of
+three factors. Each response is fitted alone. The read reports the number
 of active responses alongside the fits.

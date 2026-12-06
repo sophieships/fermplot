@@ -135,5 +135,6 @@ def fit_payload(
         ],
         outlier_test=_outlier_payload(effects.outlier_test, names),
         fit_checks=effects.fit_checks,
+        canonical_analysis=effects.canonical_analysis,
         warnings=effects.warnings,
     )

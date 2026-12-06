@@ -53,8 +53,9 @@ response maximizes or minimizes, and the analysis plan has no declaration. The c
 are `difference_from_control` and `best_condition`. A missing declaration never blocks a
 calculation. Saving it uses the same after-results rule as any other edit.
 
-`effects_model` applies to every response. It accepts `main_effects` or
-`two_factor_interactions`. Omit the key or submit null to use the design's suggestion.
+`effects_model` applies to every response. It accepts `main_effects`,
+`two_factor_interactions`, or `full_quadratic`. Omit the key or submit null to use the
+model suggestion.
 Setting, changing, or clearing the choice uses the after-results rule. The read reports
 the suggested model and its design-based reason even when the document sets a choice.
 The suggestion is null when there are no admitted units with a complete design to assess.
