@@ -15,6 +15,9 @@ from app.schemas.run_facts import CatalogCode
 MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1", "rate:v1"]
 SourceKind = Literal["measurements", "assay_results"]
 EventSelection = Literal["exact", "prior", "next", "nearest"]
+TiterBasis = Literal["concentration", "cell_content", "mass_fraction", "active_titer"]
+EventToleranceRule = Literal["event_value_tolerance_by_source:v1"]
+
 WindowKind = Literal["all", "interval", "phase", "event"]
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -167,6 +170,16 @@ Window = Annotated[
 ]
 
 
+class TiterPartner(Closed):
+    """The value and same-sample assay consumed by a titer conversion."""
+
+    sample_id: UUID | None
+    sample_code: str | None
+    assay_result_id: UUID | None = None
+    value: FiniteNumber | None = None
+    ambiguous: bool = False
+
+
 class SpecInput(Closed, ResponseModel):
     """Which observations are candidates: metric, source kind, acquisition, assay method."""
 
@@ -179,6 +192,26 @@ class SpecInput(Closed, ResponseModel):
     def _assay_method_needs_assay_source(self) -> SpecInput:
         if self.assay_method is not None and self.source_kind != "assay_results":
             raise ValueError("assay_method applies only to source_kind 'assay_results'")
+        return self
+
+
+class ScalarSpecInput(SpecInput):
+    """An observation input with an optional titer basis for scalar responses."""
+
+    titer_basis: TiterBasis | None = Field(default=None, exclude_if=lambda value: value is None)
+    density_kg_per_l: FiniteNumber | None = Field(
+        default=None, gt=0, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def _titer_basis_matches_source(self) -> ScalarSpecInput:
+        if self.density_kg_per_l is not None and self.titer_basis != "mass_fraction":
+            raise ValueError("constant density applies only to mass fraction")
+        needs_partner = self.titer_basis == "cell_content" or (
+            self.titer_basis == "mass_fraction" and self.density_kg_per_l is None
+        )
+        if needs_partner and self.source_kind != "assay_results":
+            raise ValueError("same-sample titer conversion needs assay results")
         return self
 
 
@@ -216,6 +249,9 @@ class EventValueParameters(Closed):
 
     selection: EventSelection
     tolerance_hours: FiniteNumber
+    tolerance_rule: EventToleranceRule | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -288,7 +324,7 @@ class ScientificSpecV1(Closed, ResponseModel):
     schema_version: Annotated[
         Literal[1], NotAChoice("Identifies the format of the specification.")
     ] = 1
-    input: SpecInput
+    input: ScalarSpecInput
     selection: SpecSelection = Field(default_factory=SpecSelection)
     calculation: Calculation
     output: SpecOutput
@@ -302,8 +338,12 @@ class ScientificSpecV1(Closed, ResponseModel):
 
     @model_validator(mode="after")
     def _event_window_pairs_with_event_value(self) -> ScientificSpecV1:
-        if self.calculation.method == "rate:v1" and self.output.dimensionless:
-            raise ValueError("rate:v1 requires a catalog result unit, including inverse hours")
+        if self.calculation.method == "rate:v1" and (
+            self.output.dimensionless or self.input.titer_basis is not None
+        ):
+            raise ValueError(
+                "rate:v1 requires a catalog rate unit and its own reviewed input basis"
+            )
         is_event_method = self.calculation.method == "event_value:v1"
         is_event_window = self.selection.window.kind == "event"
         if is_event_method and not is_event_window:

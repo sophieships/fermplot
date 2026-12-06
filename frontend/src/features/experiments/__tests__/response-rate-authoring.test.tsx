@@ -8,6 +8,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { ResponseSpecFields } from '../components/response-spec-fields';
+import { harvestTiterDraft } from '../lib/response-drafts';
 import { type SpecDraft, specDraft } from '../lib/response-spec-drafts';
 import { ids } from './study-results-fixtures';
 
@@ -214,4 +215,26 @@ describe('Response metric discovery', () => {
     await user.keyboard('{Escape}');
     expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive');
   });
+});
+
+it.each([
+  ['temperature', String(1 / 6)],
+  ['do', String(1 / 6)],
+  ['ph', String(1 / 6)],
+  ['product_concentration', '1'],
+])('updates the shown harvest tolerance for an online %s metric', async (code, hours) => {
+  const user = userEvent.setup();
+  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+    metrics: [{ ...selectedMetric, code }],
+    catalogue_epoch: '9',
+  });
+  void renderWithProviders(<RateFields initial={harvestTiterDraft(1).spec} />);
+  await screen.findByText(new RegExp(`\\(${code}\\)`));
+  expect(screen.getByLabelText('Tolerance (hours, inclusive) · Default')).toHaveValue('4');
+  await user.selectOptions(screen.getByLabelText('Source'), 'measurements');
+  const tolerance = screen.getByLabelText('Tolerance (hours, inclusive) · Default');
+  expect(tolerance).toHaveValue(hours);
+  await user.clear(tolerance);
+  await user.type(tolerance, '2');
+  expect(screen.getByLabelText('Tolerance (hours, inclusive)')).toHaveValue('2');
 });

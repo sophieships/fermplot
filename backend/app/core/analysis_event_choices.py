@@ -47,6 +47,14 @@ _AT_TIME_FACTS: tuple[FactName, ...] = (
 _LEGACY = "RunComparisonRequest"
 _TYPED = "SeriesQuery"
 
+
+def event_value_tolerance_by_source(source_kind: str, metric_code: str) -> float:
+    """Return hours for an event match on the selected observation source."""
+    if source_kind == "assay_results":
+        return 4.0
+    return 1 / 6 if metric_code in {"do", "ph", "temperature"} else 1.0
+
+
 EVENT_CHOICES: Mapping[EventChoiceKey, ChoiceEntry] = {
     "event_kind": ChoiceEntry(
         "declaration",
@@ -93,12 +101,16 @@ EVENT_CHOICES: Mapping[EventChoiceKey, ChoiceEntry] = {
         "Event value tolerance",
         _RESPONSE,
         _RESULTS,
-        "exact_event_zero_tolerance",
+        "event_value_tolerance_by_source",
         1,
-        "Exact event matching uses zero tolerance. Other directions require a positive tolerance.",
-        "tests/test_scientific_specs.py::test_exact_event_selection_persists_its_zero_tolerance",
-        facts=("event_selection",),
-        schema_paths=(f"{_SPEC}.calculation[event_value:v1].parameters.tolerance_hours",),
+        "Use 4 hours for assays, 10 minutes for DO, pH and temperature readings, "
+        "and 1 hour for other online readings.",
+        "tests/test_harvest_titer.py::test_harvest_tolerance_choices",
+        facts=("event_selection", "reading_source_kind", "metric_code"),
+        schema_paths=(
+            f"{_SPEC}.calculation[event_value:v1].parameters.tolerance_hours",
+            f"{_SPEC}.calculation[event_value:v1].parameters.tolerance_rule",
+        ),
     ),
     "operation_mode": ChoiceEntry(
         "declaration",

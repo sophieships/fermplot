@@ -1,7 +1,6 @@
 'use client';
 
 import { LoadError } from '@/components/load-error';
-import { MetricPicker } from '@/components/metric-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useRunFactCatalog } from '@/features/runs';
@@ -9,25 +8,23 @@ import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import {
-  type EventSelection,
   EventSelectionSchema,
   type MethodName,
   MethodNameSchema,
   RateFitSchema,
-  type SourceKind,
-  SourceKindSchema,
 } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 import {
   EVENT_SELECTION_LABELS,
+  eventToleranceHours,
   type MetricChoice,
   rateChoiceMatches,
   rateFitLabel,
-  SOURCE_LABELS,
   type SpecDraft,
   type WindowKind,
 } from '../lib/response-spec-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
+import { ResponseMetricFields } from './response-metric-fields';
 
 const WINDOW_LABELS: Record<WindowKind, string> = {
   all: 'Every observation',
@@ -58,17 +55,14 @@ export function ResponseSpecFields({
   const selectedMetric = useSelectedMetrics(draft.metricId ? [draft.metricId] : []);
   const chosenMetric = selectedMetric.data.find((row) => row.id === draft.metricId);
   const metric = chosenMetric ?? metrics.find((row) => row.id === draft.metricId);
-  const defaultUnitType = metric?.default_unit_id
-    ? units.find((unit) => unit.id === metric.default_unit_id)?.unit_type
-    : undefined;
+  const massUnit = units.find((unit) => unit.symbol === 'g/L');
+  const defaultUnitType =
+    draft.titerBasis && draft.titerBasis !== 'active_titer'
+      ? massUnit?.unit_type
+      : units.find((unit) => unit.id === metric?.default_unit_id)?.unit_type;
   const compatibleUnits = defaultUnitType
     ? units.filter((unit) => unit.unit_type === defaultUnitType)
     : units;
-  const metricLabel = !draft.metricId
-    ? undefined
-    : chosenMetric
-      ? `${chosenMetric.display_name} (${chosenMetric.code})${chosenMetric.is_active ? '' : ' · Inactive'}`
-      : `${selectedMetric.loading ? 'Loading selected metric' : 'Selected metric unavailable'} · ${draft.metricId}`;
   const rateChoices = chosenMetric?.rate_choices ?? [];
   const isRate = draft.method === 'rate:v1';
   const approvedRate = rateChoices.some((choice) => rateChoiceMatches(draft, choice));
@@ -110,6 +104,13 @@ export function ResponseSpecFields({
               onChange({
                 ...draft,
                 method,
+                ...(method === 'event_value:v1' && !draft.toleranceHours
+                  ? {
+                      defaultTolerance: true,
+                      toleranceHours: eventToleranceHours(draft.sourceKind, metric?.code),
+                    }
+                  : {}),
+                titerBasis: method === 'rate:v1' ? '' : draft.titerBasis,
                 rateFit:
                   method === 'rate:v1'
                     ? (rateChoices[0]?.approval.fit ?? draft.rateFit)
@@ -135,61 +136,15 @@ export function ResponseSpecFields({
               ))}
           </select>
         </div>
-        <div>
-          <Label htmlFor={`${id}-source`}>Source</Label>
-          <select
-            id={`${id}-source`}
-            className={designSelectClass}
-            value={draft.sourceKind}
-            disabled={disabled}
-            onChange={(event) => {
-              const sourceKind = SourceKindSchema.parse(event.target.value) as SourceKind;
-              onChange({
-                ...draft,
-                sourceKind,
-                assayMethod: sourceKind === 'assay_results' ? draft.assayMethod : '',
-              });
-            }}
-          >
-            {SourceKindSchema.options.map((source) => (
-              <option key={source} value={source}>
-                {SOURCE_LABELS[source]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-metric`}>Metric</Label>
-          <MetricPicker
-            id={`${id}-metric`}
-            label={metricLabel}
-            placeholder="Choose a metric"
-            disabled={disabled}
-            selectedIds={draft.metricId ? [draft.metricId] : []}
-            onSelect={(row) =>
-              onChange({
-                ...draft,
-                metricId: row.id,
-                ...(isRate ? { inputBasisChoice: '', outputChoice: '' } : {}),
-              })
-            }
-          />
-          {selectedMetric.error && (
-            <LoadError error={selectedMetric.error} onRetry={() => void selectedMetric.refetch()} />
-          )}
-        </div>
-        {draft.sourceKind === 'assay_results' && (
-          <div>
-            <Label htmlFor={`${id}-assay-method`}>Assay method (exact, optional)</Label>
-            <Input
-              id={`${id}-assay-method`}
-              value={draft.assayMethod}
-              disabled={disabled}
-              onChange={(event) => set('assayMethod', event.target.value)}
-            />
-            <p className="text-muted-foreground mt-1 text-xs">Leave empty to accept any method.</p>
-          </div>
-        )}
+        <ResponseMetricFields
+          id={id}
+          draft={draft}
+          metric={metric}
+          selectedMetric={selectedMetric}
+          massUnitId={massUnit?.id}
+          disabled={disabled}
+          onChange={onChange}
+        />
         {isRate && (
           <>
             <div>
@@ -457,12 +412,18 @@ export function ResponseSpecFields({
                 className={designSelectClass}
                 value={draft.eventSelection}
                 disabled={disabled}
-                onChange={(event) =>
-                  set(
-                    'eventSelection',
-                    EventSelectionSchema.parse(event.target.value) as EventSelection
-                  )
-                }
+                onChange={(event) => {
+                  const eventSelection = EventSelectionSchema.parse(event.target.value);
+                  onChange({
+                    ...draft,
+                    eventSelection,
+                    ...(eventSelection !== 'exact' &&
+                      !draft.toleranceHours && {
+                        defaultTolerance: true,
+                        toleranceHours: eventToleranceHours(draft.sourceKind, metric?.code),
+                      }),
+                  });
+                }}
               >
                 {EventSelectionSchema.options.map((selection) => (
                   <option key={selection} value={selection}>
@@ -472,13 +433,22 @@ export function ResponseSpecFields({
               </select>
             </div>
             <div>
-              <Label htmlFor={`${id}-tolerance`}>Tolerance (hours, inclusive)</Label>
+              <Label htmlFor={`${id}-tolerance`}>
+                Tolerance (hours, inclusive)
+                {draft.defaultTolerance && draft.eventSelection !== 'exact' && ' · Default'}
+              </Label>
               <Input
                 id={`${id}-tolerance`}
                 inputMode="decimal"
                 value={draft.eventSelection === 'exact' ? '0' : draft.toleranceHours}
                 disabled={disabled || draft.eventSelection === 'exact'}
-                onChange={(event) => set('toleranceHours', event.target.value)}
+                onChange={(event) =>
+                  onChange({
+                    ...draft,
+                    toleranceHours: event.target.value,
+                    defaultTolerance: false,
+                  })
+                }
               />
               {draft.eventSelection === 'exact' && (
                 <p className="text-muted-foreground mt-1 text-xs">

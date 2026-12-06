@@ -52,7 +52,7 @@ def test_the_preview_digest_follows_the_file_the_profile_the_zone_and_each_pinne
     change(MeasurementType, "method", "unrelated", code="od_600")
     with Session(engine) as db:
         grams = db.query(Unit).filter_by(symbol="g/L").one()
-        db.add(Unit(id=uuid4(), symbol="kg/L", name="kg/L", unit_type=grams.unit_type))
+        db.add(Unit(id=uuid4(), symbol="kg/dL", name="kg/dL", unit_type=grams.unit_type))
         db.commit()
     assert digest() == first
 

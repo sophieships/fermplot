@@ -83,6 +83,15 @@ such as "less than 0.1 g/L", text or structured data. A scalar response keeps th
 as evidence and excludes it from numeric calculations. A person uploads an assay sheet
 or enters results one at a time.
 
+**Titer**:
+Product mass or activity per volume of broth. A [titer basis](docs/contracts/scientific-specifications.md#titer)
+identifies how the lab reported the product.
+
+- **Concentration** measures product mass per volume of broth.
+- **Cell content** measures product mass per dry cell mass.
+- **Mass fraction** measures product mass per broth mass.
+- **Active titer** measures product activity per volume of broth.
+
 **Value condition**:
 The kind of entry a file gives for a reading. The curated form keeps this condition
 through point corrections.

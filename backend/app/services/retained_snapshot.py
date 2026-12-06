@@ -3,44 +3,37 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from fractions import Fraction
 from typing import Any, TypedDict
 from typing import cast as type_cast
 from uuid import UUID
 
-from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import (
     Row,
-    Select,
     SQLColumnExpression,
     String,
     Subquery,
-    and_,
     case,
     cast,
     func,
-    literal,
     null,
     select,
 )
-from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.orm import Session, attributes
 from sqlalchemy.sql.elements import Case
 from sqlalchemy.sql.functions import Function
 
 from app.core.authorization import workspace_not_found
 from app.core.elapsed import elapsed_hours
-from app.core.record_producers import OriginKind
 from app.models.domain import (
     Acquisition,
-    AssayResult,
     MeasurementType,
     ProcessPhase,
-    Run,
     RunEvent,
-    Sample,
     Unit,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateUnitPin
@@ -51,7 +44,7 @@ from app.schemas.retained_inputs import (
     RetainedUnit,
     RetainedWindow,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
+from app.schemas.scientific_specs import ScientificSpecV1, TiterPartner, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.catalogue_readiness import (
     CatalogueTooLarge,
@@ -60,18 +53,17 @@ from app.services.catalogue_readiness import (
     validate_pilot_catalogue,
 )
 from app.services.clock_alignment import alignment_evidence, source_alignment
-from app.services.retained_reservation import text_bytes
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_windows import window_row
 from app.services.scientific_catalog import scientific_catalog_fingerprint
-from app.services.scientific_eligibility import RESULT_CENSORED, assay_ineligibility_reason
+from app.services.scientific_eligibility import RESULT_CENSORED
 from app.services.scientific_methods import ReasonCode
 from app.services.scientific_rate_units import (
     load_rate_units,
     matching_rate_approval,
     rate_approval_error,
 )
-from app.services.unit_conversion import normalize_value
+from app.services.unit_conversion import normalize_value, units_share_dimension
 
 MAX_RECORD_BYTES = 4 * 1024**2
 MAX_CONTEXT_BYTES = 5 * 1024**2
@@ -139,99 +131,6 @@ def retained_units(units: dict[UUID, Unit]) -> tuple[RetainedUnit, ...]:
             offset_denominator=unit.conversion_offset_denominator,
         )
         for unit in sorted(units.values(), key=lambda item: item.id.int)
-    )
-
-
-def assay_query(
-    workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1, unit_fingerprints: dict[str, str]
-) -> Subquery:
-    """Select every assay result of the metric independently of quality and numeric availability."""
-    model = AssayResult
-    evidence = model.result_metadata["scientific_unit_evidence"]
-    review = model.result_metadata["scientific_unit_review"]
-    source = model.data_source_id
-    canonical = func.coalesce(
-        model.canonical_unit_id,
-        cast(evidence["canonical_unit_id"].astext, model.canonical_unit_id.type),
-        cast(review["declared_canonical_unit_id"].astext, model.canonical_unit_id.type),
-    )
-    join = (
-        model.__table__.join(Sample, Sample.id == model.sample_id)
-        .join(Run, Run.id == model.run_id)
-        .outerjoin(Acquisition, Acquisition.id == model.acquisition_id)
-    )
-    projection = model.measurement_id.is_not(None) | and_(
-        Acquisition.source_kind == "timeseries",
-        model.observation_origin["kind"].astext == "source_cell",
-    )
-    nonnumeric = case(
-        (model.value_text.is_not(None), "text"),
-        (model.value_json.is_not(None), "json"),
-        else_=null(),
-    )
-    scope = [Run.workspace_id == workspace_id, model.run_id == run_id]
-    if spec.input.assay_method is not None:
-        scope.append(model.method == spec.input.assay_method)
-    proof = func.jsonb_build_object(
-        "origin",
-        model.observation_origin,
-        "evidence",
-        evidence,
-        "review",
-        review,
-        "value_text",
-        model.value_text,
-    )
-    bounded, size = bounded_json(proof)
-    origin = model.observation_origin
-    source_origin = and_(
-        origin["kind"].astext == "assay_result",
-        origin["data_source_id"].astext == cast(source, String),
-        origin["sample_id"].astext == cast(model.sample_id, String),
-        origin["measurement_type_id"].astext == cast(model.measurement_type_id, String),
-        origin.op("-")(array(["kind", "data_source_id", "sample_id", "measurement_type_id"]))
-        == cast(literal("{}"), JSONB),
-    )
-    manual_origin = and_(
-        origin["kind"].astext == "manual_entry",
-        source.is_(None),
-        origin["entry_id"].astext.op("~")(
-            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-        ),
-        origin.op("-")(array(["kind", "entry_id"])) == cast(literal("{}"), JSONB),
-    )
-    return (
-        select(
-            model.id.label("assay_result_id"),
-            model.acquisition_id.label("acquisition_id"),
-            source.label("data_source_id"),
-            model.unit_id.label("source_unit_id"),
-            canonical.label("canonical_unit_id"),
-            model.canonical_value_numeric.label("value"),
-            Sample.sample_time_hours.label("native_time"),
-            Sample.sample_ts_utc.label("timestamp"),
-            model.quality.label("quality"),
-            model.measurement_type_version.label("metric_version"),
-            model.value_numeric.label("reported_value"),
-            model.censoring.label("censoring"),
-            model.canonical_value_numeric.label("normalized_value"),
-            model.sample_id.label("sample_id"),
-            model.method.label("assay_method"),
-            model.ingestion_job_id.label("job_id"),
-            evidence["unit_resolution"].astext.label("unit_resolution"),
-            nonnumeric.label("nonnumeric_kind"),
-            assay_ineligibility_reason(model, unit_fingerprints=unit_fingerprints).label(
-                "unit_reason"
-            ),
-            projection.label("projection"),
-            (source_origin | manual_origin).label("origin_valid"),
-            func.coalesce(origin, cast(literal("{}"), JSONB)).label("origin_order"),
-            bounded.label("proof"),
-            size.label("proof_size"),
-        )
-        .select_from(join)
-        .where(*scope, model.measurement_type_id == spec.input.metric_id)
-        .subquery()
     )
 
 
@@ -307,7 +206,7 @@ def select_acquisition(
 
 def resolve_window(
     db: Session,
-    run: Row[tuple[UUID, int, datetime | None, OriginKind | None]],
+    run: Row,
     acquisition: AcquisitionRead | None,
     spec: ScientificSpecV1,
 ) -> RetainedWindow:
@@ -320,12 +219,25 @@ def resolve_window(
             kind="interval", start_hours=window.start_hours, end_hours=window.end_hours
         )
     label = window.kind
+    if (
+        window.kind == "event"
+        and window.event.policy == "unique_event_kind:v1"
+        and window.event.event_kind == "final_harvest"
+        and run.operation_mode == "continuous"
+    ):
+        return RetainedWindow(kind="unresolved", reason=ReasonCode.HARVEST_CONTINUOUS_RUN)
     row, reason = window_row(
         db, ProcessPhase if label == "phase" else RunEvent, getattr(window, label), run.id, label
     )
     if reason:
         return RetainedWindow(kind="unresolved", reason=reason)
     row = type_cast(Row[tuple[object, ...]], row)
+    if (
+        label == "event"
+        and run.operation_mode == "continuous"
+        and row.event_kind == "final_harvest"
+    ):
+        return RetainedWindow(kind="unresolved", reason=ReasonCode.HARVEST_CONTINUOUS_RUN)
     evidence: dict[str, JsonValue] = {
         "instance_id": str(row.id),
         "run_origin_ts_utc": run.origin_ts_utc.isoformat() if run.origin_ts_utc else None,
@@ -423,6 +335,8 @@ def output_reason(
     approval: PilotMetricApproval,
     units: dict[UUID, Unit],
     rate_relation: RateUnitPin | None = None,
+    *,
+    metric: MeasurementType,
 ) -> ReasonCode | None:
     """Check output identity before converting any finite candidate."""
     basis = evaluator_input_basis(spec)
@@ -440,6 +354,28 @@ def output_reason(
     target = units.get(basis.unit_id)
     canonical = units.get(approval.canonical_unit_id)
     if target is None or canonical is None:
+        return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+    titer = spec.input.titer_basis
+    if titer is not None and metric.quantity_kind != titer:
+        return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+    if titer in {"concentration", "cell_content", "mass_fraction"}:
+        mass_unit = titer_unit(units, "g/L")
+        reference = (
+            mass_unit
+            if titer == "concentration"
+            else titer_unit(units, "g/g" if titer == "cell_content" else "wt%")
+        )
+        if (
+            mass_unit is None
+            or reference is None
+            or not units_share_dimension(canonical, reference)
+        ):
+            return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+        canonical = mass_unit
+    if titer == "active_titer" and canonical.unit_type not in {
+        "catalytic_activity_concentration",
+        "activity_concentration",
+    }:
         return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
     try:
         compatible = _chain_identity(canonical.id, units)[0] == _chain_identity(target.id, units)[0]
@@ -488,6 +424,7 @@ class RecordContext:
         if exclusion is None and censored:
             exclusion = RESULT_CENSORED
         basis = evaluator_input_basis(self.spec)
+        titer_partner: TiterPartner | None = fields.pop("titer_partner", None)
         converted = value
         overflow = False
         if (
@@ -496,10 +433,24 @@ class RecordContext:
             and math.isfinite(value)
             and not basis.dimensionless
         ):
-            try:
-                converted = normalize_value(
-                    value, self.units[fields["canonical_unit_id"]], self.units[basis.unit_id]
+            if titer_partner is None and self.spec.input.density_kg_per_l is not None:
+                titer_partner = TiterPartner(
+                    sample_id=fields["sample_id"],
+                    sample_code=None,
+                    value=self.spec.input.density_kg_per_l,
                 )
+            try:
+                factor = None
+                if titer_partner is not None and titer_partner.value is not None:
+                    scale = 10 if self.spec.input.titer_basis == "mass_fraction" else 1
+                    factor = Fraction(titer_partner.value) * scale
+                if titer_partner is None or factor is not None:
+                    converted = normalize_value(
+                        value,
+                        self.units[fields["canonical_unit_id"]],
+                        self.units[basis.unit_id],
+                        root_factor=factor,
+                    )
             except OverflowError:
                 overflow = True
         evaluation_time = native
@@ -516,6 +467,7 @@ class RecordContext:
         return RetainedObservation(
             origin=origin,
             canonical_value=RetainedNumber.encode(value),
+            titer_partner=titer_partner,
             output_value=None
             if exclusion
             else (
@@ -529,125 +481,6 @@ class RecordContext:
         )
 
 
-class AssayInputs:
-    """The assay results of one run's metric, selected and excluded in SQL."""
-
-    def __init__(
-        self,
-        db: Session,
-        workspace_id: UUID,
-        run_id: UUID,
-        spec: ScientificSpecV1,
-        unit_fingerprints: dict[str, str],
-    ) -> None:
-        self._db = db
-        self._base = assay_query(workspace_id, run_id, spec, unit_fingerprints)
-        self._reason = null()
-
-    def source_ids(self, limit: int) -> list[UUID]:
-        """Return the data sources the results come from, in order, at most ``limit``."""
-        column = self._base.c.data_source_id
-        return list(
-            self._db.scalars(
-                select(column).where(column.is_not(None)).distinct().order_by(column).limit(limit)
-            )
-        )
-
-    def acquisition_ids(self) -> Select[tuple[UUID | None]]:
-        """Select the acquisitions the results belong to."""
-        column = self._base.c.acquisition_id
-        return select(column).where(column.is_not(None)).distinct()
-
-    def mapping_ids(self) -> tuple[UUID, ...]:
-        """Name no metric mapping: an assay result is not normalized by one."""
-        return ()
-
-    def exceeds(self, limit: int) -> bool:
-        """Whether there are more than ``limit`` results, counted before any is read."""
-        bounded = select(self._base.c.assay_result_id).limit(limit + 1).subquery()
-        return self._db.execute(select(func.count()).select_from(bounded)).scalar_one() > limit
-
-    def retained_size(self) -> tuple[int, int]:
-        """Return the result count and the database bytes of what varies between their records."""
-        base = self._base
-        varying = (
-            base.c.proof_size + text_bytes(base.c.assay_method) + text_bytes(base.c.unit_resolution)
-        )
-        results, size = self._db.execute(
-            select(func.count(), func.coalesce(func.sum(varying), 0)).select_from(base)
-        ).one()
-        return int(results), int(size)
-
-    def exclude(
-        self,
-        approval: PilotMetricApproval,
-        unavailable: set[UUID],
-        log_incompatible: tuple[UUID, ...] = (),
-    ) -> None:
-        """Choose each result's primary resolver exclusion."""
-        self._reason = eligibility(
-            self._base, approval, unavailable, log_incompatible=log_incompatible
-        )
-
-    def eligible_acquisitions(self) -> tuple[int, UUID | None]:
-        """Count the acquisitions holding an admitted result, and name the only one."""
-        candidates = (
-            select(self._base.c.acquisition_id).where(self._reason.is_(None)).distinct().subquery()
-        )
-        count = self._db.execute(select(func.count()).select_from(candidates)).scalar_one()
-        sole = self._db.scalar(select(candidates.c.acquisition_id)) if count == 1 else None
-        return count, sole
-
-    def records(self, context: RecordContext) -> Iterator[RetainedObservation]:
-        """Stream complete records in origin order with a bounded driver buffer."""
-        base = self._base
-        statement = (
-            select(
-                *(column for column in base.c if column.key != "origin_order"),
-                self._reason.label("exclusion"),
-            )
-            .order_by(base.c.origin_order, base.c.assay_result_id)
-            .execution_options(yield_per=1, stream_results=True)
-        )
-        with self._db.execute(statement) as cursor:
-            for row in cursor:
-                context.checkpoint()
-                if row.proof_size > MAX_RECORD_BYTES:
-                    raise RetainedStorageError("retained_record_limit")
-                proof = row.proof
-                origin = None
-                if proof["origin"] is not None:
-                    try:
-                        origin = ORIGIN_ADAPTER.validate_python(proof["origin"])
-                    except ValidationError:
-                        # origin_valid and ORIGIN_ADAPTER encode the same rule in SQL and in
-                        # Python; disagreement means they have drifted and the snapshot is
-                        # untrustworthy. A row origin_valid already rejected has an exclusion.
-                        if row.origin_valid:
-                            raise
-                yield context.record(
-                    exclusion=row.exclusion,
-                    origin=origin,
-                    value=row.value,
-                    native=row.native_time,
-                    timestamp=row.timestamp,
-                    censored=row.censoring is not None,
-                    assay_result_id=row.assay_result_id,
-                    acquisition_id=row.acquisition_id,
-                    reported_value=RetainedNumber.encode(row.reported_value),
-                    normalized_value=RetainedNumber.encode(row.normalized_value),
-                    quality=row.quality,
-                    nonnumeric_kind=row.nonnumeric_kind,
-                    value_text=proof["value_text"],
-                    metric_mapping_id=None,
-                    sample_id=row.sample_id,
-                    assay_method=row.assay_method,
-                    ingestion_job_id=row.job_id,
-                    data_source_id=row.data_source_id,
-                    metric_version=row.metric_version,
-                    source_unit_id=row.source_unit_id,
-                    canonical_unit_id=row.canonical_unit_id,
-                    unit_resolution=row.unit_resolution,
-                    unit_evidence=proof["evidence"],
-                    unit_review=proof["review"],
-                )
+def titer_unit(units: dict[UUID, Unit], symbol: str) -> Unit | None:
+    """Find the catalogue reference unit used by a titer conversion."""
+    return next((unit for unit in units.values() if unit.symbol == symbol), None)

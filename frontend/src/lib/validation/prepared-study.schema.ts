@@ -15,6 +15,7 @@ import {
   RetainedRateContextSchema,
   ScientificSpecV1Schema,
   SpecOutputSchema,
+  TiterBasisSchema,
 } from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
 
@@ -33,6 +34,9 @@ const ReasonCodeSchema = z.enum([
   'phase_open',
   'phase_binding_missing',
   'event_missing',
+  'harvest_continuous_run',
+  'titer_partner_missing',
+  'titer_partner_ambiguous',
   'event_repeated',
   'event_untimed',
   'event_binding_missing',
@@ -147,6 +151,19 @@ export const RetainedScalarResultSchema = z
     distance_hours: z.number().finite().nullable(),
     evaluator_version: z.union([z.literal(1), z.literal(2)]),
     implementation_digest: DigestSchema,
+    titer_basis: TiterBasisSchema.optional(),
+    titer_partners: z
+      .array(
+        z.object({
+          sample_id: UuidSchema.nullable(),
+          sample_code: z.string().nullable(),
+          assay_result_id: UuidSchema.nullable(),
+          value: z.number().finite().nullable(),
+          ambiguous: z.boolean(),
+        })
+      )
+      .max(8)
+      .optional(),
     fit: z.union([RetainedRateFitSchema, RetainedRateFitV1Schema]).optional(),
   })
   .refine(
@@ -534,7 +551,6 @@ export type Freshness = z.infer<typeof FreshnessSchema>;
 export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;
 export type PreparedSampleRole = z.infer<typeof PreparedSampleRoleSchema>;
 export type SortDirection = z.infer<typeof SortDirectionSchema>;
-export type RetainedScalarResult = z.infer<typeof RetainedScalarResultSchema>;
 export type PreparedResponse = z.infer<typeof PreparedResponseSchema>;
 export type PreparedCell = z.infer<typeof PreparedCellSchema>;
 export type PreparedRun = z.infer<typeof PreparedRunSchema>;

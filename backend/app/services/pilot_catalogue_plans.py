@@ -227,10 +227,15 @@ def plan_admission_refusal(plan: dict, *, spec: ScientificSpecV1) -> str | None:
     if approval is None:
         return "metric_not_approved"
     basis = evaluator_input_basis(spec)
-    if basis.dimensionless or str(basis.unit_id) not in {
-        approval["canonical_unit_id"],
-        *approval["source_unit_ids"],
-    }:
+    paired_titer = spec.input.titer_basis in {"cell_content", "mass_fraction"}
+    if basis.dimensionless or (
+        not paired_titer
+        and str(basis.unit_id)
+        not in {
+            approval["canonical_unit_id"],
+            *approval["source_unit_ids"],
+        }
+    ):
         return "output_conversion_not_approved"
     if spec.calculation.method == "rate:v1":
         rate = next(

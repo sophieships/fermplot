@@ -11,8 +11,8 @@ from app.schemas.scientific_specs import (
     IntervalWindow,
     RateCalculation,
     RateParameters,
+    ScalarSpecInput,
     ScientificSpecV1,
-    SpecInput,
     SpecOutput,
     SpecSelection,
 )
@@ -74,7 +74,7 @@ def suggest_growth(
     if window.start_hours is None or window.end_hours is None:
         return GrowthSuggestion(window, None)
     spec = ScientificSpecV1(
-        input=SpecInput(metric_id=_SERIES, source_kind="measurements"),
+        input=ScalarSpecInput(metric_id=_SERIES, source_kind="measurements"),
         selection=SpecSelection(
             window=IntervalWindow(
                 kind="interval", start_hours=window.start_hours, end_hours=window.end_hours

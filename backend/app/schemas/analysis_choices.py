@@ -120,6 +120,7 @@ CHOICE_LABELS = ChoiceLabelsRead(
         "observation_times": "Observation times",
         "quality_rule_configuration": "Configured quality rules",
         "reading_source_kind": "Reading source kind",
+        "metric_code": "Metric code",
         "replicate_membership": "Replicate membership",
         "requested_comparison_time": "Requested comparison time",
         "primary_response_objective": "Primary response objective",

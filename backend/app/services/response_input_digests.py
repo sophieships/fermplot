@@ -21,6 +21,7 @@ from app.models.domain import (
 from app.schemas.catalogue_readiness import PilotMetricApproval, RateUnitPin
 from app.schemas.retained_inputs import ConsumedApprovalV1
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_rate_units import matching_rate_approval
 from app.services.unit_resolution import symbol_lookup_key
 
@@ -121,6 +122,8 @@ class ResponseCatalogue:
         self, spec: ScientificSpecV1, approval: PilotMetricApproval | ConsumedApprovalV1
     ) -> str:
         """Hash the result's metric, conversion trees, lookup claims, species and rate row."""
+        if spec.input.titer_basis in {"cell_content", "mass_fraction"}:
+            return canonical_digest(read_catalog_epoch(self.db), ASCII_COMPACT_FINITE_STR)
         metric = self.db.get(MeasurementType, spec.input.metric_id, populate_existing=True)
         output = spec.output.unit_id
         rate = (

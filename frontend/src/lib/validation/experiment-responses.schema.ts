@@ -73,12 +73,22 @@ const WindowSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('event'), event: EventSelectorSchema }).strict(),
 ]);
 
+export const TiterBasisSchema = z.enum([
+  'concentration',
+  'cell_content',
+  'mass_fraction',
+  'active_titer',
+]);
+const EventToleranceRuleSchema = z.literal('event_value_tolerance_by_source:v1');
+
 const SpecInputSchema = z
   .object({
     metric_id: UuidSchema,
     source_kind: SourceKindSchema,
     acquisition_selection: AcquisitionSelectionSchema,
     assay_method: Label.nullable(),
+    titer_basis: TiterBasisSchema.nullish(),
+    density_kg_per_l: z.number().finite().positive().nullish(),
   })
   .strict()
   .refine((input) => input.assay_method === null || input.source_kind === 'assay_results', {
@@ -105,7 +115,11 @@ const SpecSelectionSchema = z
   );
 
 const EventValueParametersSchema = z
-  .object({ selection: EventSelectionSchema, tolerance_hours: FiniteHours })
+  .object({
+    selection: EventSelectionSchema,
+    tolerance_hours: FiniteHours,
+    tolerance_rule: EventToleranceRuleSchema.nullish(),
+  })
   .strict()
   .refine(
     (parameters) =>

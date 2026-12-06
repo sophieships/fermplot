@@ -7,6 +7,7 @@ import {
   type ScientificSpecV1,
   ScientificSpecV1Schema,
   type SourceKind,
+  TiterBasisSchema,
 } from '@/lib/validation/experiment-responses.schema';
 
 export type MetricChoice = {
@@ -17,6 +18,20 @@ export type MetricChoice = {
   is_active?: boolean;
   rate_choices?: RateChoice[] | null;
 };
+
+type TiterBasis = NonNullable<ScientificSpecV1['input']['titer_basis']>;
+
+export const TITER_BASIS_LABELS: Record<TiterBasis, string> = {
+  concentration: 'Product concentration',
+  cell_content: 'Product per dry cell weight',
+  mass_fraction: 'Product mass fraction',
+  active_titer: 'Activity concentration',
+};
+
+export function eventToleranceHours(source: SourceKind, metricCode?: string): string {
+  if (source === 'assay_results') return '4';
+  return String(['do', 'ph', 'temperature'].includes(metricCode ?? '') ? 1 / 6 : 1);
+}
 
 export const SOURCE_LABELS: Record<SourceKind, string> = {
   measurements: 'Time-series measurements',
@@ -60,6 +75,9 @@ export type SpecDraft = {
   includeSuspect: boolean;
   eventSelection: EventSelection;
   toleranceHours: string;
+  defaultTolerance: boolean;
+  titerBasis: TiterBasis | '';
+  densityKgPerL: string;
   outputChoice: string;
   rateFit: string;
   inputBasisChoice: string;
@@ -121,6 +139,9 @@ export function specDraft(spec?: ScientificSpecV1): SpecDraft {
         : [],
     includeSuspect: spec?.selection.quality.includes('suspect') ?? false,
     eventSelection: parameters?.selection ?? 'nearest',
+    defaultTolerance: parameters?.tolerance_rule != null,
+    titerBasis: spec?.input.titer_basis ?? '',
+    densityKgPerL: numberText(spec?.input.density_kg_per_l ?? undefined),
     toleranceHours: numberText(
       parameters && parameters.selection !== 'exact' ? parameters.tolerance_hours : undefined
     ),
@@ -208,6 +229,20 @@ export function buildSpec(
       };
     }
   }
+  const density =
+    draft.titerBasis === 'mass_fraction' && draft.densityKgPerL.trim()
+      ? Number(draft.densityKgPerL)
+      : undefined;
+  if (density !== undefined && (!Number.isFinite(density) || density <= 0))
+    errors.push('Density must be a positive number in kg/L.');
+  if (draft.titerBasis && draft.method === 'rate:v1')
+    errors.push('Choose a scalar calculation for a titer basis.');
+  if (
+    draft.sourceKind !== 'assay_results' &&
+    (draft.titerBasis === 'cell_content' ||
+      (draft.titerBasis === 'mass_fraction' && density === undefined))
+  )
+    errors.push('Same-sample titer conversion requires assay results.');
   let calculation: ScientificSpecV1['calculation'];
   const method = draft.method;
   if (method === 'event_value:v1') {
@@ -220,7 +255,13 @@ export function buildSpec(
     }
     calculation = {
       method: 'event_value:v1',
-      parameters: { selection: draft.eventSelection, tolerance_hours: tolerance },
+      parameters: {
+        selection: draft.eventSelection,
+        tolerance_hours: tolerance,
+        ...(draft.defaultTolerance && draft.eventSelection !== 'exact'
+          ? { tolerance_rule: 'event_value_tolerance_by_source:v1' as const }
+          : {}),
+      },
     };
   } else if (method === 'rate:v1') {
     if (!draft.inputBasisChoice) errors.push('Choose a reviewed rate input basis.');
@@ -249,6 +290,8 @@ export function buildSpec(
     input: {
       metric_id: draft.metricId,
       source_kind: draft.sourceKind,
+      ...(draft.titerBasis ? { titer_basis: TiterBasisSchema.parse(draft.titerBasis) } : {}),
+      ...(density === undefined ? {} : { density_kg_per_l: density }),
       acquisition_selection:
         draft.acquisitionPolicy === 'explicit'
           ? {

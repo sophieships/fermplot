@@ -30,6 +30,7 @@ from app.schemas.scientific_specs import (
     IntervalWindow,
     RateCalculation,
     RateParameters,
+    ScalarSpecInput,
     ScientificSpecV1,
     SpecInput,
     SpecOutput,
@@ -189,7 +190,7 @@ def growth_chosen_window(run: CorpusRun) -> RunScore:
 
 def _rate_v1(readings: Readings, start: float, end: float) -> ScalarResult:
     spec = ScientificSpecV1(
-        input=SpecInput(metric_id=SERIES, source_kind="measurements"),
+        input=ScalarSpecInput(metric_id=SERIES, source_kind="measurements"),
         selection=SpecSelection(
             window=IntervalWindow(kind="interval", start_hours=start, end_hours=end)
         ),

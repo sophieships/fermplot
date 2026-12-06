@@ -105,6 +105,9 @@ const spec: SpecDraft = {
   includeSuspect: false,
   eventSelection: 'nearest',
   toleranceHours: '',
+  defaultTolerance: false,
+  titerBasis: '',
+  densityKgPerL: '',
   outputChoice: UNIT_ID,
 };
 const expectedSpec = {

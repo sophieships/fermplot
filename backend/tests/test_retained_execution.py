@@ -1288,8 +1288,8 @@ def test_an_input_the_chunks_cannot_hold_refuses_before_its_points_are_read(
 def test_no_observation_is_smaller_than_the_record_the_chunk_count_assumes():
     absent = RetainedNumber.encode(None)
     shortest = {"assay_method": "", "value_text": "", "unit_resolution": "", "metric_version": 0}
-    smallest = RetainedObservation(
-        **{
+    smallest = RetainedObservation.model_validate(
+        {
             name: shortest.get(name)
             for name in RetainedObservation.model_fields
             if name not in {"schema_version", "kind"}

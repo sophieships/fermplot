@@ -2,6 +2,9 @@ import type { QuantityKind } from '@/lib/api/endpoints/metrics';
 
 export const QUANTITY_KIND_LABELS: Record<QuantityKind, string> = {
   concentration: 'Concentration',
+  cell_content: 'Cell content',
+  mass_fraction: 'Mass fraction',
+  active_titer: 'Activity concentration',
   amount_in_vessel: 'Amount in vessel',
   cumulative_amount_delivered: 'Cumulative amount delivered',
   cumulative_amount_removed: 'Cumulative amount removed',
@@ -32,6 +35,9 @@ export function isQuantityKind(value: string | null): value is QuantityKind {
 
 const SPECIES_KINDS: ReadonlySet<QuantityKind> = new Set([
   'concentration',
+  'cell_content',
+  'mass_fraction',
+  'active_titer',
   'amount_in_vessel',
   'cumulative_amount_delivered',
   'cumulative_amount_removed',

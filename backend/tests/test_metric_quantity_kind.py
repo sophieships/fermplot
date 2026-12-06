@@ -184,6 +184,9 @@ def _served_classification(client) -> dict[str, tuple[str | None, str]]:
 
 def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified(seeded, client):
     assert _served_classification(client) == CLASSIFIED | {
+        "product_cell_content": ("product", "cell_content"),
+        "product_mass_fraction": ("product", "mass_fraction"),
+        "product_active_titer": ("product", "active_titer"),
         "od_600": ("biomass", "optical_density"),
         "base_weight": (None, "cumulative_mass_delivered"),
         "feed_delivered": (None, "cumulative_mass_delivered"),
