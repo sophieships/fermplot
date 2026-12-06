@@ -69,9 +69,10 @@ needs fixing.
   review is unfinished or a decision of Sophie's is open, and remove it before pushing a
   change that needs another review. A pull request that builds on an open one uses the
   parent's branch as its base and may carry `queue` from the start: CI measures its own
-  diff from that base, and the train leaves it waiting ("its base is ...") until its base
-  is main. When the parent merges, GitHub retargets it to main once the parent's branch
-  is deleted; if it still shows the parent's branch, run `gh pr edit <n> --base main`.
+  diff from that base, and the train takes it in a batch with its queued parent. A parent
+  that merges without it leaves it waiting ("its base is ..."): the train deletes no
+  branch, so GitHub never retargets it. Run `gh pr edit <n> --base main`, then remove and
+  add `queue` again, because a base change does not start the train.
   Change the base before pushing a merge of main into the child, never after: a base
   change starts no `pull_request` run, so the run from that push measured the child
   against the parent's branch (for one stacked pull request, 1,681 new lines, over the
