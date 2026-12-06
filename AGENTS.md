@@ -29,9 +29,11 @@ needs fixing.
   (`SENSITIVE` in `scripts/ci_changed.py`) run their full lanes on the pull request.
   Gate-definition diffs (`GATE_DEFINITION`) run the bounded gate plus the gate's own
   test files outside the cap. The merge train runs every lane for those diffs.
-  Main keeps one active run and the newest pending snapshot; every main run runs every
-  lane. `make publish-images` requires a green CI run on main for the exact commit, or
-  the merge train's status on it.
+  A train merge pushes with the workflow token, which starts no main run: the train's
+  status on the merge commit is main's check. A merge outside the train starts a main
+  run; main keeps one active run and the newest pending snapshot, and every main run runs
+  every lane. `make publish-images` requires a green CI run on main for the exact commit,
+  or the merge train's status on it.
   When `make test-changed` reports a cap or a change it cannot classify, run the
   integration or frontend tests that cover your change with `make test-integration`
   or `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.
