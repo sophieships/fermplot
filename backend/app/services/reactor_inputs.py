@@ -28,6 +28,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Measurement,
+    MeasurementType,
     RunVolumeSource,
     Sample,
     SourceProfileRevision,
@@ -35,30 +36,16 @@ from app.models.domain import (
 )
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_solutions import AdditionDeclare, AdditionKind, RunSolutionDeclare
-from app.schemas.run_volumes import (
-    DensityFromConstant,
-    DensityFromSeries,
-    DensityFromValue,
-    RunVolumeSourceDeclare,
-)
+from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_reading import knots, linear
 from app.services.reactor_record import (
-    ControllerVolume,
-    Density,
-    DensityConstant,
-    DensitySeries,
-    DensityValue,
-    MeasuredVolume,
     Pairs,
     ReactorRecord,
-    ReconstructedVolume,
     SampleOrderAssumption,
     Series,
-    VolumeReading,
-    WeightOverDensity,
     WithdrawalSource,
-    WorkingVolume,
 )
+from app.services.reactor_volume_inputs import working_volume
 from app.services.run_opening_amounts import run_opening_context
 from app.services.run_volume_sources import volume_declaration
 from app.services.scientific_methods import (
@@ -218,48 +205,6 @@ def sample_withdrawals(samples: Sequence[Sample], *, has_sampled_volume: bool) -
     )
 
 
-def _density(
-    declaration: RunVolumeSourceDeclare, channels: Mapping[UUID, Series]
-) -> Density | None:
-    match declaration.density:
-        case DensityFromSeries(metric_id=metric_id):
-            series = channels.get(metric_id)
-            return None if series is None else DensitySeries(series)
-        case DensityFromValue(g_per_l=g_per_l, start_hours=start, end_hours=end):
-            return DensityValue(g_per_l, start, end)
-        case DensityFromConstant(g_per_l=g_per_l, source=source):
-            return DensityConstant(g_per_l, source)
-    return None
-
-
-def working_volume(
-    declaration: RunVolumeSourceDeclare | None, channels: Mapping[UUID, Series]
-) -> WorkingVolume | None:
-    """Return the run's working volume in the form of its declared source.
-
-    ``declaration`` is the stored one (``run_volume_sources.volume_declaration``), and
-    ``channels`` holds the run's series by metric id: a volume in litres, a broth mass in
-    grams and a density in g/L. A run that declares no source, or that lacks the channel
-    its declaration or its density series names, has no volume. A gassed level, a density
-    that does not cover a time and a density at or below zero reach the balance, which
-    refuses them.
-    """
-    if declaration is None:
-        return None
-    series = channels.get(declaration.metric_id)
-    if series is None:
-        return None
-    match declaration.source:
-        case "measured":
-            return MeasuredVolume(series, VolumeReading(declaration.reading))
-        case "controller":
-            return ControllerVolume(series)
-        case "reconstructed":
-            return ReconstructedVolume(series)
-    density = _density(declaration, channels)
-    return None if density is None else WeightOverDensity(series, density)
-
-
 def _volume_sample_order(db: Session, run_id: UUID, metric_id: UUID) -> SampleOrder | None:
     generation_pin = IngestionJob.step_details["published_profile_revision_id"].astext
     revision_id = func.coalesce(
@@ -288,15 +233,26 @@ def with_run_balance_inputs(
     channels: Mapping[UUID, Series],
     *,
     assay_origins: Mapping[str, Mapping[float, str]],
+    gas_totals: GasTotals | None = None,
 ) -> ReactorRecord:
     """Apply a run's stored volume, withdrawals, sample order and opening context.
 
     The caller supplies canonical channels and species inputs, with the origins of their
-    admitted assays. The volume readings' published generations identify their profiles.
+    admitted assays and any resolved gas exchange totals. The volume readings'
+    published generations identify their profiles.
     If they do not establish a common declaration, record the assumption once for the run.
     """
     row = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run_id))
     declaration = volume_declaration(row) if row is not None else None
+    broth_density = None
+    if declaration is not None and declaration.gas_and_evaporation == "not_counted" and gas_totals:
+        density_metric = db.scalar(
+            select(MeasurementType.id).where(
+                MeasurementType.code == "broth_density", MeasurementType.quantity_kind == "density"
+            )
+        )
+        if density_metric is not None:
+            broth_density = channels.get(density_metric)
     samples = db.scalars(select(Sample).where(Sample.run_id == run_id)).all()
     withdrawals = sample_withdrawals(
         samples, has_sampled_volume=record.sampled_volume_l is not None
@@ -315,7 +271,9 @@ def with_run_balance_inputs(
                 )
     return replace(
         record,
-        volume=working_volume(declaration, channels),
+        volume=working_volume(
+            declaration, channels, gas_totals=gas_totals, broth_density=broth_density
+        ),
         withdrawals=withdrawals.withdrawals,
         harvested=withdrawals.harvested,
         final_harvest_hours=withdrawals.final_harvest_hours,

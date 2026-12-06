@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from itertools import accumulate, pairwise
 
 from app.core.withdrawal_kinds import SAMPLE_SHARE_WARNING
-from app.services.reactor_balance_results import SampleShareWarning
+from app.services.reactor_balance_results import RebuiltVolumeCorrection, SampleShareWarning
 from app.services.reactor_reading import (
     check_gap,
     check_number,
@@ -25,6 +25,7 @@ from app.services.reactor_record import (
     MeasuredVolume,
     Pairs,
     ReactorRecord,
+    ReconstructedVolume,
     Series,
     VolumeReading,
     WeightOverDensity,
@@ -139,17 +140,97 @@ class Vessel:
         self.gap, self.source, self.record = gap, form.source, record
         self.series = distinct(series, Channel.VOLUME)
         self.density = form.density if isinstance(form, WeightOverDensity) else None
+        self.rebuilt = (
+            form
+            if isinstance(form, ReconstructedVolume) and form.gas_and_evaporation == "not_counted"
+            else None
+        )
+        self.uncorrected_volume_read = False
+        self.rebuilt_densities: list[Density] = []
+        self.evaporation: Series | float | None = None
         self.clock: Sequence[float] = series.times_hours
         if isinstance(self.density, DensitySeries):
             density = distinct(self.density.g_per_l, Channel.DENSITY)
             self.clock = sorted({*self.clock, *density.times_hours})
+        if (
+            self.rebuilt is not None
+            and self.rebuilt.carbon_dioxide_out_g is not None
+            and self.rebuilt.oxygen_in_g is not None
+        ):
+            extra = [self.rebuilt.carbon_dioxide_out_g, self.rebuilt.oxygen_in_g]
+            self.evaporation = self.rebuilt.evaporation
+            if isinstance(self.evaporation, Series):
+                readings = self.evaporation
+                try:
+                    distinct(readings, Channel.REMOVED)
+                    if readings.times_hours:
+                        first, last = readings.times_hours[0], readings.times_hours[-1]
+                        check_step(first, readings.values[0], Channel.REMOVED)
+                        check_counter(readings, Channel.REMOVED, None, first, last)
+                except BalanceRefused:
+                    self.evaporation = None
+                else:
+                    extra.append(readings)
+            for density in (self.rebuilt.density, self.rebuilt.broth_density):
+                if isinstance(density, DensitySeries):
+                    try:
+                        distinct(density.g_per_l, Channel.DENSITY)
+                    except BalanceRefused:
+                        continue
+                    extra.append(density.g_per_l)
+                if density is not None:
+                    self.rebuilt_densities.append(density)
+            self.clock = sorted(
+                {*self.clock, *(time for item in extra for time in item.times_hours)}
+            )
         self.sampled = distinct(record.sampled_volume_l, Channel.SAMPLED_VOLUME)
+
+    def volume_correction(self, time: float) -> RebuiltVolumeCorrection | None:
+        """Read the correction terms at this time when all their inputs are usable."""
+        form = self.rebuilt
+        evaporation = self.evaporation
+        if (
+            form is None
+            or form.carbon_dioxide_out_g is None
+            or form.oxygen_in_g is None
+            or evaporation is None
+        ):
+            return None
+        for source in self.rebuilt_densities:
+            try:
+                density = _density(source, time)
+            except BalanceRefused:
+                continue
+            break
+        else:
+            return None
+        try:
+            carbon = online(form.carbon_dioxide_out_g, Channel.REMOVED, None, time, self.gap)
+            oxygen = online(form.oxygen_in_g, Channel.REMOVED, None, time, self.gap)
+            evaporated = (
+                online(evaporation, Channel.REMOVED, None, time, self.gap)
+                if isinstance(evaporation, Series)
+                else evaporation * max(0.0, time)
+            )
+        except BalanceRefused:
+            return None
+        return RebuiltVolumeCorrection(carbon, oxygen, evaporated, density)
 
     def volume_at(self, time: float) -> float:
         """Return positive working volume on the declared basis at this time."""
         volume = online(self.series, Channel.VOLUME, None, time, self.gap)
         if self.density is not None:
             volume /= _density(self.density, time)
+        if self.rebuilt is not None:
+            correction = self.volume_correction(time)
+            if correction is None:
+                self.uncorrected_volume_read = True
+            else:
+                volume -= (
+                    correction.carbon_dioxide_out_g
+                    - correction.oxygen_in_g
+                    + correction.evaporation_g
+                ) / correction.density_g_per_l
         if volume <= 0:
             raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
         return volume

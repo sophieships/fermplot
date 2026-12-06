@@ -169,6 +169,41 @@ def test_a_density_series_and_a_density_value_are_stored_in_their_forms(client, 
     ) == (1050.0, 0.0, 0.0)
 
 
+def test_an_evaporation_channel_is_retained_with_the_rebuilt_declaration(client, run_id):
+    with SessionLocal() as db:
+        evaporation = MeasurementType(
+            code="evaporated_water",
+            name="Evaporated water",
+            quantity_kind="cumulative_amount_removed",
+            species="water",
+        )
+        db.add(evaporation)
+        db.commit()
+        metric_id = str(evaporation.id)
+    body = {
+        "source": "reconstructed",
+        "metric_id": _metric("vessel_volume"),
+        "gas_and_evaporation": "not_counted",
+        "evaporation": {"form": "series", "metric_id": metric_id},
+        "density": CONSTANT,
+    }
+
+    assert _put(client, run_id, body).status_code == 200
+    assert _put(client, run_id, body).json()["result"]["data_revision"] == "1"
+    declared = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY}).json()[
+        "volume_source"
+    ]
+
+    assert declared["gas_and_evaporation"] == "not_counted"
+    assert declared["evaporation"] == {"form": "series", "metric_id": metric_id}
+    assert declared["evaporation_metric"]["code"] == "evaporated_water"
+    assert declared["density"] == {
+        "form": "constant",
+        "g_per_l": 1070.0,
+        "source": "Supplier sheet",
+    }
+
+
 @pytest.mark.parametrize(
     ("body", "field"),
     [
@@ -188,6 +223,27 @@ def test_a_density_series_and_a_density_value_are_stored_in_their_forms(client, 
             "density.metric_id",
         ),
         (lambda: {"source": "controller", "metric_id": str(uuid4())}, "metric_id"),
+        (
+            lambda: {"source": "reconstructed", "metric_id": _metric("vessel_volume")},
+            "gas_and_evaporation",
+        ),
+        (
+            lambda: {
+                "source": "measured",
+                "metric_id": _metric("vessel_volume"),
+                "reading": "ungassed_volume",
+                "gas_and_evaporation": "counted",
+            },
+            "gas_and_evaporation",
+        ),
+        (
+            lambda: {
+                "source": "controller",
+                "metric_id": _metric("vessel_volume"),
+                "evaporation": {"form": "constant", "g_per_h": 1, "source": "Condensate trap"},
+            },
+            "evaporation",
+        ),
     ],
     ids=[
         "measured-without-reading",
@@ -198,6 +254,9 @@ def test_a_density_series_and_a_density_value_are_stored_in_their_forms(client, 
         "volume-metric-for-broth-mass",
         "volume-metric-for-density",
         "unknown-metric",
+        "rebuilt-without-accounting-status",
+        "measured-with-accounting-status",
+        "controller-with-evaporation",
     ],
 )
 def test_a_refused_declaration_names_its_field_and_changes_nothing(client, run_id, body, field):

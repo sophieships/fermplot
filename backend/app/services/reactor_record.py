@@ -19,6 +19,7 @@ from app.core.sample_order import DEFAULT_SAMPLE_ORDER
 from app.core.sample_order import SampleOrder as SampleOrder
 from app.schemas.choice_coverage import NotAChoice
 from app.schemas.run_opening_amounts import RunOpeningAmountRead
+from app.schemas.run_volumes import GasAndEvaporation
 
 
 def require_number(value: object, name: str) -> None:
@@ -178,10 +179,20 @@ class ControllerVolume:
 
 @dataclass(frozen=True, slots=True)
 class ReconstructedVolume:
-    """Working volume in litres reconstructed from the additions and withdrawals."""
+    """Rebuilt working volume with the inputs for any missing gas and evaporation terms.
+
+    Evaporation is a cumulative gram series or a rate in g/h since elapsed hour zero.
+    None means a declared channel is unavailable.
+    """
 
     source: ClassVar[VolumeSource] = VolumeSource.RECONSTRUCTED
     litres: Series
+    gas_and_evaporation: GasAndEvaporation
+    carbon_dioxide_out_g: Series | None = None
+    oxygen_in_g: Series | None = None
+    density: Density | None = None
+    broth_density: DensitySeries | None = None
+    evaporation: Series | float | None = 0.0
 
 
 WorkingVolume = MeasuredVolume | WeightOverDensity | ControllerVolume | ReconstructedVolume

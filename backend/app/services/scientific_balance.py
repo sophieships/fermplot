@@ -27,6 +27,7 @@ from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
 from app.services.reactor_balance import corrected_log_amounts, species_balance, species_yield
+from app.services.reactor_balance_results import RebuiltVolumeCorrection
 from app.services.reactor_inputs import (
     biomass_from_optical_density,
     classify_balance_observations,
@@ -73,6 +74,8 @@ class _Reduced:
     reason: ReasonCode | None = None
     fit: RateFitEvidence | None = None
     opening_amount: OpeningAmountEvidence | None = None
+    volume_correction: RebuiltVolumeCorrection | None = None
+    volume_warning: str | None = None
 
 
 def _net_formation(
@@ -88,6 +91,8 @@ def _net_formation(
         balance.start_hours,
         balance.end_hours,
         opening_amount=balance.opening_amount,
+        volume_correction=balance.volume_correction,
+        volume_warning=balance.volume_warning,
     )
 
 
@@ -103,7 +108,14 @@ def _yield(record: ReactorRecord, start: float, end: float, gap: float) -> _Redu
     if isinstance(result, Refusal):
         return result
     span = result.formed
-    return _Reduced(Outcome.VALUE, result.value_g_per_g, span.start_hours, span.end_hours)
+    return _Reduced(
+        Outcome.VALUE,
+        result.value_g_per_g,
+        span.start_hours,
+        span.end_hours,
+        volume_correction=span.volume_correction,
+        volume_warning=span.volume_warning or result.consumed.volume_warning,
+    )
 
 
 def _growth(record: ReactorRecord, start: float, end: float, gap: float) -> _Reduced | Refusal:
@@ -426,4 +438,6 @@ def evaluate_balance(
         actual_end_hours=reduced.end_hours,
         fit=reduced.fit,
         opening_amount=reduced.opening_amount,
+        volume_correction=reduced.volume_correction,
+        volume_warning=reduced.volume_warning,
     )

@@ -139,6 +139,7 @@ class _Species:
         withdrawn = self.withdrawn(start, end) if assayed else 0.0
         removed = self.removed_between(start, end)
         net = end_amount - start_amount - delivered + withdrawn + removed
+        correction = self.vessel.volume_correction(end)
         return SpeciesBalance(
             species=self.species,
             start_hours=start,
@@ -153,6 +154,13 @@ class _Species:
             volume_source=self.vessel.source,
             sample_share_warnings=warnings,
             opening_amount=opening,
+            volume_correction=correction,
+            volume_warning=(
+                "rebuilt volume: gas exchange and evaporation not counted"
+                if self.vessel.uncorrected_volume_read
+                or (self.vessel.rebuilt is not None and correction is None)
+                else None
+            ),
         )
 
 

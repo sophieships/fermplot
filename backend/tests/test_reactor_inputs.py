@@ -12,13 +12,14 @@ from app.schemas.run_solutions import BottleScale, RunSolutionDeclare
 from app.schemas.run_volumes import RunVolumeSourceDeclare
 from app.services.reactor_balance import species_balance
 from app.services.reactor_balance_results import SpeciesBalance
+from app.services.reactor_gas import gas_totals_from_totals
+from app.services.reactor_gas_record import ControllerTotal, GasTotals, Sign
 from app.services.reactor_inputs import (
     BottleReversal,
     bottle_delivered,
     delivered_species,
     delivery,
     sample_withdrawals,
-    working_volume,
 )
 from app.services.reactor_record import (
     ControllerVolume,
@@ -33,6 +34,7 @@ from app.services.reactor_record import (
     WithdrawalSource,
 )
 from app.services.reactor_refusals import Refusal, RefusalReason
+from app.services.reactor_volume_inputs import working_volume
 from app.services.solution_strengths import SolutionRefused, Strengths
 
 HOURS = [float(t) for t in range(11)]
@@ -165,6 +167,92 @@ def test_a_probe_and_a_controller_volume_keep_their_series():
         litres, VolumeReading.GASSED_LEVEL
     )
     assert working_volume(controller, {VOLUME: litres}) == ControllerVolume(litres)
+
+
+@pytest.fixture
+def gas_totals():
+    totals = gas_totals_from_totals(
+        ControllerTotal(Series([0, 5, 10], [0, 20, 45]), Sign.AS_NAMED),
+        ControllerTotal(Series([0, 5, 10], [0, 30, 60]), Sign.AS_NAMED),
+    )
+    assert isinstance(totals, GasTotals)
+    return totals
+
+
+@pytest.mark.parametrize("form", ["constant", "series"])
+def test_rebuilt_volume_counts_gas_and_evaporation_at_the_balance_end(gas_totals, form):
+    evaporation_metric = uuid4()
+    evaporation = (
+        {"form": "constant", "g_per_h": 1.5, "source": "Condensate trap"}
+        if form == "constant"
+        else {"form": "series", "metric_id": evaporation_metric}
+    )
+    declaration = _declared(
+        source="reconstructed",
+        metric_id=VOLUME,
+        gas_and_evaporation="not_counted",
+        evaporation=evaporation,
+        density={"form": "constant", "g_per_l": 1030, "source": "Broth sample"},
+    )
+    volume = working_volume(
+        declaration,
+        {
+            VOLUME: Series(HOURS, [2.5] * 11),
+            evaporation_metric: Series([0, 5, 10], [0, 8, 15]),
+        },
+        gas_totals=gas_totals,
+        broth_density=Series([0, 10], [1000, 1000]),
+    )
+    balance = species_balance(
+        ReactorRecord(volume=volume, concentrations_g_per_l={"x": Series([0, 10], [1, 1])}),
+        "x",
+        0,
+        10,
+        max_bracket_gap_hours=5,
+    )
+    assert isinstance(balance, SpeciesBalance)
+    assert balance.start_amount_g == 2.5
+    assert balance.end_amount_g == pytest.approx(2.470874, abs=1e-6)
+    assert balance.volume_warning is None
+    assert balance.volume_correction is not None
+    assert balance.volume_correction.carbon_dioxide_out_g == 60
+    assert balance.volume_correction.oxygen_in_g == 45
+    assert balance.volume_correction.evaporation_g == 15
+    assert balance.volume_correction.density_g_per_l == 1030
+
+
+@pytest.mark.parametrize(
+    ("counted", "gas_available", "density_available", "expect_warning"),
+    [
+        ("counted", True, True, False),
+        ("not_counted", False, True, True),
+        ("not_counted", True, False, True),
+    ],
+    ids=["already-counted", "missing-gas", "missing-density"],
+)
+def test_rebuilt_volume_without_a_correction(
+    gas_totals, counted, gas_available, density_available, expect_warning
+):
+    declaration = _declared(source="reconstructed", metric_id=VOLUME, gas_and_evaporation=counted)
+    volume = working_volume(
+        declaration,
+        {VOLUME: Series(HOURS, [2.5] * 11)},
+        gas_totals=gas_totals if gas_available else None,
+        broth_density=Series([0, 10], [1030, 1030]) if density_available else None,
+    )
+    balance = species_balance(
+        ReactorRecord(volume=volume, concentrations_g_per_l={"x": Series([0, 10], [1, 1])}),
+        "x",
+        0,
+        10,
+        max_bracket_gap_hours=5,
+    )
+    assert isinstance(balance, SpeciesBalance)
+    assert balance.end_amount_g == 2.5
+    assert balance.volume_correction is None
+    assert balance.volume_warning == (
+        "rebuilt volume: gas exchange and evaporation not counted" if expect_warning else None
+    )
 
 
 def test_no_declaration_or_a_missing_channel_gives_no_volume_and_the_balance_refuses():

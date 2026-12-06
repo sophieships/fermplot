@@ -28,6 +28,9 @@ BalanceChoiceKey = Literal[
     "sample_order",
     "gas_source",
     "gas_volume_basis",
+    "working_volume_source",
+    "gas_and_evaporation",
+    "evaporation",
     "off_gas_oxygen_drop",
     "off_gas_mass_basis_tolerance",
     "sample_share_warning",
@@ -41,6 +44,7 @@ OXYGEN_DROP_MIN = 0.0005
 MASS_BASIS_RELATIVE_TOLERANCE = 0.01
 
 _GAS = "RunGasSourceDeclare"
+_VOLUME = "RunVolumeSourceDeclare"
 _GAS_INPUT_FIELDS = (
     "metric_id",
     "source_kind",
@@ -140,6 +144,48 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
         _RUN,
         frozenset({"display"}),
         schema_paths=(f"{_GAS}.volume_l",),
+    ),
+    "working_volume_source": ChoiceEntry(
+        "declaration",
+        "Working volume source",
+        _RUN,
+        frozenset({"response_results", "display"}),
+        schema_paths=tuple(
+            f"{_VOLUME}.{path}"
+            for path in (
+                "source",
+                "metric_id",
+                "reading",
+                "broth_mass_tared",
+                "density[series].form",
+                "density[series].metric_id",
+                "density[value].form",
+                "density[value].g_per_l",
+                "density[value].start_hours",
+                "density[value].end_hours",
+                "density[constant].form",
+                "density[constant].g_per_l",
+            )
+        ),
+    ),
+    "gas_and_evaporation": ChoiceEntry(
+        "declaration",
+        "Gas and evaporation in reconstructed volume",
+        _RUN,
+        frozenset({"response_results"}),
+        schema_paths=(f"{_VOLUME}.gas_and_evaporation",),
+    ),
+    "evaporation": ChoiceEntry(
+        "declaration",
+        "Evaporation",
+        _RUN,
+        frozenset({"response_results"}),
+        schema_paths=(
+            f"{_VOLUME}.evaporation[series].form",
+            f"{_VOLUME}.evaporation[series].metric_id",
+            f"{_VOLUME}.evaporation[constant].form",
+            f"{_VOLUME}.evaporation[constant].g_per_h",
+        ),
     ),
     "off_gas_oxygen_drop": ChoiceEntry.default(
         "Minimum oxygen drop for RQ",

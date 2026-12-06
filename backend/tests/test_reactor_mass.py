@@ -118,7 +118,7 @@ def test_a_feed_total_two_percent_low_reads_low_with_its_missing_grams():
     "volume",
     [
         ControllerVolume(Series([0, 10], [1.0, 1.4])),
-        ReconstructedVolume(Series([0, 10], [1.0, 1.4])),
+        ReconstructedVolume(Series([0, 10], [1.0, 1.4]), "not_counted"),
     ],
 )
 def test_a_volume_calculated_from_the_ledger_is_refused(volume):
