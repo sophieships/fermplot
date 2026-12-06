@@ -5739,6 +5739,48 @@
         "title": "ChannelRulesApply",
         "type": "object"
       },
+      "ChoiceFact": {
+        "additionalProperties": false,
+        "description": "A fact read by a default rule.",
+        "properties": {
+          "name": {
+            "enum": [
+              "acquisition_eligibility",
+              "anchor_event_type",
+              "block_selection",
+              "comparison_series",
+              "declared_run_origin",
+              "design_blocks_and_factors",
+              "design_levels",
+              "effect_residuals",
+              "import_timezone_setting",
+              "event_selection",
+              "event_times",
+              "growth_readings",
+              "observation_times",
+              "quality_rule_configuration",
+              "reading_source_kind",
+              "replicate_membership",
+              "requested_comparison_time",
+              "response_scale",
+              "run_cohort_membership",
+              "run_origin_base",
+              "sample_role_selection"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "ChoiceFact",
+        "type": "object"
+      },
       "ChoiceLabelsRead": {
         "additionalProperties": false,
         "description": "Display labels for the register vocabularies.",
@@ -5829,6 +5871,113 @@
           "facts"
         ],
         "title": "ChoiceLabelsRead",
+        "type": "object"
+      },
+      "ChoiceRecord": {
+        "additionalProperties": false,
+        "description": "An effective choice and where it came from.",
+        "properties": {
+          "key": {
+            "enum": [
+              "analysis_scale",
+              "cohort_exclusion",
+              "compare_alignment",
+              "compare_at_time",
+              "compare_at_time_assay_tolerance",
+              "compare_at_time_reading_tolerance",
+              "compare_compatibility",
+              "compare_requested_unit",
+              "default_timezone",
+              "effects_model_terms",
+              "effects_outlier_test",
+              "effects_reference_level",
+              "effects_replicate_mean",
+              "effects_run_eligibility",
+              "effects_test_level_and_power",
+              "event_type",
+              "event_value_matching",
+              "event_value_tolerance",
+              "filter_coverage",
+              "growth_rate_window",
+              "kpi_aggregation",
+              "kpi_block",
+              "kpi_cohort",
+              "kpi_response",
+              "kpi_sample_role",
+              "one_definition_per_response",
+              "operation_mode",
+              "primary_response",
+              "quality_flag_severity",
+              "rate_fit",
+              "rate_input_basis",
+              "raw_reading_immutable",
+              "reading_quality_rules",
+              "response_acquisition",
+              "response_input",
+              "response_method",
+              "response_objective",
+              "response_output_unit",
+              "response_qualities",
+              "response_window",
+              "result_method_and_version",
+              "run_design",
+              "run_summary_statistic",
+              "run_time_origin",
+              "series_acquisition",
+              "series_metric_selection",
+              "series_overlays",
+              "series_phase_filter",
+              "series_point_budget",
+              "series_qualities",
+              "series_run_selection",
+              "series_time_range",
+              "technical_replicates_in_response",
+              "view_preserves_stored_numbers"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "non_default": {
+            "title": "Non Default",
+            "type": "boolean"
+          },
+          "origin": {
+            "discriminator": {
+              "mapping": {
+                "convention": "#/components/schemas/ConventionOrigin",
+                "default": "#/components/schemas/DefaultOrigin",
+                "guarantee": "#/components/schemas/GuaranteeOrigin",
+                "person": "#/components/schemas/PersonOrigin"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuaranteeOrigin"
+              },
+              {
+                "$ref": "#/components/schemas/DefaultOrigin"
+              },
+              {
+                "$ref": "#/components/schemas/ConventionOrigin"
+              },
+              {
+                "$ref": "#/components/schemas/PersonOrigin"
+              }
+            ],
+            "title": "Origin"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "origin",
+          "non_default"
+        ],
+        "title": "ChoiceRecord",
         "type": "object"
       },
       "CitationNode-Input": {
@@ -7099,6 +7248,27 @@
         "title": "ConsumedApprovalV1",
         "type": "object"
       },
+      "ConventionOrigin": {
+        "additionalProperties": false,
+        "description": "The organization convention version that supplied the value.",
+        "properties": {
+          "kind": {
+            "const": "convention",
+            "title": "Kind",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "version"
+        ],
+        "title": "ConventionOrigin",
+        "type": "object"
+      },
       "ConversionExpectation": {
         "additionalProperties": false,
         "description": "An independently reviewed input and expected canonical output, as decimal text.",
@@ -7959,6 +8129,40 @@
           "rule"
         ],
         "title": "DefaultChoiceRead",
+        "type": "object"
+      },
+      "DefaultOrigin": {
+        "additionalProperties": false,
+        "description": "A default rule and the evidence available for it.",
+        "properties": {
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "kind": {
+            "const": "default",
+            "title": "Kind",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "rule_version": {
+            "title": "Rule Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "rule_id",
+          "rule_version",
+          "facts"
+        ],
+        "title": "DefaultOrigin",
         "type": "object"
       },
       "DefaultRuleRead": {
@@ -8970,6 +9174,10 @@
             ],
             "title": "Outlier Test"
           },
+          "power": {
+            "title": "Power",
+            "type": "number"
+          },
           "residual_df": {
             "title": "Residual Df",
             "type": "integer"
@@ -8997,6 +9205,10 @@
             "title": "Terms",
             "type": "array"
           },
+          "test_level": {
+            "title": "Test Level",
+            "type": "number"
+          },
           "units": {
             "items": {
               "$ref": "#/components/schemas/EffectsUnit"
@@ -9008,6 +9220,8 @@
         "required": [
           "model_version",
           "scale",
+          "test_level",
+          "power",
           "factors",
           "residual_sd",
           "residual_df",
@@ -9217,6 +9431,7 @@
           },
           "reason": {
             "enum": [
+              "analysis_plan_missing",
               "no_factors",
               "replicate_group_inconsistent",
               "undeclared_replicates",
@@ -12344,6 +12559,22 @@
           "kind"
         ],
         "title": "GuaranteeChoiceRead",
+        "type": "object"
+      },
+      "GuaranteeOrigin": {
+        "additionalProperties": false,
+        "description": "An invariant the calculation follows.",
+        "properties": {
+          "kind": {
+            "const": "guarantee",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "GuaranteeOrigin",
         "type": "object"
       },
       "HeadingNode-Input": {
@@ -16687,6 +16918,51 @@
           "password"
         ],
         "title": "PasswordResetRequest",
+        "type": "object"
+      },
+      "PersonOrigin": {
+        "additionalProperties": false,
+        "description": "The person who set the value and where and when they did so.",
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "kind": {
+            "const": "person",
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "organisation",
+              "experiment",
+              "run",
+              "response",
+              "view"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "principal_id": {
+            "format": "uuid",
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "actor",
+          "principal_id",
+          "time",
+          "level"
+        ],
+        "title": "PersonOrigin",
         "type": "object"
       },
       "PhaseWindow-Input": {
@@ -21344,6 +21620,35 @@
         "additionalProperties": false,
         "description": "One response's outcome: a fit, a refusal, or a fit withheld until its values are current.\n\n``exclusions`` counts the runs that are not units or whose unit is left out of every\nresponse's fit.",
         "properties": {
+          "analysis_plan_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Plan Revision"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRecord"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "convention_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Convention Version"
+          },
           "exclusions": {
             "additionalProperties": {
               "minimum": 1.0,
@@ -21453,6 +21758,9 @@
           "label",
           "scale",
           "output_unit",
+          "analysis_plan_revision",
+          "convention_version",
+          "choices",
           "inputs_digest",
           "exclusions",
           "outcome",

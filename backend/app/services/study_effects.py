@@ -10,7 +10,6 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from itertools import combinations, product
 
@@ -18,11 +17,10 @@ import numpy as np
 from scipy import optimize, stats
 from scipy.linalg import solve_triangular
 
+from app.core.study_levels import ordered_study_levels
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 2
-TEST_LEVEL = 0.05
-POWER = 0.80
+STUDY_MODEL_VERSION = 3
 LEVERAGE_ONE = 1e-9
 ROUNDING = 1e-12
 
@@ -145,7 +143,7 @@ class Effect:
     """One level's mean against the first level's: a difference, or a ratio on the log scale.
 
     ``factor`` is ``None`` for the block. ``smallest_resolvable`` is the effect this design
-    resolves with 80% power at the 5% level.
+    resolves at the requested test level and power.
     """
 
     factor: str | None
@@ -189,6 +187,8 @@ class StudyEffects:
 
     model_version: int
     scale: Scale
+    test_level: float
+    power: float
     factors: tuple[str, ...]
     residual_sd: float
     residual_df: int
@@ -202,27 +202,19 @@ class StudyEffects:
     outlier_test: OutlierTest | OutlierUnavailableReason
 
 
-def _ordered(labels: set[str]) -> tuple[str, ...]:
-    try:
-        numbers = {label: Decimal(label) for label in labels}
-    except InvalidOperation:
-        return tuple(sorted(labels))
-    if not all(number.is_finite() for number in numbers.values()):
-        return tuple(sorted(labels))
-    return tuple(sorted(labels, key=lambda label: (numbers[label], label)))
-
-
 class _Design:
     """Treatment-coded columns of the block, the factors and their two-factor interactions."""
 
     def __init__(self, units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
         labels = {unit.block for unit in units if unit.block is not None}
         unblocked: tuple[Level, ...] = (None,) if any(u.block is None for u in units) else ()
-        block_levels = unblocked + _ordered(labels)
+        block_levels = unblocked + ordered_study_levels(labels)
         self.blocked = len(block_levels) > 1
         self.offset = int(self.blocked)
         self.factors = factors
-        self.levels = [_ordered({unit.levels[name] for unit in units}) for name in factors]
+        self.levels = [
+            ordered_study_levels({unit.levels[name] for unit in units}) for name in factors
+        ]
         self.variables: list[tuple[Level, ...]] = [block_levels] if self.blocked else []
         self.variables += self.levels
         indices = range(self.offset, len(self.variables))
@@ -327,12 +319,12 @@ def _deleted_residual_sum_of_squares(x: np.ndarray, y: np.ndarray, index: int) -
     return float(residuals @ residuals)
 
 
-def _resolvable_multiplier(df: int) -> float:
-    """Noncentrality, in standard errors, at which a one-degree test at 5% has 80% power."""
-    critical = stats.f.isf(TEST_LEVEL, 1, df)
+def _resolvable_multiplier(df: int, test_level: float, power: float) -> float:
+    """Noncentrality, in standard errors, for a one-degree test at the requested power."""
+    critical = stats.f.isf(test_level, 1, df)
 
     def shortfall(noncentrality: float) -> float:
-        return float(stats.ncf.sf(critical, 1, df, noncentrality)) - POWER
+        return float(stats.ncf.sf(critical, 1, df, noncentrality)) - power
 
     # The noncentral distributions return NaN far beyond the root on some platforms,
     # so the bracket grows from the root's usual size and never starts wide.
@@ -343,7 +335,7 @@ def _resolvable_multiplier(df: int) -> float:
 
 
 class _Fit:
-    def __init__(self, x: np.ndarray, y: np.ndarray, scale: Scale) -> None:
+    def __init__(self, x: np.ndarray, y: np.ndarray, scale: Scale, test_level: float) -> None:
         q, r = np.linalg.qr(x)
         self.beta = solve_triangular(r, q.T @ y)
         self.r_inv = solve_triangular(r, np.eye(r.shape[0]))
@@ -357,7 +349,8 @@ class _Fit:
         self.df = x.shape[0] - x.shape[1]
         self.rss = rss
         self.sd = math.sqrt(self.rss / self.df)
-        self.critical = float(stats.t.isf(TEST_LEVEL / 2, self.df))
+        self.test_level = test_level
+        self.critical = float(stats.t.isf(test_level / 2, self.df))
         self.back = math.exp if scale is Scale.LOG else float
 
     def sum_of_squares(self, values: np.ndarray) -> float:
@@ -410,15 +403,15 @@ def _term_tests(design: _Design, x: np.ndarray, y: np.ndarray, fit: _Fit) -> lis
                 denominator_df=fit.df,
                 f_statistic=f_statistic,
                 p_value=p_value,
-                resolved=p_value < TEST_LEVEL,
+                resolved=p_value < fit.test_level,
             )
         )
     return tests
 
 
-def _margins(design: _Design, fit: _Fit) -> tuple[list[LevelMean], list[Effect]]:
+def _margins(design: _Design, fit: _Fit, power: float) -> tuple[list[LevelMean], list[Effect]]:
     margins, effects = [], []
-    multiplier = _resolvable_multiplier(fit.df)
+    multiplier = _resolvable_multiplier(fit.df, fit.test_level, power)
     for variable, levels in enumerate(design.variables):
         factor = design.factor(variable)
         rows = [design.row({variable: level}) for level in levels]
@@ -445,6 +438,8 @@ def fit_study_effects(
     factors: Sequence[str],
     scale: Scale,
     *,
+    test_level: float,
+    power: float,
     max_cells: int | None = None,
 ) -> StudyEffects | Refusal:
     """Return the study effects model of one response, or why it gives no number.
@@ -477,7 +472,7 @@ def fit_study_effects(
     if max_cells is not None and math.prod(map(len, design.levels)) > max_cells:
         raise CellBudgetExceeded
     y = np.array([response for _, response, _ in used])
-    fit = _Fit(x, y, scale)
+    fit = _Fit(x, y, scale, test_level)
     fits = [
         UnitFit(unit.unit_id, response, count, fit.standardised(index))
         for index, (unit, response, count) in enumerate(used)
@@ -491,10 +486,12 @@ def fit_study_effects(
         )
         for combo in product(*design.levels)
     ]
-    margins, effects = _margins(design, fit)
+    margins, effects = _margins(design, fit, power)
     return StudyEffects(
         model_version=STUDY_MODEL_VERSION,
         scale=scale,
+        test_level=test_level,
+        power=power,
         factors=names,
         residual_sd=fit.sd,
         residual_df=fit.df,
@@ -509,7 +506,7 @@ def fit_study_effects(
             ((unit.unit_id, unit.standardised_residual) for unit in fits),
             residual_df=fit.df,
             residual_sum_of_squares=fit.rss,
-            significance_level=TEST_LEVEL,
+            significance_level=test_level,
             deleted_rss_floor=(len(y) - 1) * fit.floor**2,
             refit_rss_without=lambda index: _deleted_residual_sum_of_squares(x, y, index),
         ),

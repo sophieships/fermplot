@@ -16,6 +16,7 @@ from app.db.seeds.workspaces import (
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from tests.analysis_plan_fixtures import insert_convention_version_two
 from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
 from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
@@ -111,7 +112,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                     "unit_id": unit["id"],
                     "factor_id": factor["id"],
                     "kind": "planned",
-                    "value_numeric": "1" if unit["position"] <= 2 else "2",
+                    "value_numeric": "2" if unit["position"] <= 2 else "10",
                 }
                 for unit in client.get(root + "/design-units").json()["units"]
             ]
@@ -214,6 +215,119 @@ def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(stud
     assert refitted["inputs_digest"] != fitted["inputs_digest"]
 
 
+def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
+    study.refresh(study.run_ids)
+
+    fitted = study.effects()
+
+    assert (fitted["analysis_plan_revision"], fitted["convention_version"]) == (1, 1)
+    assert (fitted["fit"]["test_level"], fitted["fit"]["power"]) == (0.05, 0.80)
+    register = study.client.get("/api/analysis-choices").json()["choices"]
+    assert register["effects_test_level_and_power"]["settable_at"] == ["organisation"]
+    assert register["effects_test_level_and_power"]["made_before_results"]
+    choices = {choice["key"]: choice for choice in fitted["choices"]}
+    assert choices.keys() == {
+        key
+        for key, entry in register.items()
+        if "effects_read" in entry["affects"] and entry["kind"] != "declaration"
+    }
+    assert choices["analysis_scale"] == {
+        "key": "analysis_scale",
+        "value": "raw",
+        "origin": {
+            "kind": "default",
+            "rule_id": "raw_analysis_scale",
+            "rule_version": 1,
+            "facts": [],
+        },
+        "non_default": False,
+    }
+    assert choices["effects_test_level_and_power"]["origin"] == {"kind": "convention", "version": 1}
+    assert choices["effects_test_level_and_power"]["value"] == {"test_level": 0.05, "power": 0.80}
+    assert choices["one_definition_per_response"]["origin"] == {"kind": "guarantee"}
+    assert all(not choice["non_default"] for choice in choices.values())
+    for key in (
+        "effects_model_terms",
+        "effects_reference_level",
+        "effects_replicate_mean",
+        "effects_run_eligibility",
+        "effects_outlier_test",
+        "cohort_exclusion",
+    ):
+        origin = choices[key]["origin"]
+        assert (origin["kind"], origin["rule_id"], origin["rule_version"]) == (
+            "default",
+            register[key]["rule"]["id"],
+            register[key]["rule"]["version"],
+        )
+    assert {"name": "response_scale", "value": "raw"} in choices["effects_replicate_mean"][
+        "origin"
+    ]["facts"]
+    assert choices["effects_reference_level"]["origin"]["facts"] == [
+        {"name": "design_levels", "value": {"Dose": ["2", "10"]}},
+    ]
+
+
+def test_the_digest_tracks_plan_revisions_and_adopted_conventions(study):
+    study.refresh(study.run_ids)
+    first = study.effects()
+    assert study.effects()["inputs_digest"] == first["inputs_digest"]
+
+    insert_convention_version_two(study.engine)
+    assert study.effects() == first
+    document = {"schema_version": 1, "primary_question": "best_condition"}
+    study.write("PUT", "/analysis-plan", {"document": document})
+    revised = study.effects()
+    assert (revised["analysis_plan_revision"], revised["convention_version"]) == (2, 1)
+    assert revised["inputs_digest"] != first["inputs_digest"]
+
+    study.write("PUT", "/analysis-plan", {"document": document, "convention_version": 2})
+    adopted = study.effects()
+    assert (adopted["analysis_plan_revision"], adopted["convention_version"]) == (3, 2)
+    assert adopted["inputs_digest"] != revised["inputs_digest"]
+    assert adopted["fit"] == revised["fit"] == first["fit"]
+    assert next(
+        choice["origin"]
+        for choice in adopted["choices"]
+        if choice["key"] == "effects_test_level_and_power"
+    ) == {
+        "kind": "convention",
+        "version": 2,
+    }
+
+
+def test_a_response_without_an_analysis_plan_is_refused(study):
+    unit = study.client.get(study.root + "/design-units").json()["units"][0]
+    study.write(
+        "PUT", "/design-units", {"units": [{"id": unit["id"], "design_role": "validation"}]}
+    )
+    experiment_id = UUID(study.root.rsplit("/", 1)[-1])
+    with study.engine.begin() as db:
+        db.exec_driver_sql("""
+            ALTER TABLE experiment_analysis_plan_revisions DISABLE TRIGGER trg_analysis_plan_retained
+        """)
+        db.exec_driver_sql(
+            "DELETE FROM experiment_analysis_plan_revisions WHERE experiment_id = %s",
+            (experiment_id,),
+        )
+        db.exec_driver_sql("""
+            ALTER TABLE experiment_analysis_plan_revisions ENABLE TRIGGER trg_analysis_plan_retained
+        """)
+
+    response = study.effects()
+
+    assert response["outcome"] == "refused"
+    assert response["refusal"]["reason"] == "analysis_plan_missing"
+    assert response["analysis_plan_revision"] is response["convention_version"] is None
+    assert response["fit"] is response["inputs_digest"] is None
+    assert response["exclusions"] == {"validation": 1}
+    choices = {choice["key"]: choice for choice in response["choices"]}
+    assert "effects_test_level_and_power" not in choices
+    assert choices["effects_reference_level"]["origin"]["facts"] == [
+        {"name": "design_levels", "value": {"Dose": ["2", "10"]}},
+    ]
+
+
 def test_the_digest_follows_replicate_declarations_and_run_revisions_but_not_labels(study):
     study.refresh(study.run_ids)
     fitted = study.effects()
@@ -230,6 +344,7 @@ def test_the_digest_follows_replicate_declarations_and_run_revisions_but_not_lab
     assert (fitted["outcome"], relabelled["outcome"]) == ("fitted", "fitted")
     assert relabelled["inputs_digest"] == fitted["inputs_digest"]
     assert undeclared["refusal"]["reason"] == "undeclared_replicates"
+    assert (undeclared["analysis_plan_revision"], undeclared["convention_version"]) == (1, 1)
     assert undeclared["inputs_digest"] != fitted["inputs_digest"]
     assert redeclared["inputs_digest"] == fitted["inputs_digest"]
 
@@ -307,7 +422,7 @@ def test_a_log_response_is_fitted_on_its_declared_scale(study):
     fitted = study.effects()
 
     assert (fitted["outcome"], fitted["scale"], fitted["fit"]["scale"]) == ("fitted", "log", "log")
-    doses = {str(run): "1" if index < 2 else "2" for index, run in enumerate(study.run_ids)}
+    doses = {str(run): "2" if index < 2 else "10" for index, run in enumerate(study.run_ids)}
     matrix = study.client.get(study.root + "/matrix").json()["rows"]
     values = {row["id"]: row["cells"][0]["scalar"]["value"] for row in matrix if row["id"] in doses}
     logs = {unit["run_ids"][0]: unit["response"] for unit in fitted["fit"]["units"]}
@@ -316,8 +431,36 @@ def test_a_log_response_is_fitted_on_its_declared_scale(study):
         [StudyUnit(run, None, {"Dose": dose}, [values[run]], True) for run, dose in doses.items()],
         ("Dose",),
         Scale.LOG,
+        test_level=0.05,
+        power=0.80,
     )
     (effect,) = fitted["fit"]["effects"]
     assert effect["estimate"] == pytest.approx(expected.effects[0].estimate, rel=1e-12)
-    mean = {level: sum(logs[run] for run in doses if doses[run] == level) / 2 for level in "12"}
-    assert effect["estimate"] == pytest.approx(math.exp(mean["2"] - mean["1"]), rel=1e-12)
+    mean = {
+        level: sum(logs[run] for run in doses if doses[run] == level) / 2 for level in ("2", "10")
+    }
+    assert effect["estimate"] == pytest.approx(math.exp(mean["10"] - mean["2"]), rel=1e-12)
+
+    changes = study.client.get(study.root + "/activity").json()["changes"]
+    authored = next(
+        change for change in changes if change["operation"] == "experiment.responses.write"
+    )
+    log_choice = {
+        "key": "analysis_scale",
+        "value": "log",
+        "origin": {
+            "kind": "person",
+            "actor": authored["actor"],
+            "principal_id": authored["actor_principal_id"],
+            "time": authored["created_at"],
+            "level": "response",
+        },
+        "non_default": True,
+    }
+    assert log_choice in fitted["choices"]
+
+    (definition,) = study.client.get(study.root + "/responses").json()["responses"]
+    spec = definition["active_spec"]["spec"]
+    spec["calculation"]["method"] = "last:v1"
+    study.write("PUT", "/responses", {"responses": [{"id": definition["id"], "spec": spec}]})
+    assert log_choice in study.effects()["choices"]

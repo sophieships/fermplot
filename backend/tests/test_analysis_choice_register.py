@@ -13,6 +13,7 @@ from pydantic.fields import FieldInfo
 
 from app.core.analysis_choice_types import ChoiceEffect, ChoiceKind, ChoiceLevel
 from app.core.analysis_choices import ANALYSIS_CHOICES, FACTS
+from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.artifacts import KpiSpec
 from app.schemas.experiment_responses import ResponseBatch
 from app.schemas.run_summaries import RunSummaryColumnSelection
@@ -21,6 +22,7 @@ from app.schemas.scientific_queries import SeriesQuery
 from app.schemas.scientific_specs import ScientificSpecV1
 
 NOT_CHOICES = {
+    "AnalysisConventionsV1.schema_version": "Identifies the format of the conventions.",
     "ResponseBatch.responses[ResponseUpsert].id": "Identifies the response to edit.",
     "ResponseBatch.responses[ResponseUpsert].label": "Names the response.",
     "ResponseBatch.responses[ResponseUpsert].position": "Orders the response for display.",
@@ -125,7 +127,14 @@ def _leaf_paths(model, prefix):
 def test_each_choice_bearing_leaf_has_one_classification():
     leaves = {
         leaf
-        for model in (ScientificSpecV1, ResponseBatch, RunComparisonRequest, SeriesQuery, KpiSpec)
+        for model in (
+            ScientificSpecV1,
+            ResponseBatch,
+            RunComparisonRequest,
+            SeriesQuery,
+            KpiSpec,
+            AnalysisConventionsV1,
+        )
         for leaf in _leaf_paths(model, model.__name__)
     }
     leaves.update(

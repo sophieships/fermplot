@@ -13,20 +13,24 @@ REPEATED_UNITS = [*ONE, _unit("u", {"A": "b"}, 2.0)]
     ("call", "reason"),
     [
         pytest.param(
-            lambda: fit_study_effects(REPEATED_UNITS, ("A",), Scale.RAW),
+            lambda: fit_study_effects(
+                REPEATED_UNITS, ("A",), Scale.RAW, test_level=0.05, power=0.80
+            ),
             "unit ids.*distinct",
             id="repeated unit",
         ),
         pytest.param(
-            lambda: fit_study_effects(ONE, ("A", "B"), Scale.RAW),
+            lambda: fit_study_effects(ONE, ("A", "B"), Scale.RAW, test_level=0.05, power=0.80),
             "level for each factor",
             id="missing level",
         ),
         pytest.param(
-            lambda: fit_study_effects(ONE, (), Scale.RAW), "at least one name", id="no factor"
+            lambda: fit_study_effects(ONE, (), Scale.RAW, test_level=0.05, power=0.80),
+            "at least one name",
+            id="no factor",
         ),
         pytest.param(
-            lambda: fit_study_effects(ONE, ("A", "A"), Scale.RAW),
+            lambda: fit_study_effects(ONE, ("A", "A"), Scale.RAW, test_level=0.05, power=0.80),
             "named once",
             id="repeated factor",
         ),

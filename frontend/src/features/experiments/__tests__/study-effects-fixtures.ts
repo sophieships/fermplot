@@ -1,18 +1,34 @@
 import type { StudyEffectsRead } from '@/lib/api/endpoints/study-results';
 
-import { logResponse } from './study-effects-log-fixtures';
+import { logResponse, testLevelChoice } from './study-effects-log-fixtures';
 
 export const effectsPayload: StudyEffectsRead = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '7',
   context_revision: '3',
-  model_version: 2,
+  model_version: 3,
   active_responses: 4,
   responses: [
     {
       response_id: '00000000-0000-0000-0000-000000000001',
       label: 'Titer',
       scale: 'raw',
+      analysis_plan_revision: 2,
+      convention_version: 1,
+      choices: [
+        testLevelChoice,
+        {
+          key: 'effects_model_terms',
+          value: 'Fit factors and two-factor interactions',
+          origin: {
+            kind: 'default',
+            rule_id: 'effects_terms_from_design',
+            rule_version: 1,
+            facts: [],
+          },
+          non_default: false,
+        },
+      ],
       output_unit: {
         id: 'cccccccc-0000-4000-8000-000000000001',
         symbol: 'g/L',
@@ -29,8 +45,10 @@ export const effectsPayload: StudyEffectsRead = {
       },
       outcome: 'fitted',
       fit: {
-        model_version: 2,
+        model_version: 3,
         scale: 'raw',
+        test_level: 0.05,
+        power: 0.8,
         factors: ['Temperature', 'IPTG'],
         residual_sd: 0.23452078799117165,
         residual_df: 11,
@@ -337,6 +355,9 @@ export const effectsPayload: StudyEffectsRead = {
       response_id: '00000000-0000-0000-0000-000000000003',
       label: 'Acetate',
       scale: 'raw',
+      analysis_plan_revision: 2,
+      convention_version: 1,
+      choices: [testLevelChoice],
       output_unit: {
         id: 'cccccccc-0000-4000-8000-000000000001',
         symbol: 'g/L',
@@ -364,6 +385,9 @@ export const effectsPayload: StudyEffectsRead = {
       response_id: '00000000-0000-0000-0000-000000000004',
       label: 'Biomass',
       scale: 'raw',
+      analysis_plan_revision: 2,
+      convention_version: 1,
+      choices: [testLevelChoice],
       output_unit: null,
       inputs_digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       exclusions: {},

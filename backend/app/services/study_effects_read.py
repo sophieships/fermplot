@@ -11,22 +11,20 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from pydantic import JsonValue
 
+from app.core.analysis_choice_types import ChoiceKey, FactName
 from app.core.digests import ARTIFACT_V1, canonical_digest
+from app.core.effects_choices import EffectiveChoice, effects_choices
+from app.core.study_levels import ordered_study_levels
 from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
-from app.models.domain import (
-    ExperimentResponseDefinition,
-    FactorDefinition,
-    FactorDefinitionVersion,
-)
+from app.schemas.analysis_choice_records import ConventionOrigin, PersonOrigin
+from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
     PreparedRun,
-    PreparedSelection,
     PreparedStudy,
     PreparedUnit,
 )
@@ -47,7 +45,6 @@ from app.schemas.study_effects import (
 )
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.prepared_matrix_values import current_value
-from app.services.prepared_study import prepare_study
 from app.services.study_effects import (
     STUDY_MODEL_VERSION,
     CellBudgetExceeded,
@@ -69,6 +66,23 @@ class ActiveFactor:
     id: UUID
     name: str
     version: int
+
+
+@dataclass(frozen=True, slots=True)
+class EffectsPlan:
+    """The current plan revision and its pinned convention."""
+
+    revision: int
+    convention_version: int
+    convention: AnalysisConventionsV1
+
+
+@dataclass(frozen=True, slots=True)
+class EffectsScale:
+    """A response's immutable scale and the origin of a log-scale choice."""
+
+    scale: Scale
+    origin: PersonOrigin | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,11 +195,17 @@ def _cell_inputs(cell: PreparedCell) -> dict[str, object]:
 
 
 def _digest(
-    units: list[_Unit], factors: Sequence[ActiveFactor], response_id: UUID, scale: Scale
+    units: list[_Unit],
+    factors: Sequence[ActiveFactor],
+    response_id: UUID,
+    scale: Scale,
+    plan: EffectsPlan,
 ) -> str:
     return canonical_digest(
         {
             "model_version": STUDY_MODEL_VERSION,
+            "analysis_plan_revision": plan.revision,
+            "convention_version": plan.convention_version,
             "scale": scale.value,
             "factors": [{"id": factor.id, "version": factor.version} for factor in factors],
             "units": [
@@ -254,6 +274,8 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
     return EffectsFit(
         model_version=effects.model_version,
         scale=effects.scale.value,
+        test_level=effects.test_level,
+        power=effects.power,
         factors=list(effects.factors),
         residual_sd=effects.residual_sd,
         residual_df=effects.residual_df,
@@ -317,26 +339,86 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
     )
 
 
+def _design_facts(
+    study: PreparedStudy, design: _Design, factors: Sequence[ActiveFactor]
+) -> dict[FactName, JsonValue]:
+    facts: dict[FactName, JsonValue] = {
+        "run_cohort_membership": {
+            "home_runs": study.totals.home_runs,
+            "references": study.totals.references,
+        },
+    }
+    if (units := design.units) is not None:
+        blocks = {unit.block for unit in units}
+        facts["design_blocks_and_factors"] = {
+            "blocks": sorted(blocks, key=lambda block: (block is not None, block)),
+            "factors": [factor.name for factor in factors],
+        }
+        levels: dict[str, JsonValue] = {
+            factor.name: list[JsonValue](
+                ordered_study_levels({unit.levels[index] for unit in units})
+            )
+            for index, factor in enumerate(factors)
+        }
+        facts["design_levels"] = levels
+        facts["replicate_membership"] = {
+            "units": len(units),
+            "runs_per_unit": dict(Counter(str(len(unit.runs)) for unit in units)),
+        }
+    return facts
+
+
 def _response_effects(
     study: PreparedStudy,
     response: PreparedResponse,
     design: _Design,
     factors: Sequence[ActiveFactor],
-    scale: Scale,
+    response_scale: EffectsScale,
     max_cells: int,
+    plan: EffectsPlan | None,
+    design_facts: Mapping[FactName, JsonValue],
 ) -> ResponseEffects:
-    def entry(**outcome) -> ResponseEffects:
+    scale = response_scale.scale
+    effective: dict[ChoiceKey, EffectiveChoice | None] = {
+        "analysis_scale": (scale.value, response_scale.origin),
+        "effects_test_level_and_power": (
+            (
+                {"test_level": plan.convention.test_level, "power": plan.convention.power},
+                ConventionOrigin(kind="convention", version=plan.convention_version),
+            )
+            if plan is not None
+            else None
+        ),
+    }
+
+    def entry(fit: EffectsFit | None = None, **outcome) -> ResponseEffects:
+        facts: dict[FactName, JsonValue] = {**design_facts, "response_scale": scale.value}
+        if fit is not None:
+            facts["effect_residuals"] = {
+                "degrees_of_freedom": fit.residual_df,
+                "sum_of_squares": fit.residual_sum_of_squares,
+            }
         return ResponseEffects(
             response_id=response.id,
             label=response.label,
             scale=scale.value,
             output_unit=output_unit(study, response.id),
-            inputs_digest=None if units is None else _digest(units, factors, response.id, scale),
+            analysis_plan_revision=plan.revision if plan is not None else None,
+            convention_version=plan.convention_version if plan is not None else None,
+            choices=effects_choices(effective, facts),
+            inputs_digest=(
+                _digest(units, factors, response.id, scale, plan)
+                if units is not None and plan is not None
+                else None
+            ),
             exclusions=dict(design.exclusions),
+            fit=fit,
             **outcome,
         )
 
     units = design.units
+    if plan is None:
+        return entry(outcome="refused", refusal=EffectsRefusal(reason="analysis_plan_missing"))
     if units is None or design.refusal is not None:
         return entry(outcome="refused", refusal=design.refusal)
     cells = [[_cell(run, response.id) for run in unit.runs] for unit in units]
@@ -359,6 +441,8 @@ def _response_effects(
         ],
         names,
         scale,
+        test_level=plan.convention.test_level,
+        power=plan.convention.power,
         max_cells=max_cells,
     )
     if isinstance(result, Refusal):
@@ -367,7 +451,10 @@ def _response_effects(
 
 
 def study_effects(
-    study: PreparedStudy, factors: Sequence[ActiveFactor], scales: Mapping[UUID, Scale]
+    study: PreparedStudy,
+    factors: Sequence[ActiveFactor],
+    scales: Mapping[UUID, EffectsScale],
+    plan: EffectsPlan | None,
 ) -> StudyEffectsRead:
     """Fit each response of a complete prepared study on its declared scale.
 
@@ -378,6 +465,7 @@ def study_effects(
     if not study.cohort_complete or len(study.rows) != study.totals.runs:
         raise ExperimentRefused("prepared_cohort_incomplete", RefusalKind.CONFLICT)
     design = _design(study, factors)
+    facts = _design_facts(study, design, factors)
     min_cell_bytes = len(
         EffectsCell(
             levels=[""] * len(factors), units=0, estimate=0, low=0, high=0
@@ -388,7 +476,7 @@ def study_effects(
     for item in study.responses:
         try:
             response = _response_effects(
-                study, item, design, factors, scales[item.id], remaining_cells
+                study, item, design, factors, scales[item.id], remaining_cells, plan, facts
             )
         except CellBudgetExceeded as exc:
             raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE) from exc
@@ -406,43 +494,3 @@ def study_effects(
     if len(result.model_dump_json().encode()) > PREPARED_BYTES:
         raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
     return result
-
-
-def active_factors(db: Session, workspace_id: UUID, experiment_id: UUID) -> list[ActiveFactor]:
-    """Return the study's factors that are not retired, in position order."""
-    latest = (
-        select(func.max(FactorDefinitionVersion.version))
-        .where(FactorDefinitionVersion.factor_id == FactorDefinition.id)
-        .correlate(FactorDefinition)
-        .scalar_subquery()
-    )
-    rows = db.execute(
-        select(FactorDefinition.id, FactorDefinition.name, latest)
-        .where(
-            FactorDefinition.workspace_id == workspace_id,
-            FactorDefinition.experiment_id == experiment_id,
-            FactorDefinition.retired_at.is_(None),
-        )
-        .order_by(FactorDefinition.position, FactorDefinition.id)
-    ).all()
-    return [ActiveFactor(identity, name, version) for identity, name, version in rows]
-
-
-def read_study_effects(
-    db: Session, workspace_id: UUID, experiment_id: UUID, selection: PreparedSelection
-) -> StudyEffectsRead:
-    """Read a complete study and fit its selected responses, every active one by default."""
-    active = db.execute(
-        select(ExperimentResponseDefinition.id, ExperimentResponseDefinition.analysis_scale)
-        .where(
-            ExperimentResponseDefinition.workspace_id == workspace_id,
-            ExperimentResponseDefinition.experiment_id == experiment_id,
-            ExperimentResponseDefinition.retired_at.is_(None),
-        )
-        .order_by(ExperimentResponseDefinition.position, ExperimentResponseDefinition.id)
-    ).all()
-    scales = {identity: Scale(scale) for identity, scale in active}
-    if selection.response_ids is None:
-        selection = selection.model_copy(update={"response_ids": list(scales) or None})
-    study = prepare_study(db, workspace_id, experiment_id, selection)
-    return study_effects(study, active_factors(db, workspace_id, experiment_id), scales)
