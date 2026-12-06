@@ -1,6 +1,8 @@
 """The constructed pilot reaches the run through reviewed profiles and lab uploads."""
 
 import csv
+import subprocess
+import sys
 import tomllib
 from collections import Counter
 from datetime import datetime
@@ -31,6 +33,10 @@ from tests.pilot_fedbatch.writer import write_case
 from tests.planning_fixtures import planning as planning
 from tests.upload_fixtures import _new_run, _upload_capacity
 from tests.upload_fixtures import uploads as uploads
+
+EXPECTED = tomllib.loads((FIXTURE / "expected.toml").read_text())["results"]
+TRUTH = tomllib.loads((FIXTURE / "truth.toml").read_text())["results"]
+TOLERANCES = tomllib.loads((FIXTURE / "tolerances.toml").read_text())["results"]
 
 CONTROLLER_COUNTS = {
     ("vessel_weight", "g"): 1801,
@@ -71,6 +77,48 @@ def test_generated_controller_matches_the_pinned_fixture(tmp_path):
         sha256(_fixture_controller(tmp_path).read_bytes()).hexdigest()
         == CASE["files"]["controller"]["sha256"]
     )
+
+
+def test_ledger_reproduces_the_expected_results(tmp_path):
+    write_case(tmp_path)
+    output = tmp_path / "expected.toml"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tests.pilot_fedbatch.ledger",
+            "--case",
+            str(FIXTURE / "case.toml"),
+            "--files",
+            str(tmp_path / "files"),
+            "--out",
+            str(output),
+        ],
+        check=True,
+        cwd=FIXTURE.parents[2],
+    )
+    assert output.read_bytes() == (FIXTURE / "expected.toml").read_bytes()
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED.keys() | TRUTH.keys() | TOLERANCES.keys()))
+def test_expected_result_agrees_with_forward_truth(name):
+    entry, value, tolerance = EXPECTED[name], TRUTH[name], TOLERANCES[name]
+    relative = tolerance.get("truth_relative")
+    absolute = tolerance["truth_absolute"] if relative is None else 0.0
+    if "value" in entry:
+        assert entry["value"] == pytest.approx(value, rel=relative, abs=absolute)
+        return
+
+    lower, upper = entry["lower"], entry["upper"]
+    points = (
+        zip(value, lower, upper, strict=True)
+        if isinstance(value, list)
+        else [(value, lower, upper)]
+    )
+    for point, lo, hi in points:
+        assert lo <= hi
+        nearest = min(max(point, lo), hi)
+        assert nearest == pytest.approx(point, rel=relative, abs=absolute)
 
 
 @pytest.fixture

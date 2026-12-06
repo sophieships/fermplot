@@ -108,7 +108,10 @@ def forward(feed_factor: float) -> list[Reading]:
     feed, base = (CASE["streams"][name] for name in ("feed", "base"))
     model, events, samples = (CASE[name] for name in ("model", "events", "samples"))
     sample_minutes = set(map(to_minute, samples["hours"]))
-    partial_minute = to_minute(events["partial_harvest"]["hour"])
+    partial = events["partial_harvest"]
+    if partial["volume_basis"] != "whole_broth":
+        raise ValueError("Partial harvest volume must be on a whole-broth basis")
+    partial_minute = to_minute(partial["hour"])
     sample_l = samples["volume_ml"] / 1000
     batch_yield = model["batch_biomass_per_glucose"]
     growth = opening.amounts["biomass"]
@@ -118,7 +121,7 @@ def forward(feed_factor: float) -> list[Reading]:
         previous = readings[-1]
         left, right = minute / 60, (minute + 1) / 60
         sampled = sample_l if minute in sample_minutes else 0.0
-        draw = events["partial_harvest"]["volume_l"] if minute == partial_minute else 0.0
+        draw = partial["volume_l"] if minute == partial_minute else 0.0
         removed_fraction = (sampled + draw) / previous.volume_l
         removed_g = removed_fraction * previous.mass_g
         withdrawn = {
@@ -212,6 +215,50 @@ def floor_mass(end: Reading) -> float:
     return end.mass_g - CASE["samples"]["volume_ml"] / 1000 * end.density_g_per_l
 
 
+def _specific_rates(
+    readings: list[Reading], hours: list[float], sample_l: float
+) -> dict[str, float]:
+    fits, events = CASE["rate_fits"], CASE["events"]
+    if fits["estimator"] != "ordinary_least_squares_with_intercept":
+        raise ValueError(f"Unsupported rate estimator: {fits['estimator']}")
+
+    def fit_hours(name: str) -> list[float]:
+        window = fits[name]
+        start, end = (events[window[key]]["hour"] for key in ("start_event", "end_event"))
+        return [hour for hour in hours if start <= hour <= end]
+
+    growth_hours = fit_hours("mu")
+    correction = 0.0
+    logs = []
+    for hour in growth_hours:
+        point = readings[to_minute(hour)]
+        logs.append(math.log(point.amounts["biomass"]) + correction)
+        correction += sample_l / point.volume_l
+
+    # A minute starts after its withdrawals and ends at the next pre-withdrawal reading.
+    biomass_hours = [0.0]
+    for left, right in pairwise(readings):
+        removed = right.withdrawn["biomass"] - left.withdrawn["biomass"]
+        post_draw = left.amounts["biomass"] - removed
+        exposure = (post_draw + right.amounts["biomass"]) / 120
+        biomass_hours.append(biomass_hours[-1] + exposure)
+
+    def formation_slope(name: str, species: str) -> float:
+        minutes = list(map(to_minute, fit_hours(name)))
+        start = minutes[0]
+        start_formed = readings[start].net_formed[species]
+        return linear_regression(
+            [biomass_hours[minute] - biomass_hours[start] for minute in minutes],
+            [readings[minute].net_formed[species] - start_formed for minute in minutes],
+        ).slope
+
+    return {
+        "mu": linear_regression(growth_hours, logs).slope,
+        "qp": formation_slope("qp", "threonine"),
+        "qs": -formation_slope("qs", "glucose"),
+    }
+
+
 def truth(readings: list[Reading]) -> dict[str, float | list[float]]:
     hours = CASE["samples"]["hours"]
     draws = [readings[to_minute(hour)] for hour in hours]
@@ -226,51 +273,25 @@ def truth(readings: list[Reading]) -> dict[str, float | list[float]]:
     xylose = -formed["xylose"]
     carbon = glucose * WEIGHTS["glucose"][0] + xylose * WEIGHTS["xylose"][0]
     harvest_conc = end.concentration("threonine")
-    harvest_volume = floor_mass(end) / end.density_g_per_l
     partial = CASE["events"]["partial_harvest"]
-    collected_product = harvest_conc * harvest_volume + (
-        readings[to_minute(partial["hour"])].concentration("threonine") * partial["volume_l"]
+    draw = readings[to_minute(partial["hour"])]
+    recovered_product = (
+        end.amounts["threonine"] + draw.concentration("threonine") * partial["volume_l"]
     )
     volume_hours = math.fsum(
         (left.volume_l + right.volume_l) / 120 for left, right in pairwise(readings)
     )
     sample_l = CASE["samples"]["volume_ml"] / 1000
-    uncollected_after_induction = math.fsum(
-        point.concentration("threonine") * sample_l
-        for hour, point in zip(hours, draws, strict=True)
-        if hour >= induction_hour
-    )
     fed_draws = [point for hour, point in zip(hours, draws, strict=True) if hour >= feed_hour]
 
     def bound_yield(bound: float) -> float:
         extra_residual = (bound - end.concentration("glucose")) * end.volume_l + math.fsum(
             (bound - point.concentration("glucose")) * sample_l for point in fed_draws[:-1]
         )
-        draw = readings[to_minute(partial["hour"])]
         extra_residual += (bound - draw.concentration("glucose")) * partial["volume_l"]
         return product / (glucose - extra_residual)
 
     gas_rates = [rate(readings, to_minute(hour)) for hour in CASE["gas_knot_hours"]]
-    pre_feed = [(hour, point) for hour, point in zip(hours, draws, strict=True) if hour < feed_hour]
-    correction = 0.0
-    logs = []
-    for _, point in pre_feed:
-        logs.append(math.log(point.amounts["biomass"]) + correction)
-        correction -= math.log1p(-sample_l / point.volume_l)
-
-    production_draws = [
-        (hour, point)
-        for hour, point in zip(hours[:-1], draws[:-1], strict=True)
-        if hour >= induction_hour
-    ]
-    biomass_hours = [0.0]
-    for (left_hour, left), (right_hour, _) in pairwise(production_draws):
-        segment = readings[to_minute(left_hour) : to_minute(right_hour) + 1]
-        withdrawal_l = sample_l + (partial["volume_l"] if left_hour == partial["hour"] else 0.0)
-        first_post_draw = left.amounts["biomass"] - left.concentration("biomass") * withdrawal_l
-        exposure = (first_post_draw + segment[-1].amounts["biomass"]) / 120
-        exposure += math.fsum(point.amounts["biomass"] / 60 for point in segment[1:-1])
-        biomass_hours.append(biomass_hours[-1] + exposure)
 
     closures = [point.closure(opening) for point in draws[1:]]
     end_mass_formed = (
@@ -283,12 +304,10 @@ def truth(readings: list[Reading]) -> dict[str, float | list[float]]:
         - duration * CASE["gas"]["evaporation_g_per_h"]
     )
     return {
-        "productivity_a": (collected_product - opening.amounts["threonine"])
+        "productivity_a": (recovered_product - opening.amounts["threonine"])
         / (duration * end.volume_l),
         "productivity_c": product / volume_hours,
-        "productivity_production": (
-            product - induction.net_formed["threonine"] - uncollected_after_induction
-        )
+        "productivity_production": (recovered_product - induction.amounts["threonine"])
         / ((hours[-1] - induction_hour) * end.volume_l),
         "sample_share": len(draws) * sample_l / end.volume_l,
         "yield_glucose_consumed": product / glucose,
@@ -314,13 +333,7 @@ def truth(readings: list[Reading]) -> dict[str, float | list[float]]:
         "rq": [co2 / oxygen for oxygen, co2 in gas_rates],
         "cumulative_o2": end.oxygen_mol,
         "cumulative_co2": end.co2_mol,
-        "mu": linear_regression([hour for hour, _ in pre_feed], logs).slope,
-        "qp": linear_regression(
-            biomass_hours, [point.net_formed["threonine"] for _, point in production_draws]
-        ).slope,
-        "qs": linear_regression(
-            biomass_hours, [-point.net_formed["glucose"] for _, point in production_draws]
-        ).slope,
+        **_specific_rates(readings, hours, sample_l),
         "harvest_titer": harvest_conc,
         "feed_delivery_agreement": 0.0,
         "base_delivery_agreement": 0.0,

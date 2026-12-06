@@ -1,7 +1,7 @@
 [results]
-productivity_a = 1.142077975749
+productivity_a = 1.146835371029
 productivity_c = 1.348088939308
-productivity_production = 2.015537689743
+productivity_production = 2.023933093178
 sample_share = 0.064209568461
 yield_glucose_consumed = 0.2238008666
 yield_glucose_supplied = 0.22348411588
@@ -23,9 +23,9 @@ cer = [0.07062400664, 0.402484153425, 0.452892631613]
 rq = [1.069298983448, 1.016924088554, 1.016924088555]
 cumulative_o2 = 8.527251707005
 cumulative_co2 = 8.690397005479
-mu = 0.341521964673
-qp = 0.125860567462
-qs = 0.477087932459
+mu = 0.341513597291
+qp = 0.118091072183
+qs = 0.447636830231
 harvest_titer = 31.118508742403
 feed_delivery_agreement = 0.0
 base_delivery_agreement = 0.0
