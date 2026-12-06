@@ -102,7 +102,7 @@ def _capture(monkeypatch, recipe, *, held=False, harvest=None, sample_at_feed=Fa
             for name in (*kwargs["initial_species"], family.dead_species)
         }
         captured["biomass_carbon"] = (
-            family.biomass_g_per_unit * core.COMPOUNDS["biomass"].carbon_mol_per_g
+            family.biomass_g_per_unit * core.compound_for("biomass").carbon_mol_per_g
         )
         captured["product_carbon"] = core.COMPOUNDS[family.product_compound].carbon_mol_per_g
         captured["sample_volumes"] = []
@@ -413,7 +413,7 @@ def _electron_inventory_mol(capture, state):
     """Return electrons (mol) held in biomass, product and every dissolved species."""
     family = capture["family"]
     _time, volume, biomass, product, species = state
-    cx = core.COMPOUNDS["biomass"]
+    cx = core.compound_for("biomass")
     cp = core.COMPOUNDS[family.product_compound]
     held = biomass * family.biomass_g_per_unit * cx.carbon_mol_per_g * cx.degree_of_reduction
     held += product * cp.carbon_mol_per_g * cp.degree_of_reduction

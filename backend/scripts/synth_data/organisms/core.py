@@ -31,6 +31,7 @@ from scripts.synth_data.organisms.chemistry import (
     COMPOUNDS,
     GAS_MOL_PER_L_PER_H_PER_VVM,
     Compound,
+    compound_for,
     compound_of,
 )
 from scripts.synth_data.sensors import sample_schedule
@@ -326,7 +327,7 @@ def run_reactor(
         state.feed_kg[name] = 0.0
         state.feed_l[name] = 0.0
     state.initial = {name: conc * state.v for name, conc in pools(state, family).items()}
-    compound_x = COMPOUNDS["biomass"]
+    compound_x = compound_for("biomass")
     compound_p = COMPOUNDS[family.product_compound]
     # Carbon input ledger (mol): initial pools plus every feed addition.
     input_carbon = state.x * family.biomass_g_per_unit * state.v * compound_x.carbon_mol_per_g
@@ -788,16 +789,16 @@ def clean_trajectory_carbon_audit(
                 f"Carbon audit expected a {column!r} trajectory field; "
                 "the emitted clean simulation did not include it."
             )
-    cx = COMPOUNDS["biomass"]
+    cx = compound_for("biomass")
     cp = COMPOUNDS[product_compound]
     input_carbon = 0.0
     residual = 0.0
     for column, compound in substrate_columns.items():
-        per_g = COMPOUNDS[compound].carbon_mol_per_g
+        per_g = compound_for(compound).carbon_mol_per_g
         input_carbon += first[column] * first["Vessel Volume (L)"] * per_g
         residual += final[column] * final["Vessel Volume (L)"] * per_g
     for column, compound in delivered_columns.items():
-        input_carbon += final[column] * 1000.0 * COMPOUNDS[compound].carbon_mol_per_g
+        input_carbon += final[column] * 1000.0 * compound_for(compound).carbon_mol_per_g
     initial_biomass = first[biomass_column] * biomass_g_per_unit * first["Vessel Volume (L)"]
     input_carbon += initial_biomass * cx.carbon_mol_per_g
     final_biomass = final[biomass_column] * biomass_g_per_unit * final["Vessel Volume (L)"]

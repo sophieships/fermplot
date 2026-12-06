@@ -77,6 +77,7 @@ _GAS_SPECIES: Mapping[str, Formula] = {
 
 
 def _run_biomass(run: CorpusRun) -> Formula:
+    """Read the composition recorded at generation, including the run's ash fraction."""
     biomass = run.truth["balance"]["element_closure"]["biomass"]
     return read_formula(
         biomass["formula"], FormulaKind.EMPIRICAL, ash_fraction=biomass["ash_fraction"]
