@@ -6,7 +6,7 @@ export const effectsPayload: StudyEffectsRead = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '7',
   context_revision: '3',
-  model_version: 6,
+  model_version: 7,
   active_responses: 4,
   responses: [
     {
@@ -45,7 +45,7 @@ export const effectsPayload: StudyEffectsRead = {
       },
       outcome: 'fitted',
       fit: {
-        model_version: 6,
+        model_version: 7,
         model: 'two_factor_interactions',
         scale: 'raw',
         comparison_family: 'each_effect_alone',
@@ -362,6 +362,30 @@ export const effectsPayload: StudyEffectsRead = {
           significance_level: 0.05,
           flagged: false,
         },
+        fit_checks: {
+          pure_error: {
+            sum_of_squares: 0.605,
+            df: 11,
+            f_statistic: null,
+            p_value: null,
+            reason: null,
+          },
+          lack_of_fit: {
+            sum_of_squares: 0,
+            df: 0,
+            f_statistic: null,
+            p_value: null,
+            reason: 'no_lack_of_fit_df',
+          },
+          curvature: {
+            sum_of_squares: null,
+            df: null,
+            f_statistic: null,
+            p_value: null,
+            reason: 'curvature_not_applicable',
+          },
+        },
+        warnings: [],
       },
       refusal: null,
       withheld: null,

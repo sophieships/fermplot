@@ -78,6 +78,11 @@ several changes or a backfill. They join the choice records when
 [per-result choice tracking](https://github.com/sophieships/fermplot/issues/414) records
 their origins.
 
+The `effects_lack_of_fit` choice cites `pure_error_from_repeated_design_points`
+version 1. The rule uses the residual from block and design-point means as pure
+error for the lack-of-fit and curvature tests. The choice cites the available
+design levels, replicate membership, and fitted residuals.
+
 A response spec version records the choices made in its scientific specification.
 An edit preserves the origins of unchanged choices. The result's input manifest adds
 resolved facts, such as acquisition eligibility and the kind of a selected event,

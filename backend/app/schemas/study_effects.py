@@ -225,6 +225,37 @@ class EffectsDesignPoint(ClosedStrict):
     coded: Annotated[list[FiniteFloat | str], NotAChoice("Reports coordinates in factor order.")]
 
 
+FitCheckReason = Literal[
+    "no_repeated_design_points",
+    "no_pure_error_df",
+    "zero_pure_error",
+    "no_lack_of_fit_df",
+    "curvature_not_applicable",
+    "curvature_not_estimable",
+]
+FitWarning = Literal["lack_of_fit_resolved", "curvature_resolved"]
+
+_FIT_CHECK_OUTPUT = NotAChoice("Reports a fit check result on the fitted units.")
+
+
+class EffectsFitCheck(ClosedStrict, ResponseModel):
+    """Sum of squares and degrees of freedom, with a test or its unavailability reason."""
+
+    sum_of_squares: Annotated[FiniteFloat | None, _FIT_CHECK_OUTPUT] = None
+    df: Annotated[int | None, _FIT_CHECK_OUTPUT] = None
+    f_statistic: Annotated[FiniteFloat | None, _FIT_CHECK_OUTPUT] = None
+    p_value: Annotated[FiniteFloat | None, _FIT_CHECK_OUTPUT] = None
+    reason: Annotated[FitCheckReason | None, _FIT_CHECK_OUTPUT] = None
+
+
+class EffectsFitChecks(ClosedStrict):
+    """Pure error and the two checks that use it as their error term."""
+
+    pure_error: EffectsFitCheck
+    lack_of_fit: EffectsFitCheck
+    curvature: EffectsFitCheck
+
+
 @choice_bearing()
 class EffectsFit(ClosedStrict):
     """The fitted model, with the field names of ``app.services.study_effects``."""
@@ -260,6 +291,8 @@ class EffectsFit(ClosedStrict):
     outlier_test: Annotated[
         EffectsOutlierTest | EffectsOutlierUnavailable, Field(discriminator="kind")
     ]
+    fit_checks: EffectsFitChecks
+    warnings: Annotated[list[FitWarning], NotAChoice("Reports resolved fit checks.")]
 
 
 @choice_bearing()

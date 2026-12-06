@@ -134,4 +134,6 @@ def fit_payload(
             for left in effects.left_out
         ],
         outlier_test=_outlier_payload(effects.outlier_test, names),
+        fit_checks=effects.fit_checks,
+        warnings=effects.warnings,
     )
