@@ -2,7 +2,6 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
-import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
@@ -199,17 +198,6 @@ export function useStudyEffects(experiment: Experiment, enabled: boolean) {
     retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
-  });
-}
-
-export function useAnalysisChoices(enabled: boolean) {
-  const { scopeKey } = useCurrentUser();
-  return useQuery({
-    queryKey: ['analysis-choices', scopeKey],
-    queryFn: ({ signal }) => analysisChoicesAPI.list({ signal }),
-    enabled,
-    retry: retryUnlessRefused,
-    staleTime: Infinity,
   });
 }
 

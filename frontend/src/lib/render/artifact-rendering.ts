@@ -58,6 +58,7 @@ export interface RenderCell {
   detail: string | null;
   status: RenderStatus | null;
   provenance?: RenderFact[];
+  resultId?: string;
 }
 
 interface RenderRow {
