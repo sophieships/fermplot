@@ -34,7 +34,7 @@ from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.experiment_responses import latest_spec_version
 from app.services.pilot_catalogue_plans import active_plan
-from app.services.retained_execution import PublishedScalarExecution
+from app.services.retained_publication import PublishedScalarExecution
 from app.workers import job_queue
 from app.workers.job_backends import ClaimGuard
 from app.workers.job_queue import JobClaim, JobRefused
