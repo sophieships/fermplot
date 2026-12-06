@@ -1,4 +1,18 @@
-"""Versioned convention data shared by the plan and Effects API tests."""
+"""Convention and experiment data for analysis plan and Effects API tests."""
+
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.models.domain import MeasurementType, Run
+from app.services.pilot_catalogue_plans import register_pilot_plan
+from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
+from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
+from tests.retained_execution_fixtures import attach_retained_source, retained_run
 
 
 def insert_convention_version_two(engine):
@@ -8,3 +22,162 @@ def insert_convention_version_two(engine):
             SELECT 2, document, document_digest, 'Reviewed again', 'Reviewer'
             FROM analysis_convention_versions WHERE version = 1
         """)
+
+
+@pytest.fixture
+def study(scalar_fixture, monkeypatch, api_client, request):
+    fixture = scalar_fixture
+    variant = getattr(request, "param", "raw")
+    factorial = variant in ("factorial", "screening")
+    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
+    client = api_client(principal=fixture.actor)
+    created = client.post(
+        "/api/experiments",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"name": "Dose study", "experiment_type": "optimization"},
+    )
+    assert created.status_code == 201, created.text
+    experiment_id = UUID(created.json()["result"]["id"])
+    root = f"/api/experiments/{experiment_id}"
+    with Session(fixture.engine) as db:
+        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
+        db.get_one(Run, fixture.run_id).experiment_id = experiment_id
+        flasks = [
+            retained_run(db, metric, name=f"Flask {index}", experiment_id=experiment_id)
+            for index in range(7 if variant == "factorial" else 3)
+        ]
+        for flask in flasks:
+            attach_retained_source(db, flask, fixture.root, quota=False)
+        reference = Run(workspace_id=DEVELOPMENT_SANDBOX_ID, name="Reference", status="completed")
+        db.add(reference)
+        register_pilot_plan(db, plan=fixture.plan, operator="test-effects", activate=True)
+        _seed_member(
+            db,
+            user_id=VIEWER_USER_ID,
+            email=VIEWER,
+            name="Viewer",
+            role="viewer",
+            password="unused",
+        )
+        db.commit()
+        run_ids = [fixture.run_id, *(flask.id for flask in flasks)]
+        reference_id = reference.id
+
+    def write(method, path, body, status=200):
+        answered = client.request(
+            method,
+            root + path,
+            json=body,
+            headers={
+                "Idempotency-Key": str(uuid4()),
+                "If-Match": _etag(client, experiment_id),
+            },
+        )
+        assert answered.status_code == status, answered.text
+
+    write(
+        "POST",
+        "/runs",
+        {
+            "bindings": [
+                {
+                    "run_id": str(run_id),
+                    "unit": {
+                        "position": index + 1,
+                        "sample_role": "treatment",
+                        "design_role": "factorial",
+                        "replicate_kind": "independent",
+                    },
+                }
+                for index, run_id in enumerate(run_ids)
+            ]
+        },
+    )
+    names = ["Dose", "Feed"] if factorial else ["Dose"]
+    write(
+        "PUT",
+        "/factors",
+        {
+            "factors": [
+                {"name": name, "kind": "numeric", "position": position, "dimensionless": True}
+                for position, name in enumerate(names, start=1)
+            ]
+        },
+    )
+    factors = client.get(root + "/factors").json()["factors"]
+    write(
+        "PUT",
+        "/conditions",
+        {
+            "assignments": [
+                {
+                    "unit_id": unit["id"],
+                    "factor_id": factor["id"],
+                    "kind": "planned",
+                    "value_numeric": "10" if (unit["position"] - 1) & bit else "2",
+                }
+                for unit in client.get(root + "/design-units").json()["units"]
+                for factor, bit in zip(factors, (2, 1) if factorial else (2,), strict=True)
+            ]
+        },
+    )
+    write(
+        "POST",
+        "/reference-runs",
+        {"run_id": str(reference_id), "label": "Reference", "position": 1},
+    )
+    spec = fixture.spec.model_dump(mode="json")
+    spec["calculation"]["method"] = "max:v1"
+    defined = _put_responses(
+        client,
+        experiment_id,
+        {
+            "responses": [
+                {
+                    "label": "Peak",
+                    "position": 1,
+                    "is_primary": True,
+                    "spec": spec,
+                    "analysis_scale": "log" if variant == "log" else "raw",
+                },
+            ]
+        },
+    )
+    assert defined.status_code == 200, defined.text
+
+    def queue_refresh(runs, label="Peak"):
+        version_id = _versions(client, experiment_id)[label]["active_spec"]["id"]
+        write(
+            "POST",
+            "/responses/refresh",
+            {
+                "run_ids": [str(run) for run in runs],
+                "spec_version_ids": [version_id],
+                "retry_failed": False,
+            },
+            status=202,
+        )
+
+    def refresh(runs, label="Peak"):
+        queue_refresh(runs, label)
+        loop = response_job_loop(fixture.engine, fixture.root)
+        assert [loop.run_once() for _ in range(len(runs) + 1)] == [True] * len(runs) + [False]
+
+    def effects():
+        answered = client.get(root + "/effects")
+        assert answered.status_code == 200, answered.text
+        (entry,) = answered.json()["responses"]
+        return entry
+
+    return SimpleNamespace(
+        client=client,
+        engine=fixture.engine,
+        experiment_id=experiment_id,
+        root=root,
+        run_ids=run_ids,
+        reference_id=reference_id,
+        write=write,
+        queue_refresh=queue_refresh,
+        refresh=refresh,
+        effects=effects,
+    )

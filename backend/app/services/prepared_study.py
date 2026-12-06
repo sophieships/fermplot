@@ -9,7 +9,7 @@ from typing import cast as type_cast
 from uuid import UUID
 
 from pydantic import BaseModel, JsonValue, ValidationError
-from sqlalchemy import Result, Select, Text, and_, case, cast, func, select
+from sqlalchemy import Result, RowMapping, Select, Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.sql.functions import Function
@@ -778,6 +778,49 @@ def prepare_study(
     return project_matrix(prepare_cohort(db, workspace_id, experiment_id, selection))
 
 
+def prepare_design_runs(
+    db: Session, workspace_id: UUID, run_rows: Sequence[RowMapping]
+) -> list[PreparedRun]:
+    """Build the run and planned-unit declarations without loading response cells."""
+    conditions = read_unit_conditions(
+        db, workspace_id, [row["unit_id"] for row in run_rows if row["unit_id"] is not None]
+    )
+    return [
+        PreparedRun(
+            id=row["id"],
+            name=row["name"],
+            data_revision=str(row["data_revision"]),
+            archived=row["archived"],
+            membership=row["membership"],
+            unit=(
+                PreparedUnit(
+                    id=row["unit_id"],
+                    conditions=conditions.get(row["unit_id"], []),
+                    **{
+                        key: row[key]
+                        for key in (
+                            "label",
+                            "position",
+                            "sample_role",
+                            "design_role",
+                            "block_label",
+                            "replicate_group",
+                            "replicate_kind",
+                            "placement",
+                        )
+                    },
+                )
+                if row["unit_id"] is not None
+                else None
+            ),
+            cells=[],
+            reference_label=None,
+            reference_removed_at=None,
+        )
+        for row in run_rows
+    ]
+
+
 def prepare_cohort(
     db: Session,
     workspace_id: UUID,
@@ -823,11 +866,7 @@ def prepare_cohort(
         )
     run_rows = db.execute(query).mappings().all()
     run_ids = [row["id"] for row in run_rows]
-    conditions = read_unit_conditions(
-        db,
-        workspace_id,
-        [row["unit_id"] for row in run_rows if row["unit_id"] is not None],
-    )
+    design_runs = prepare_design_runs(db, workspace_id, run_rows)
     retained = _retained(db, workspace_id, experiment_id, run_ids, response_ids)
     value_changes = _latest_value_changes(db, workspace_id, experiment_id, run_ids, response_ids)
     jobs = _jobs(db, workspace_id, experiment_id, run_ids, response_ids)
@@ -861,26 +900,7 @@ def prepare_cohort(
     ).scalars():
         specs[version.id] = _spec(version)
     rows, size = [], 0
-    for row in run_rows:
-        unit = None
-        if row["unit_id"] is not None:
-            unit = PreparedUnit(
-                id=row["unit_id"],
-                conditions=conditions.get(row["unit_id"], []),
-                **{
-                    key: row[key]
-                    for key in (
-                        "label",
-                        "position",
-                        "sample_role",
-                        "design_role",
-                        "block_label",
-                        "replicate_group",
-                        "replicate_kind",
-                        "placement",
-                    )
-                },
-            )
+    for row, run in zip(run_rows, design_runs, strict=True):
         cells = []
         for response in responses:
             found = retained.get((row["id"], response.id))
@@ -921,17 +941,13 @@ def prepare_cohort(
                     }
                 )
             cells.append(cell)
-        reference = references.get(row["id"]) if row["membership"] == "reference" else None
-        prepared = PreparedRun(
-            id=row["id"],
-            name=row["name"],
-            data_revision=str(row["data_revision"]),
-            archived=row["archived"],
-            membership=row["membership"],
-            unit=unit,
-            cells=cells,
-            reference_label=reference.label if reference else None,
-            reference_removed_at=reference.removed_at if reference else None,
+        reference = references.get(run.id) if run.membership == "reference" else None
+        prepared = run.model_copy(
+            update={
+                "cells": cells,
+                "reference_label": reference.label if reference else None,
+                "reference_removed_at": reference.removed_at if reference else None,
+            }
         )
         size += _budget(prepared)
         if size > PREPARED_BYTES:

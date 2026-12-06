@@ -22,7 +22,7 @@ def _fixture(name):
     return json.loads((FIXTURES / f"{name}.json").read_text())
 
 
-def _fit(inputs, *, repetitions=1, kind=StudyEffects):
+def _fit(inputs, *, repetitions=1, kind=StudyEffects, model=None):
     factors = [item["name"] for item in inputs["factors"]]
     units = [
         StudyUnit(
@@ -36,7 +36,12 @@ def _fit(inputs, *, repetitions=1, kind=StudyEffects):
         for index in range(repetitions)
     ]
     result = fit_study_effects(
-        units, factors, Scale.RAW, test_level=inputs["test_level"], power=inputs["power"]
+        units,
+        factors,
+        Scale.RAW,
+        test_level=inputs["test_level"],
+        power=inputs["power"],
+        model=model,
     )
     assert isinstance(result, kind), result
     return result
@@ -99,6 +104,39 @@ def test_replicating_a_fraction_does_not_restore_the_rank_of_its_interactions():
     assert {cell.levels: (cell.units, cell.run) for cell in result.cells} == {
         cell: (2, True) if cell in observed else (0, False) for cell in product(*levels)
     }
+
+
+@pytest.mark.parametrize("name", ["B4", "B5", "C12", "C20"])
+def test_main_effects_keep_the_reference_estimates_and_design_aliases(name):
+    fixture = _fixture(name)
+    expected = fixture["expected"]["main"]
+    result = _fit(fixture["inputs"], model="main_effects")
+
+    assert {effect.factor: effect.estimate for effect in result.effects} == pytest.approx(
+        {key: effect["estimate"] for key, effect in expected["effects"].items()}, rel=1e-9
+    )
+    reference = {
+        (left, right): r
+        for left, aliases in expected["aliases"]["correlations"].items()
+        for right, r in aliases.items()
+    }
+    correlations = {}
+    for interaction in result.omitted_interactions:
+        term = ":".join(interaction.factors)
+        for alias in interaction.aliases:
+            other = ":".join(alias.with_factors)
+            pair = (other, term) if len(alias.with_factors) == 1 else (term, other)
+            correlations[pair] = alias.correlation
+            assert alias.kind == ("full" if abs(reference[pair]) == 1.0 else "partial")
+    assert correlations == pytest.approx(reference, abs=1e-12)
+
+
+def test_requested_interactions_refuse_the_first_rank_deficient_interaction():
+    result = _fit(
+        _fixture("B4")["inputs"], repetitions=2, kind=Refusal, model="two_factor_interactions"
+    )
+
+    assert (result.reason, result.factors) == (RefusalReason.INTERACTION_NOT_ESTIMABLE, ("B", "C"))
 
 
 def test_i_corners_refuse_when_a_missing_response_leaves_no_residual_df():

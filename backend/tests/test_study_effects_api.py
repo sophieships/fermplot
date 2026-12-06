@@ -1,7 +1,6 @@
 """The study effects read over HTTP: its guards, and one response computed end to end."""
 
 import math
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,177 +12,16 @@ from app.db.seeds.workspaces import (
     COMPANY_SCIENTIST_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
-from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run
-from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.models.domain import Measurement, MeasurementNormalized, Run
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
 from tests.analysis_plan_fixtures import insert_convention_version_two
+from tests.analysis_plan_fixtures import study as study
 from tests.channel_eligibility_fixtures import rewrite_run_channels
-from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
-from tests.response_fixtures import (
-    _etag,
-    _put_responses,
-    _versions,
-    claim_response,
-    response_job_loop,
-)
-from tests.retained_execution_fixtures import attach_retained_source, retained_run
+from tests.delegated_fixtures import VIEWER_USER_ID
+from tests.response_fixtures import _versions, claim_response
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.fixture
-def study(scalar_fixture, monkeypatch, api_client, request):
-    fixture = scalar_fixture
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    client = api_client(principal=fixture.actor)
-    created = client.post(
-        "/api/experiments",
-        headers={"Idempotency-Key": str(uuid4())},
-        json={"name": "Dose study", "experiment_type": "optimization"},
-    )
-    assert created.status_code == 201, created.text
-    experiment_id = UUID(created.json()["result"]["id"])
-    root = f"/api/experiments/{experiment_id}"
-    with Session(fixture.engine) as db:
-        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
-        db.get(Run, fixture.run_id).experiment_id = experiment_id
-        flasks = [
-            retained_run(db, metric, name=f"Flask {index}", experiment_id=experiment_id)
-            for index in range(3)
-        ]
-        for flask in flasks:
-            attach_retained_source(db, flask, fixture.root, quota=False)
-        reference = Run(workspace_id=DEVELOPMENT_SANDBOX_ID, name="Reference", status="completed")
-        db.add(reference)
-        register_pilot_plan(db, plan=fixture.plan, operator="test-effects", activate=True)
-        _seed_member(
-            db,
-            user_id=VIEWER_USER_ID,
-            email=VIEWER,
-            name="Viewer",
-            role="viewer",
-            password="unused",
-        )
-        db.commit()
-        run_ids = [fixture.run_id, *(flask.id for flask in flasks)]
-        reference_id = reference.id
-
-    def write(method, path, body, status=200):
-        answered = client.request(
-            method,
-            root + path,
-            json=body,
-            headers={
-                "Idempotency-Key": str(uuid4()),
-                "If-Match": _etag(client, experiment_id),
-            },
-        )
-        assert answered.status_code == status, answered.text
-
-    write(
-        "POST",
-        "/runs",
-        {
-            "bindings": [
-                {
-                    "run_id": str(run_id),
-                    "unit": {
-                        "position": index + 1,
-                        "sample_role": "treatment",
-                        "design_role": "factorial",
-                        "replicate_kind": "independent",
-                    },
-                }
-                for index, run_id in enumerate(run_ids)
-            ]
-        },
-    )
-    write(
-        "PUT",
-        "/factors",
-        {
-            "factors": [
-                {"name": "Dose", "kind": "numeric", "position": 1, "dimensionless": True},
-            ]
-        },
-    )
-    factor = client.get(root + "/factors").json()["factors"][0]
-    write(
-        "PUT",
-        "/conditions",
-        {
-            "assignments": [
-                {
-                    "unit_id": unit["id"],
-                    "factor_id": factor["id"],
-                    "kind": "planned",
-                    "value_numeric": "2" if unit["position"] <= 2 else "10",
-                }
-                for unit in client.get(root + "/design-units").json()["units"]
-            ]
-        },
-    )
-    write(
-        "POST",
-        "/reference-runs",
-        {"run_id": str(reference_id), "label": "Reference", "position": 1},
-    )
-    spec = fixture.spec.model_dump(mode="json")
-    spec["calculation"]["method"] = "max:v1"
-    defined = _put_responses(
-        client,
-        experiment_id,
-        {
-            "responses": [
-                {
-                    "label": "Peak",
-                    "position": 1,
-                    "is_primary": True,
-                    "spec": spec,
-                    "analysis_scale": getattr(request, "param", "raw"),
-                },
-            ]
-        },
-    )
-    assert defined.status_code == 200, defined.text
-
-    def queue_refresh(runs, label="Peak"):
-        version_id = _versions(client, experiment_id)[label]["active_spec"]["id"]
-        write(
-            "POST",
-            "/responses/refresh",
-            {
-                "run_ids": [str(run) for run in runs],
-                "spec_version_ids": [version_id],
-                "retry_failed": False,
-            },
-            status=202,
-        )
-
-    def refresh(runs, label="Peak"):
-        queue_refresh(runs, label)
-        loop = response_job_loop(fixture.engine, fixture.root)
-        assert [loop.run_once() for _ in range(len(runs) + 1)] == [True] * len(runs) + [False]
-
-    def effects():
-        answered = client.get(root + "/effects")
-        assert answered.status_code == 200, answered.text
-        (entry,) = answered.json()["responses"]
-        return entry
-
-    return SimpleNamespace(
-        client=client,
-        engine=fixture.engine,
-        experiment_id=experiment_id,
-        root=root,
-        run_ids=run_ids,
-        reference_id=reference_id,
-        write=write,
-        queue_refresh=queue_refresh,
-        refresh=refresh,
-        effects=effects,
-    )
 
 
 def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(study):

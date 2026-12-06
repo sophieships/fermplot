@@ -1048,6 +1048,16 @@
             "title": "Current Convention Version",
             "type": "integer"
           },
+          "effects_model_suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsModelSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -1080,6 +1090,7 @@
           "current",
           "current_convention_version",
           "missing_declarations",
+          "effects_model_suggestion",
           "revisions",
           "total",
           "limit",
@@ -1297,6 +1308,16 @@
         "additionalProperties": false,
         "description": "Experiment-wide analysis declarations in their canonical document form.",
         "properties": {
+          "effects_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "primary_question": {
             "anyOf": [
               {
@@ -9284,6 +9305,56 @@
         "title": "EditValueRequest",
         "type": "object"
       },
+      "EffectsAlias": {
+        "additionalProperties": false,
+        "description": "A correlation between an omitted interaction column and another model column.",
+        "properties": {
+          "correlation": {
+            "title": "Correlation",
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "full",
+              "partial"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Levels",
+            "type": "array"
+          },
+          "with_factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "With Factors",
+            "type": "array"
+          },
+          "with_levels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "With Levels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "with_factors",
+          "with_levels",
+          "correlation",
+          "kind"
+        ],
+        "title": "EffectsAlias",
+        "type": "object"
+      },
       "EffectsCell": {
         "additionalProperties": false,
         "description": "The model's mean of one combination of factor levels, averaged over the blocks.",
@@ -9447,9 +9518,19 @@
             "title": "Margins",
             "type": "array"
           },
+          "model": {
+            "$ref": "#/components/schemas/EffectsModel"
+          },
           "model_version": {
             "title": "Model Version",
             "type": "integer"
+          },
+          "omitted_interactions": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsOmittedInteraction"
+            },
+            "title": "Omitted Interactions",
+            "type": "array"
           },
           "outlier_test": {
             "discriminator": {
@@ -9518,6 +9599,7 @@
         },
         "required": [
           "model_version",
+          "model",
           "scale",
           "comparison_family",
           "test_level",
@@ -9528,6 +9610,7 @@
           "residual_df",
           "residual_sum_of_squares",
           "terms",
+          "omitted_interactions",
           "cells",
           "margins",
           "effects",
@@ -9622,6 +9705,36 @@
         "title": "EffectsMargin",
         "type": "object"
       },
+      "EffectsModel": {
+        "enum": [
+          "main_effects",
+          "two_factor_interactions"
+        ],
+        "type": "string"
+      },
+      "EffectsModelSuggestion": {
+        "additionalProperties": false,
+        "description": "The default Effects model and what the design units support.",
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/EffectsModel"
+          },
+          "reason": {
+            "enum": [
+              "screening_design",
+              "supports_two_factor_interactions"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "reason"
+        ],
+        "title": "EffectsModelSuggestion",
+        "type": "object"
+      },
       "EffectsNotCurrentRun": {
         "additionalProperties": false,
         "description": "A run whose response cell keeps the fit withheld.",
@@ -9688,6 +9801,34 @@
           "refresh_status"
         ],
         "title": "EffectsNotCurrentRun",
+        "type": "object"
+      },
+      "EffectsOmittedInteraction": {
+        "additionalProperties": false,
+        "description": "A two-factor interaction assumed absent from a main-effects fit.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAlias"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Factors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "factors",
+          "aliases"
+        ],
+        "title": "EffectsOmittedInteraction",
         "type": "object"
       },
       "EffectsOutlierTest": {
@@ -9809,7 +9950,8 @@
               "single_level_factor",
               "empty_cell",
               "no_residual_degrees_of_freedom",
-              "rank_deficient"
+              "rank_deficient",
+              "interaction_not_estimable"
             ],
             "title": "Reason",
             "type": "string"

@@ -33,6 +33,7 @@ export const plan: AnalysisPlanRead = {
   current: initial,
   current_convention_version: 2,
   missing_declarations: ['primary_question'],
+  effects_model_suggestion: { model: 'main_effects', reason: 'screening_design' },
   revisions: [initial],
   total: 1,
   limit: 20,

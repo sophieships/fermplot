@@ -1,0 +1,112 @@
+"""Least-squares inference for Effects on the selected model's columns."""
+
+import math
+
+import numpy as np
+from scipy import optimize, stats
+from scipy.linalg import solve_triangular
+
+LEVERAGE_ONE = 1e-9
+ROUNDING = 1e-12
+
+
+def _projection(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    q, _ = np.linalg.qr(x)
+    return q @ (q.T @ y)
+
+
+def unsupported_term(matrix: np.ndarray, ends: list[int]) -> int | None:
+    """Return the first term whose column prefix lacks rank or residual degrees of freedom."""
+    return next(
+        (
+            index
+            for index, end in enumerate(ends)
+            if matrix.shape[0] <= end or np.linalg.matrix_rank(matrix[:, :end]) < end
+        ),
+        None,
+    )
+
+
+class EffectsOLS:
+    """A QR fit with intervals, nested term tests, and residual diagnostics."""
+
+    def __init__(self, x: np.ndarray, y: np.ndarray, *, log_scale: bool, test_level: float) -> None:
+        self.x, self.y = x, y
+        q, r = np.linalg.qr(x)
+        self.beta = solve_triangular(r, q.T @ y)
+        self.r_inv = solve_triangular(r, np.eye(r.shape[0]))
+        # The ratio of rounding errors from two exact fits would read as a test statistic.
+        self.floor = ROUNDING * float(np.linalg.norm(y)) / math.sqrt(len(y))
+        residuals = y - q @ (q.T @ y)
+        rss = self._sum_of_squares(residuals)
+        self.residuals = residuals if rss > 0 else np.zeros_like(residuals)
+        self.leverage = np.sum(q * q, axis=1)
+        self.df = x.shape[0] - x.shape[1]
+        self.rss = rss
+        self.sd = math.sqrt(self.rss / self.df)
+        self.test_level = test_level
+        self.critical = float(stats.t.isf(test_level / 2, self.df))
+        self.back = math.exp if log_scale else float
+
+    def _sum_of_squares(self, values: np.ndarray) -> float:
+        total = float(values @ values)
+        return total if total > len(values) * self.floor**2 else 0.0
+
+    def estimate(self, row: np.ndarray) -> tuple[float, float]:
+        """Return the estimate and its standard error on the analysis scale."""
+        value = float(row @ self.beta)
+        error = self.sd * float(np.linalg.norm(self.r_inv.T @ row))
+        return (value if abs(value) > self.floor else 0.0), error
+
+    def interval(self, row: np.ndarray) -> tuple[float, float, float]:
+        """Return the point estimate and pointwise interval on the reported scale."""
+        value, error = self.estimate(row)
+        width = self.critical * error
+        return self.back(value), self.back(value - width), self.back(value + width)
+
+    def standardized(self, index: int) -> float | None:
+        """Return the internally standardized residual when it is defined."""
+        # A unit alone in a cell a term needs has leverage one and a zero residual by
+        # construction; dividing rounding error by rounding error would flag it.
+        spare = 1.0 - float(self.leverage[index])
+        if self.sd == 0 or spare <= LEVERAGE_ONE:
+            return None
+        return float(self.residuals[index]) / (self.sd * math.sqrt(spare))
+
+    def deleted_residual_sum_of_squares(self, index: int) -> float:
+        """Refit without one unit and return the residual sum of squares."""
+        kept = np.arange(len(self.y)) != index
+        responses = self.y[kept]
+        residuals = responses - _projection(self.x[kept], responses)
+        return float(residuals @ residuals)
+
+    def detectable_multiplier(self, power: float) -> float:
+        """Return the effect per standard error detected at the requested power."""
+        if power == self.test_level:
+            return 0.0
+
+        def shortfall(delta: float) -> float:
+            return (
+                float(
+                    stats.nct.sf(self.critical, self.df, delta)
+                    + stats.nct.sf(self.critical, self.df, -delta)
+                )
+                - power
+            )
+
+        upper = 1.0
+        while shortfall(upper) < 0:
+            upper *= 2
+        return optimize.brentq(shortfall, 0.0, upper, xtol=1e-13)
+
+    def nested_test(self, reduced: list[int], added: list[int]) -> tuple[float, float, float]:
+        """Return a term's sum of squares, F statistic, and p-value."""
+        augmented = sorted(reduced + added)
+        change = _projection(self.x[:, augmented], self.y) - _projection(self.x[:, reduced], self.y)
+        sum_of_squares = self._sum_of_squares(change)
+        mean_error = self.rss / self.df
+        if mean_error > 0:
+            statistic = sum_of_squares / len(added) / mean_error
+        else:
+            statistic = math.inf if sum_of_squares > 0 else 0.0
+        return sum_of_squares, statistic, float(stats.f.sf(statistic, len(added), self.df))

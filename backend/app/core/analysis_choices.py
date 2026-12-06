@@ -55,6 +55,7 @@ _RESPONSE_DEFAULTS_TEST = (
 
 _FIXED: frozenset[ChoiceLevel] = frozenset()
 _ORGANIZATION: frozenset[ChoiceLevel] = frozenset({"organisation"})
+_EXPERIMENT: frozenset[ChoiceLevel] = frozenset({"experiment"})
 _RESPONSE: frozenset[ChoiceLevel] = frozenset({"response"})
 _RUN: frozenset[ChoiceLevel] = frozenset({"run"})
 _RESULTS: frozenset[ChoiceEffect] = frozenset({"response_results"})
@@ -99,15 +100,21 @@ ANALYSIS_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
     ),
     "effects_model_terms": ChoiceEntry.default(
         "Effects model terms",
-        _FIXED,
+        _EXPERIMENT,
         _EFFECTS,
-        "effects_terms_from_design",
-        2,
-        "Before reading responses, Effects includes two-factor interactions when the design's"
-        " units support full rank and at least one residual degree of freedom.",
+        "effects_terms_suggested_from_design",
+        3,
+        "Effects suggests main effects for screening designs and two-factor interactions when"
+        " the design's units support full rank and at least one residual degree of freedom.",
         "tests/test_study_effects_screening.py::test_responses_with_different_missing_values_use_the_same_model",
         facts=("design_blocks_and_factors",),
-        schema_paths=("EffectsFit.screening",),
+        schema_paths=(
+            "AnalysisPlanV1.effects_model",
+            "AnalysisPlanRead.effects_model_suggestion.model",
+            "AnalysisPlanRead.effects_model_suggestion.reason",
+            "EffectsFit.model",
+            "EffectsFit.screening",
+        ),
     ),
     "effects_outlier_test": ChoiceEntry.default(
         "Effects outlier test",

@@ -30,7 +30,8 @@ export const logResponse: ResponseEffects = {
   },
   outcome: 'fitted',
   fit: {
-    model_version: 4,
+    model_version: 5,
+    model: 'two_factor_interactions',
     scale: 'log',
     comparison_family: 'each_effect_alone',
     test_level: 0.05,
@@ -40,6 +41,7 @@ export const logResponse: ResponseEffects = {
     residual_sd: 0.04865401042647669,
     residual_df: 11,
     residual_sum_of_squares: 0.02603934003637673,
+    omitted_interactions: [],
     terms: [
       {
         factors: [],

@@ -52,8 +52,12 @@ origin has one of four kinds.
 | `convention` | The pinned organization convention version |
 | `person` | The actor, principal ID, time, and level of the choice |
 
-The `non_default` flag marks a choice that departs from its default. The Effects read can
-attribute the analysis scale to the change that created the response. Design declarations
+The `non_default` flag marks a choice that overrides its default rule. The Effects read
+attributes the log scale to the change that created the response. It attributes the
+authored model to the analysis plan revision that set it. With the model unset,
+`effects_terms_suggested_from_design` version 3 uses the design units to suggest the model.
+The scientist can override it at the experiment level. The analysis plan read exposes the
+suggestion with its design-based reason. Design declarations
 can come from several changes or a backfill. They join the choice records when
 [per-result choice tracking](https://github.com/sophieships/fermplot/issues/414) records
 their origins.
@@ -70,9 +74,9 @@ the effective kind and occurrence beside their origins.
 
 Guard tests collect named pytest nodes, locate named Vitest cases, and check the facts
 used by rules for choices that precede results. The field guard walks scientific scalar
-specs, response definitions, analysis conventions, Effects fits, Compare requests and
-series queries. It also walks KPI specs, run event and operation mode requests, and
-parsed run-summary columns.
+specs, response definitions, analysis conventions, analysis plan documents, Effects
+suggestions and fits, Compare requests and series queries. It also walks KPI specs, run
+event and operation mode requests, and parsed run-summary columns.
 It includes each union variant in its field paths, even when the variant has only
 a discriminator. Each path belongs to one choice or has a reason for exclusion.
 The API test checks that the read exposes entries and display labels. Test references
