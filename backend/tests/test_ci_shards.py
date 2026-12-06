@@ -77,10 +77,19 @@ def test_the_split_balances_recorded_seconds_and_keeps_the_scientific_files_on_t
     assert assign(tests, seconds_per_test, 3) == shards
 
 
-def test_merged_records_give_each_file_its_seconds_per_test(tmp_path, monkeypatch):
+def test_merged_records_give_each_file_its_mean_seconds_per_test_over_every_run(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(ci_shards, "DURATIONS", tmp_path / "durations.json")
     first, second = tmp_path / "1.json", tmp_path / "2.json"
-    first.write_text(json.dumps({"tests/test_a.py": {"seconds": 6.0, "tests": 4}}))
+    first.write_text(
+        json.dumps(
+            {
+                "tests/test_a.py": {"seconds": 6.0, "tests": 4},
+                "tests/contract_conformance/test_b.py": {"seconds": 3.0, "tests": 1},
+            }
+        )
+    )
     second.write_text(
         json.dumps({"tests/contract_conformance/test_b.py": {"seconds": 1.0, "tests": 1}})
     )
@@ -89,7 +98,7 @@ def test_merged_records_give_each_file_its_seconds_per_test(tmp_path, monkeypatc
 
     assert ci_shards._recorded() == {
         "tests/test_a.py": 1.5,
-        "tests/contract_conformance/test_b.py": 1.0,
+        "tests/contract_conformance/test_b.py": 2.0,
     }
 
 

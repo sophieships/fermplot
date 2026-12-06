@@ -114,14 +114,19 @@ def pytest_configure(config):
 
 
 def merge(paths):
-    """Write the seconds per test of every file the shard records in ``paths`` name."""
-    merged = {}
+    """Write each file's seconds per test over every shard record in ``paths``.
+
+    Records from several runs average out the runners' differing speeds.
+    """
+    seconds, tests = defaultdict(float), Counter()
     for path in paths:
-        merged.update(json.loads(Path(path).read_text()))
+        for file, entry in json.loads(Path(path).read_text()).items():
+            seconds[file] += entry["seconds"]
+            tests[file] += entry["tests"]
     lines = [
-        f"{json.dumps(_key(path))}: {entry['seconds'] / entry['tests']:.2f}"
-        for path, entry in sorted(merged.items())
-        if entry["tests"]
+        f"{json.dumps(_key(file))}: {seconds[file] / tests[file]:.2f}"
+        for file in sorted(tests)
+        if tests[file]
     ]
     DURATIONS.write_text("{\n" + ",\n".join(lines) + "\n}\n")
     print(f"{DURATIONS.name}: {len(lines)} files from {len(paths)} shard records")
