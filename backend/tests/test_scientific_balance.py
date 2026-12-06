@@ -5,16 +5,19 @@ module. Units are g, L and h throughout.
 """
 
 import math
-from uuid import UUID
 
 import pytest
 
-from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.rate_interval import rate_interval, slope_interval
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.reactor_balance import corrected_log_amounts
-from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
+from app.services.reactor_record import (
+    MeasuredVolume,
+    ReactorRecord,
+    Series,
+    VolumeReading,
+)
 from app.services.reactor_refusals import RefusalReason
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import (
@@ -23,77 +26,41 @@ from app.services.scientific_methods import (
     Outcome,
     RateObservationAccounting,
     ReasonCode,
-    ResolvedAcquisition,
     ResolvedInterval,
-    RunEvaluationInput,
     Unresolved,
     evaluate,
 )
-
-RUN, OTHER_RUN, ACQUISITION, UNIT, PHASE = (UUID(int=index) for index in range(1, 6))
-HOURS = [float(t) for t in range(11)]
-GAP = 1.0
-GROWTH, NET, YIELD = "growth_rate_on_amounts:v1", "net_formation:v1", "yield:v1"
-PHASE_WINDOW = {"kind": "phase", "phase": {"policy": "unique_phase_type:v1", "phase_type": "x"}}
-
-
-def _points(times, f):
-    return [(t, f(t)) for t in times]
-
-
-def _input(points, *, run=RUN, unit=UNIT, acquisition=None, instance=None, dimensionless=False):
-    observations = [
-        point
-        if isinstance(point, Observation)
-        else Observation(
-            origin_id=str(index),
-            acquisition_id=ACQUISITION,
-            quality="good",
-            value=point[1],
-            time_hours=point[0],
-        )
-        for index, point in enumerate(points)
-    ]
-    return RunEvaluationInput(
-        run_id=run,
-        acquisition=acquisition or ResolvedAcquisition(ACQUISITION),
-        values_unit_id=unit,
-        observations=observations,
-        window_instance=instance,
-        values_dimensionless=dimensionless,
-    )
-
-
-def _spec(method, roles, window=None, gap=GAP):
-    return ScientificSpecV2.model_validate(
-        {
-            "schema_version": 2,
-            "inputs": {
-                role: {"metric_id": str(UNIT), "source_kind": "measurements"} for role in roles
-            },
-            "selection": {"window": window or {"kind": "all"}},
-            "calculation": {"method": method, "parameters": {"max_bracket_gap_hours": gap}},
-        }
-    )
-
-
-def _evaluate(method, inputs, window=None, gap=GAP):
-    runs = {
-        role: x if isinstance(x, RunEvaluationInput) else _input(x) for role, x in inputs.items()
-    }
-    return evaluate_balance(_spec(method, runs, window, gap), runs)
-
-
-def _vessel(volume=lambda t: 2.0, sampled=None, online=HOURS):
-    vessel = {"volume": _points(online, volume)}
-    if sampled is not None:
-        vessel["sampled_volume"] = _points(online, sampled)
-    return vessel
-
-
-def _value(result):
-    assert result.outcome is Outcome.VALUE, result
-    return result.value
+from tests.scientific_balance_fixtures import (
+    ACQUISITION,
+    GAP,
+    GROWTH,
+    HOURS,
+    NET,
+    OTHER_RUN,
+    PHASE,
+    PHASE_WINDOW,
+    RUN,
+    UNIT,
+    YIELD,
+)
+from tests.scientific_balance_fixtures import (
+    balance_spec as _spec,
+)
+from tests.scientific_balance_fixtures import (
+    balance_value as _value,
+)
+from tests.scientific_balance_fixtures import (
+    evaluate_run as _evaluate,
+)
+from tests.scientific_balance_fixtures import (
+    points as _points,
+)
+from tests.scientific_balance_fixtures import (
+    run_input as _input,
+)
+from tests.scientific_balance_fixtures import (
+    vessel_inputs as _vessel,
+)
 
 
 def test_exponential_growth_at_constant_volume_is_the_log_slope():
@@ -291,6 +258,7 @@ def test_an_online_reading_on_a_window_bound_is_its_own_bracket():
         NET,
         _vessel() | {"concentration": _points(HOURS, lambda t: 1 + t)},
         {"kind": "interval", "start_hours": 2, "end_hours": 8},
+        inoculation=2,
     )
     assert _value(result) == pytest.approx(2 * (9 - 3), rel=1e-12)
     assert result.accounting["volume"] == ObservationAccounting(outside_window=4, included=7)
@@ -501,7 +469,7 @@ def test_each_refusal_is_a_no_result_reason_with_its_role_and_time(
     ],
 )
 def test_a_gap_wider_than_the_cap_names_its_role_and_segment(method, inputs, role, segment):
-    result = _evaluate(method, inputs, gap=0.5)
+    result = _evaluate(method, inputs, gap=0.5, inoculation=2)
     assert (result.outcome, result.reason, result.role, result.time_hours) == (
         Outcome.MISSING,
         RefusalReason.BRACKET_TOO_WIDE,
@@ -577,3 +545,13 @@ def test_inputs_that_contradict_the_spec_or_each_other_are_caller_defects():
                 ),
             },
         )
+
+
+def test_formation_without_an_opening_names_the_run_and_species():
+    result = _evaluate(NET, _vessel() | {"concentration": [(5, 2), (10, 4)]})
+    assert (result.outcome, result.reason, result.run_id, result.species) == (
+        Outcome.MISSING,
+        "opening_amount_missing",
+        RUN,
+        "product",
+    )

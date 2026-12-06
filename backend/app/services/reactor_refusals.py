@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from uuid import UUID
 
 
 class RefusalReason(StrEnum):
@@ -14,6 +15,7 @@ class RefusalReason(StrEnum):
     BRACKET_TOO_WIDE = "bracket_too_wide"
     INSUFFICIENT_OBSERVATIONS = "insufficient_observations"
     NO_SHARED_INTERVAL = "no_shared_interval"
+    OPENING_AMOUNT_MISSING = "opening_amount_missing"
     NON_POSITIVE_CONSUMPTION = "non_positive_consumption"
     NON_POSITIVE_AMOUNT = "non_positive_amount"
     NON_POSITIVE_VOLUME = "non_positive_volume"
@@ -54,3 +56,4 @@ class Refusal:
     time_hours: float | None = None
     segment_start_hours: float | None = None
     segment_end_hours: float | None = None
+    run_id: UUID | None = None

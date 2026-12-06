@@ -37,7 +37,8 @@ from app.schemas.scientific_specs import (
     SpecSelection,
 )
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
-from app.services.scientific_balance import BalanceResult, evaluate_balance
+from app.services.scientific_balance import evaluate_balance
+from app.services.scientific_balance_results import BalanceResult
 from app.services.scientific_mass import evaluate_mass_closure
 from app.services.scientific_methods import Outcome, RunEvaluationInput, ScalarResult, evaluate
 from scripts.analysis_scoring.closures import (

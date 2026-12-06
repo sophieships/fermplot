@@ -139,5 +139,7 @@ basis, and puts the pairs in time order by kind. The balance counts additions in
 `[t0, t1)` by default and in `(t0, t1]` when the volume source declares
 `reading_after_sample`. Initial charges always belong to the opening state and are
 excluded from delivered mass. For an unassayed species the unassayed share includes
-its opening amount and the additions counted within the interval. The run reader
+its opening amount and the additions counted within the interval. Recorded charges and
+deliveries establish whether a substrate was [first supplied after inoculation](reactor-balance.md#opening-amount-for-run-formation).
+The run reader
 uses the builders in #64 slice 2.

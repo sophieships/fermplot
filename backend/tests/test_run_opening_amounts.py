@@ -1,0 +1,325 @@
+"""Run formation and zero declarations through stored run data and workspace commands."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.withdrawal_kinds import WithdrawalKind
+from app.models.domain import (
+    AssayResult,
+    AuditLog,
+    CommandReceipt,
+    MeasurementType,
+    Run,
+    RunEvent,
+    RunOpeningAmount,
+    Sample,
+    Unit,
+)
+from app.services.reactor_balance import species_balance
+from app.services.reactor_balance_results import SpeciesBalance
+from app.services.reactor_inputs import with_run_balance_inputs
+from app.services.reactor_record import ReactorRecord, Series
+from app.services.reactor_refusals import Refusal
+from app.services.sample_writes import create_sample
+from tests.response_fixtures import _experiment_with_runs
+from tests.response_fixtures import responses as responses
+from tests.unit_resolution_support import keyed
+
+pytestmark = pytest.mark.integration
+
+ORIGIN = datetime(2026, 1, 1, tzinfo=UTC)
+ZERO = {"species": "product", "reason": "The medium and inoculum contained no product."}
+
+
+@pytest.fixture
+def formation_run(responses):
+    client, engine, *_ = responses
+    _, (run_id,), _ = _experiment_with_runs(client, engine, runs=1)
+    origin = client.patch(
+        f"/api/runs/{run_id}", json={"origin_ts_utc": ORIGIN.isoformat()}, headers=keyed({})
+    )
+    assert origin.status_code == 200, origin.text
+    with Session(engine) as db:
+        db.add(
+            RunEvent(
+                run_id=run_id,
+                event_type="inoculation",
+                event_ts_utc=ORIGIN + timedelta(hours=1),
+            )
+        )
+        volume_id = db.scalar(
+            select(MeasurementType.id).where(MeasurementType.code == "vessel_volume")
+        )
+        db.commit()
+    declared = client.put(
+        f"/api/runs/{run_id}/volume-source",
+        json={"source": "measured", "metric_id": str(volume_id), "reading": "ungassed_volume"},
+        headers=keyed({}),
+    )
+    assert declared.status_code == 200, declared.text
+    return run_id, volume_id
+
+
+def _assays(engine, run_id, species, readings):
+    ids = {}
+    with Session(engine) as db:
+        metric = db.scalars(
+            select(MeasurementType)
+            .where(
+                MeasurementType.species == species, MeasurementType.quantity_kind == "concentration"
+            )
+            .order_by(MeasurementType.code)
+        ).first()
+        unit = db.scalars(select(Unit).where(Unit.symbol == "g/L")).one()
+        assert metric is not None
+        for hours_after_inoculation, concentration in readings:
+            time = hours_after_inoculation + 1
+            sample = create_sample(
+                db,
+                run_id=run_id,
+                run_origin=ORIGIN,
+                sample_code=f"Draw at {time:g}",
+                sample_time_hours=time,
+                withdrawal_kind=(
+                    WithdrawalKind.FINAL_HARVEST
+                    if hours_after_inoculation == 30
+                    else WithdrawalKind.ANALYTICAL_SAMPLE
+                ),
+                volume_ml=2400 if hours_after_inoculation == 30 else 1,
+            )
+            assay = AssayResult(
+                sample_id=sample.id,
+                run_id=run_id,
+                measurement_type_id=metric.id,
+                measurement_type_version=metric.current_version,
+                unit_id=unit.id,
+                canonical_unit_id=unit.id,
+                value_numeric=concentration,
+                canonical_value_numeric=concentration,
+            )
+            db.add(assay)
+            db.flush()
+            ids[hours_after_inoculation] = str(assay.id)
+        db.commit()
+    return ids
+
+
+def _formation(engine, run, *, species="product", delivered=(), charges=(), sampled=0):
+    run_id, volume_id = run
+    with Session(engine) as db:
+        assays = db.execute(
+            select(Sample.sample_time_hours, AssayResult.canonical_value_numeric, AssayResult.id)
+            .join(AssayResult, AssayResult.sample_id == Sample.id)
+            .where(Sample.run_id == run_id)
+            .order_by(Sample.sample_time_hours)
+        ).all()
+        record = with_run_balance_inputs(
+            db,
+            run_id,
+            ReactorRecord(
+                volume=None,
+                concentrations_g_per_l={
+                    species: Series.from_points((time, grams) for time, grams, _ in assays),
+                },
+                delivered_g={species: delivered},
+                charges_g={species: charges},
+                sampled_volume_l=Series([1, 1.5, 31], [0, 0, sampled]),
+            ),
+            {volume_id: Series([1, 1.5, 31, 32], [2.0, 2.1, 2.4, 3.0])},
+            assay_origins={species: {time: str(assay_id) for time, _, assay_id in assays}},
+        )
+    return species_balance(record, species, 0, 33, max_bracket_gap_hours=31)
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("offset", [0, 0.5, 4])
+def test_formation_uses_the_opening_assay_and_its_volume(responses, formation_run, offset):
+    _, engine, *_ = responses
+    run_id, _ = formation_run
+    assays = _assays(engine, run_id, "product", [(offset, 0.6), (30, 12), (31, 13)])
+    result = _formation(engine, formation_run)
+    assert isinstance(result, SpeciesBalance), result
+    assert result.end_amount_g == pytest.approx(28.8)
+    assert result.end_hours == 31
+    opening_volume = {0: 2, 0.5: 2.1, 4: 2.1 + 0.3 * 3.5 / 29.5}[offset]
+    assert result.start_amount_g == pytest.approx(0.6 * opening_volume)
+    assert result.net_formation_g == pytest.approx(28.8 - 0.6 * opening_volume)
+    if offset == 0.5:
+        assert result.net_formation_g == pytest.approx(27.54)
+    evidence = result.opening_amount
+    assert evidence.source == "measured"
+    assert (evidence.assay_origin, evidence.distance_hours) == (assays[offset], offset)
+    assert (evidence.rule_id, evidence.rule_version) == ("opening_assay_window", 1)
+
+
+@pytest.mark.parametrize("early_assay", [False, True], ids=["declared-zero", "measured-overrides"])
+def test_declared_zero_is_used_only_without_an_opening_assay(responses, formation_run, early_assay):
+    client, engine, actor, _ = responses
+    run_id, _ = formation_run
+    path = f"/api/runs/{run_id}/opening-amounts"
+    declared = client.put(path, json=ZERO, headers=keyed({}))
+    assert declared.status_code == 200, declared.text
+    (declaration,) = client.get(path).json()
+    assert declaration["actor_name"] == actor.display_name
+    _assays(engine, run_id, "product", ([(0.5, 0.6)] if early_assay else []) + [(30, 12)])
+
+    result = _formation(engine, formation_run)
+    assert isinstance(result, SpeciesBalance), result
+    evidence = result.opening_amount
+    assert result.net_formation_g == pytest.approx(27.54 if early_assay else 28.8)
+    if early_assay:
+        assert evidence.source == "measured"
+        retained = evidence.overridden_declaration
+    else:
+        assert evidence.source == "declared_zero"
+        retained = evidence.declaration
+    assert retained.model_dump(mode="json") == declaration
+
+
+@pytest.mark.parametrize("late_assay", [False, True], ids=["no-opening-assay", "five-hours"])
+def test_formation_refuses_to_treat_a_late_assay_as_the_opening(
+    responses, formation_run, late_assay
+):
+    _, engine, *_ = responses
+    run_id, _ = formation_run
+    readings = ([(5, 0.6)] if late_assay else []) + [(30, 12)]
+    _assays(engine, run_id, "product", readings)
+    result = _formation(engine, formation_run)
+    assert isinstance(result, Refusal)
+    assert (result.reason, result.species, result.run_id) == (
+        "opening_amount_missing",
+        "product",
+        run_id,
+    )
+
+
+@pytest.mark.parametrize("early_assay", [False, True], ids=["supplied-later", "assay-wins"])
+def test_substrate_supplied_later_opens_at_zero(responses, formation_run, early_assay):
+    _, engine, *_ = responses
+    run_id, _ = formation_run
+    _assays(engine, run_id, "glucose", ([(0.5, 0.6)] if early_assay else []) + [(30, 1)])
+    result = _formation(engine, formation_run, species="glucose", delivered=((4, 10),))
+    assert isinstance(result, SpeciesBalance), result
+    assert result.start_amount_g == pytest.approx(1.26 if early_assay else 0)
+    assert result.delivered_g == 10
+    if early_assay:
+        assert result.opening_amount.source == "measured"
+    else:
+        evidence = result.opening_amount
+        assert evidence.source == "supplied_later"
+        assert (evidence.time_hours, evidence.first_supply_hours) == (1, 4)
+        assert (evidence.rule_id, evidence.rule_version) == ("opening_substrate_supplied_later", 1)
+
+
+def test_an_initial_charge_prevents_assuming_zero_from_later_supply(responses, formation_run):
+    _, engine, *_ = responses
+    _assays(engine, formation_run[0], "glucose", [(30, 1)])
+    result = _formation(
+        engine, formation_run, species="glucose", delivered=((4, 10),), charges=((1, 2),)
+    )
+    assert isinstance(result, Refusal)
+    assert result.reason == "opening_amount_missing"
+
+
+def test_a_bulk_declaration_records_three_runs_in_one_replayable_receipt(responses):
+    client, engine, actor, _ = responses
+    experiment, runs, unrelated = _experiment_with_runs(client, engine, runs=3)
+    path = f"/api/experiments/{experiment}/opening-amounts"
+    headers = keyed({})
+    with Session(engine) as db:
+        before = {run: db.get_one(Run, run).data_revision for run in [*runs, unrelated]}
+    first = client.put(path, headers=headers, json=ZERO)
+    replay = client.put(path, headers=headers, json=ZERO)
+    assert first.status_code == replay.status_code == 200, first.text
+    assert replay.json() == first.json()
+    assert replay.headers["Command-Replayed"] == "true"
+    with Session(engine) as db:
+        rows = db.scalars(select(RunOpeningAmount)).all()
+        assert {row.run_id for row in rows} == set(runs)
+        assert {row.reason for row in rows} == {ZERO["reason"]}
+        assert {row.principal_id for row in rows} == {actor.id}
+        assert len({row.declared_at for row in rows}) == 1
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(CommandReceipt)
+                .where(CommandReceipt.idempotency_key == headers["Idempotency-Key"])
+            )
+            == 1
+        )
+        assert db.get_one(Run, unrelated).data_revision == before[unrelated]
+        assert all(db.get_one(Run, run).data_revision == before[run] + 1 for run in runs)
+        audits = db.scalars(
+            select(AuditLog).where(AuditLog.target_id.in_(list(map(str, runs))))
+        ).all()
+        assert len(audits) == 3
+        assert {audit.receipt_id for audit in audits} == {UUID(first.json()["receipt_id"])}
+        for audit in audits:
+            assert audit.after_json is not None
+            assert audit.after_json["reason"] == ZERO["reason"]
+
+
+def test_a_bulk_declaration_refuses_an_archived_run_without_partial_writes(responses):
+    client, engine, *_ = responses
+    experiment, runs, _ = _experiment_with_runs(client, engine, runs=3)
+    with Session(engine) as db:
+        db.get_one(Run, runs[-1]).status = "archived"
+        db.commit()
+        before = {run: db.get_one(Run, run).data_revision for run in runs}
+    headers = keyed({})
+    result = client.put(
+        f"/api/experiments/{experiment}/opening-amounts", headers=headers, json=ZERO
+    )
+    assert result.status_code == 409, result.text
+    assert result.json()["detail"]["run_id"] == str(runs[-1])
+    with Session(engine) as db:
+        assert not db.scalars(select(RunOpeningAmount)).all()
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(CommandReceipt)
+                .where(CommandReceipt.idempotency_key == headers["Idempotency-Key"])
+            )
+            == 0
+        )
+        assert {run: db.get_one(Run, run).data_revision for run in runs} == before
+
+
+def test_an_updated_reason_retains_the_previous_declaration(responses, formation_run):
+    client, engine, *_ = responses
+    run, _ = formation_run
+    path = f"/api/runs/{run}/opening-amounts"
+    first = client.put(path, headers=keyed({}), json=ZERO)
+    assert first.status_code == 200, first.text
+    (before,) = client.get(path).json()
+    changed = client.put(
+        path, headers=keyed({}), json={**ZERO, "reason": "Verified in the lab log."}
+    )
+    assert changed.status_code == 200, changed.text
+    (after,) = client.get(path).json()
+    assert after["id"] == before["id"]
+    with Session(engine) as db:
+        audit = db.scalars(
+            select(AuditLog).where(
+                AuditLog.target_id == str(run),
+                AuditLog.after_json["reason"].astext == after["reason"],
+            )
+        ).one()
+        assert audit.before_json == before
+        assert audit.after_json == after
+
+
+def test_declared_zero_preserves_sampling_correction(responses, formation_run):
+    client, engine, *_ = responses
+    run, _ = formation_run
+    declared = client.put(f"/api/runs/{run}/opening-amounts", json=ZERO, headers=keyed({}))
+    assert declared.status_code == 200, declared.text
+    _assays(engine, run, "product", [(30, 12)])
+    result = _formation(engine, formation_run, sampled=0.3)
+    assert isinstance(result, SpeciesBalance), result
+    assert result.withdrawn_g == pytest.approx(1.83)
+    assert result.net_formation_g == pytest.approx(30.63)

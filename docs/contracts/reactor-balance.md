@@ -1,8 +1,8 @@
 # Reactor balance
 
-**Status:** Pure module, 2026-11-16. Its one caller is the evaluator's balance methods
-(`services/scientific_balance.py`, `scientific-specifications.md`, "Balance quantities on
-several inputs"); no route, job or stored result uses them yet.
+The evaluator uses this pure module for [balance quantities on several inputs](scientific-specifications.md#balance-quantities-on-several-inputs-2026-11-16).
+Run opening declarations have their own API. Balance quantities are available through
+the evaluator and the run record builder.
 
 `backend/app/services/reactor_balance.py` computes quantities of an open reactor on
 amounts, from one `ReactorRecord` (`services/reactor_record.py`). A fed and sampled vessel
@@ -130,11 +130,41 @@ leaves than enters, and is read as it is, never clipped.
 **Amount in vessel.** `n(t) = c(t) · V(t) · φ(t)`, with `φ = 1` for a species read per litre
 of broth.
 
-**Shared interval.** One call balances its named species over one interval: from the first
+**Shared interval for yields and closures.** One call balances its named species over one interval: from the first
 to the last time inside the request at which every named species with a concentration was
 observed. Fewer than two shared times is `no_shared_interval`. A flow-only or unassayed
 species does not narrow the interval, and the liquid fraction does not either. The result
 reports the bounds.
+
+### Opening amount for run formation
+
+Run formation uses the species' opening inventory and closes at the last admitted assay
+by the requested end or the first timed final harvest, whichever is earlier. It needs a
+unique timed inoculation on the run's elapsed clock. It can close with one assay when
+zero was established at inoculation.
+
+- **Measured.** `opening_assay_window:v1` takes the first admitted assay drawn from
+  inoculation through 4 h after it, inclusive. It multiplies the concentration by the
+  working volume and any liquid fraction at the draw. That draw starts the balance
+  interval. Evidence identifies the assay, the elapsed time, its distance from
+  inoculation and any zero declaration it overrode.
+- **Declared zero.** A declaration supplies zero at inoculation. The result retains the
+  declaration with its reason, actor and time. See [Run data](run-data.md#opening-amount-declarations).
+- **Supplied later.** `opening_substrate_supplied_later:v1` supplies zero at inoculation
+  for a substrate the catalogue marks as used by cells when the record shows its first
+  supply strictly later and there is no opening assay or zero declaration. A positive
+  initial charge precludes the rule. A cumulative supply channel must show zero at or
+  before inoculation and stay at zero past it before the first increasing segment.
+  Evidence cites the rule and the first supply time or the start of that segment.
+
+For a zero opening, the balance uses a zero concentration at inoculation for
+withdrawal interpolation. The supplied-later rule also anchors it at zero immediately
+before the first supply when that precedes the first assay. Sampling and harvests
+follow the same event order and mass accounting as other intervals.
+
+A missing opening is `opening_amount_missing`, with the run and species. Later assays
+can give a closing amount or contribute to withdrawal accounting. Opening assays
+outside the window cannot supply opening inventory.
 
 **Net formation over the interval.**
 
@@ -192,7 +222,8 @@ transfer) reads as growth.
 
 Every way of not answering is a closed code with the channel, species and time that
 decided it where known: `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`,
-`insufficient_observations`, `no_shared_interval`, `non_positive_consumption`,
+`insufficient_observations`, `no_shared_interval`, `opening_amount_missing`,
+`non_positive_consumption`,
 `non_positive_amount`, `non_positive_volume`, `repeated_time`, `decreasing_counter`,
 `gassed_level`, `no_offline_bracket`, `out_of_range`. `bracket_too_wide` names the bounds
 of the segment in place of a time. A repeated time is two readings of one series at one

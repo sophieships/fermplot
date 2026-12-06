@@ -10,8 +10,6 @@ import pytest
 
 from app.services.reactor_balance import (
     corrected_log_amounts,
-    cumulative_from_rate,
-    online_value,
     species_balance,
     species_balances,
     species_yield,
@@ -27,6 +25,7 @@ from app.services.reactor_record import (
     WithdrawalSource,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+from app.services.reactor_vessel import cumulative_from_rate, online_value
 
 
 def _measured(times, litres):

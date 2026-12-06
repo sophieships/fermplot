@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.services.reactor_record import VolumeSource, WithdrawalSource
 
 
@@ -34,6 +35,7 @@ class SpeciesBalance:
     withdrawal_source: WithdrawalSource
     volume_source: VolumeSource
     sample_share_warnings: tuple[SampleShareWarning, ...] = ()
+    opening_amount: OpeningAmountEvidence | None = None
 
 
 @dataclass(frozen=True, slots=True)

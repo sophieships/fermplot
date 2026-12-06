@@ -404,8 +404,12 @@ no source or origin.
 
 Every input reports the evaluator's buckets in the evaluator's order. For each input
 read, the buckets add up to the observations it was given. Every role needs a native time.
-Concentration and optical density use the requested window. An online input (volume, sampled volume,
-delivered mass) also keeps the latest reading at or before the window's start and the
+Concentration and optical density use the requested window. For `net_formation:v1`,
+the lower bound is the run's inoculation and the supplied window sets the upper bound.
+The run context supplies the species code, inoculation, zero declarations and whether
+the species is a substrate. Only admitted assay-result observations can establish a
+measured opening, and their origin IDs supply the evidence. An online input (volume,
+sampled volume, delivered mass) also keeps the latest reading at or before the window's start and the
 earliest at or after its end, because observations at the window's edges are interpolated
 between them; every other reading outside the window is `outside_window`.
 `growth_rate_on_amounts:v1` counts concentrations that are not positive as `nonpositive`,
@@ -419,12 +423,14 @@ time that decided it; `bracket_too_wide` carries the segment's bounds
 
 | Outcome | Reasons |
 | --- | --- |
-| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage`, `calibration_missing` |
+| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `opening_amount_missing`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage`, `calibration_missing` |
 | `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input` |
 | `ambiguous` | `repeated_time` |
 
-The input that decided a non-value is a role or an entry key, never a species code: the
-metric carries the species in the caller's catalogue.
+The input that decided a non-value is a role or an entry key. An
+`opening_amount_missing` result also names the run and species. Formation evidence
+includes the opening measurement, declaration or rule described in
+[Reactor balance](reactor-balance.md#opening-amount-for-run-formation).
 
 `growth_rate_on_amounts:v1` fits `ln n + ∫ dVs/V` with `rate:v1`'s exact least squares
 and reports the same fit evidence: R², the slope's standard error and degrees of freedom,

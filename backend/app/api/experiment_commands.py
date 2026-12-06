@@ -33,7 +33,7 @@ def experiment_command_response(
     handler: Callable[[CommandContext], CommandResult] | None = None,
     design_visibility: Callable[[], None] | None = None,
     minimum_role: str = "scientist",
-    capability: CapabilityName = "planning",
+    capability: CapabilityName | None = "planning",
 ) -> CommandReceiptRead:
     """Check experiment, reference and design visibility before executing the command."""
 

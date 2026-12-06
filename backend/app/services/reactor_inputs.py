@@ -59,6 +59,7 @@ from app.services.reactor_record import (
     WithdrawalSource,
     WorkingVolume,
 )
+from app.services.run_opening_amounts import run_opening_context
 from app.services.run_volume_sources import volume_declaration
 from app.services.scientific_methods import (
     ObservationAccounting,
@@ -281,13 +282,18 @@ def _volume_sample_order(db: Session, run_id: UUID, metric_id: UUID) -> SampleOr
 
 
 def with_run_balance_inputs(
-    db: Session, run_id: UUID, record: ReactorRecord, channels: Mapping[UUID, Series]
+    db: Session,
+    run_id: UUID,
+    record: ReactorRecord,
+    channels: Mapping[UUID, Series],
+    *,
+    assay_origins: Mapping[str, Mapping[float, str]],
 ) -> ReactorRecord:
-    """Apply a run's stored volume declaration, sample order and withdrawals to its record.
+    """Apply a run's stored volume, withdrawals, sample order and opening context.
 
-    The caller supplies canonical channel series and the record's species inputs. The
-    volume readings' published generations identify their profiles. If they do not
-    establish a common declaration, record the assumption once for the run.
+    The caller supplies canonical channels and species inputs, with the origins of their
+    admitted assays. The volume readings' published generations identify their profiles.
+    If they do not establish a common declaration, record the assumption once for the run.
     """
     row = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run_id))
     declaration = volume_declaration(row) if row is not None else None
@@ -315,6 +321,9 @@ def with_run_balance_inputs(
         final_harvest_hours=withdrawals.final_harvest_hours,
         sample_order=order or DEFAULT_SAMPLE_ORDER,
         sample_order_assumption=note,
+        opening=replace(
+            run_opening_context(db, run_id, record.delivered_g.keys()), assay_origins=assay_origins
+        ),
     )
 
 

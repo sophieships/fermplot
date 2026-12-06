@@ -11,15 +11,11 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
-from enum import StrEnum
-from types import MappingProxyType
-from typing import Literal
 from uuid import UUID
 
 from app.schemas.balance_specs import (
     OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
-    BalanceMethod,
     BalanceMethodName,
     BalanceRole,
     ScientificSpecV2,
@@ -28,21 +24,31 @@ from app.schemas.balance_specs import (
     spec_inputs,
 )
 from app.schemas.run_calibrations import RunCalibrationRead
+from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
 from app.services.reactor_balance import corrected_log_amounts, species_balance, species_yield
-from app.services.reactor_elements import ElementClosure
-from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_inputs import (
     biomass_from_optical_density,
     classify_balance_observations,
     optical_density_stand_downs,
 )
-from app.services.reactor_mass import MassClosure
-from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
+from app.services.reactor_record import (
+    MeasuredVolume,
+    OpeningContext,
+    ReactorRecord,
+    Series,
+    VolumeReading,
+)
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+from app.services.scientific_balance_results import (
+    NO_CALIBRATIONS,
+    BalanceReason,
+    BalanceResult,
+    IntervalCovers,
+    IntervalWithheld,
+    refused,
+)
 from app.services.scientific_methods import (
-    EVALUATOR_VERSION,
-    IMPLEMENTATION_DIGEST,
     REASON_OUTCOME,
     UNIT_REASONS,
     ObservationAccounting,
@@ -57,78 +63,6 @@ from app.services.scientific_methods import (
     input_context_reason,
 )
 
-IntervalCovers = Literal["scatter_about_fit"]
-IntervalWithheld = Literal["not_propagated_through_balance"]
-NO_CALIBRATIONS: Mapping[UUID, RunCalibrationRead] = MappingProxyType({})
-
-
-class BalanceReason(StrEnum):
-    """A no-result reason of a balance quantity that no balance refusal gives."""
-
-    PARTIAL_COVERAGE = "partial_coverage"
-    CALIBRATION_MISSING = "calibration_missing"
-
-
-_REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
-    RefusalReason.NO_VOLUME_CHANNEL: Outcome.MISSING,
-    RefusalReason.NO_ONLINE_BRACKET: Outcome.MISSING,
-    RefusalReason.BRACKET_TOO_WIDE: Outcome.MISSING,
-    RefusalReason.INSUFFICIENT_OBSERVATIONS: Outcome.MISSING,
-    RefusalReason.NO_SHARED_INTERVAL: Outcome.MISSING,
-    RefusalReason.NON_POSITIVE_AMOUNT: Outcome.MISSING,
-    RefusalReason.NO_OFFLINE_BRACKET: Outcome.MISSING,
-    RefusalReason.GAS_BASIS_UNRESOLVED: Outcome.MISSING,
-    RefusalReason.NON_POSITIVE_CONSUMPTION: Outcome.INCOMPATIBLE,
-    RefusalReason.NON_POSITIVE_VOLUME: Outcome.INCOMPATIBLE,
-    RefusalReason.DECREASING_COUNTER: Outcome.INCOMPATIBLE,
-    RefusalReason.GASSED_LEVEL: Outcome.INCOMPATIBLE,
-    RefusalReason.OUT_OF_RANGE: Outcome.INCOMPATIBLE,
-    RefusalReason.NON_POSITIVE_OUTLET_INERT: Outcome.INCOMPATIBLE,
-    RefusalReason.NON_POSITIVE_INPUT: Outcome.INCOMPATIBLE,
-    RefusalReason.END_MASS_NOT_INDEPENDENT: Outcome.INCOMPATIBLE,
-    RefusalReason.REPEATED_TIME: Outcome.AMBIGUOUS,
-}
-
-
-@dataclass(frozen=True, slots=True)
-class BalanceResult:
-    """The outcome of one balance method on one run.
-
-    ``accounting`` holds every input's buckets in the evaluator's order, by role or by
-    species entry key. ``role`` and ``time_hours`` are the input and time that decided a
-    non-value, when known; a segment wider than the cap has the readings that bound it,
-    ``segment_start_hours`` and ``segment_end_hours``, in place of a time.
-    ``actual_start_hours`` and ``actual_end_hours`` are the first and last observation the
-    value spans. A growth rate's ``fit`` has the slope's standard error, whose interval
-    covers only the scatter of the corrected log amounts about the fit, not volume or assay
-    error (``interval_covers``); net formation, yield and closure have no interval and say
-    why in ``interval_withheld``. ``closure`` and ``mass_closure`` hold the counted terms, and
-    a partial one is ``partial_coverage`` with no value; ``gas`` holds the totals its gas
-    form gave. ``calibrations`` holds each calibration used, by optical density input key.
-    """
-
-    run_id: UUID
-    method: BalanceMethod
-    outcome: Outcome
-    accounting: Mapping[str, ObservationAccounting]
-    value: float | None = None
-    reason: ReasonCode | RefusalReason | BalanceReason | None = None
-    role: str | None = None
-    time_hours: float | None = None
-    segment_start_hours: float | None = None
-    segment_end_hours: float | None = None
-    actual_start_hours: float | None = None
-    actual_end_hours: float | None = None
-    fit: RateFitEvidence | None = None
-    closure: ElementClosure | None = None
-    mass_closure: MassClosure | None = None
-    gas: GasTotals | None = None
-    interval_covers: IntervalCovers | None = None
-    interval_withheld: IntervalWithheld | None = None
-    evaluator_version: int = EVALUATOR_VERSION
-    implementation_digest: str = IMPLEMENTATION_DIGEST
-    calibrations: Mapping[str, RunCalibrationRead] = MappingProxyType({})
-
 
 @dataclass(frozen=True, slots=True)
 class _Reduced:
@@ -138,15 +72,23 @@ class _Reduced:
     end_hours: float | None
     reason: ReasonCode | None = None
     fit: RateFitEvidence | None = None
+    opening_amount: OpeningAmountEvidence | None = None
 
 
 def _net_formation(
     record: ReactorRecord, start: float, end: float, gap: float
 ) -> _Reduced | Refusal:
-    balance = species_balance(record, "concentration", start, end, max_bracket_gap_hours=gap)
+    (species,) = record.concentrations_g_per_l
+    balance = species_balance(record, species, start, end, max_bracket_gap_hours=gap)
     if isinstance(balance, Refusal):
         return balance
-    return _Reduced(Outcome.VALUE, balance.net_formation_g, balance.start_hours, balance.end_hours)
+    return _Reduced(
+        Outcome.VALUE,
+        balance.net_formation_g,
+        balance.start_hours,
+        balance.end_hours,
+        opening_amount=balance.opening_amount,
+    )
 
 
 def _yield(record: ReactorRecord, start: float, end: float, gap: float) -> _Reduced | Refusal:
@@ -269,6 +211,7 @@ def admit_inputs(
     dimensionless: Collection[str] = (),
     calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
     logged: str | None = None,
+    opening_hours: float | None = None,
 ) -> BalanceResult | Admitted:
     """Bucket every input's observations and return the readings the balance reads.
 
@@ -321,6 +264,8 @@ def admit_inputs(
             return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=key)
 
     bounds = _bounds(spec, [inputs[key] for key in active])
+    if opening_hours is not None:
+        bounds = (min(opening_hours, bounds[1]), bounds[1])
     quality = frozenset(spec.selection.quality)
     accounting = dict(result.accounting)
     series: dict[str, Series] = {}
@@ -356,29 +301,22 @@ def admit_inputs(
     return Admitted(result, series, bounds)
 
 
-def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> BalanceResult:
-    """Return the result as the no-result reason of a balance refusal of the same name."""
-    return replace(
-        result,
-        outcome=_REFUSAL_OUTCOME[refusal.reason],
-        reason=refusal.reason,
-        role=role,
-        time_hours=refusal.time_hours,
-        segment_start_hours=refusal.segment_start_hours,
-        segment_end_hours=refusal.segment_end_hours,
-    )
-
-
-def _record(series: Mapping[str, Series]) -> ReactorRecord:
+def _record(
+    series: Mapping[str, Series], opening: OpeningContext | None, formation_species: str | None
+) -> ReactorRecord:
+    names = {"concentration": formation_species} if formation_species is not None else {}
     return ReactorRecord(
         volume=MeasuredVolume(series["volume"], VolumeReading.UNGASSED_VOLUME),
-        concentrations_g_per_l={role: series[role] for role in SPECIES_ROLES if role in series},
+        concentrations_g_per_l={
+            names.get(role, role): series[role] for role in SPECIES_ROLES if role in series
+        },
         sampled_volume_l=series.get("sampled_volume"),
         delivered_g={
-            role: series[delivered]
+            names.get(role, role): series[delivered]
             for role, delivered in SPECIES_ROLES.items()
             if delivered in series
         },
+        opening=opening,
     )
 
 
@@ -387,6 +325,8 @@ def _refusal_role(refusal: Refusal, result: BalanceResult) -> BalanceRole | None
         return "volume"
     if refusal.channel is Channel.SAMPLED_VOLUME:
         return "sampled_volume"
+    if result.method == "net_formation:v1" and refusal.species is not None:
+        return "delivered" if refusal.channel is Channel.DELIVERED else "concentration"
     species = next((role for role in SPECIES_ROLES if role == refusal.species), None)
     if species is not None and refusal.channel is Channel.DELIVERED:
         return SPECIES_ROLES[species]
@@ -400,6 +340,8 @@ def evaluate_balance(
     inputs: Mapping[BalanceRole, RunEvaluationInput],
     *,
     calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
+    opening: OpeningContext | None = None,
+    formation_species: str | None = None,
 ) -> BalanceResult:
     """Evaluate one run's balance quantity from one resolved input per role.
 
@@ -410,6 +352,7 @@ def evaluate_balance(
     observations land in the evaluator's buckets in their order; an online reading outside
     the readings that bracket the window is ``outside_window``. A balance refusal is a
     no-result reason of the same name, with the role and the time or segment that decided it.
+    Run formation also needs the species code and uses the run's opening context.
     An element closure is ``scientific_closure.evaluate_closure``'s and a mass closure
     ``scientific_mass.evaluate_mass_closure``'s.
 
@@ -434,6 +377,14 @@ def evaluate_balance(
         interval_covers=definition.interval_covers,
         interval_withheld=definition.interval_withheld,
     )
+    if method == "net_formation:v1":
+        if not formation_species:
+            raise ValueError("net formation requires the concentration metric's species code")
+        opening = opening or OpeningContext(empty.run_id)
+        if opening.run_id != empty.run_id:
+            raise ValueError("the opening context belongs to another run")
+    else:
+        opening, formation_species = None, None
     admitted = admit_inputs(
         empty,
         spec,
@@ -441,11 +392,29 @@ def evaluate_balance(
         offline=SPECIES_ROLES.keys() | OPTICAL_DENSITY_ROLES.keys(),
         calibrations=calibrations,
         logged=definition.logged_role,
+        opening_hours=opening.inoculation_hours if opening is not None else None,
     )
     if isinstance(admitted, BalanceResult):
         return admitted
     gap = spec.calculation.parameters.max_bracket_gap_hours
-    reduced = definition.reduce(_record(admitted.series), *admitted.bounds, gap)
+    if (
+        opening is not None
+        and formation_species is not None
+        and spec.inputs["concentration"].source_kind == "assay_results"
+    ):
+        quality = frozenset(spec.selection.quality)
+        origins = {
+            observation.time_hours: observation.origin_id
+            for observation in inputs["concentration"].observations
+            if observation.time_hours is not None
+            and observation.quality in quality
+            and observation.value is not None
+            and math.isfinite(observation.value)
+        }
+        opening = replace(opening, assay_origins={formation_species: origins})
+    reduced = definition.reduce(
+        _record(admitted.series, opening, formation_species), *admitted.bounds, gap
+    )
     if isinstance(reduced, Refusal):
         return refused(admitted.result, reduced, _refusal_role(reduced, admitted.result))
     return replace(
@@ -456,4 +425,5 @@ def evaluate_balance(
         actual_start_hours=reduced.start_hours,
         actual_end_hours=reduced.end_hours,
         fit=reduced.fit,
+        opening_amount=reduced.opening_amount,
     )

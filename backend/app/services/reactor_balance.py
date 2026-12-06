@@ -8,210 +8,66 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from itertools import accumulate, pairwise
 
-from app.core.withdrawal_kinds import SAMPLE_SHARE_WARNING
+from app.core.opening_amount_rules import (
+    OPENING_ASSAY_MAX_HOURS,
+    OPENING_ASSAY_RULE,
+    OPENING_ASSAY_VERSION,
+    SUPPLIED_LATER_RULE,
+    SUPPLIED_LATER_VERSION,
+)
+from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.services.reactor_balance_results import SampleShareWarning, SpeciesBalance, SpeciesYield
 from app.services.reactor_reading import (
     assay_clocks,
     check_call,
-    check_gap,
-    check_number,
-    dilution,
     event_pairs,
     knots,
     linear,
     observations,
-    segments,
     shared_times,
     simpson,
-    trapezoid,
-    used,
 )
 from app.services.reactor_record import (
-    Density,
-    DensitySeries,
-    DensityValue,
-    MeasuredVolume,
-    Pairs,
+    OpeningContext,
     ReactorRecord,
     Series,
     SpeciesSort,
-    VolumeReading,
-    WeightOverDensity,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+from app.services.reactor_vessel import (
+    BalanceRefused,
+    Vessel,
+    check_counter,
+    check_span,
+    check_step,
+    check_steps,
+    distinct,
+    offline,
+    online,
+    refuse,
+)
 
 MIN_BALANCE_OBSERVATIONS = 2
 MIN_GROWTH_OBSERVATIONS = 3
 
 
-class BalanceRefused(Exception):
-    """A refusal raised while reading a reactor balance input."""
-
-    def __init__(self, refusal: Refusal) -> None:
-        super().__init__(refusal.reason)
-        self.refusal = refusal
-
-
-def _refuse(
-    reason: RefusalReason,
-    channel: Channel | None = None,
-    species: str | None = None,
-    time: float | None = None,
-    segment: tuple[float, float] | tuple[None, None] = (None, None),
-) -> BalanceRefused:
-    return BalanceRefused(Refusal(reason, channel, species, time, *segment))
-
-
-def _distinct[S](series: S, channel: Channel, species: str | None = None) -> S:
-    for earlier, later in pairwise(series.times_hours if isinstance(series, Series) else ()):
-        if earlier == later:
-            raise _refuse(RefusalReason.REPEATED_TIME, channel, species, later)
-    return series
-
-
-def _spanned(
-    series: Series, channel: Channel, species: str | None, start: float, end: float, gap: float
-) -> None:
-    times = series.times_hours
-    for time in (start, end):
-        if not times or not times[0] <= time <= times[-1]:
-            raise _refuse(RefusalReason.NO_ONLINE_BRACKET, channel, species, time)
-    for right in segments(series, start, end):
-        segment = (times[right - 1], times[right])
-        if segment[1] - segment[0] > gap:
-            raise _refuse(RefusalReason.BRACKET_TOO_WIDE, channel, species, segment=segment)
-
-
-def check_counter(
-    series: Series, channel: Channel, species: str | None, start: float, end: float
-) -> None:
-    """Raise BalanceRefused at the first decreasing segment of a counter."""
-    for right in segments(series, start, end):
-        if series.values[right] < series.values[right - 1]:
-            time = series.times_hours[right - 1]
-            raise _refuse(RefusalReason.DECREASING_COUNTER, channel, species, time)
-
-
-def check_step(time: float, amount: float, channel: Channel, species: str | None = None) -> None:
-    """Raise BalanceRefused if a listed sample or addition is negative."""
-    if amount < 0:
-        raise _refuse(RefusalReason.DECREASING_COUNTER, channel, species, time)
-
-
-def _check_steps(pairs: Pairs, channel: Channel, species: str | None = None) -> None:
-    for time, amount in pairs:
-        check_step(time, amount, channel, species)
-
-
-def _online(
-    series: Series, channel: Channel, species: str | None, time: float, gap: float
-) -> float:
-    _spanned(series, channel, species, time, time, gap)
-    return linear(series, time)
-
-
-def _offline(
-    series: Series, channel: Channel, species: str | None, time: float, ceiling: float
-) -> float:
-    times = series.times_hours
-    if not times or not times[0] <= time <= times[-1]:
-        raise _refuse(RefusalReason.NO_OFFLINE_BRACKET, channel, species, time)
-    for index in used(series, time):
-        if not 0 < series.values[index] <= ceiling:
-            raise _refuse(RefusalReason.OUT_OF_RANGE, channel, species, times[index])
-    return linear(series, time)
-
-
-def _density(density: Density, time: float) -> float:
-    if isinstance(density, DensitySeries):
-        return _offline(density.g_per_l, Channel.DENSITY, None, time, math.inf)
-    if isinstance(density, DensityValue) and not density.start_hours <= time <= density.end_hours:
-        raise _refuse(RefusalReason.NO_OFFLINE_BRACKET, Channel.DENSITY, None, time)
-    if density.g_per_l <= 0:
-        raise _refuse(RefusalReason.OUT_OF_RANGE, Channel.DENSITY, None, time)
-    return density.g_per_l
-
-
-class _Vessel:
-    def __init__(self, record: ReactorRecord, gap: float) -> None:
-        form = record.volume
-        if form is None:
-            raise _refuse(RefusalReason.NO_VOLUME_CHANNEL)
-        series = form.broth_mass_g if isinstance(form, WeightOverDensity) else form.litres
-        if not series.times_hours:
-            raise _refuse(RefusalReason.NO_VOLUME_CHANNEL)
-        if isinstance(form, MeasuredVolume) and form.reading is VolumeReading.GASSED_LEVEL:
-            raise _refuse(RefusalReason.GASSED_LEVEL, Channel.VOLUME)
-        self.gap, self.source, self.record = gap, form.source, record
-        self.series = _distinct(series, Channel.VOLUME)
-        self.density = form.density if isinstance(form, WeightOverDensity) else None
-        self.clock: Sequence[float] = series.times_hours
-        if isinstance(self.density, DensitySeries):
-            density = _distinct(self.density.g_per_l, Channel.DENSITY)
-            self.clock = sorted({*self.clock, *density.times_hours})
-        self.sampled = _distinct(record.sampled_volume_l, Channel.SAMPLED_VOLUME)
-
-    def volume_at(self, time: float) -> float:
-        volume = _online(self.series, Channel.VOLUME, None, time, self.gap)
-        if self.density is not None:
-            volume /= _density(self.density, time)
-        if volume <= 0:
-            raise _refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
-        return volume
-
-    def withdrawn_events(self, start: float, end: float) -> list[tuple[float, float]]:
-        pairs = (*(self.record.withdrawals or ()), *self.record.harvested)
-        taken = event_pairs(pairs, start, end, self.record.sample_order)
-        _check_steps(taken, Channel.SAMPLED_VOLUME)
-        return taken
-
-    def sample_share_warnings(self, start: float, end: float) -> tuple[SampleShareWarning, ...]:
-        warnings = []
-        for time, litres in event_pairs(
-            self.record.withdrawals or (), start, end, self.record.sample_order
-        ):
-            try:
-                share = litres / self.volume_at(time)
-            except BalanceRefused:
-                continue
-            if share > SAMPLE_SHARE_WARNING:
-                warnings.append(SampleShareWarning(time, share))
-        return tuple(warnings)
-
-    def dilution(self, times: Sequence[float]) -> list[float]:
-        sampled = self.sampled
-        steps = (
-            math.fsum(litres / self.volume_at(time) for time, litres in self.withdrawn_events(a, b))
-            for a, b in pairwise(times)
-        )
-        listed = list(accumulate(steps, initial=0.0))
-        if sampled is None:
-            return listed
-        _spanned(self.series, Channel.VOLUME, None, times[0], times[-1], self.gap)
-        _spanned(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1], self.gap)
-        check_counter(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1])
-        cumulative = dilution(times, sampled, self.clock, self.volume_at)
-        return [a + b for a, b in zip(listed, cumulative, strict=True)]
-
-
 class _Species:
-    def __init__(self, vessel: _Vessel, record: ReactorRecord, species: str) -> None:
+    def __init__(self, vessel: Vessel, record: ReactorRecord, species: str) -> None:
         self.vessel, self.species, self.sort = vessel, species, record.sorts.get(species)
         concentration = record.concentrations_g_per_l.get(species, Series((), ()))
-        self.concentration = _distinct(concentration, Channel.CONCENTRATION, species)
+        self.concentration = distinct(concentration, Channel.CONCENTRATION, species)
         fraction = record.liquid_fractions.get(species)
-        self.fraction = _distinct(fraction, Channel.LIQUID_FRACTION, species)
-        self.feed = _distinct(record.delivered_g.get(species), Channel.DELIVERED, species)
-        self.removed = _distinct(record.removed_g.get(species), Channel.REMOVED, species)
+        self.fraction = distinct(fraction, Channel.LIQUID_FRACTION, species)
+        self.feed = distinct(record.delivered_g.get(species), Channel.DELIVERED, species)
+        self.removed = distinct(record.removed_g.get(species), Channel.REMOVED, species)
 
     def in_broth(self, time: float) -> float:
         concentration = linear(self.concentration, time)
         if self.fraction is None:
             return concentration
         channel = Channel.LIQUID_FRACTION
-        return concentration * _offline(self.fraction, channel, self.species, time, 1.0)
+        return concentration * offline(self.fraction, channel, self.species, time, 1.0)
 
     def amount(self, time: float) -> float:
         return self.vessel.volume_at(time) * self.in_broth(time)
@@ -223,8 +79,8 @@ class _Species:
         signed = self.sort is SpeciesSort.FLOW_ONLY
         unassayed = self.sort is SpeciesSort.UNASSAYED
         if isinstance(feed, Series):
-            before = _online(feed, Channel.DELIVERED, species, start, gap)
-            after = _online(feed, Channel.DELIVERED, species, end, gap)
+            before = online(feed, Channel.DELIVERED, species, start, gap)
+            after = online(feed, Channel.DELIVERED, species, end, gap)
             if not signed:
                 since = feed.times_hours[0] if unassayed else start
                 check_counter(feed, Channel.DELIVERED, species, since, end)
@@ -233,8 +89,8 @@ class _Species:
         opening = event_pairs(feed, -math.inf, start, order) if unassayed else ()
         taken = event_pairs(feed, start, end, order)
         if not signed:
-            _check_steps(opening, Channel.DELIVERED, species)
-            _check_steps(taken, Channel.DELIVERED, species)
+            check_steps(opening, Channel.DELIVERED, species)
+            check_steps(taken, Channel.DELIVERED, species)
         return math.fsum(grams for _, grams in opening), math.fsum(grams for _, grams in taken)
 
     def withdrawn(self, start: float, end: float) -> float:
@@ -244,7 +100,7 @@ class _Species:
         listed = math.fsum(self.in_broth(time) * litres for time, litres in taken)
         if sampled is None:
             return listed
-        _spanned(sampled, Channel.SAMPLED_VOLUME, None, start, end, self.vessel.gap)
+        check_span(sampled, Channel.SAMPLED_VOLUME, None, start, end, self.vessel.gap)
         check_counter(sampled, Channel.SAMPLED_VOLUME, None, start, end)
         fraction = () if self.fraction is None else self.fraction.times_hours
         points = knots(start, end, sampled.times_hours, self.concentration.times_hours, fraction)
@@ -254,20 +110,29 @@ class _Species:
         if self.removed is None:
             return 0.0
         start_g, end_g = (
-            _online(self.removed, Channel.REMOVED, self.species, time, self.vessel.gap)
+            online(self.removed, Channel.REMOVED, self.species, time, self.vessel.gap)
             for time in (start, end)
         )
         return end_g - start_g
 
     def balance(
-        self, start: float, end: float, warnings: tuple[SampleShareWarning, ...]
+        self,
+        start: float,
+        end: float,
+        warnings: tuple[SampleShareWarning, ...],
+        opening: OpeningAmountEvidence | None = None,
     ) -> SpeciesBalance:
         assayed = self.sort is None
-        start_amount, end_amount = (self.amount(start), self.amount(end)) if assayed else (0.0, 0.0)
+        start_amount = (
+            self.amount(start)
+            if assayed and (opening is None or opening.source == "measured")
+            else 0.0
+        )
+        end_amount = self.amount(end) if assayed else 0.0
         before, delivered = self.delivered(start, end)
         record = self.vessel.record
         charges = record.charges_g.get(self.species, ())
-        _check_steps(charges, Channel.DELIVERED, self.species)
+        check_steps(charges, Channel.DELIVERED, self.species)
         unknown = self.sort is SpeciesSort.UNASSAYED
         if unknown:
             start_amount = before + math.fsum(grams for _, grams in charges)
@@ -287,6 +152,7 @@ class _Species:
             withdrawal_source=record.withdrawal_source,
             volume_source=self.vessel.source,
             sample_share_warnings=warnings,
+            opening_amount=opening,
         )
 
 
@@ -310,7 +176,7 @@ def species_balances(
     """
     check_call(start_hours, end_hours, max_bracket_gap_hours)
     try:
-        vessel = _Vessel(record, max_bracket_gap_hours)
+        vessel = Vessel(record, max_bracket_gap_hours)
         readers = [_Species(vessel, record, name) for name in species]
         if record.final_harvest_hours is not None:
             end_hours = min(end_hours, record.final_harvest_hours)
@@ -328,6 +194,107 @@ def species_balances(
         return refused.refusal
 
 
+def _first_supply(reader: _Species, inoculation: float) -> float | None:
+    charges = reader.vessel.record.charges_g.get(reader.species, ())
+    if any(grams > 0 for _, grams in charges):
+        return None
+    feed = reader.feed
+    if isinstance(feed, Series):
+        if not feed.times_hours or feed.times_hours[0] > inoculation or feed.values[0] != 0:
+            return None
+        for time, grams in zip(feed.times_hours[:-1], feed.values[1:], strict=True):
+            check_step(time, grams, Channel.DELIVERED, reader.species)
+            if grams > 0:
+                return time
+    else:
+        for time, grams in feed or ():
+            check_step(time, grams, Channel.DELIVERED, reader.species)
+            if grams > 0:
+                return time
+    return None
+
+
+def _opening(
+    reader: _Species, context: OpeningContext, inoculation: float, end: float
+) -> OpeningAmountEvidence | None:
+    species = reader.species
+    declaration = context.declarations.get(species)
+    origins = context.assay_origins.get(species, {})
+    for time in observations(
+        reader.concentration.times_hours,
+        inoculation,
+        min(end, inoculation + OPENING_ASSAY_MAX_HOURS),
+    ):
+        if time in origins:
+            return OpeningAmountEvidence(
+                source="measured",
+                time_hours=time,
+                rule_id=OPENING_ASSAY_RULE,
+                rule_version=OPENING_ASSAY_VERSION,
+                assay_origin=origins[time],
+                distance_hours=time - inoculation,
+                overridden_declaration=declaration,
+            )
+    if declaration is not None:
+        return OpeningAmountEvidence(
+            source="declared_zero", time_hours=inoculation, declaration=declaration
+        )
+    if species in context.substrates:
+        supply = _first_supply(reader, inoculation)
+        if supply is not None and supply > inoculation:
+            return OpeningAmountEvidence(
+                source="supplied_later",
+                time_hours=inoculation,
+                rule_id=SUPPLIED_LATER_RULE,
+                rule_version=SUPPLIED_LATER_VERSION,
+                first_supply_hours=supply,
+            )
+    return None
+
+
+def _formation_balance(
+    record: ReactorRecord, context: OpeningContext, species: str, end: float, gap: float
+) -> SpeciesBalance | Refusal:
+    try:
+        vessel = Vessel(record, gap)
+        reader = _Species(vessel, record, species)
+        if record.final_harvest_hours is not None:
+            end = min(end, record.final_harvest_hours)
+        inoculation = context.inoculation_hours
+        opening = None if inoculation is None else _opening(reader, context, inoculation, end)
+        if opening is None:
+            return Refusal(
+                RefusalReason.OPENING_AMOUNT_MISSING, species=species, run_id=context.run_id
+            )
+        start = opening.time_hours
+        times = observations(reader.concentration.times_hours, start, end)
+        if not times or times[-1] <= start:
+            return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=species)
+        if opening.source != "measured":
+            anchor = opening.first_supply_hours
+            zeros = [(start, 0.0)]
+            if anchor is not None and start < anchor < times[0]:
+                zeros.append((anchor, 0.0))
+            reader.concentration = Series.from_points(
+                [
+                    *zeros,
+                    *(
+                        (time, value)
+                        for time, value in zip(
+                            reader.concentration.times_hours,
+                            reader.concentration.values,
+                            strict=True,
+                        )
+                        if time > start
+                    ),
+                ]
+            )
+        end = times[-1]
+        return reader.balance(start, end, vessel.sample_share_warnings(start, end), opening)
+    except BalanceRefused as refused:
+        return refused.refusal
+
+
 def species_balance(
     record: ReactorRecord,
     species: str,
@@ -336,11 +303,17 @@ def species_balance(
     *,
     max_bracket_gap_hours: float,
 ) -> SpeciesBalance | Refusal:
-    """Return one species' terms from its first to its last observation inside the request.
+    """Return one species' run formation or its terms over an observation interval.
+
+    A run with opening context starts at its evidenced opening, through the last
+    observation within the closing bound. A window balance uses both requested bounds.
 
     Raises:
         ValueError: a bound or the gap is not a number, or the bounds are reversed.
     """
+    if record.opening is not None and species not in record.sorts:
+        check_call(start_hours, end_hours, max_bracket_gap_hours)
+        return _formation_balance(record, record.opening, species, end_hours, max_bracket_gap_hours)
     balances = species_balances(
         record, [species], start_hours, end_hours, max_bracket_gap_hours=max_bracket_gap_hours
     )
@@ -399,16 +372,16 @@ def corrected_log_amounts(
     """
     check_call(start_hours, end_hours, max_bracket_gap_hours)
     try:
-        vessel = _Vessel(record, max_bracket_gap_hours)
+        vessel = Vessel(record, max_bracket_gap_hours)
         amounts = _Species(vessel, record, species)
         if record.final_harvest_hours is not None:
             end_hours = min(end_hours, record.final_harvest_hours)
         window = observations(amounts.concentration.times_hours, start_hours, end_hours)
         if len(window) < MIN_GROWTH_OBSERVATIONS:
-            raise _refuse(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=species)
+            raise refuse(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=species)
         times = [time for time in window if linear(amounts.concentration, time) > 0]
         if len(times) < MIN_GROWTH_OBSERVATIONS:
-            raise _refuse(RefusalReason.NON_POSITIVE_AMOUNT, None, species)
+            raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, None, species)
         corrected = [
             math.log(amounts.amount(time)) + correction
             for time, correction in zip(times, vessel.dilution(times), strict=True)
@@ -416,60 +389,3 @@ def corrected_log_amounts(
     except BalanceRefused as refused:
         return refused.refusal
     return Series(times, corrected)
-
-
-def online_value(
-    series: Series,
-    time_hours: float,
-    *,
-    max_bracket_gap_hours: float,
-    channel: Channel,
-    species: str | None = None,
-) -> float | Refusal:
-    """Return an online series at a time, linear between readings and under the gap cap.
-
-    Raises:
-        ValueError: the time or the gap is not a number, or the gap is negative.
-    """
-    check_number(time_hours, "time_hours")
-    check_gap(max_bracket_gap_hours)
-    try:
-        _distinct(series, channel, species)
-        return _online(series, channel, species, time_hours, max_bracket_gap_hours)
-    except BalanceRefused as refused:
-        return refused.refusal
-
-
-def cumulative_from_rate(
-    rate: Series, *, max_bracket_gap_hours: float, channel: Channel, species: str | None = None
-) -> Series | Refusal:
-    """Return the trapezoid sum of a rate on its own times, 0 at its first, under the gap cap.
-
-    A rate built from several series is evaluated on their merged times first.
-
-    Raises:
-        ValueError: the gap is not a number or is negative.
-    """
-    check_gap(max_bracket_gap_hours)
-    times = rate.times_hours
-    try:
-        _distinct(rate, channel, species)
-        if times:
-            _spanned(rate, channel, species, times[0], times[-1], max_bracket_gap_hours)
-    except BalanceRefused as refused:
-        return refused.refusal
-    return Series(times, trapezoid(rate))
-
-
-def density_at(density: Density, time_hours: float) -> float | Refusal:
-    """Return a broth density in g/L at a time; a series is linear and never capped.
-
-    Raises:
-        ValueError: the time is not a number.
-    """
-    check_number(time_hours, "time_hours")
-    try:
-        _distinct(density.g_per_l, Channel.DENSITY)
-        return _density(density, time_hours)
-    except BalanceRefused as refused:
-        return refused.refusal
