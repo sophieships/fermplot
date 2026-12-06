@@ -105,6 +105,7 @@ export function kpiContributorTable(payload: KpiPayload): RenderTable {
         {
           text: formatMeasurementValue(contributor.value),
           value: contributor.value,
+          resultId: contributor.analysis_result_id,
           detail: null,
           status: null,
         },

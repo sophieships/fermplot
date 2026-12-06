@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { LineSample } from '@/components/charts/line-sample';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
+import { ChoiceDetails } from '@/components/choice-details';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -18,7 +19,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
+import type { ArtifactChoiceEvidence } from '@/lib/api/endpoints/artifacts';
 import { useChartTheme } from '@/lib/chart-theme';
+import { choiceLabel, choiceOrigin } from '@/lib/choice-display';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
@@ -65,6 +70,39 @@ export function EvidenceNotices({ notices }: { notices: readonly RenderNotice[] 
 
 const TABLE_PAGE = 50;
 
+type ChoiceEvidenceProps = {
+  choiceEvidence?: ArtifactChoiceEvidence | null;
+  register?: AnalysisChoicesRead;
+};
+
+function ChoiceMarker({
+  choiceEvidence,
+  register,
+  indices,
+}: ChoiceEvidenceProps & { indices?: Iterable<number> }) {
+  if (!choiceEvidence || !indices) return null;
+  const records = Array.from(indices, (index) => choiceEvidence.choices[index].record);
+  if (!records.length) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Badge variant="outline" tabIndex={0} className="min-h-6">
+          Non-default choices
+        </Badge>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-72" sideOffset={4}>
+        <ul>
+          {records.map(({ key, value, origin }) => (
+            <li key={JSON.stringify([key, value, origin])}>
+              {choiceLabel(key, register)} · {choiceOrigin(origin, register?.labels)}
+            </li>
+          ))}
+        </ul>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function RowProvenance({ run, facts }: { run: string; facts: readonly RenderFact[] }) {
   async function copyId({ label, value }: RenderFact) {
     try {
@@ -108,7 +146,12 @@ function RowProvenance({ run, facts }: { run: string; facts: readonly RenderFact
   );
 }
 
-export function EvidenceTable({ table, locale }: { table: RenderTable; locale: string }) {
+export function EvidenceTable({
+  table,
+  locale,
+  choiceEvidence,
+  register,
+}: ChoiceEvidenceProps & { table: RenderTable; locale: string }) {
   const [shown, setShown] = useState(TABLE_PAGE);
   const rows = table.rows.slice(0, shown);
   return (
@@ -137,6 +180,7 @@ export function EvidenceTable({ table, locale }: { table: RenderTable; locale: s
               <TableRow key={row.key}>
                 {row.cells.map((cell, index) => {
                   const numeric = table.columns[index].numeric;
+                  const choices = cell.resultId && choiceEvidence?.values[cell.resultId];
                   return (
                     <TableCell
                       key={table.columns[index].key}
@@ -153,6 +197,13 @@ export function EvidenceTable({ table, locale }: { table: RenderTable; locale: s
                         )}
                       >
                         {cell.text ? <span>{cell.text}</span> : null}
+                        {choices && (
+                          <ChoiceMarker
+                            choiceEvidence={choiceEvidence}
+                            register={register}
+                            indices={choices.record_indices}
+                          />
+                        )}
                         {cell.status ? <StatusPill status={cell.status} /> : null}
                       </span>
                       {cell.detail ? (
@@ -356,7 +407,9 @@ export function ArtifactEvidence({
   rendering,
   render,
   reading = false,
-}: {
+  choiceEvidence,
+  register,
+}: ChoiceEvidenceProps & {
   rendering: ArtifactRendering;
   render: EvidenceRenderOptions;
   reading?: boolean;
@@ -373,15 +426,28 @@ export function ArtifactEvidence({
 
       {rendering.kpi ? (
         <section aria-label="Reported statistic" className="space-y-1">
-          <p className="wrap-anywhere text-3xl font-medium tabular-nums">
-            {rendering.kpi.text}
-            {rendering.kpi.runLabels.length > 0 && (
-              <span className="text-sm font-normal">
-                {' · '}
-                {rendering.kpi.runLabels.join(', ')}
-              </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="wrap-anywhere text-3xl font-medium tabular-nums">
+              {rendering.kpi.text}
+              {rendering.kpi.runLabels.length > 0 && (
+                <span className="text-sm font-normal">
+                  {' · '}
+                  {rendering.kpi.runLabels.join(', ')}
+                </span>
+              )}
+            </p>
+            {choiceEvidence && (
+              <ChoiceMarker
+                choiceEvidence={choiceEvidence}
+                register={register}
+                indices={
+                  new Set(
+                    Object.values(choiceEvidence.values).flatMap((value) => value.record_indices)
+                  )
+                }
+              />
             )}
-          </p>
+          </div>
           <p className="text-muted-foreground text-sm">
             {rendering.kpi.statistic} — {rendering.kpi.scope}
           </p>
@@ -403,8 +469,26 @@ export function ArtifactEvidence({
             </details>
           ))
         : rendering.tables.map((table) => (
-            <EvidenceTable key={table.caption} table={table} locale={render.locale} />
+            <EvidenceTable
+              key={table.caption}
+              table={table}
+              locale={render.locale}
+              choiceEvidence={choiceEvidence}
+              register={register}
+            />
           ))}
+
+      {choiceEvidence &&
+        (choiceEvidence.choices.length > 0 || choiceEvidence.choices_not_recorded > 0) && (
+          <ChoiceDetails
+            choices={choiceEvidence.choices.map(({ record, value_count }) => ({
+              ...record,
+              value_count,
+            }))}
+            register={register}
+            choicesNotRecorded={choiceEvidence.choices_not_recorded}
+          />
+        )}
 
       {rendering.narrative ? (
         <section aria-label="Narrative" className="space-y-3 text-sm leading-relaxed">

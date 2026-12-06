@@ -1,21 +1,12 @@
 import { z } from 'zod';
 import type { components } from '@/lib/api/generated/openapi';
+import { effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
 
 export const primaryQuestionLabels = {
   '': 'Not set',
   difference_from_control: 'Difference from the control',
   best_condition: 'Best condition',
 } satisfies Record<components['schemas']['PrimaryQuestion'] | '', string>;
-
-export const effectsModelLabels = {
-  main_effects: 'Main effects',
-  two_factor_interactions: 'Two-factor interactions',
-  full_quadratic: 'Full quadratic',
-} satisfies Record<components['schemas']['EffectsModel'], string>;
-
-export function isEffectsModel(value: unknown): value is components['schemas']['EffectsModel'] {
-  return typeof value === 'string' && Object.hasOwn(effectsModelLabels, value);
-}
 
 export const factorCodingLabels = {
   number: 'Number',

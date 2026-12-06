@@ -1762,6 +1762,61 @@
         "title": "ArtifactAttribution",
         "type": "object"
       },
+      "ArtifactChoiceCount": {
+        "additionalProperties": false,
+        "description": "One distinct recorded choice and the number of displayed scalars that used it.",
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/ChoiceRecord"
+          },
+          "value_count": {
+            "minimum": 1.0,
+            "title": "Value Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "record",
+          "value_count"
+        ],
+        "title": "ArtifactChoiceCount",
+        "type": "object"
+      },
+      "ArtifactChoiceEvidence": {
+        "additionalProperties": false,
+        "description": "Choice evidence for the table cells or KPI contributors shown by this capture.",
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactChoiceCount"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "choices_not_recorded": {
+            "minimum": 0.0,
+            "title": "Choices Not Recorded",
+            "type": "integer"
+          },
+          "values": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ArtifactValueChoices"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "choices",
+          "values",
+          "choices_not_recorded"
+        ],
+        "title": "ArtifactChoiceEvidence",
+        "type": "object"
+      },
       "ArtifactCreate": {
         "additionalProperties": false,
         "description": "Create a draft artifact and its first definition.",
@@ -2367,6 +2422,16 @@
             "format": "date-time",
             "title": "Captured At",
             "type": "string"
+          },
+          "choice_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactChoiceEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "format": "date-time",
@@ -3033,6 +3098,33 @@
           "citation_count"
         ],
         "title": "ArtifactScope",
+        "type": "object"
+      },
+      "ArtifactValueChoices": {
+        "additionalProperties": false,
+        "description": "Non-default choices for a displayed scalar, with references into the artifact union.",
+        "properties": {
+          "non_default_choices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Non Default Choices",
+            "type": "array"
+          },
+          "record_indices": {
+            "items": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "title": "Record Indices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "non_default_choices",
+          "record_indices"
+        ],
+        "title": "ArtifactValueChoices",
         "type": "object"
       },
       "ArtifactVersionCreate": {

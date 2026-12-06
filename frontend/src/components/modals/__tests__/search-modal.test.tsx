@@ -191,6 +191,19 @@ describe('SearchModal command palette', () => {
         ['Runs', 'Experiments', 'Metrics', 'Boards', 'Artifacts', 'Reports']
       )
     );
+    for (const list of [
+      mocks.listExperiments,
+      mocks.listMetrics,
+      mocks.listBoards,
+      mocks.listArtifacts,
+      mocks.listReports,
+    ]) {
+      expect(list).toHaveBeenCalledOnce();
+      expect(list).toHaveBeenCalledWith(
+        { search: 'methanol', limit: 5 },
+        expect.objectContaining({ signal: expect.anything() })
+      );
+    }
     for (const [group, label, href] of [
       ['Runs', 'Methanol trial completed', '/runs/run-1'],
       ['Experiments', study, '/experiments/experiment-1'],
@@ -204,19 +217,6 @@ describe('SearchModal command palette', () => {
         within(screen.getByRole('group', { name: group })).getByRole('option', { name: label })
       );
       await waitFor(() => expect(router.state.location.href).toBe(href));
-    }
-    for (const list of [
-      mocks.listExperiments,
-      mocks.listMetrics,
-      mocks.listBoards,
-      mocks.listArtifacts,
-      mocks.listReports,
-    ]) {
-      expect(list).toHaveBeenCalledOnce();
-      expect(list).toHaveBeenCalledWith(
-        { search: 'methanol', limit: 5 },
-        expect.objectContaining({ signal: expect.anything() })
-      );
     }
   });
 
