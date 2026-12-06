@@ -1,6 +1,9 @@
-"""All-or-nothing recompute admission and explicit cancellation of response jobs."""
+"""All-or-nothing admission for response recompute and refresh."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from functools import partial
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -10,16 +13,15 @@ from sqlalchemy.orm import Session
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT, canonical_digest
-from app.core.job_status import JOB_TERMINAL
-from app.core.response_job_status import RESPONSE_JOB_KIND
+from app.core.job_status import JOB_TERMINAL, JobState
+from app.core.response_job_status import RESPONSE_JOB_KIND, system_retryable_response_failure
 from app.core.run_status import ARCHIVED_RUN_STATUS
-from app.kernel.wire import versioned_etag
 from app.models.domain import (
     AuditAction,
+    Experiment,
     ExperimentReferenceRun,
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
-    Job,
     ResponseJob,
     ResponseJobBatch,
     Run,
@@ -30,19 +32,24 @@ from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import (
     CommandContext,
+    CommandHandler,
+    CommandRequest,
     CommandResult,
     ExperimentResultReference,
-    PreconditionFailedError,
-    PreconditionRequiredError,
 )
 from app.services.experiment_responses import latest_spec_version
 from app.services.experiments import assert_experiment_revision, visible_experiment
-from app.services.jobs import NewJob, enqueue_many, request_cancel
+from app.services.jobs import NewJob, enqueue_many
 from app.services.pilot_catalogue_plans import ActivePlan, active_plan, plan_admission_refusal
 from app.services.prepared_study import _responses, _retained, prepared_cell
 from app.services.response_dependencies import (
+    CurrentCellInputs,
+    MatchingResponseJob,
+    ResponseDependencies,
     current_response_dependencies,
     matching_response_jobs,
+    published_results,
+    stale_reasons,
 )
 from app.services.scientific_admission import (
     AdmissionRefused,
@@ -52,8 +59,22 @@ from app.services.scientific_admission import (
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 
-JOB_ETAG_KIND = "response_job"
 _MAX_ATTEMPTS = FAMILY_POLICIES["response"].max_attempts
+_MAX_SYSTEM_ATTEMPTS = 3
+type AdmissionMode = Literal["recompute", "refresh", "system"]
+type ResponsePair = tuple[UUID, UUID]
+
+
+@dataclass(frozen=True)
+class _Admission:
+    experiment: Experiment
+    plan: ActivePlan
+    epoch: int
+    run_ids: list[UUID]
+    versions: list[ExperimentResponseSpecVersion]
+    pairs: list[tuple[UUID, ExperimentResponseSpecVersion]]
+    dependencies: dict[ResponsePair, ResponseDependencies]
+    matching: dict[str, MatchingResponseJob]
 
 
 def _selection_conflict(pointer: str, code: str) -> None:
@@ -92,7 +113,7 @@ def _spec_versions(
 
 
 def check_recompute_visibility(
-    db: Session, workspace_id: UUID, experiment_id: UUID, body: dict
+    db: Session, workspace_id: UUID, experiment_id: UUID, body: Mapping[str, Any]
 ) -> None:
     """Hide unknown or foreign runs and versions before permission checks and replay."""
     visible_experiment(db, workspace_id, experiment_id)
@@ -132,31 +153,65 @@ def job_request_hash(
 
 def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
     """Queue one job per selected pair without a live matching job, or refuse the whole request."""
-    return _admit_jobs(db, context, experiment_id, refresh=False)
+    return _admit_jobs(db, context, experiment_id, mode="recompute")
 
 
 def admit_refresh(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
     """Admit only needed dependencies, preserving matching current, live and failed work."""
-    return _admit_jobs(db, context, experiment_id, refresh=True)
+    return _admit_jobs(db, context, experiment_id, mode="refresh")
+
+
+def prepare_system_refresh(
+    db: Session, workspace_id: UUID, experiment_id: UUID, request: CommandRequest
+) -> tuple[str, CommandHandler]:
+    """Freeze the system selection and retry key under the admission locks."""
+    admission = _prepare_admission(db, workspace_id, experiment_id, request, mode="system")
+    failed_job_ids = {
+        digest: str(job.last_failed_job_id)
+        for digest, job in admission.matching.items()
+        if job.last_failed_job_id is not None
+    }
+    key = canonical_digest(
+        {
+            "request": request.request_hash,
+            "pairs": [
+                [digest, failed_job_ids.get(digest)]
+                for digest in (identity.digest for identity in admission.dependencies.values())
+            ],
+        },
+        ASCII_COMPACT,
+    )
+    return key, partial(_enqueue_jobs, db, admission=admission, mode="system")
 
 
 def _admit_jobs(
-    db: Session,
-    context: CommandContext,
-    experiment_id: UUID,
-    *,
-    refresh: bool,
+    db: Session, context: CommandContext, experiment_id: UUID, *, mode: AdmissionMode
 ) -> CommandResult:
-    body = context.request.body
+    admission = _prepare_admission(
+        db, context.workspace_id, experiment_id, context.request, mode=mode
+    )
+    return _enqueue_jobs(db, context, admission=admission, mode=mode)
+
+
+def _prepare_admission(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    request: CommandRequest,
+    *,
+    mode: AdmissionMode,
+) -> _Admission:
+    body = request.body
     plan = active_plan(db)
     if plan is None:
         raise HTTPException(409, detail={"code": "pilot_plan_inactive"})
     epoch = read_catalog_epoch(db)
     if plan.registration.catalogue_epoch != epoch:
         raise HTTPException(409, detail={"code": "pilot_plan_stale"})
-    lock_workspace_control(db, context.workspace_id)
-    experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
-    assert_experiment_revision(experiment, context.request.precondition)
+    lock_workspace_control(db, workspace_id)
+    experiment = visible_experiment(db, workspace_id, experiment_id, lock=True)
+    if mode != "system":
+        assert_experiment_revision(experiment, request.precondition)
     if not experiment_editable(experiment.status):
         raise HTTPException(409, detail={"code": "experiment_not_editable"})
     run_ids = [UUID(value) for value in body["run_ids"]]
@@ -164,7 +219,7 @@ def _admit_jobs(
         row.id: row
         for row in db.execute(
             select(Run)
-            .where(Run.workspace_id == context.workspace_id, Run.id.in_(run_ids))
+            .where(Run.workspace_id == workspace_id, Run.id.in_(run_ids))
             .order_by(Run.id)
             .with_for_update(read=True, key_share=True)
         ).scalars()
@@ -174,7 +229,7 @@ def _admit_jobs(
     references = set(
         db.execute(
             select(ExperimentReferenceRun.run_id).where(
-                ExperimentReferenceRun.workspace_id == context.workspace_id,
+                ExperimentReferenceRun.workspace_id == workspace_id,
                 ExperimentReferenceRun.experiment_id == experiment_id,
                 ExperimentReferenceRun.removed_at.is_(None),
                 ExperimentReferenceRun.run_id.in_(run_ids),
@@ -187,7 +242,7 @@ def _admit_jobs(
             _selection_conflict(f"/run_ids/{index}", "run_archived")
         if run.experiment_id != experiment_id and run.id not in references:
             _selection_conflict(f"/run_ids/{index}", "run_not_in_study")
-    versions = _spec_versions(db, context.workspace_id, experiment_id, body["spec_version_ids"])
+    versions = _spec_versions(db, workspace_id, experiment_id, body["spec_version_ids"])
     definitions = {
         row.id: row
         for row in db.execute(
@@ -218,7 +273,7 @@ def _admit_jobs(
         ordered_versions.append(version)
     dependencies = {
         (run_id, version.id): current_response_dependencies(
-            workspace_id=context.workspace_id,
+            workspace_id=workspace_id,
             experiment_id=experiment_id,
             run_id=run_id,
             response_id=version.response_id,
@@ -235,9 +290,10 @@ def _admit_jobs(
     }
     matching = matching_response_jobs(
         db,
-        context.workspace_id,
+        workspace_id,
         experiment_id,
         [identity.digest for identity in dependencies.values()],
+        for_system=mode == "system",
     )
     found = {pair: matching.get(identity.digest) for pair, identity in dependencies.items()}
     pairs = [
@@ -246,9 +302,9 @@ def _admit_jobs(
         for version in ordered_versions
         if (job := found[run_id, version.id]) is None or JOB_TERMINAL.holds(job.state)
     ]
-    if refresh:
+    if mode == "refresh":
         current = _current_pairs(
-            db, context.workspace_id, experiment_id, runs, ordered_versions, epoch, plan
+            db, workspace_id, experiment_id, runs, ordered_versions, epoch, plan
         )
         pairs = [
             (run_id, version)
@@ -260,6 +316,36 @@ def _admit_jobs(
                 or body["retry_failed"]
             )
         ]
+    elif mode == "system":
+        stale = _system_stale_pairs(db, workspace_id, runs, ordered_versions, epoch, plan)
+        pairs = [
+            (run_id, version)
+            for run_id, version in pairs
+            if (run_id, version.id) in stale and _system_job_eligible(found[run_id, version.id])
+        ]
+    return _Admission(
+        experiment, plan, epoch, run_ids, ordered_versions, pairs, dependencies, matching
+    )
+
+
+def _system_job_eligible(job: MatchingResponseJob | None) -> bool:
+    return job is None or (
+        job.system_attempts < _MAX_SYSTEM_ATTEMPTS
+        and (
+            job.state == JobState.SUCCEEDED
+            or (
+                job.state == JobState.FAILED
+                and system_retryable_response_failure(job.error_code, job.storage_refusal)
+            )
+        )
+    )
+
+
+def _enqueue_jobs(
+    db: Session, context: CommandContext, *, admission: _Admission, mode: AdmissionMode
+) -> CommandResult:
+    experiment, plan, pairs = admission.experiment, admission.plan, admission.pairs
+    experiment_id = experiment.id
     try:
         assert_queue_capacity(db, context.workspace_id, len(pairs))
     except AdmissionRefused as exc:
@@ -269,10 +355,10 @@ def _admit_jobs(
         workspace_id=context.workspace_id,
         experiment_id=experiment_id,
         receipt_id=context.receipt_id,
-        run_ids=run_ids,
-        spec_version_ids=[version.id for version in ordered_versions],
+        run_ids=admission.run_ids,
+        spec_version_ids=[version.id for version in admission.versions],
         job_count=len(pairs),
-        admission_kind="refresh" if refresh else "recompute",
+        admission_kind=mode,
         expected_record_revision=experiment.record_revision,
         expected_context_revision=experiment.context_revision,
         principal_id=context.actor.id,
@@ -280,7 +366,10 @@ def _admit_jobs(
     )
     db.add(batch)
     db.flush()
-    jobs = [NewJob(kind=RESPONSE_JOB_KIND, max_attempts=_MAX_ATTEMPTS) for _ in pairs]
+    jobs = [
+        NewJob(kind=RESPONSE_JOB_KIND, max_attempts=1 if mode == "system" else _MAX_ATTEMPTS)
+        for _ in pairs
+    ]
     enqueue_many(db, context, jobs)
     db.add_all(
         ResponseJob(
@@ -291,7 +380,7 @@ def _admit_jobs(
             run_id=run_id,
             response_id=version.response_id,
             spec_version_id=version.id,
-            **dependencies[run_id, version.id].job_fields(),
+            **admission.dependencies[run_id, version.id].job_fields(),
             request_hash=job_request_hash(
                 run_id=run_id,
                 spec_version_id=version.id,
@@ -315,7 +404,7 @@ def _admit_jobs(
         or current.control_revision != plan.control_revision
     ):
         raise HTTPException(409, detail={"code": "pilot_plan_changed"})
-    fence_catalog_epoch(db, epoch)
+    fence_catalog_epoch(db, admission.epoch)
     stage_required_audit(
         db,
         ctx=context.audit,
@@ -327,10 +416,11 @@ def _admit_jobs(
             "receipt_id": str(context.receipt_id),
             "job_count": batch.job_count,
             "admission_kind": batch.admission_kind,
-            "run_count": len(run_ids),
-            "version_count": len(ordered_versions),
+            "run_count": len(admission.run_ids),
+            "version_count": len(admission.versions),
             "plan_registration_id": str(plan.registration.id),
             "plan_digest": plan.registration.plan_digest,
+            **({"cause": context.request.body["cause"]} if mode == "system" else {}),
         },
         workspace_id=context.workspace_id,
     )
@@ -347,6 +437,40 @@ def _admit_jobs(
             ),
         ),
     )
+
+
+def _system_stale_pairs(
+    db: Session,
+    workspace_id: UUID,
+    runs: dict[UUID, Run],
+    versions: Sequence[ExperimentResponseSpecVersion],
+    epoch: int,
+    plan: ActivePlan,
+) -> set[tuple[UUID, UUID]]:
+    published = published_results(
+        db, workspace_id, [version.response_id for version in versions], runs
+    )
+    stale = set()
+    for version in versions:
+        for run_id, run in runs.items():
+            result = published.get((version.response_id, run_id))
+            if result is None:
+                continue
+            reasons = stale_reasons(
+                result.consumed,
+                CurrentCellInputs(
+                    spec_version_id=version.id,
+                    spec_version=version.version,
+                    method=version.method,
+                    run_data_revision=run.data_revision,
+                    catalogue_epoch=epoch,
+                    plan_registration_id=plan.registration.id,
+                    plan_digest=plan.registration.plan_digest,
+                ),
+            )
+            if reasons and "spec_changed" not in reasons:
+                stale.add((run_id, version.id))
+    return stale
 
 
 def _current_pairs(
@@ -380,59 +504,3 @@ def _current_pairs(
             if cell.freshness == "current":
                 current.add((run_id, spec.id))
     return current
-
-
-def visible_job(
-    db: Session, workspace_id: UUID, job_id: UUID, *, lock: bool = False
-) -> tuple[ResponseJob, Job]:
-    """Load a visible response job and its job row, optionally holding the job row."""
-    statement = (
-        select(ResponseJob, Job)
-        .join(Job, Job.id == ResponseJob.id)
-        .where(ResponseJob.workspace_id == workspace_id, ResponseJob.id == job_id)
-    )
-    if lock:
-        statement = statement.with_for_update(of=Job)
-    row = db.execute(statement.execution_options(populate_existing=True)).one_or_none()
-    if row is None:
-        raise workspace_not_found()
-    subject, job = row
-    return subject, job
-
-
-def job_etag(job: Job) -> str:
-    """Return the public control ETag heartbeats never invalidate."""
-    return versioned_etag(JOB_ETAG_KIND, job.id, job.control_revision)
-
-
-def cancel_job(db: Session, context: CommandContext, job_id: UUID) -> CommandResult:
-    """Request cancellation at the expected control revision; terminal jobs are a no-op."""
-    _, job = visible_job(db, context.workspace_id, job_id, lock=True)
-    etag = job_etag(job)
-    if context.request.precondition is None:
-        raise PreconditionRequiredError()
-    if context.request.precondition != etag:
-        raise PreconditionFailedError(current_record_revision=job.control_revision, etag=etag)
-    if JOB_TERMINAL.holds(job.state) or job.cancel_requested_at is not None:
-        return CommandResult(200, JOB_ETAG_KIND, job.id, job.control_revision, None)
-    before = {"state": job.state, "cancel_requested_at": None}
-    job = request_cancel(db, context.workspace_id, job_id)
-    requested_at = job.cancel_requested_at
-    if requested_at is None:
-        raise RuntimeError(f"Job {job.id} has no cancel request after cancellation")
-    stage_required_audit(
-        db,
-        ctx=context.audit,
-        action=AuditAction.UPDATE,
-        target_type=TargetType.RESPONSE_JOB,
-        target_id=str(job.id),
-        before=before,
-        after={
-            "state": job.state,
-            "cancel_requested_at": requested_at.isoformat(),
-            "control_revision": str(job.control_revision),
-            "receipt_id": str(context.receipt_id),
-        },
-        workspace_id=context.workspace_id,
-    )
-    return CommandResult(200, JOB_ETAG_KIND, job.id, job.control_revision, None)

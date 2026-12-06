@@ -155,6 +155,28 @@ Each response job stores the request hash, the method implementation digest and 
 registration. New jobs also store dependency pins. The job row stores the initiating
 credential that the shared authority helper read. The database keeps all of these immutable.
 
+## System refresh
+
+System refresh accepts the same bounded run and spec version selection as explicit
+recompute, plus a cause identifying the triggering change. It runs under the
+experiment lock in editable experiments. It queues stale published results on their
+current spec version. A definition edit, a matching live or canceled job, or a
+failure tied to the inputs prevents system admission for that pair.
+
+The system retries authority, capability, and certain worker and storage failures.
+For a storage refusal, the recorded reason must identify contention, a lost or
+reused reservation, or a file or source change. Input limits, deadline failures,
+and internal errors require a person's retry or changed inputs.
+
+Each system job gets one claim. A pair can use three attempts for the same inputs.
+Jobs that end because a worker stops or loses its lease do not count toward the
+cap. A person can retry after the cap. Changed inputs start a new budget.
+
+The receipt key includes the cause, the selection, each pair's current dependencies
+and its most recent matching failed job, if any. A new failure gives a retry a new
+key. Repeating the same request against the same dependencies and failure history
+replays the receipt.
+
 ## Automatic refresh
 
 When a scientist opens an editable analysis, the screen may ask for a bounded refresh

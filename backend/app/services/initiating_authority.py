@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
+from app.core.system_identity import system_principal
 from app.models.domain import Job, ServicePrincipal
 from app.schemas.auth import Principal, WorkspaceAccess
 
@@ -39,6 +40,11 @@ def initiating_authority_fields(actor: Principal) -> dict:
 def restore_initiating_authority(db: Session, *, workspace_id: UUID, fields: Mapping) -> Principal:
     """Reconstruct credential identity; callers must lock and verify live authority next."""
     kind = fields["credential_kind"]
+    if kind == "system":
+        actor = system_principal(workspace_id)
+        if fields["principal_id"] != actor.id:
+            raise HTTPException(401, detail={"code": "credential_revoked"})
+        return actor
     api_key_hash = None
     if kind == "api_key":
         api_key_hash = (

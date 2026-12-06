@@ -175,7 +175,7 @@ def create_species(
         db.refresh(row)
         return _read(db, [row])[0]
 
-    return run_catalog_command(db, actor, CATALOG_LOCK, stage)
+    return run_catalog_command(db, actor, CATALOG_LOCK, stage, operation="species.create")
 
 
 @router.patch(
@@ -229,4 +229,4 @@ def update_species(
             db.refresh(row)
         return _read(db, [row])[0]
 
-    return run_catalog_command(db, actor, CATALOG_LOCK, stage)
+    return run_catalog_command(db, actor, CATALOG_LOCK, stage, operation="species.update")

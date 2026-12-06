@@ -103,11 +103,12 @@ def user_admin_errors() -> Generator[None]:
 
 
 def _run_identity_command[ResultT](
-    db: Session, principal: Principal, stage: Callable[[float], ResultT]
+    db: Session, principal: Principal, stage: Callable[[float], ResultT], *, operation: str
 ) -> ResultT:
     return run_platform_command(
         db,
         principal,
+        operation=operation,
         handler=stage,
         serializer=lambda: lock_identity_writes(db),
         errors=user_admin_errors(),
@@ -191,7 +192,7 @@ def create_user_account(
         )
         return _read(db, user)
 
-    created = _run_identity_command(db, principal, stage)
+    created = _run_identity_command(db, principal, stage, operation="user.create")
     logger.info("Created user %s", created.id)
     return created
 
@@ -245,7 +246,7 @@ def update_user_account(
             )
         return _read(db, user)
 
-    updated = _run_identity_command(db, principal, stage)
+    updated = _run_identity_command(db, principal, stage, operation="user.update")
     logger.info(
         "Updated user %s (display_name=%s, is_active=%s, password_set=%s)",
         user_id,
@@ -289,7 +290,7 @@ def invite_user(
         record_invite_issued(db, ctx, user, expires_at=invite.expires_at, strict=True)
         return invite_response(invite), invite_email(user, invite)
 
-    issued, email = _run_identity_command(db, principal, stage)
+    issued, email = _run_identity_command(db, principal, stage, operation="user.invite")
     email.queue(background_tasks)
     logger.info("Issued an invite link for user %s", user_id)
     return issued
@@ -327,7 +328,7 @@ def assign_user_membership(
         )
         return _read(db, user)
 
-    granted = _run_identity_command(db, principal, stage)
+    granted = _run_identity_command(db, principal, stage, operation="user.membership.assign")
     logger.info("Granted user %s membership in workspace %s", user_id, payload.workspace_id)
     return granted
 
@@ -376,7 +377,7 @@ def revoke_user_membership(
             )
         return _read(db, user)
 
-    revoked = _run_identity_command(db, principal, stage)
+    revoked = _run_identity_command(db, principal, stage, operation="user.membership.revoke")
     logger.info("Revoked user %s membership in workspace %s", user_id, workspace_id)
     return revoked
 
@@ -420,6 +421,6 @@ def revoke_user_api_token(
         return summarize(db, credential)
 
     response.headers.update(NO_STORE)
-    revoked = _run_identity_command(db, principal, stage)
+    revoked = _run_identity_command(db, principal, stage, operation="user.api_token.revoke")
     logger.info("Revoked delegated credential %s of user %s", token_id, user_id)
     return revoked

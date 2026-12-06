@@ -344,7 +344,7 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(
     assert older is not None
     with monkeypatch.context() as unseen:
         # Durable rows admitted before recompute skipped live pairs can still race.
-        unseen.setattr(response_jobs, "matching_response_jobs", lambda *_: {})
+        unseen.setattr(response_jobs, "matching_response_jobs", lambda *_, **__: {})
         _admit(fixture, manual=True)
     newer_refused, newer = _execute(fixture)
     assert newer_refused is None

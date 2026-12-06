@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import (
-    assert_live_workspace_authority,
+    assert_live_response_authority,
 )
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
@@ -117,7 +117,7 @@ def _resolve(
             raise _refuse(JobRefusal.CANCELLED)
         subject = db.get_one(ResponseJob, claim.job_id)
         actor = initiating_actor(db, job)
-        assert_live_workspace_authority(db, actor, "scientist")
+        assert_live_response_authority(db, actor)
         require_capability_enabled("responses")
         if subject.implementation_digest != IMPLEMENTATION_DIGEST or (
             subject.resolver_implementation_digest is not None

@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID, SYSTEM_REFRESH_OPERATION
 from app.models.base import Base
 
 
@@ -66,6 +67,12 @@ class CommandReceipt(Base):
         UniqueConstraint("id", "workspace_id", name="uq_command_receipts_id_workspace"),
         CheckConstraint(
             "principal_type IN ('user', 'service')", name="chk_command_receipts_principal_type"
+        ),
+        CheckConstraint(
+            f"(principal_id = '{SYSTEM_PRINCIPAL_ID}') = "
+            f"(operation = '{SYSTEM_REFRESH_OPERATION}') "
+            f"AND (principal_id <> '{SYSTEM_PRINCIPAL_ID}' OR principal_type = 'service')",
+            name="chk_command_receipts_system_scope",
         ),
         CheckConstraint("status_code BETWEEN 200 AND 299", name="chk_command_receipts_status_code"),
         CheckConstraint(

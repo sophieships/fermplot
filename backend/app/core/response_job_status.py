@@ -46,3 +46,41 @@ RESPONSE_TRANSIENT_FAILURES = frozenset(
         ResponseFailureCode.BUSY_CONTENTION,
     }
 )
+
+SYSTEM_ATTEMPT_INTERRUPTIONS = frozenset(
+    {
+        ResponseFailureCode.WORKER_STOPPED,
+        ResponseFailureCode.LEASE_EXPIRED,
+        ResponseFailureCode.LEASE_LOST,
+    }
+)
+
+_SYSTEM_RETRYABLE_FAILURES = (
+    RESPONSE_TRANSIENT_FAILURES
+    | SYSTEM_ATTEMPT_INTERRUPTIONS
+    | frozenset(
+        {
+            ResponseFailureCode.AUTHORITY_REVOKED,
+            ResponseFailureCode.CAPABILITY_DISABLED,
+            ResponseFailureCode.FENCE_MISSING,
+            ResponseFailureCode.PUBLICATION_FENCE_FAILED,
+        }
+    )
+)
+_SYSTEM_RETRYABLE_STORAGE_REFUSALS = frozenset(
+    {
+        "retained_file_changed",
+        "retained_reservation_already_used",
+        "retained_reservation_inactive",
+        "retained_reservation_missing",
+        "retained_source_changed",
+        "retained_storage_busy",
+    }
+)
+
+
+def system_retryable_response_failure(code: str | None, storage_refusal: str | None) -> bool:
+    """Decide whether the system can retry the failure with the same inputs."""
+    if code == ResponseFailureCode.STORAGE_REFUSED:
+        return storage_refusal in _SYSTEM_RETRYABLE_STORAGE_REFUSALS
+    return code in _SYSTEM_RETRYABLE_FAILURES

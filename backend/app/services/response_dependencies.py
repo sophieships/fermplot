@@ -6,11 +6,13 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import Row, RowMapping, and_, select
+from sqlalchemy import Row, RowMapping, and_, case, func, select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.job_status import JOB_TERMINAL, JobState
+from app.core.response_job_status import SYSTEM_ATTEMPT_INTERRUPTIONS
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
 from app.models.domain import (
     ActivePilotCataloguePlan,
     Experiment,
@@ -35,15 +37,24 @@ class MatchingResponseJob:
     id: UUID
     state: JobStateName
     dependency_digest: str
+    error_code: str | None
+    storage_refusal: str | None = None
+    system_attempts: int = 0
+    last_failed_job_id: UUID | None = None
 
 
 def matching_response_jobs(
-    db: Session, workspace_id: UUID, experiment_id: UUID, digests: list[str]
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    digests: list[str],
+    *,
+    for_system: bool = False,
 ) -> dict[str, MatchingResponseJob]:
     """Resolve one bounded matching job per dependency identity without exposing authority."""
     subject = ResponseJob
     query = (
-        select(subject.id, Job.state, subject.dependency_digest)
+        select(subject.id, Job.state, subject.dependency_digest, Job.error_code)
         .join(Job, Job.id == subject.id)
         .where(
             subject.workspace_id == workspace_id,
@@ -57,9 +68,33 @@ def matching_response_jobs(
             Job.enqueue_order.desc(),
         )
     )
+    if for_system:
+        failed = Job.state == JobState.FAILED
+        query = query.add_columns(
+            Job.error_detail["refusal"].astext.label("storage_refusal"),
+            func.count()
+            .filter(
+                Job.principal_id == SYSTEM_PRINCIPAL_ID,
+                Job.error_code.is_(None) | Job.error_code.not_in(SYSTEM_ATTEMPT_INTERRUPTIONS),
+            )
+            .over(partition_by=subject.dependency_digest)
+            .label("system_attempts"),
+            func.first_value(case((failed, Job.id)))
+            .over(
+                partition_by=subject.dependency_digest,
+                order_by=(~failed, Job.enqueue_order.desc()),
+            )
+            .label("last_failed_job_id"),
+        )
     return {
         row.dependency_digest: MatchingResponseJob(
-            row.id, JobState(row.state).value, row.dependency_digest
+            row.id,
+            JobState(row.state).value,
+            row.dependency_digest,
+            row.error_code,
+            row._mapping.get("storage_refusal"),
+            row._mapping.get("system_attempts", 0),
+            row._mapping.get("last_failed_job_id"),
         )
         for row in db.execute(query)
     }

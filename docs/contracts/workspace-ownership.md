@@ -7,7 +7,9 @@
 ## Boundary
 
 Workspaces, not users or organizations, own private product data. Users and
-service principals receive access through active workspace memberships. Metric
+integrations receive access through active workspace memberships. The
+[system identity](workspace-writer-inventory.md#system-commands) has separate authority
+for response jobs. Metric
 definitions, metric revisions, units, organisms, species, platform roles, system settings,
 and analysis convention versions remain global reference records.
 
@@ -40,8 +42,8 @@ not built.
 | Metrics, metric revisions, units, organisms, species, roles, system settings, identity principals | Global |
 | `analysis_convention_versions` | Global |
 
-Directly owned workspace product rows require an owner at insert. A null owner on an
-`AuditLog` entry denotes a platform event.
+Directly owned workspace product rows require an owner at insert. An `AuditLog` entry
+may have no owner for a platform event or a refusal before a workspace is established.
 
 `Measurement` keeps direct ownership because manual measurements may have
 neither a run nor a file. Its optional run/file links must match its workspace.

@@ -199,7 +199,7 @@ def create_organism(
         db.refresh(row)
         return OrganismRead.model_validate(row)
 
-    return run_catalog_command(db, actor, _CATALOG_LOCK, stage)
+    return run_catalog_command(db, actor, _CATALOG_LOCK, stage, operation="organism.create")
 
 
 @router.patch(
@@ -252,4 +252,4 @@ def update_organism(
             db.refresh(row)
         return OrganismRead.model_validate(row)
 
-    return run_catalog_command(db, actor, _CATALOG_LOCK, stage)
+    return run_catalog_command(db, actor, _CATALOG_LOCK, stage, operation="organism.update")

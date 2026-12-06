@@ -42,6 +42,15 @@ caller's principal on the caller's transaction. A response preview is always suc
 and the reaper deletes its ended jobs. Ingestion that a service or an operator's host
 command queues is too; its ended jobs stay.
 
+## Initiating authority
+
+Only a receipted response job may carry the system credential. Its batch has
+admission kind `system`, which the database reserves for the system principal.
+Response workers share-lock the active workspace and identity when resolving,
+preparing, storing and publishing the job. Deactivating the identity refuses new
+admissions and makes a queued system job fail with `authority_revoked`.
+Other job kinds keep their existing initiating authority.
+
 ## States
 
 A job is `queued`, `running`, `succeeded`, `failed` or `cancelled`; the last three are

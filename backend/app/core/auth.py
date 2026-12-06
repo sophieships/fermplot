@@ -204,12 +204,19 @@ def _request_client_host(request: Request) -> str:
 
 def _resolve_service_principal(
     db: Session,
-    api_key_hash: str,
+    api_key_hash: str | None,
 ) -> Principal:
     """Resolve a DB-backed service principal or fall back to the legacy form."""
+    if not api_key_hash:
+        raise HTTPException(status_code=401, detail="Missing API key")
     try:
         service_principal = (
-            db.query(ServicePrincipal).filter(ServicePrincipal.api_key_hash == api_key_hash).first()
+            db.query(ServicePrincipal)
+            .filter(
+                ServicePrincipal.kind == "integration",
+                ServicePrincipal.api_key_hash == api_key_hash,
+            )
+            .first()
         )
     except SQLAlchemyError:
         logger.exception(

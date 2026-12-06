@@ -189,11 +189,13 @@ def _run_catalog_command[ResultT](
     actor: Principal,
     stage: Callable[[], ResultT],
     *,
+    operation: str,
     conflict: tuple[str, str] = _CONCURRENT_UPDATE,
 ) -> ResultT:
     return run_platform_command(
         db,
         actor,
+        operation=operation,
         handler=lambda _deadline: stage(),
         serializer=lambda: db.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CATALOG_LOCK}
@@ -337,7 +339,7 @@ def update_metric_quality_rules(
             )
         return QualityRuleConfigList(quality_rules=metric.quality_rules or [])
 
-    return _run_catalog_command(db, actor, stage)
+    return _run_catalog_command(db, actor, stage, operation="metric.quality_rules.update")
 
 
 @router.post(
@@ -414,7 +416,9 @@ def create_metric(
         db.refresh(metric)
         return build_metric_response(db, metric)
 
-    return _run_catalog_command(db, actor, stage, conflict=(_CODE_TAKEN, duplicate))
+    return _run_catalog_command(
+        db, actor, stage, operation="metric.create", conflict=(_CODE_TAKEN, duplicate)
+    )
 
 
 _PROTECTED_FIELDS = frozenset({"code", "is_active", "data_type", "created_at", "updated_at"})
@@ -484,7 +488,10 @@ def update_metric(
     """Update an existing metric."""
     audit = AuditContext.from_request(request, actor)
     return _run_catalog_command(
-        db, actor, lambda: _stage_metric_update(db, actor, audit, code, metric_data)
+        db,
+        actor,
+        lambda: _stage_metric_update(db, actor, audit, code, metric_data),
+        operation="metric.update",
     )
 
 
@@ -520,7 +527,7 @@ def delete_metric(
             change_note="Soft-deleted (is_active=False)",
         )
 
-    _run_catalog_command(db, actor, stage)
+    _run_catalog_command(db, actor, stage, operation="metric.delete")
     return None
 
 
@@ -558,4 +565,4 @@ def review_metric(
             db.refresh(metric)
         return build_metric_response(db, metric)
 
-    return _run_catalog_command(db, actor, stage)
+    return _run_catalog_command(db, actor, stage, operation="metric.review")

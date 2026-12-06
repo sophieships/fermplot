@@ -356,11 +356,15 @@ def claimed_job(responses, **policy) -> tuple:
     return engine, claim_response(engine, response_kind(**policy))
 
 
-def release_claim(engine, claim: JobClaim, code: str, *, backend_confirmed: bool = True):
+def release_claim(
+    engine, claim: JobClaim, code: str, *, detail=None, backend_confirmed: bool = True
+):
     """End a claim that did not publish, as the worker's loop would; return the job state."""
     return transact(
         engine,
-        lambda db: job_queue.release(db, claim, code, backend_confirmed=backend_confirmed),
+        lambda db: job_queue.release(
+            db, claim, code, detail=detail, backend_confirmed=backend_confirmed
+        ),
     )
 
 
@@ -380,6 +384,14 @@ def run_claimed(
     except JobRefused as refused:
         return refused
     return None
+
+
+def publish_next_response(study):
+    """Publish the next queued response against a retained study's storage."""
+    claim = claim_response(study.engine)
+    assert claim is not None
+    assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
+    return claim
 
 
 def retained_allowance(engine, storage_root) -> None:

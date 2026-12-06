@@ -26,7 +26,6 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import (
-    CommandBusyError,
     CommandContext,
     CommandResult,
     ExperimentResultReference,
@@ -34,6 +33,7 @@ from app.services.command_receipts import (
     PreconditionRequiredError,
     advisory_lock_key,
 )
+from app.services.command_transactions import CommandBusyError
 
 
 def visible_experiment(

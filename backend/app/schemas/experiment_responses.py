@@ -10,6 +10,7 @@ from pydantic import (
     Field,
     JsonValue,
     StrictBool,
+    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -124,6 +125,12 @@ class RefreshRequest(RecomputeRequest):
     """Bounded dependency refresh with explicit resubmission of terminal failures."""
 
     retry_failed: bool = False
+
+
+class SystemRefreshRequest(RecomputeRequest):
+    """Response pairs and the triggering change that may have made them stale."""
+
+    cause: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class ResponseJobResultRead(BaseModel):
