@@ -343,4 +343,5 @@ export const logResponse: ResponseEffects = {
   },
   refusal: null,
   withheld: null,
+  not_current: [],
 };

@@ -358,6 +358,7 @@ export const effectsPayload: StudyEffectsRead = {
       },
       refusal: null,
       withheld: null,
+      not_current: [],
     },
     logResponse,
     {
@@ -389,6 +390,7 @@ export const effectsPayload: StudyEffectsRead = {
         levels: [],
       },
       withheld: null,
+      not_current: [],
     },
     {
       response_id: '00000000-0000-0000-0000-000000000004',
@@ -404,6 +406,15 @@ export const effectsPayload: StudyEffectsRead = {
       fit: null,
       refusal: null,
       withheld: 'responses_not_current',
+      not_current: [
+        {
+          run_id: '00000000-0000-0000-0000-00000000100f',
+          run_name: 'Flask 15',
+          freshness: 'stale',
+          freshness_reasons: ['run_changed'],
+          refresh_status: 'running',
+        },
+      ],
     },
   ],
 };

@@ -1,6 +1,8 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { LoadError } from '@/components/load-error';
+import { Badge } from '@/components/ui/badge';
 import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
 import type {
   EffectsFit,
@@ -12,7 +14,8 @@ import type {
 } from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
-import { blockLabel } from '@/lib/results-display';
+import { blockLabel, freshnessDetail } from '@/lib/results-display';
+import { processStatusMeta } from '@/lib/status';
 import { useStudyEffectChoices } from '../hooks/use-study-results';
 
 const EXCLUSION_WORDS = {
@@ -27,8 +30,8 @@ const EXCLUSION_WORDS = {
 };
 
 const WITHHELD_TEXT: Record<WithheldReason, string> = {
-  responses_not_current: 'Some values are not current.',
-  no_current_values: 'No values yet.',
+  responses_not_current: 'Fit withheld',
+  no_current_values: 'No values yet',
 };
 
 const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
@@ -266,6 +269,43 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
   );
 }
 
+function WithheldFit({ response }: { response: ResponseEffects }) {
+  return (
+    <>
+      <h4 className="text-sm font-medium">
+        {response.withheld && Object.hasOwn(WITHHELD_TEXT, response.withheld)
+          ? WITHHELD_TEXT[response.withheld]
+          : 'Effect estimates withheld.'}
+      </h4>
+      {response.not_current.length > 0 && (
+        <ul className="divide-y rounded-md border px-3 text-sm">
+          {response.not_current.map((run) => (
+            <li key={run.run_id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
+              <Link
+                to="/runs/$id"
+                params={{ id: run.run_id }}
+                className="text-primary wrap-anywhere underline underline-offset-4"
+              >
+                {run.run_name}
+              </Link>
+              <span className="text-muted-foreground">{freshnessDetail(run)}</span>
+              {run.refresh_status && (
+                <Badge variant="outline">
+                  {run.refresh_status === 'running'
+                    ? 'Recomputing'
+                    : run.refresh_status === 'needed'
+                      ? 'Refresh needed'
+                      : processStatusMeta(run.refresh_status).label}
+                </Badge>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function ResponseOutcome({ response }: { response: ResponseEffects }) {
   switch (response.outcome) {
     case 'fitted': {
@@ -298,13 +338,7 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
       );
     }
     case 'withheld':
-      return (
-        <p className="text-sm">
-          {response.withheld && Object.hasOwn(WITHHELD_TEXT, response.withheld)
-            ? WITHHELD_TEXT[response.withheld]
-            : 'Effect estimates withheld.'}
-        </p>
-      );
+      return <WithheldFit response={response} />;
     default:
       return <p className="text-sm">Effect estimates unavailable.</p>;
   }

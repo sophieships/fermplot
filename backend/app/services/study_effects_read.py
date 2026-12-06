@@ -35,6 +35,7 @@ from app.schemas.study_effects import (
     EffectsFit,
     EffectsLeftOut,
     EffectsMargin,
+    EffectsNotCurrentRun,
     EffectsOutlierTest,
     EffectsOutlierUnavailable,
     EffectsRefusal,
@@ -425,10 +426,22 @@ def _response_effects(
         return entry(outcome="refused", refusal=EffectsRefusal(reason="analysis_plan_missing"))
     if units is None or design.refusal is not None:
         return entry(outcome="refused", refusal=design.refusal)
-    cells = [[_cell(run, response.id) for run in unit.runs] for unit in units]
-    if any(cell.freshness != "current" for row in cells for cell in row):
-        return entry(outcome="withheld", withheld="responses_not_current")
-    values = [[current_value(cell) for cell in row] for row in cells]
+    cells = [[(run, _cell(run, response.id)) for run in unit.runs] for unit in units]
+    not_current = [
+        EffectsNotCurrentRun(
+            run_id=run.id,
+            run_name=run.name,
+            freshness=cell.freshness,
+            freshness_reasons=cell.freshness_reasons,
+            refresh_status=cell.refresh.status if cell.refresh is not None else None,
+        )
+        for row in cells
+        for run, cell in row
+        if cell.freshness != "current"
+    ]
+    if not_current:
+        return entry(outcome="withheld", withheld="responses_not_current", not_current=not_current)
+    values = [[current_value(cell) for _, cell in row] for row in cells]
     if all(value is None for row in values for value in row):
         return entry(outcome="withheld", withheld="no_current_values")
     names = [factor.name for factor in factors]
