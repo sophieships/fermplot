@@ -47,6 +47,7 @@ SAMPLE_DATA = Path(__file__).resolve().parents[1] / "sample-data"
 BIOPROCESS = (
     SAMPLE_DATA / "v3" / "company_history_preview" / ("run_300003_fp_mab_310_redwood_0003.csv")
 )
+NEGATIVE_GLUCOSE = SAMPLE_DATA / "v2" / "qa" / "run_1005_negative_glucose.csv"
 RANGE_EXCURSION = SAMPLE_DATA / "v2" / "qa" / "run_1006_range_excursion.csv"
 AMBR_UNITS = {"temperature": "C", "ph": "pH", "do": "%"}
 
@@ -88,7 +89,7 @@ def _assert_no_curation(source_id) -> None:
         assert load_replay_actions(db, data_source=source) == []
 
 
-@pytest.mark.parametrize("path", [BIOPROCESS, RANGE_EXCURSION], ids=["bioprocess", "flagged"])
+@pytest.mark.parametrize("path", [BIOPROCESS, NEGATIVE_GLUCOSE], ids=["bioprocess", "flagged"])
 def test_every_channel_equals_the_curated_rows_of_its_generation(client, api_key, path):
     detail = _ingest(client, api_key, path)
     _assert_no_curation(detail["data_source_id"])
@@ -97,7 +98,7 @@ def test_every_channel_equals_the_curated_rows_of_its_generation(client, api_key
 
     assert stored == rows
     assert None not in {chunk for _, chunk in rows}
-    if path is RANGE_EXCURSION:
+    if path is NEGATIVE_GLUCOSE:
         assert any(channel.flag_detail for channel in _channels(detail["data_source_id"]))
         assert any(channel.quality for channel in _channels(detail["data_source_id"]))
 

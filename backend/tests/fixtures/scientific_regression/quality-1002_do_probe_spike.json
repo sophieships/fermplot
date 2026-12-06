@@ -358,7 +358,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.e000000000000p+2"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "spike",
@@ -401,7 +401,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.f000000000000p+2"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "spike",
@@ -444,7 +444,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.8800000000000p+3"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "spike",
@@ -487,7 +487,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.9000000000000p+3"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "spike",
@@ -567,8 +567,8 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -590,6 +590,22 @@
               }
             },
             "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "min": 0,
+              "message": "Below the calibrated zero"
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 477,
+              "message": "Above pure oxygen at the calibration pressure"
+            },
+            "severity": "warn"
           }
         ]
       },
@@ -601,8 +617,8 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -620,6 +636,15 @@
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p-2"
               }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 150,
+              "min": -5,
+              "message": "Outside the supported process temperature range"
             },
             "severity": "warn"
           }
@@ -857,177 +882,8 @@
         "code": "do",
         "default_unit_id": "unit:%",
         "data_type": "numeric",
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": [
-          {
-            "rule": "spike",
-            "params": {
-              "window": 13,
-              "threshold_sigma": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p+2"
-              }
-            },
-            "severity": "warn"
-          }
-        ],
-        "metadata_schema": null,
-        "alternative_names": [
-          "DO",
-          "DO (%)",
-          "Dissolved O2",
-          "dO2",
-          "DO%"
-        ],
-        "method": null,
-        "basis": null,
-        "wavelength": null,
-        "assay_type": null,
-        "is_timeseries": true,
-        "measurement_category": "process_variable",
-        "is_active": true,
-        "is_reviewed": true,
-        "analysis_role": "peak",
-        "current_version": 1
-      },
-      "units": [
-        {
-          "id": "unit:%",
-          "symbol": "%",
-          "base_unit_id": null,
-          "factor_numerator": null,
-          "factor_denominator": null,
-          "offset_numerator": null,
-          "offset_denominator": null
-        }
-      ],
-      "acquisition": {
-        "id": "acquisition:source:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd/parser_column:DO (%)",
-        "run_id": "run:quality-1002_do_probe_spike",
-        "source_kind": "timeseries",
-        "identity_status": "recorded",
-        "native_origin": {
-          "schema_version": 1,
-          "kind": "source_relative",
-          "data_source_id": "source:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd"
-        },
-        "instrument_label": null,
-        "channel_label": null,
-        "technical_replicate_label": null
-      },
-      "acquisition_reason": null,
-      "eligible_acquisition_count": 1,
-      "output_unit_reason": null,
-      "window": {
-        "kind": "all",
-        "instance_id": null,
-        "start_hours": null,
-        "end_hours": null,
-        "event_hours": null,
-        "reason": null,
-        "evidence": {}
-      },
-      "selected_count": 193,
-      "resolver_exclusions": {},
-      "result": {
-        "run_id": "run:quality-1002_do_probe_spike",
-        "method": "min:v1",
-        "outcome": "value",
-        "accounting": {
-          "quality_excluded": 4,
-          "missing_value": 0,
-          "untimed": 0,
-          "outside_window": 0,
-          "non_finite": 0,
-          "included": 189
-        },
-        "value": {
-          "kind": "finite",
-          "hexadecimal": "0x1.4e66666666666p+4"
-        },
-        "reason": null,
-        "origin_ids": [
-          {
-            "column_name": "DO (%)",
-            "data_source_id": "source:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd",
-            "kind": "source_cell",
-            "row_index": 34
-          }
-        ],
-        "tie_count": 1,
-        "time_hours": null,
-        "event_time_hours": null,
-        "distance_hours": null,
-        "evaluator_version": 2
-      },
-      "plan": {
-        "schema_version": 2,
-        "reviewer": "Explicit synthetic regression fixture approval",
-        "reviewed_at": "2026-01-01T00:00:00Z",
-        "consumed_approval": {
-          "metric_id": "metric:do",
-          "canonical_unit_id": "unit:%",
-          "absent_unit": "withhold",
-          "source_unit_ids": [
-            "unit:%"
-          ],
-          "rationale": "Frozen synthetic input fixture only",
-          "conversions": []
-        }
-      },
-      "retained_sources": [
-        {
-          "role": "original_upload",
-          "sha256": "8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd",
-          "byte_length": 15692,
-          "data_source_id": "source:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd",
-          "uploaded_file_id": "upload:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd"
-        }
-      ],
-      "prepared_input_digest": "a721f6016c9c5d00e9dd3645b3b14bb216efea413b3b7054bc51695297d99ef8",
-      "prepared_input_count": 193
-    },
-    "quality-min-suspect": {
-      "schema_version": 1,
-      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
-      "run_origin_kind": "declared",
-      "spec": {
-        "schema_version": 1,
-        "input": {
-          "metric_id": "metric:do",
-          "source_kind": "measurements",
-          "acquisition_selection": {
-            "policy": "unique_eligible_acquisition:v1"
-          },
-          "assay_method": null
-        },
-        "selection": {
-          "window": {
-            "kind": "all"
-          },
-          "quality": [
-            "good",
-            "suspect"
-          ],
-          "missing_policy": "no_result_with_reason"
-        },
-        "calculation": {
-          "method": "min:v1",
-          "parameters": {}
-        },
-        "output": {
-          "unit_id": "unit:%",
-          "dimensionless": false
-        }
-      },
-      "metric": {
-        "id": "metric:do",
-        "code": "do",
-        "default_unit_id": "unit:%",
-        "data_type": "numeric",
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "spike",
@@ -1154,10 +1010,10 @@
           "uploaded_file_id": "upload:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd"
         }
       ],
-      "prepared_input_digest": "a721f6016c9c5d00e9dd3645b3b14bb216efea413b3b7054bc51695297d99ef8",
+      "prepared_input_digest": "eddec98252a069b6becaa16cf9db7537a6bd8f9696a5a709a1d439fc41d6f468",
       "prepared_input_count": 193
     },
-    "quality-mean-good": {
+    "quality-min-suspect": {
       "schema_version": 1,
       "run_origin_ts_utc": "2026-01-01T00:00:00Z",
       "run_origin_kind": "declared",
@@ -1176,12 +1032,13 @@
             "kind": "all"
           },
           "quality": [
-            "good"
+            "good",
+            "suspect"
           ],
           "missing_policy": "no_result_with_reason"
         },
         "calculation": {
-          "method": "sample_mean:v1",
+          "method": "min:v1",
           "parameters": {}
         },
         "output": {
@@ -1194,8 +1051,8 @@
         "code": "do",
         "default_unit_id": "unit:%",
         "data_type": "numeric",
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "spike",
@@ -1269,23 +1126,30 @@
       "resolver_exclusions": {},
       "result": {
         "run_id": "run:quality-1002_do_probe_spike",
-        "method": "sample_mean:v1",
+        "method": "min:v1",
         "outcome": "value",
         "accounting": {
-          "quality_excluded": 4,
+          "quality_excluded": 0,
           "missing_value": 0,
           "untimed": 0,
           "outside_window": 0,
           "non_finite": 0,
-          "included": 189
+          "included": 193
         },
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.092c2817d6d2cp+5"
+          "hexadecimal": "0x1.4e66666666666p+4"
         },
         "reason": null,
-        "origin_ids": [],
-        "tie_count": null,
+        "origin_ids": [
+          {
+            "column_name": "DO (%)",
+            "data_source_id": "source:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd",
+            "kind": "source_cell",
+            "row_index": 34
+          }
+        ],
+        "tie_count": 1,
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
@@ -1315,10 +1179,10 @@
           "uploaded_file_id": "upload:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd"
         }
       ],
-      "prepared_input_digest": "a721f6016c9c5d00e9dd3645b3b14bb216efea413b3b7054bc51695297d99ef8",
+      "prepared_input_digest": "eddec98252a069b6becaa16cf9db7537a6bd8f9696a5a709a1d439fc41d6f468",
       "prepared_input_count": 193
     },
-    "quality-mean-suspect": {
+    "quality-mean-good": {
       "schema_version": 1,
       "run_origin_ts_utc": "2026-01-01T00:00:00Z",
       "run_origin_kind": "declared",
@@ -1337,8 +1201,7 @@
             "kind": "all"
           },
           "quality": [
-            "good",
-            "suspect"
+            "good"
           ],
           "missing_policy": "no_result_with_reason"
         },
@@ -1356,8 +1219,8 @@
         "code": "do",
         "default_unit_id": "unit:%",
         "data_type": "numeric",
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "spike",
@@ -1477,7 +1340,169 @@
           "uploaded_file_id": "upload:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd"
         }
       ],
-      "prepared_input_digest": "a721f6016c9c5d00e9dd3645b3b14bb216efea413b3b7054bc51695297d99ef8",
+      "prepared_input_digest": "eddec98252a069b6becaa16cf9db7537a6bd8f9696a5a709a1d439fc41d6f468",
+      "prepared_input_count": 193
+    },
+    "quality-mean-suspect": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:do",
+          "source_kind": "measurements",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": null
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good",
+            "suspect"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "sample_mean:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:%",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:do",
+        "code": "do",
+        "default_unit_id": "unit:%",
+        "data_type": "numeric",
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ],
+        "metadata_schema": null,
+        "alternative_names": [
+          "DO",
+          "DO (%)",
+          "Dissolved O2",
+          "dO2",
+          "DO%"
+        ],
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "process_variable",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": "peak",
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:%",
+          "symbol": "%",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:source:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd/parser_column:DO (%)",
+        "run_id": "run:quality-1002_do_probe_spike",
+        "source_kind": "timeseries",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "source_relative",
+          "data_source_id": "source:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd"
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 193,
+      "resolver_exclusions": {},
+      "result": {
+        "run_id": "run:quality-1002_do_probe_spike",
+        "method": "sample_mean:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 193
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0f113e578b465p+5"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 2
+      },
+      "plan": {
+        "schema_version": 2,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:do",
+          "canonical_unit_id": "unit:%",
+          "absent_unit": "withhold",
+          "source_unit_ids": [
+            "unit:%"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": []
+        }
+      },
+      "retained_sources": [
+        {
+          "role": "original_upload",
+          "sha256": "8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd",
+          "byte_length": 15692,
+          "data_source_id": "source:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd",
+          "uploaded_file_id": "upload:quality-1002_do_probe_spike:8d009cb7e16ff7dab01d5d9451259e3211ee24c928f613e4f223900417dbbcdd"
+        }
+      ],
+      "prepared_input_digest": "eddec98252a069b6becaa16cf9db7537a6bd8f9696a5a709a1d439fc41d6f468",
       "prepared_input_count": 193
     }
   },
@@ -1567,12 +1592,12 @@
           "method": "min:v1",
           "outcome": "value",
           "accounting": {
-            "quality_excluded": 4,
+            "quality_excluded": 0,
             "missing_value": 0,
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 189
+            "included": 193
           },
           "value": {
             "kind": "finite",
@@ -1707,16 +1732,16 @@
           "method": "sample_mean:v1",
           "outcome": "value",
           "accounting": {
-            "quality_excluded": 4,
+            "quality_excluded": 0,
             "missing_value": 0,
             "untimed": 0,
             "outside_window": 0,
             "non_finite": 0,
-            "included": 189
+            "included": 193
           },
           "value": {
             "kind": "finite",
-            "hexadecimal": "0x1.092c2817d6d2cp+5"
+            "hexadecimal": "0x1.0f113e578b465p+5"
           },
           "reason": null,
           "origin_ids": [],

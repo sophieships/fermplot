@@ -171,7 +171,7 @@ class QualityRuleConfig(ResponseModel):
 
     rule: str = Field(..., min_length=1)
     params: dict[str, Any] = Field(default_factory=dict)
-    severity: Literal["info", "warn", "error"] = "warn"
+    severity: Literal["info", "warn", "error"] = "info"
 
 
 class QualityRuleConfigList(BaseModel):

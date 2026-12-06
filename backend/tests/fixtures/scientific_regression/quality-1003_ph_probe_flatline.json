@@ -358,7 +358,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.8000000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -392,7 +392,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.8400000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -426,7 +426,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.8800000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -460,7 +460,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.8c00000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -494,7 +494,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.9000000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -528,7 +528,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.9400000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -562,7 +562,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.9800000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -596,7 +596,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.9c00000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -630,7 +630,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.a000000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -664,7 +664,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.a400000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -698,7 +698,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.a800000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -732,7 +732,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.ac00000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -766,7 +766,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.b000000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -800,7 +800,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.b400000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -834,7 +834,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.b800000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -868,7 +868,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.bc00000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -902,7 +902,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.c000000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -936,7 +936,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.c400000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -970,7 +970,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.c800000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1004,7 +1004,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.cc00000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1038,7 +1038,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.d000000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1072,7 +1072,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.d400000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1106,7 +1106,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.d800000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1140,7 +1140,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.dc00000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1174,7 +1174,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.e000000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1208,7 +1208,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.e400000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1242,7 +1242,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.e800000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1276,7 +1276,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.ec00000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1310,7 +1310,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.f000000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1344,7 +1344,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.f400000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1378,7 +1378,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.f800000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1412,7 +1412,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.fc00000000000p+4"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1446,7 +1446,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0000000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1480,7 +1480,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0200000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1514,7 +1514,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0400000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1548,7 +1548,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0600000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1582,7 +1582,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0800000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1616,7 +1616,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0a00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1650,7 +1650,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0c00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1684,7 +1684,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0e00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1718,7 +1718,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.1000000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1752,7 +1752,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.1200000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1786,7 +1786,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.1400000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1820,7 +1820,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.1600000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1854,7 +1854,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.1800000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1888,7 +1888,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.1a00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1922,7 +1922,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.1c00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1956,7 +1956,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.1e00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -1990,7 +1990,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.2000000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2024,7 +2024,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.2200000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2058,7 +2058,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.2400000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2092,7 +2092,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.2600000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2126,7 +2126,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.2800000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2160,7 +2160,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.2a00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2194,7 +2194,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.2c00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2228,7 +2228,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.2e00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2262,7 +2262,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.3000000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2296,7 +2296,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.3200000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2330,7 +2330,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.3400000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2364,7 +2364,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.3600000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2398,7 +2398,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.3800000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2432,7 +2432,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.3a00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2466,7 +2466,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.3c00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2500,7 +2500,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.3e00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2534,7 +2534,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.4000000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2568,7 +2568,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.4200000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2602,7 +2602,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.4400000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2636,7 +2636,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.4600000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2670,7 +2670,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.4800000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2704,7 +2704,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.4a00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2738,7 +2738,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.4c00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2772,7 +2772,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.4e00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2806,7 +2806,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.5000000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2840,7 +2840,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.5200000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2874,7 +2874,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.5400000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2908,7 +2908,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.5600000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2942,7 +2942,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.5800000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -2976,7 +2976,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.5a00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3010,7 +3010,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.5c00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3044,7 +3044,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.5e00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3078,7 +3078,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.6000000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3112,7 +3112,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.6200000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3146,7 +3146,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.6400000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3180,7 +3180,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.6600000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3214,7 +3214,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.6800000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3248,7 +3248,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.6a00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3282,7 +3282,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.6c00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3316,7 +3316,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.6e00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3350,7 +3350,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.7000000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3384,7 +3384,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.7200000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3418,7 +3418,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.7400000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3452,7 +3452,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.7600000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3486,7 +3486,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.7800000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3520,7 +3520,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.7a00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3554,7 +3554,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.7c00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3588,7 +3588,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.7e00000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3622,7 +3622,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.8000000000000p+5"
         },
-        "quality": "suspect",
+        "quality": "good",
         "flags": [
           {
             "rule": "flatline",
@@ -3658,8 +3658,8 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "14.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -3674,6 +3674,15 @@
                 "hexadecimal": "0x0.0p+0"
               },
               "min_consecutive": 48
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 14,
+              "min": 0,
+              "message": "Outside the supported pH range"
             },
             "severity": "warn"
           }
@@ -3722,8 +3731,8 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -3745,6 +3754,22 @@
               }
             },
             "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "min": 0,
+              "message": "Below the calibrated zero"
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 477,
+              "message": "Above pure oxygen at the calibration pressure"
+            },
+            "severity": "warn"
           }
         ]
       },
@@ -3756,8 +3781,8 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -3775,6 +3800,15 @@
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p-2"
               }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 150,
+              "min": -5,
+              "message": "Outside the supported process temperature range"
             },
             "severity": "warn"
           }
@@ -4012,8 +4046,8 @@
         "code": "do",
         "default_unit_id": "unit:%",
         "data_type": "numeric",
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -4033,6 +4067,22 @@
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p+2"
               }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "min": 0,
+              "message": "Below the calibrated zero"
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 477,
+              "message": "Above pure oxygen at the calibration pressure"
             },
             "severity": "warn"
           }
@@ -4191,8 +4241,8 @@
         "code": "do",
         "default_unit_id": "unit:%",
         "data_type": "numeric",
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -4212,6 +4262,22 @@
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p+2"
               }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "min": 0,
+              "message": "Below the calibrated zero"
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 477,
+              "message": "Above pure oxygen at the calibration pressure"
             },
             "severity": "warn"
           }
@@ -4369,8 +4435,8 @@
         "code": "do",
         "default_unit_id": "unit:%",
         "data_type": "numeric",
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -4390,6 +4456,22 @@
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p+2"
               }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "min": 0,
+              "message": "Below the calibrated zero"
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 477,
+              "message": "Above pure oxygen at the calibration pressure"
             },
             "severity": "warn"
           }
@@ -4541,8 +4623,8 @@
         "code": "do",
         "default_unit_id": "unit:%",
         "data_type": "numeric",
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -4562,6 +4644,22 @@
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p+2"
               }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "min": 0,
+              "message": "Below the calibrated zero"
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 477,
+              "message": "Above pure oxygen at the calibration pressure"
             },
             "severity": "warn"
           }

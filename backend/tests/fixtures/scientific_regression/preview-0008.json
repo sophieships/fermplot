@@ -436,8 +436,8 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
+        "valid_range_min": null,
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -459,6 +459,22 @@
               }
             },
             "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "min": 0,
+              "message": "Below the calibrated zero"
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 477,
+              "message": "Above pure oxygen at the calibration pressure"
+            },
+            "severity": "warn"
           }
         ]
       },
@@ -470,8 +486,8 @@
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
         "quality_rules": [
           {
             "rule": "range",
@@ -489,6 +505,15 @@
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p-2"
               }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 150,
+              "min": -5,
+              "message": "Outside the supported process temperature range"
             },
             "severity": "warn"
           }

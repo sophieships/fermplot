@@ -55,9 +55,24 @@ Quality has three values: `good`, `suspect` and `bad` (`QUALITY_VALUES`,
 `measurements_normalized` and `measurement_point_overrides`. The channel row's `quality`
 codes index the same list. NULL channel `quality` means every reading is `good`.
 
-Ingestion gives each reading `good` or `suspect`. It gives `suspect` when a unit
-conversion failed, or when a rule flags the reading with severity `warn` or `error`. The
-duplicate-time check also gives `suspect`.
+Ingestion gives each reading `good` or `suspect`. A unit conversion failure gives
+`suspect`. The rule registry (`services/quality_rules/registry.py`) says which rules
+can mark a reading `suspect` and why. The physical range and impossible-value rules
+do so at severity `warn` or `error`. Threshold, flatline, spike, warm-up and checks
+for unusual rates of change are advisory at every severity. They attach flags
+and leave the reading's quality as it was.
+
+Use thresholds for supported ranges. A threshold configures a finite `min`,
+`max`, or both. A reading that crosses a threshold gets a `below_threshold` or
+`above_threshold` flag with the value and the crossed bound in `params`.
+The optional `message` supplies the flag text. See the seeded values in
+[Physical validation bounds](metric-identity.md#physical-validation-bounds).
+
+A configured rule with no severity uses `info`. A metric with no configured rules
+gets a physical range check at severity `warn`.
+
+Assay quality comes from the instrument report, the imported quality column, or
+the quality recorded with a manual result.
 
 A validation flag is an object with these four keys:
 
@@ -66,10 +81,11 @@ A validation flag is an object with these four keys:
 ```
 
 `severity` is `info`, `warn` or `error`. A reading can have several flags. The CHECK
-function `fermplot_validation_flags_are_valid` keeps this shape on
-`measurements_normalized.validation_flags`. Ingestion copies the quality of each
-normalized reading to its curated row and into the `quality` codes of its channel row.
-Readers take the quality and the validation flags from the channel row.
+function `fermplot_validation_flags_are_valid` keeps this shape on the
+`validation_flags` columns of `measurements_normalized` and `assay_results`.
+Ingestion copies each normalized reading's quality to its curated row and into the
+`quality` codes of its channel row. Readers take the quality and flags from the channel
+row.
 
 A rule and the duplicate-time check read the readings of one group as arrays in time
 order (`RulePoints`, `services/quality_rules/base.py`). A group is one acquisition,

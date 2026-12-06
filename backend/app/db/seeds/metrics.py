@@ -38,14 +38,16 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "process_variable",
         "is_timeseries": True,
         "alternative_names": ["pH", "ph", "PH", "Acidity"],
-        "valid_range_min": 0,
-        "valid_range_max": 14,
-        # 48 identical readings: a frozen probe, not a well-controlled pH.
         "quality_rules": [
             _RANGE_RULE,
             {
                 "rule": "flatline",
                 "params": {"min_consecutive": 48, "epsilon": 0.0},
+                "severity": "warn",
+            },
+            {
+                "rule": "threshold",
+                "params": {"min": 0, "max": 14, "message": "Outside the supported pH range"},
                 "severity": "warn",
             },
         ],
@@ -58,8 +60,6 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "process_variable",
         "is_timeseries": True,
         "alternative_names": ["DO", "DO (%)", "Dissolved O2", "dO2", "DO%"],
-        "valid_range_min": 0,
-        "valid_range_max": 200,
         "analysis_role": "peak",
         "quality_rules": [
             _RANGE_RULE,
@@ -73,6 +73,16 @@ BIOPROCESS_METRICS: list[dict] = [
                 },
                 "severity": "warn",
             },
+            {
+                "rule": "threshold",
+                "params": {"min": 0, "message": "Below the calibrated zero"},
+                "severity": "warn",
+            },
+            {
+                "rule": "threshold",
+                "params": {"max": 477, "message": "Above pure oxygen at the calibration pressure"},
+                "severity": "warn",
+            },
         ],
     },
     {
@@ -82,14 +92,23 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "process_variable",
         "is_timeseries": True,
         "alternative_names": ["Temp", "Temperature (C)", "Temp (C)"],
-        "valid_range_min": 10,
-        "valid_range_max": 40,
+        # Absolute zero in Celsius.
+        "valid_range_min": -273.15,
         # A run that starts at its setpoint has no warm-up to flag.
         "quality_rules": [
             _RANGE_RULE,
             {
                 "rule": "warmup",
                 "params": {"duration_hours": 0.25, "min_deviation": 2.0},
+                "severity": "warn",
+            },
+            {
+                "rule": "threshold",
+                "params": {
+                    "min": -5,
+                    "max": 150,
+                    "message": "Outside the supported process temperature range",
+                },
                 "severity": "warn",
             },
         ],
@@ -423,7 +442,6 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "calculated",
         "is_timeseries": True,
         "alternative_names": ["Yield", "Yield (%)"],
-        "valid_range_min": 0,
     },
     {
         "code": "productivity",
@@ -432,7 +450,6 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "calculated",
         "is_timeseries": True,
         "alternative_names": ["Productivity", "Productivity (g/L/h)"],
-        "valid_range_min": 0,
         "analysis_role": "product",
     },
     {

@@ -13,7 +13,9 @@ from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
 from tests.unit_resolution_support import authorize_ingest_api_key
 
-OUT_OF_RANGE_PH_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,15.0\n"
+OUT_OF_RANGE_TEMP_CSV = (
+    "Time (h),Glucose (g/L),OD 600,Temperature (C)\n0,13.0,0.10,20\n2,15.0,0.25,-300\n"
+)
 
 
 def _flagged(client, monkeypatch, *run_ids: str) -> set[str]:
@@ -34,7 +36,7 @@ def test_flagged_follows_the_latest_quality_curation_set(
 ):
     clean = _upload_and_ingest(client, monkeypatch, tmp_path / "clean")
     stored = _upload_and_ingest(
-        client, monkeypatch, tmp_path / "stored", content=OUT_OF_RANGE_PH_CSV
+        client, monkeypatch, tmp_path / "stored", content=OUT_OF_RANGE_TEMP_CSV
     )
     runs = (clean["run_id"], stored["run_id"])
     assert _flagged(client, monkeypatch, *runs) == {stored["run_id"]}
@@ -44,7 +46,7 @@ def test_flagged_follows_the_latest_quality_curation_set(
     curation.mark("mark-suspect", glucose)
     curation.post(
         "measurements/restore-quality",
-        points=[_point(stored["data_source_id"], "pH", 1)],
+        points=[_point(stored["data_source_id"], "Temperature (C)", 1)],
         reason="Probe recalibrated",
     )
     assert _flagged(client, monkeypatch, *runs) == {clean["run_id"]}

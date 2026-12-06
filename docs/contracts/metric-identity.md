@@ -70,6 +70,24 @@ keeps the edit of a platform admin.
   `db/seeds/metrics.py`.
 - The seed gives no metric a `default_unit_id`.
 
+## Physical validation bounds
+
+`valid_range_min` and `valid_range_max` describe what physics permits for the measured
+quantity. A physical range flag can mark a reading `suspect`. A supported range uses a
+`threshold` rule with severity `warn`, which leaves reading quality unchanged.
+
+| Metric | Physical bounds | Seeded advisory thresholds |
+| --- | --- | --- |
+| pH | Open at both ends | 0 to 14 |
+| Temperature | Absolute zero (−273.15 °C), open above | −5 °C to 150 °C |
+| Dissolved oxygen | Open at both ends | 0% to 477% air saturation |
+
+pH and dissolved oxygen probes report calibrated signals. Both metrics have supported ranges and
+no physical bounds.
+The dissolved oxygen thresholds warn below calibrated zero and above saturation in pure
+oxygen at the calibration pressure.
+See [Quality and validation flags](measurement-rw.md#quality-and-validation-flags).
+
 ## Unknown columns in workspace files
 
 Ingestion of a workspace file never creates or changes a metric. Each reader resolves

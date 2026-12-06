@@ -10,6 +10,12 @@ from app.services.quality_rules.base import RuleConfig, RuleEvaluation, RulePoin
 from app.services.quality_rules.registry import get_rule, validate_rule_configs
 
 
+class EvaluatedFlag(RuleEvaluation):
+    """An evaluated flag with the decision to mark its reading suspect."""
+
+    removes_reading: bool
+
+
 class RuleEngine:
     """Dispatch configured quality rules for one run/metric group."""
 
@@ -18,18 +24,18 @@ class RuleEngine:
         points: RulePoints,
         metric_type: MeasurementType,
         configs: Sequence[Mapping[str, Any]] | None,
-    ) -> list[RuleEvaluation]:
+    ) -> list[EvaluatedFlag]:
         """Evaluate all configured rules for points in time order."""
         rule_configs = self._effective_configs(configs)
-        results: list[RuleEvaluation] = []
+        results: list[EvaluatedFlag] = []
         for config in rule_configs:
             rule = get_rule(config["rule"])
+            severity = config["severity"]
+            removes_reading = rule.can_remove and severity in {"warn", "error"}
             results.extend(
-                rule.evaluate(
-                    points,
-                    metric_type,
-                    config.get("params", {}),
-                    config.get("severity", "warn"),
+                {**evaluation, "removes_reading": removes_reading}
+                for evaluation in rule.implementation.evaluate(
+                    points, metric_type, config["params"], severity
                 )
             )
         return results
