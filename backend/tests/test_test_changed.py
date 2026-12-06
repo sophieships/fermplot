@@ -272,6 +272,15 @@ def test_a_migration_runs_its_full_lanes_and_checks_doc_style(_cli, extra_paths)
         assert filtered.stderr == result.stderr
 
 
+@pytest.mark.parametrize("lanes", ["integration", "rest"])
+def test_a_split_gate_job_refuses_a_diff_it_cannot_resolve(monkeypatch, capsys, lanes):
+    monkeypatch.setattr(test_changed, "github_paths", lambda: None)
+    monkeypatch.setattr(test_changed, "run", lambda *_, **__: pytest.fail("ran lanes"))
+
+    assert test_changed.main(["--github", "--gate", "--lanes", lanes]) == 1
+    assert "diff unresolvable" in capsys.readouterr().err
+
+
 def test_a_tested_root_script_takes_the_bounded_gate_and_runs_its_own_tests(_cli):
     paths = ["scripts/check-worker-compose.py"]
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=fast"

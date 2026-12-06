@@ -379,6 +379,12 @@ def main(argv: list[str] | None = None) -> int:
         print("mode=full" if reasons else "mode=fast")
         return 0
     if paths is None:
+        if args.lanes != "all":
+            print(
+                "test-changed: diff unresolvable; a split gate job cannot choose its lanes.",
+                file=sys.stderr,
+            )
+            return 1
         print("test-changed: diff unresolvable; running the full gate.", file=sys.stderr)
         return run([sys.executable, "scripts/ci_gate.py", "ci"], cwd=REPO_ROOT)
     return gate(paths, args.dry_run, sensitive_runs_full_lanes=args.gate, lane_filter=args.lanes)

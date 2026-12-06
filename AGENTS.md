@@ -17,9 +17,9 @@ needs fixing.
 - The test and CI targets run against guarded, disposable test databases. Run and
   rerun them without asking. Each checkout has a default database; overlapping runs
   against the same base, including explicit DSNs, refuse before resetting it.
-- On an ordinary pull request, `CI success` requires both jobs running the split
-  `make ci-pr` plan with static checks, the `core` set and the tests the diff selects,
-  up to 30 backend and 25 frontend test files. When backend
+- `CI success` on a pull request runs `make ci-pr` as two jobs, its integration lane
+  and the rest: static checks, the `core` set and the tests the diff selects, up to 30
+  backend and 25 frontend test files. When backend
   selection exceeds its cap or cannot classify the diff, `test-unit` runs the full backend
   unit suite with `CI_UNIT_FALLBACK_WORKERS` (default 3) and `test-integration` keeps core,
   the selected contract-conformance pins, scientific regression tests and analysis scoring
