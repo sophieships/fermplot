@@ -1,0 +1,11 @@
+implemented = true
+files_changed = ["files/controller.csv"]
+accounting_prs = [1]
+add_sample_total = true
+
+[expected]
+code = "ValueError"
+outcome = "A record refuses a cumulative channel and a list together."
+message = "sampling is a channel or a list of samples, not both"
+channel_count = 1801
+sample_count = 14

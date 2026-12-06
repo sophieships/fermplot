@@ -1,0 +1,12 @@
+implemented = true
+files_changed = ["files/controller.csv", "controller layout profile"]
+accounting_prs = [1]
+profile_missing = ["BAD"]
+gap = { start_hour = 17.0, end_hour = 19.5, marker = "BAD" }
+
+[expected]
+code = "bracket_too_wide"
+outcome = "Declaring BAD as missing gives the same count and refusal as the blank gap."
+broth_mass_count = 1650
+interval_hours = [16.0, 19.0]
+max_bracket_gap_hours = 0.25

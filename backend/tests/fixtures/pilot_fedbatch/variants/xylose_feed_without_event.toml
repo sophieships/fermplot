@@ -1,0 +1,7 @@
+implemented = false
+files_changed = ["case.toml"]
+accounting_prs = [13]
+
+[expected]
+code = "substrate_start_undeclared"
+outcome = "A declared phase restores the yield when the feed record has no matching start event."

@@ -1,0 +1,6 @@
+implemented = false
+files_changed = ["campaign condition metadata"]
+accounting_prs = [26]
+
+[expected]
+outcome = "The confounding warning names the assay lab."

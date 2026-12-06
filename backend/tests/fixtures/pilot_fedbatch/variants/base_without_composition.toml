@@ -1,0 +1,7 @@
+implemented = false
+files_changed = ["case.toml"]
+accounting_prs = [10]
+
+[expected]
+code = "solution_composition_required"
+outcome = "A base declaration used for nitrogen closure requires its ammonia composition."

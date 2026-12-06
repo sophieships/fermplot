@@ -1,0 +1,7 @@
+implemented = false
+files_changed = ["files/offline.xlsx", "offline layout profile"]
+accounting_prs = [17]
+
+[expected]
+code = "no_candidate_within_tolerance"
+outcome = "The draw-time profile recovers the base harvest titer. With one analysis session after harvest, the analysis-time profile refuses at harvest."
