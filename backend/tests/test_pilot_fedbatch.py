@@ -1,0 +1,249 @@
+"""The constructed pilot reaches the run through reviewed profiles and lab uploads."""
+
+import csv
+import tomllib
+from collections import Counter
+from datetime import datetime
+from hashlib import sha256
+from itertools import chain
+from uuid import UUID
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.domain import Sample
+from app.services.reactor_balance import Refusal, species_balances
+from app.services.reactor_inputs import sample_withdrawals
+from app.services.reactor_record import DensitySeries, ReactorRecord, Series, WeightOverDensity
+from tests.pilot_fedbatch.forward import CASE, FIXTURE
+from tests.pilot_fedbatch.harness import (
+    listed,
+    prepare_catalog,
+    read_channels,
+    upload_cedex,
+    upload_controller,
+    upload_offline,
+    write_events,
+    write_samples,
+)
+from tests.pilot_fedbatch.writer import write_case
+from tests.planning_fixtures import planning as planning
+from tests.upload_fixtures import _new_run, _upload_capacity
+from tests.upload_fixtures import uploads as uploads
+
+CONTROLLER_COUNTS = {
+    ("vessel_weight", "g"): 1801,
+    ("pilot_feed_total", "mL"): 1801,
+    ("feed_bottle_mass", "g"): 1801,
+    ("pilot_base_total", "mL"): 1801,
+    ("base_bottle_mass", "g"): 1801,
+    ("airflow_lpm", "mol/h"): 1801,
+    ("o2_percent", "%"): 1801,
+    ("co2_percent", "%"): 1801,
+    ("do", "%"): 1801,
+    ("ph", "pH"): 1801,
+    ("temperature", "C"): 1801,
+    ("agitation", "RPM"): 1801,
+    ("vessel_our", "mol/h"): 1801,
+    ("vessel_cer", "mol/h"): 1801,
+    ("pilot_rq", "1"): 1801,
+}
+ASSAY_COUNTS = {
+    ("broth_density", "g/L"): 14,
+    ("dry_cell_weight", "g/L"): 14,
+    ("od_600", "AU"): 14,
+    ("pilot_threonine", "g/L"): 14,
+    ("acetate_conc", "g/L"): 14,
+    ("pilot_xylose", "g/L"): 14,
+    ("glucose", "g/L"): 14,
+    ("ammonia_conc", "mM"): 14,
+}
+
+
+def _fixture_controller(directory):
+    return directory / "files" / CASE["files"]["controller"]["name"]
+
+
+def test_generated_controller_matches_the_pinned_fixture(tmp_path):
+    write_case(tmp_path)
+    assert (
+        sha256(_fixture_controller(tmp_path).read_bytes()).hexdigest()
+        == CASE["files"]["controller"]["sha256"]
+    )
+
+
+@pytest.fixture
+def pilot(uploads, tmp_path):
+    client, engine, _ = uploads
+    _upload_capacity(engine, tmp_path)
+    prepare_catalog(engine)
+    return client, engine
+
+
+def _variant(name):
+    return tomllib.loads((FIXTURE / "variants" / f"{name}.toml").read_text())
+
+
+def _counts(channels):
+    counts = Counter()
+    for code, chunks in channels.items():
+        for chunk in chunks:
+            counts[code, chunk.unit_symbol] += chunk.point_count
+    return counts
+
+
+def _series(chunks):
+    return Series(
+        tuple(chain.from_iterable(chunk.time_hours for chunk in chunks)),
+        tuple(chain.from_iterable(chunk.value for chunk in chunks)),
+    )
+
+
+def _assay_series(samples, assays, metric):
+    hours = {sample["id"]: sample["sample_time_hours"] for sample in samples}
+    observations = sorted(
+        (hours[assay["sample_id"]], assay["canonical_value_numeric"])
+        for assay in assays
+        if assay["metric_code"] == metric
+    )
+    times, values = zip(*observations, strict=True)
+    return Series(times, values)
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_the_pilot_stores_controller_channels_assays_samples_and_events(pilot, tmp_path):
+    client, engine = pilot
+    run_id = _new_run(engine)
+    write_case(tmp_path)
+    controller = _fixture_controller(tmp_path)
+    upload_controller(client, run_id, controller, {})
+    write_samples(client, run_id)
+    upload_offline(client, run_id, FIXTURE / "files")
+    upload_cedex(client, run_id, FIXTURE / "files")
+    write_events(client, run_id)
+
+    channels = read_channels(engine, run_id)
+    assert _counts(channels) == CONTROLLER_COUNTS
+    assert channels["vessel_weight"][0].ts_utc[0] == datetime.fromisoformat(
+        "2026-03-17T12:34:00+00:00"
+    )
+    assert channels["vessel_weight"][-1].ts_utc[-1] == datetime.fromisoformat(
+        "2026-03-18T18:34:00+00:00"
+    )
+    samples = listed(client, run_id, "samples")
+    assert len(samples) == 14
+    sample_codes = {sample["id"]: sample["sample_code"] for sample in samples}
+    assert {sample["volume_ml"] for sample in samples} == {12.0}
+    assert sorted(sample["sample_time_hours"] for sample in samples) == [
+        0,
+        2,
+        4,
+        6,
+        8,
+        9.5,
+        11,
+        13,
+        16,
+        19,
+        22,
+        25,
+        28,
+        30,
+    ]
+    assays = listed(client, run_id, "assay-results", limit=200)
+    assert Counter((row["metric_code"], row["unit_symbol"]) for row in assays) == ASSAY_COUNTS
+    for metric, unit in ASSAY_COUNTS:
+        rows = [row for row in assays if row["metric_code"] == metric]
+        assert {row["sample_id"] for row in rows} == set(sample_codes)
+        assert {row["canonical_unit_symbol"] for row in rows} == {unit}
+    assert {
+        (sample_codes[row["sample_id"]], row["censoring"], row["value_numeric"])
+        for row in assays
+        if row["censoring"] is not None
+    } == {
+        (f"R1-T{suffix}", "left", 0.05)
+        for suffix in ("09m30", "11", "13", "16", "19", "22", "25", "28", "30")
+    }
+    events = listed(client, run_id, "events")
+    assert [(event["event_type"], event["time_source"]) for event in events] == [
+        ("inoculation", "manual"),
+        ("feed_start", "manual"),
+        ("production_start", "manual"),
+        ("partial_harvest", "manual"),
+        ("final_harvest", "manual"),
+    ]
+    assert events[3]["description"] == "Partial harvest (0.500 L)"
+    assert datetime.fromisoformat(events[3]["event_ts_utc"]) == datetime.fromisoformat(
+        "2026-03-18T10:34:00+00:00"
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("name", ["load_cell_gap", "load_cell_gap_status"])
+def test_a_load_cell_gap_refuses_balance_in_both_encodings(pilot, tmp_path, name):
+    client, engine = pilot
+    run_id = _new_run(engine)
+    variant = _variant(name)
+    expected = variant["expected"]
+    write_case(tmp_path, variant)
+    controller = _fixture_controller(tmp_path)
+    with controller.open(newline="") as handle:
+        rows = csv.DictReader(handle, delimiter=";")
+        marker = "BAD" if name == "load_cell_gap_status" else ""
+        assert sum(row["Broth mass (g)"] == marker for row in rows) == 151
+    upload_controller(client, run_id, controller, variant)
+    upload_offline(client, run_id, FIXTURE / "files")
+
+    channels = read_channels(engine, run_id)
+    assert _counts(channels) == CONTROLLER_COUNTS | {
+        ("vessel_weight", "g"): expected["broth_mass_count"],
+    }
+    samples = listed(client, run_id, "samples")
+    assays = listed(client, run_id, "assay-results", limit=200)
+    record = ReactorRecord(
+        WeightOverDensity(
+            _series(channels["vessel_weight"]),
+            DensitySeries(_assay_series(samples, assays, "broth_density")),
+        ),
+        {"threonine": _assay_series(samples, assays, "pilot_threonine")},
+    )
+    result = species_balances(
+        record,
+        ["threonine"],
+        *expected["interval_hours"],
+        max_bracket_gap_hours=expected["max_bracket_gap_hours"],
+    )
+    assert isinstance(result, Refusal)
+    assert result.reason == expected["code"]
+    assert result.segment_start_hours == pytest.approx(16 + 59 / 60)
+    assert result.segment_end_hours == pytest.approx(19.5 + 1 / 60)
+
+
+@pytest.mark.integration
+def test_a_cumulative_sampling_channel_and_sample_list_cannot_both_enter_a_record(pilot, tmp_path):
+    client, engine = pilot
+    run_id = _new_run(engine)
+    variant = _variant("samples_counted_twice")
+    expected = variant["expected"]
+    write_case(tmp_path, variant)
+    upload_controller(client, run_id, _fixture_controller(tmp_path), variant)
+    write_samples(client, run_id)
+
+    channels = read_channels(engine, run_id)
+    assert _counts(channels) == CONTROLLER_COUNTS | {
+        ("sampled_volume", "L"): expected["channel_count"]
+    }
+    counter = _series(channels["sampled_volume"])
+    with Session(engine) as db:
+        samples = db.scalars(select(Sample).where(Sample.run_id == UUID(run_id))).all()
+        listed_withdrawals = sample_withdrawals(samples, has_sampled_volume=False).withdrawals
+        selected = sample_withdrawals(samples, has_sampled_volume=True)
+    assert listed_withdrawals is not None
+    assert len(listed_withdrawals) == expected["sample_count"]
+    assert selected.source == "channel"
+    assert selected.withdrawals is None
+    with pytest.raises(ValueError, match=expected["message"]) as refused:
+        ReactorRecord(None, {}, sampled_volume_l=counter, withdrawals=listed_withdrawals)
+    assert type(refused.value).__name__ == expected["code"]

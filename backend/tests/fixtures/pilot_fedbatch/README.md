@@ -41,6 +41,8 @@ half-open interval. Production-phase yield and qS use glucose. Carbon yields
 express formed biomass carbon over consumed sugar carbon. The closure curves start
 at the second assay. The three gas knots use whole-vessel molar rates.
 
+Saved-profile preview supports the controller layout. The workbook goes through
+the assay upload with an inline samples profile because preview refuses that target.
 The samples profile reads draw time and assays. The harness posts sample volumes
 through the sample route because the profile has no volume or withdrawal-kind
 role yet. It posts the events through the run event route. The balance tests use the
