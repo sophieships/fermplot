@@ -13,7 +13,8 @@ from xml.sax.saxutils import escape, quoteattr
 
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
-from tests.layout_profile_fixtures import HOURS, document, value
+from app.core.layout_profile.xlsx_grid import read_grid
+from tests.layout_profile_fixtures import HOURS, document, timestamp, value
 
 GENERAL, DATE, DATETIME, TIME, DURATION, PERCENT, THOUSANDS, GROUPED = range(8)
 PLAIN, PERCENT_HUNDREDTHS, PERCENT_CUSTOM = range(8, 11)
@@ -289,6 +290,140 @@ def sheet_profile(
 ELAPSED = sheet_profile(["Time (h)", "pH"], [HOURS, value()], units="none")
 
 
+SKELETON_MIDNIGHTS = (
+    datetime.fromisoformat("2024-04-17T00:00"),
+    datetime.fromisoformat("2024-04-18T00:00"),
+)
+_DATE_HEADERS = ["Time (h)", "pH", "DO", "Air", "Feed", "Base", "0001-01-01", "9999-12-31"]
+_SHEET_PART = "xl/worksheets/sheet1.xml"
+_STRINGS_PART = "xl/sharedStrings.xml"
+_STYLES_PART = "xl/styles.xml"
+
+
+def skeleton_date_headers() -> bytes:
+    """Return a workbook with date-shaped text in its header."""
+    return one_sheet([_DATE_HEADERS, list(range(8)), list(range(1, 9))])
+
+
+def skeleton_stamps(date1904: bool, *, hidden: bool = False) -> bytes:
+    """Return a workbook with fractional timestamps in the chosen date system."""
+    start = datetime.fromisoformat("2026-03-01T08:00:00.250")
+    return one_sheet(
+        [["Stamp", "pH"], [start, 7.0], [start + timedelta(days=400), 7.2]],
+        date1904=date1904,
+        state="veryHidden" if hidden else "visible",
+    )
+
+
+def skeleton_value_storage(variant: str) -> bytes:
+    """Return a workbook with a cached reading and the selected header storage."""
+    rows = [["Time (h)", "pH"], [0.0, Cell(7.0, formula="3+4")], [1.0, 7.1]]
+    source = one_sheet(rows, hidden_rows=[3], hidden_columns=[(2, 2)])
+    if variant == "rich-text":
+        xml = part(source, _STRINGS_PART).replace(
+            b'<t xml:space="preserve">Time (h)</t>',
+            b'<r><t>Time</t></r><r><t xml:space="preserve"> (h)</t></r>'
+            b'<rPh sb="0" eb="4"><t>phonetic annotation</t></rPh>',
+        )
+        return with_part(source, _STRINGS_PART, xml)
+    if variant == "inline-string":
+        xml = part(source, _SHEET_PART).replace(
+            b't="s"><v>0</v>', b't="inlineStr"><is><t>Time (h)</t></is>'
+        )
+        return with_part(source, _SHEET_PART, xml)
+    return source
+
+
+def _builtin_duration() -> bytes:
+    rows = [["Clock", "pH"], [timedelta(hours=21), 7.0], [timedelta(hours=25), 7.1]]
+    source = one_sheet(rows)
+    styles = part(source, _STYLES_PART).replace(b'<xf numFmtId="165"', b'<xf numFmtId="46"')
+    return with_part(source, _STYLES_PART, styles)
+
+
+def skeleton_profile_cases() -> list[tuple[str, bytes, LayoutProfile, tuple[int, int, int, int]]]:
+    """Return one-sheet skeleton inputs and their profiles and expected row counts."""
+    stamps = sheet_profile(["Stamp", "pH"], [timestamp(), value()], units="none")
+    hms = {"role": "time", "time": {"kind": "elapsed_hms"}}
+    clocks = sheet_profile(["Clock", "pH"], [hms, value()], units="none")
+    two_rows = (2, 0, 0, 0)
+    return [
+        ("1904-hidden-sheet", skeleton_stamps(True, hidden=True), stamps, two_rows),
+        ("1900", skeleton_stamps(False), stamps, two_rows),
+        (
+            "midnight-dates",
+            one_sheet(
+                [["Stamp", "pH"], [SKELETON_MIDNIGHTS[0], 7.0], [SKELETON_MIDNIGHTS[1], 7.1]]
+            ),
+            stamps,
+            two_rows,
+        ),
+        (
+            "date-shaped-names",
+            skeleton_date_headers(),
+            sheet_profile(_DATE_HEADERS, [HOURS, *[value() for _ in range(7)]]),
+            two_rows,
+        ),
+        (
+            "plain",
+            one_sheet([["A", "B", "C"], [0.0, 7.0, 1.0], [1.0, 7.1, 2.0]]),
+            sheet_profile(["A", "B", "C"], [HOURS, value(), value()], units="none"),
+            two_rows,
+        ),
+        (
+            "boolean-name",
+            one_sheet([["Time (h)", True], [0.0, 7.0], [1.0, 7.1]]),
+            sheet_profile(["Time (h)", "TRUE"], [HOURS, value()], units="none"),
+            two_rows,
+        ),
+        (
+            "times-and-durations",
+            one_sheet(
+                [["Clock", "pH"], [time(20), 7.0], [timedelta(hours=21), 7.0], [time(22), 7.0]]
+            ),
+            clocks,
+            (3, 0, 0, 0),
+        ),
+        (
+            "late-times-of-day",
+            one_sheet(
+                [
+                    ["Clock", "pH"],
+                    *(
+                        [time(h, m), 7.0]
+                        for h, m in ((21, 45), (22, 15), (22, 45), (23, 15), (23, 45))
+                    ),
+                ]
+            ),
+            clocks,
+            (5, 0, 0, 0),
+        ),
+        ("built-in-duration-format", _builtin_duration(), clocks, two_rows),
+        (
+            "bidirectional-name",
+            one_sheet([["Time (h)", "pH\u202eHIDDEN"], [0.0, 7.0], [1.0, 7.1]]),
+            sheet_profile(["Time (h)", "pH\u202eHIDDEN"], [HOURS, value()], units="none"),
+            two_rows,
+        ),
+        (
+            "terminal-escaped-names",
+            one_sheet([["marker\ntext", "'marker\\ntext'", "pH"], [0, 1, 7], [1, 2, 7.1]]),
+            sheet_profile(["marker\ntext", "'marker\\ntext'", "pH"], [HOURS, value(), value()]),
+            two_rows,
+        ),
+        (
+            "cli-workbook",
+            one_sheet([["Time (h)", "pH"], [0.0, 7.0], [1.0, 7.1]]),
+            ELAPSED,
+            two_rows,
+        ),
+        *(
+            (variant, skeleton_value_storage(variant), ELAPSED, two_rows)
+            for variant in ("cached-formula", "rich-text", "inline-string")
+        ),
+    ]
+
+
 def read_ok(data: bytes, layout: LayoutProfile, timezone: str | None = None) -> dict[str, Any]:
     """Return the executor's result for a workbook it reads."""
     result = execute(data, layout, timezone=timezone)
@@ -304,3 +439,17 @@ def refusal(
     assert not result["success"]
     assert result["raw_records"] == []
     return result["error_code"], result["error_context"]
+
+
+def grid_cells(data: bytes, sheet: str = "Vessel 1") -> tuple[Any, dict[tuple[int, int], Any]]:
+    """Read a workbook sheet as its parts and its non-empty cells by position."""
+    parts, grid = read_grid(data, sheet)
+    cells: dict[tuple[int, int], Any] = {
+        (row, grid.offset + index): cell
+        for row, values in enumerate(grid.rows)
+        for index, cell in enumerate(values)
+        if cell != ""
+    }
+    cells |= {position: ("error", text) for position, text in parts.facts.errors.items()}
+    cells |= {position: ("uncached",) for position in parts.facts.uncached}
+    return parts, cells

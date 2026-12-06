@@ -1,4 +1,4 @@
-"""One worksheet as fermPlot's workbook reader reads it, and the text each cell is planned from."""
+"""A typed worksheet, its table layout, and the text each cell is planned from."""
 
 from __future__ import annotations
 
@@ -6,15 +6,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from app.core.layout_profile.refusal import LayoutRefusal
-from app.core.layout_profile.workbook_cells import raw_text
-from app.core.layout_profile.workbook_survey import SheetCells, SheetSurvey
-from app.core.layout_profile.xlsx_grid import Grid, Merge, Value, read_grid
-from app.core.layout_profile.xlsx_parts import Book
-from app.core.layout_profile.xlsx_sheet import SheetFacts, reference
-from skeleton_layout import Layout
+from skeleton_layout import Layout, find_workbook_layout
 from skeleton_reading import SPACE, SkeletonRefused
 from skeleton_times import DURATION_RE
+from skeleton_xlsx_read import Merge, SheetFacts, read_worksheet, reference
+from skeleton_xlsx_values import Value, raw_text
 
 MICROSECOND = timedelta(microseconds=1)
 
@@ -53,9 +49,8 @@ class Sheet:
         date1904: Whether the workbook counts dates from 1904.
         rows: Every row up to the sheet's extent, each as wide as the sheet.
         merges: The merged ranges, zero-based and inclusive.
-        facts: What calamine does not say: errors, uncached formulas, number formats,
-            hidden rows and columns, the extent.
-        layout: The table the app's survey finds on the sheet.
+        facts: The sheet's errors, uncached formulas, number formats, visibility and extent.
+        layout: The names, units, groups, and data start of the table.
     """
 
     name: str
@@ -175,56 +170,20 @@ def parse_span(text: str) -> timedelta:
 
 
 def read_sheet(data: bytes, name: str) -> Sheet:
-    """Read one worksheet with fermPlot's workbook reader and find its table.
+    """Read one worksheet and find its table from its typed cells.
 
     Raises:
         SkeletonRefused: When the reader refuses the workbook or the sheet.
     """
-    try:
-        parts, grid = read_grid(data, name)
-    except LayoutRefusal as error:
-        raise SkeletonRefused(str(error)) from error
-    facts = parts.facts
-    last_row, last_column = facts.extent or (-1, -1)
-    width = max(grid.offset + max(map(len, grid.rows), default=0), last_column + 1)
-    rows: list[list[Value]] = []
-    for index in range(max(len(grid.rows), last_row + 1)):
-        cells = grid.rows[index] if index < len(grid.rows) else []
-        row: list[Value] = [""] * width
-        row[grid.offset : grid.offset + len(cells)] = cells
-        rows.append(row)
-    layout = find_table(name, parts.sheet_hidden, grid)
-    return Sheet(name, parts.sheet_hidden, parts.date1904, rows, grid.merges, facts, layout)
-
-
-def find_table(name: str, hidden: bool, grid: Grid) -> Layout:
-    """Return the layout of the table fermPlot's survey drafts from on this sheet."""
-    cells = SheetCells(grid)
-    candidates = cells.candidates()
-    survey = SheetSurvey(name, "worksheet", hidden, cells.height, cells.width, None, candidates)
-    table = survey.primary
-    if table is None:
-        return Layout(header=None, units=None, data_start=0)
-    names = table.header_row + table.header_rows - 1
-    return Layout(
-        header=names,
-        units=names + 1 if table.units else None,
-        data_start=table.data_start,
-        groups=table.header_row if table.header_rows == 2 else None,
-    )
-
-
-def only_worksheet(data: bytes) -> str:
-    """Return the name of a workbook's one worksheet.
-
-    Raises:
-        SkeletonRefused: When the workbook cannot be read or holds several worksheets.
-    """
-    try:
-        names = [entry.name for entry in Book(data).sheets if entry.kind == "worksheet"]
-    except LayoutRefusal as error:
-        raise SkeletonRefused(str(error)) from error
-    if len(names) == 1:
-        return names[0]
-    listed = ", ".join(repr(name) for name in names) or "none"
-    raise SkeletonRefused(f"pass --sheet NAME to choose a worksheet: {listed}")
+    sheet = read_worksheet(data, name)
+    bottom, right = sheet.facts.extent or (-1, -1)
+    groups = {
+        row
+        for (row, column), end in sheet.merges
+        if (row, column) != end
+        and row <= bottom
+        and column <= right
+        and str(sheet.rows[row][column]).strip()
+    }
+    layout = find_workbook_layout(sheet.rows, groups)
+    return Sheet(name, sheet.hidden, sheet.date1904, sheet.rows, sheet.merges, sheet.facts, layout)

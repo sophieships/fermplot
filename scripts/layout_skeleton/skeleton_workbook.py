@@ -1,7 +1,6 @@
 """Write the skeleton of one worksheet, keeping its layout, cell kinds and status words.
 
-fermPlot's own workbook reader reads the sheet, so the skeleton holds the cells the app
-reads. Each cell keeps its kind: text, number, boolean, date and time, time of day,
+Each cell keeps its kind: text, number, boolean, date and time, time of day,
 duration, error, or formula with no cached value. Header, group label and units cells
 keep their text. Merges, hidden rows and columns, the date system and the sheet's
 extent are carried over. The written workbook is read back to check its layout and
@@ -16,19 +15,18 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, time, timedelta
 from decimal import localcontext
-from itertools import pairwise
 from pathlib import Path
 
-from app.core.layout_profile.container import MAX_BYTES
-from app.core.layout_profile.workbook_cells import raw_text
-from app.core.layout_profile.xlsx_sheet import column_letters, reference
 from skeleton_layout import Layout
 from skeleton_reading import SPACE, SkeletonRefused
 from skeleton_rewrite import Report, header_texts, input_values, plan
-from skeleton_sheet import Sheet, as_moment, as_span, only_worksheet, parse_span, read_sheet
+from skeleton_sheet import Sheet, as_moment, as_span, parse_span, read_sheet
 from skeleton_times import DURATION_RE
 from skeleton_values import ATTEMPTS, has_word_character, parse_number
-from skeleton_xlsx import DAY, Writer, hidden_spans, kept_merges, package, worksheet_part
+from skeleton_xlsx import Writer, hidden_spans, kept_merges, package, worksheet_part
+from skeleton_xlsx_archive import MAX_BYTES
+from skeleton_xlsx_read import column_letters, only_worksheet, reference
+from skeleton_xlsx_values import DAY, raw_text
 
 CLOCK_ROOM = timedelta(hours=4)
 
@@ -116,7 +114,10 @@ def clock_steps(spans: Iterable[tuple[int, timedelta]]) -> dict[int, list[bool]]
     columns: dict[int, list[timedelta]] = {}
     for column, span in spans:
         columns.setdefault(column, []).append(span)
-    return {column: [a <= b for a, b in pairwise(found)] for column, found in columns.items()}
+    return {
+        column: [found[i - 1] <= found[i] for i in range(1, len(found))]
+        for column, found in columns.items()
+    }
 
 
 def header_rows(layout: Layout, mask_headers: bool) -> tuple[set[int], set[int]]:
