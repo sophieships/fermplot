@@ -1,0 +1,147 @@
+"""Stage zero declarations and read their current values."""
+
+from collections.abc import Collection, Sequence
+from uuid import UUID, uuid4
+
+from sqlalchemy import Select, select
+from sqlalchemy.orm import Session
+
+from app.core.clock import transaction_now
+from app.core.elapsed import elapsed_hours
+from app.core.run_status import RUN_ARCHIVED
+from app.kernel.refusals import Refusal, RefusalKind
+from app.models.domain import AuditAction, Run, RunEvent, RunOpeningAmount, Species, TargetType
+from app.schemas.run_opening_amounts import RunOpeningAmountDeclare, RunOpeningAmountRead
+from app.services.audit import stage_required_audit
+from app.services.command_receipts import CommandContext, CommandResult
+from app.services.experiments import experiment_command_result, visible_experiment
+from app.services.reactor_record import OpeningContext
+from app.services.run_commands import locked_run, visible_run
+from app.services.run_data_revisions import bump_run_data_revisions
+
+OPENING_AMOUNT_SPECIES_UNKNOWN = "opening_amount_species_unknown"
+OPENING_AMOUNT_RUN_ARCHIVED = "opening_amount_run_archived"
+
+
+def _declarations(workspace_id: UUID, run_ids: Sequence[UUID]) -> Select[tuple[RunOpeningAmount]]:
+    return select(RunOpeningAmount).where(
+        RunOpeningAmount.workspace_id == workspace_id, RunOpeningAmount.run_id.in_(run_ids)
+    )
+
+
+def read_opening_amounts(
+    db: Session, workspace_id: UUID, run_id: UUID
+) -> list[RunOpeningAmountRead]:
+    """Return a visible run's declarations in species code order."""
+    visible_run(db, workspace_id, run_id)
+    rows = db.scalars(_declarations(workspace_id, [run_id]).order_by(RunOpeningAmount.species))
+    return [RunOpeningAmountRead.model_validate(row, from_attributes=True) for row in rows]
+
+
+def run_opening_context(db: Session, run_id: UUID, species: Collection[str]) -> OpeningContext:
+    """Read a run's unique inoculation on its elapsed clock, declarations and substrates."""
+    run = db.get_one(Run, run_id)
+    events = db.scalars(
+        select(RunEvent.event_ts_utc)
+        .where(RunEvent.run_id == run_id, RunEvent.event_kind == "inoculation")
+        .limit(2)
+    ).all()
+    inoculation = events[0] if len(events) == 1 else None
+    hours = (
+        elapsed_hours(inoculation, run.origin_ts_utc)
+        if inoculation is not None and run.origin_ts_utc is not None
+        else None
+    )
+    substrates = db.scalars(
+        select(Species.code).where(Species.code.in_(species), Species.used_by_cells == "yes")
+    )
+    declarations = read_opening_amounts(db, run.workspace_id, run_id)
+    return OpeningContext(
+        run_id, hours, {row.species: row for row in declarations}, substrates=frozenset(substrates)
+    )
+
+
+def _declare(
+    db: Session,
+    context: CommandContext,
+    runs: Sequence[Run],
+    declaration: RunOpeningAmountDeclare,
+) -> dict[UUID, int]:
+    if db.get(Species, declaration.species) is None:
+        raise Refusal(
+            RefusalKind.INVALID, OPENING_AMOUNT_SPECIES_UNKNOWN, species=declaration.species
+        )
+    for run in runs:
+        if RUN_ARCHIVED.holds(run.status):
+            raise Refusal(RefusalKind.CONFLICT, OPENING_AMOUNT_RUN_ARCHIVED, run_id=str(run.id))
+
+    run_ids = [run.id for run in runs]
+    rows = db.scalars(
+        _declarations(context.workspace_id, run_ids)
+        .where(RunOpeningAmount.species == declaration.species)
+        .execution_options(populate_existing=True)
+    )
+    existing = {row.run_id: row for row in rows}
+    declared_at = transaction_now(db)
+    changed = []
+    for run in runs:
+        row = existing.get(run.id)
+        if row is not None and row.reason == declaration.reason:
+            continue
+        before = None
+        if row is None:
+            row = RunOpeningAmount(
+                id=uuid4(),
+                workspace_id=context.workspace_id,
+                run_id=run.id,
+                species=declaration.species,
+            )
+            db.add(row)
+        else:
+            before = RunOpeningAmountRead.model_validate(row, from_attributes=True).model_dump(
+                mode="json"
+            )
+        row.reason = declaration.reason
+        row.principal_id = context.actor.id
+        row.actor_name = context.audit.actor_name
+        row.declared_at = declared_at
+        stage_required_audit(
+            db,
+            ctx=context.audit,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.RUN,
+            target_id=str(run.id),
+            before=before,
+            after=RunOpeningAmountRead.model_validate(row, from_attributes=True).model_dump(
+                mode="json"
+            ),
+            workspace_id=context.workspace_id,
+        )
+        changed.append(run.id)
+    revisions = bump_run_data_revisions(db, workspace_id=context.workspace_id, run_ids=changed)
+    return {revision.run_id: revision.data_revision for revision in revisions}
+
+
+def declare_run_opening_amount(
+    db: Session, context: CommandContext, run_id: UUID, declaration: RunOpeningAmountDeclare
+) -> CommandResult:
+    """Declare zero for one run and return its current data revision."""
+    run = locked_run(db, context, run_id)
+    revisions = _declare(db, context, [run], declaration)
+    return CommandResult(200, "run", run.id, revisions.get(run.id, run.data_revision), None)
+
+
+def declare_experiment_opening_amount(
+    db: Session, context: CommandContext, experiment_id: UUID, declaration: RunOpeningAmountDeclare
+) -> CommandResult:
+    """Declare zero across the experiment's owned runs in one command."""
+    experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
+    runs = db.scalars(
+        select(Run)
+        .where(Run.experiment_id == experiment.id, Run.workspace_id == context.workspace_id)
+        .order_by(Run.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    _declare(db, context, runs, declaration)
+    return experiment_command_result(experiment)

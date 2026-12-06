@@ -902,3 +902,19 @@ derived RQ, using the same interpolation rule when the clocks differ. When both
 values are positive and the reported-to-derived ratio is within 1% of 44.01/32.00,
 the reading carries `flag: "consistent with a mass basis"`. The flag does not
 change the reading.
+
+
+## Opening amount declarations
+
+`GET /api/runs/{run_id}/opening-amounts` lists the current zero declarations by species
+code. `PUT` on that resource declares zero for one catalogue species with a reason of
+1 to 500 characters after trimming. The workspace scientist supplies the species
+and reason. The command records the actor and time.
+
+`PUT /api/experiments/{experiment_id}/opening-amounts` applies the same body to every
+run owned by the experiment in one command and receipt. An archived run refuses the
+whole command with `opening_amount_run_archived` and its run ID. Both writes require
+an idempotency key. A changed declaration advances that run's data revision and
+records its before and after values in the run audit. A repeated reason leaves the
+declaration, revision and audit unchanged. The [formation balance](reactor-balance.md#opening-amount-for-run-formation)
+uses these declarations when there is no opening assay.

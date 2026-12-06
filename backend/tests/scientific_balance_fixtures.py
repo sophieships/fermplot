@@ -1,0 +1,91 @@
+"""Canonical series and evaluator inputs shared by the scientific balance tests."""
+
+from uuid import UUID
+
+from app.schemas.balance_specs import ScientificSpecV2
+from app.services.reactor_record import OpeningContext
+from app.services.scientific_balance import evaluate_balance
+from app.services.scientific_methods import (
+    Observation,
+    Outcome,
+    ResolvedAcquisition,
+    RunEvaluationInput,
+)
+
+RUN, OTHER_RUN, ACQUISITION, UNIT, PHASE = (UUID(int=index) for index in range(1, 6))
+HOURS = [float(t) for t in range(11)]
+GAP = 1.0
+GROWTH, NET, YIELD = "growth_rate_on_amounts:v1", "net_formation:v1", "yield:v1"
+PHASE_WINDOW = {"kind": "phase", "phase": {"policy": "unique_phase_type:v1", "phase_type": "x"}}
+
+
+def points(times, f):
+    return [(t, f(t)) for t in times]
+
+
+def run_input(points, *, run=RUN, unit=UNIT, acquisition=None, instance=None, dimensionless=False):
+    observations = [
+        point
+        if isinstance(point, Observation)
+        else Observation(
+            origin_id=str(index),
+            acquisition_id=ACQUISITION,
+            quality="good",
+            value=point[1],
+            time_hours=point[0],
+        )
+        for index, point in enumerate(points)
+    ]
+    return RunEvaluationInput(
+        run_id=run,
+        acquisition=acquisition or ResolvedAcquisition(ACQUISITION),
+        values_unit_id=unit,
+        observations=observations,
+        window_instance=instance,
+        values_dimensionless=dimensionless,
+    )
+
+
+def balance_spec(method, roles, window=None, gap=GAP):
+    return ScientificSpecV2.model_validate(
+        {
+            "schema_version": 2,
+            "inputs": {
+                role: {
+                    "metric_id": str(UNIT),
+                    "source_kind": (
+                        "assay_results"
+                        if method == NET and role == "concentration"
+                        else "measurements"
+                    ),
+                }
+                for role in roles
+            },
+            "selection": {"window": window or {"kind": "all"}},
+            "calculation": {"method": method, "parameters": {"max_bracket_gap_hours": gap}},
+        }
+    )
+
+
+def evaluate_run(method, inputs, window=None, gap=GAP, *, inoculation=0):
+    runs = {
+        role: x if isinstance(x, RunEvaluationInput) else run_input(x) for role, x in inputs.items()
+    }
+    return evaluate_balance(
+        balance_spec(method, runs, window, gap),
+        runs,
+        opening=OpeningContext(RUN, inoculation),
+        formation_species="product",
+    )
+
+
+def vessel_inputs(volume=lambda t: 2.0, sampled=None, online=HOURS):
+    vessel = {"volume": points(online, volume)}
+    if sampled is not None:
+        vessel["sampled_volume"] = points(online, sampled)
+    return vessel
+
+
+def balance_value(result):
+    assert result.outcome is Outcome.VALUE, result
+    return result.value

@@ -15,9 +15,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import Sample
-from app.services.reactor_balance import Refusal, species_balances
+from app.services.reactor_balance import species_balances
 from app.services.reactor_inputs import sample_withdrawals
 from app.services.reactor_record import DensitySeries, ReactorRecord, Series, WeightOverDensity
+from app.services.reactor_refusals import Refusal
 from tests.pilot_fedbatch.forward import CASE, FIXTURE
 from tests.pilot_fedbatch.harness import (
     listed,

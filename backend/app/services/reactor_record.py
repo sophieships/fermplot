@@ -13,10 +13,12 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import pairwise
 from typing import Annotated, ClassVar, TypedDict
+from uuid import UUID
 
 from app.core.sample_order import DEFAULT_SAMPLE_ORDER
 from app.core.sample_order import SampleOrder as SampleOrder
 from app.schemas.choice_coverage import NotAChoice
+from app.schemas.run_opening_amounts import RunOpeningAmountRead
 
 
 def require_number(value: object, name: str) -> None:
@@ -202,6 +204,17 @@ class SampleOrderAssumption(TypedDict):
 
 
 @dataclass(frozen=True, slots=True)
+class OpeningContext:
+    """A run and its inoculation time, declarations, assay origins and substrate codes."""
+
+    run_id: UUID
+    inoculation_hours: float | None = None
+    declarations: Mapping[str, RunOpeningAmountRead] = field(default_factory=dict)
+    assay_origins: Mapping[str, Mapping[float, str]] = field(default_factory=dict)
+    substrates: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
 class ReactorRecord:
     """Everything one run contributes to a balance, keyed by the caller's species identity.
 
@@ -233,6 +246,8 @@ class ReactorRecord:
     sample_order_assumption: Annotated[
         SampleOrderAssumption | None, NotAChoice("Records why the run used the default order.")
     ] = None
+
+    opening: OpeningContext | None = None
 
     def __post_init__(self) -> None:
         """Store pairs in time order, normalize enum values and reject contradictions.

@@ -4,6 +4,13 @@ from collections.abc import Mapping
 from typing import Literal
 
 from app.core.analysis_choice_types import ChoiceEntry, ChoiceLevel, DefaultRule
+from app.core.opening_amount_rules import (
+    OPENING_ASSAY_MAX_HOURS,
+    OPENING_ASSAY_RULE,
+    OPENING_ASSAY_VERSION,
+    SUPPLIED_LATER_RULE,
+    SUPPLIED_LATER_VERSION,
+)
 from app.core.sample_order import SAMPLE_ORDER_DEFAULT_RULE, SAMPLE_ORDER_DEFAULT_VERSION
 from app.core.withdrawal_kinds import (
     SAMPLE_SHARE_WARNING,
@@ -15,6 +22,9 @@ from app.core.withdrawal_kinds import (
 
 BalanceChoiceKey = Literal[
     "addition_kind",
+    "opening_assay_window",
+    "opening_substrate_supplied_later",
+    "opening_zero_declaration",
     "sample_order",
     "gas_source",
     "gas_volume_basis",
@@ -47,6 +57,34 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
         _RUN,
         frozenset({"response_results"}),
         schema_paths=("AdditionDeclare.kind",),
+    ),
+    "opening_assay_window": ChoiceEntry.default(
+        "Opening assay window",
+        _FIXED,
+        frozenset({"response_results"}),
+        OPENING_ASSAY_RULE,
+        OPENING_ASSAY_VERSION,
+        "Use the first admitted assay from inoculation through "
+        f"{OPENING_ASSAY_MAX_HOURS} h after it.",
+        "tests/test_run_opening_amounts.py::test_formation_uses_the_opening_assay_and_its_volume",
+        facts=("event_times", "observation_times"),
+    ),
+    "opening_substrate_supplied_later": ChoiceEntry.default(
+        "Substrate first supplied after inoculation",
+        _FIXED,
+        frozenset({"response_results"}),
+        SUPPLIED_LATER_RULE,
+        SUPPLIED_LATER_VERSION,
+        "Open at zero when the first substrate supply is after inoculation and no assay "
+        "or declaration establishes opening inventory.",
+        "tests/test_run_opening_amounts.py::test_substrate_supplied_later_opens_at_zero",
+    ),
+    "opening_zero_declaration": ChoiceEntry(
+        "declaration",
+        "Zero opening amount",
+        frozenset({"experiment", "run"}),
+        frozenset({"response_results"}),
+        schema_paths=("RunOpeningAmountDeclare.species", "RunOpeningAmountDeclare.reason"),
     ),
     "sample_order": ChoiceEntry.default(
         "Sample order",

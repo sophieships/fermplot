@@ -19,7 +19,7 @@ from app.schemas.balance_specs import (
     SpeciesEntry,
 )
 from app.schemas.gas_specs import RatesGas
-from app.services.scientific_balance import BalanceResult
+from app.services.scientific_balance_results import BalanceResult
 from app.services.scientific_closure import evaluate_closure
 from scripts.analysis_scoring.columns import (
     CER,

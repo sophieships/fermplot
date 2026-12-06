@@ -7,8 +7,7 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import AssayResult, Measurement, MeasurementType, Sample
-from app.services.reactor_balance import species_balance
-from app.services.reactor_balance_results import SpeciesBalance
+from app.services.reactor_balance import species_balances
 from app.services.reactor_inputs import with_run_balance_inputs
 from app.services.reactor_record import ReactorRecord, Series
 from tests.channel_rules_fixtures import apply, source_state, uploaded
@@ -109,10 +108,11 @@ def _balance(run_id, metric_id):
                 concentrations_g_per_l={"glucose": Series(*zip(*assays.items(), strict=True))},
             ),
             {metric_id: Series(*zip(*volumes, strict=True))},
+            assay_origins={},
         )
-    result = species_balance(record, "glucose", 0, 20, max_bracket_gap_hours=22)
-    assert isinstance(result, SpeciesBalance), result
-    return result, record.sample_order_assumption
+    balances = species_balances(record, ["glucose"], 0, 20, max_bracket_gap_hours=22)
+    assert isinstance(balances, dict), balances
+    return balances["glucose"], record.sample_order_assumption
 
 
 @pytest.mark.core

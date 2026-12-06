@@ -66,6 +66,7 @@ def test_domain_aggregate_exposes_every_partition_model():
         "clock_alignment",
         "run_calibrations",
         "run_gas",
+        "run_opening_amounts",
         "run_events",
         "run_solutions",
         "run_volumes",

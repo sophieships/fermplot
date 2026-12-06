@@ -1,0 +1,249 @@
+"""Read a reactor's working volume, withdrawals and checked series."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from itertools import accumulate, pairwise
+
+from app.core.withdrawal_kinds import SAMPLE_SHARE_WARNING
+from app.services.reactor_balance_results import SampleShareWarning
+from app.services.reactor_reading import (
+    check_gap,
+    check_number,
+    dilution,
+    event_pairs,
+    linear,
+    segments,
+    trapezoid,
+    used,
+)
+from app.services.reactor_record import (
+    Density,
+    DensitySeries,
+    DensityValue,
+    MeasuredVolume,
+    Pairs,
+    ReactorRecord,
+    Series,
+    VolumeReading,
+    WeightOverDensity,
+)
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+
+
+class BalanceRefused(Exception):
+    """A refusal raised while reading a reactor balance input."""
+
+    def __init__(self, refusal: Refusal) -> None:
+        super().__init__(refusal.reason)
+        self.refusal = refusal
+
+
+def refuse(
+    reason: RefusalReason,
+    channel: Channel | None = None,
+    species: str | None = None,
+    time: float | None = None,
+    segment: tuple[float, float] | tuple[None, None] = (None, None),
+) -> BalanceRefused:
+    """Wrap a refusal with the input context that decided it."""
+    return BalanceRefused(Refusal(reason, channel, species, time, *segment))
+
+
+def distinct[S](series: S, channel: Channel, species: str | None = None) -> S:
+    """Refuse repeated times in a series and otherwise return it unchanged."""
+    for earlier, later in pairwise(series.times_hours if isinstance(series, Series) else ()):
+        if earlier == later:
+            raise refuse(RefusalReason.REPEATED_TIME, channel, species, later)
+    return series
+
+
+def check_span(
+    series: Series, channel: Channel, species: str | None, start: float, end: float, gap: float
+) -> None:
+    """Require online brackets and check the width of every segment used."""
+    times = series.times_hours
+    for time in (start, end):
+        if not times or not times[0] <= time <= times[-1]:
+            raise refuse(RefusalReason.NO_ONLINE_BRACKET, channel, species, time)
+    for right in segments(series, start, end):
+        segment = (times[right - 1], times[right])
+        if segment[1] - segment[0] > gap:
+            raise refuse(RefusalReason.BRACKET_TOO_WIDE, channel, species, segment=segment)
+
+
+def check_counter(
+    series: Series, channel: Channel, species: str | None, start: float, end: float
+) -> None:
+    """Raise BalanceRefused at the first decreasing segment of a counter."""
+    for right in segments(series, start, end):
+        if series.values[right] < series.values[right - 1]:
+            time = series.times_hours[right - 1]
+            raise refuse(RefusalReason.DECREASING_COUNTER, channel, species, time)
+
+
+def check_step(time: float, amount: float, channel: Channel, species: str | None = None) -> None:
+    """Raise BalanceRefused if a listed sample or addition is negative."""
+    if amount < 0:
+        raise refuse(RefusalReason.DECREASING_COUNTER, channel, species, time)
+
+
+def check_steps(pairs: Pairs, channel: Channel, species: str | None = None) -> None:
+    """Refuse any negative step among the listed events."""
+    for time, amount in pairs:
+        check_step(time, amount, channel, species)
+
+
+def online(series: Series, channel: Channel, species: str | None, time: float, gap: float) -> float:
+    """Interpolate an online reading under the gap cap."""
+    check_span(series, channel, species, time, time, gap)
+    return linear(series, time)
+
+
+def offline(
+    series: Series, channel: Channel, species: str | None, time: float, ceiling: float
+) -> float:
+    """Interpolate an offline reading whose endpoints fit the bounds."""
+    times = series.times_hours
+    if not times or not times[0] <= time <= times[-1]:
+        raise refuse(RefusalReason.NO_OFFLINE_BRACKET, channel, species, time)
+    for index in used(series, time):
+        if not 0 < series.values[index] <= ceiling:
+            raise refuse(RefusalReason.OUT_OF_RANGE, channel, species, times[index])
+    return linear(series, time)
+
+
+def _density(density: Density, time: float) -> float:
+    if isinstance(density, DensitySeries):
+        return offline(density.g_per_l, Channel.DENSITY, None, time, math.inf)
+    if isinstance(density, DensityValue) and not density.start_hours <= time <= density.end_hours:
+        raise refuse(RefusalReason.NO_OFFLINE_BRACKET, Channel.DENSITY, None, time)
+    if density.g_per_l <= 0:
+        raise refuse(RefusalReason.OUT_OF_RANGE, Channel.DENSITY, None, time)
+    return density.g_per_l
+
+
+class Vessel:
+    """Read the working volume and withdrawals of a vessel under the gap cap."""
+
+    def __init__(self, record: ReactorRecord, gap: float) -> None:
+        form = record.volume
+        if form is None:
+            raise refuse(RefusalReason.NO_VOLUME_CHANNEL)
+        series = form.broth_mass_g if isinstance(form, WeightOverDensity) else form.litres
+        if not series.times_hours:
+            raise refuse(RefusalReason.NO_VOLUME_CHANNEL)
+        if isinstance(form, MeasuredVolume) and form.reading is VolumeReading.GASSED_LEVEL:
+            raise refuse(RefusalReason.GASSED_LEVEL, Channel.VOLUME)
+        self.gap, self.source, self.record = gap, form.source, record
+        self.series = distinct(series, Channel.VOLUME)
+        self.density = form.density if isinstance(form, WeightOverDensity) else None
+        self.clock: Sequence[float] = series.times_hours
+        if isinstance(self.density, DensitySeries):
+            density = distinct(self.density.g_per_l, Channel.DENSITY)
+            self.clock = sorted({*self.clock, *density.times_hours})
+        self.sampled = distinct(record.sampled_volume_l, Channel.SAMPLED_VOLUME)
+
+    def volume_at(self, time: float) -> float:
+        """Return positive working volume on the declared basis at this time."""
+        volume = online(self.series, Channel.VOLUME, None, time, self.gap)
+        if self.density is not None:
+            volume /= _density(self.density, time)
+        if volume <= 0:
+            raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
+        return volume
+
+    def withdrawn_events(self, start: float, end: float) -> list[tuple[float, float]]:
+        """Return withdrawals counted between two readings in sample order."""
+        pairs = (*(self.record.withdrawals or ()), *self.record.harvested)
+        taken = event_pairs(pairs, start, end, self.record.sample_order)
+        check_steps(taken, Channel.SAMPLED_VOLUME)
+        return taken
+
+    def sample_share_warnings(self, start: float, end: float) -> tuple[SampleShareWarning, ...]:
+        """Return analytical draws above the sample share threshold."""
+        warnings = []
+        for time, litres in event_pairs(
+            self.record.withdrawals or (), start, end, self.record.sample_order
+        ):
+            try:
+                share = litres / self.volume_at(time)
+            except BalanceRefused:
+                continue
+            if share > SAMPLE_SHARE_WARNING:
+                warnings.append(SampleShareWarning(time, share))
+        return tuple(warnings)
+
+    def dilution(self, times: Sequence[float]) -> list[float]:
+        """Return the cumulative withdrawal correction at each reading."""
+        sampled = self.sampled
+        steps = (
+            math.fsum(litres / self.volume_at(time) for time, litres in self.withdrawn_events(a, b))
+            for a, b in pairwise(times)
+        )
+        listed = list(accumulate(steps, initial=0.0))
+        if sampled is None:
+            return listed
+        check_span(self.series, Channel.VOLUME, None, times[0], times[-1], self.gap)
+        check_span(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1], self.gap)
+        check_counter(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1])
+        cumulative = dilution(times, sampled, self.clock, self.volume_at)
+        return [a + b for a, b in zip(listed, cumulative, strict=True)]
+
+
+def online_value(
+    series: Series,
+    time_hours: float,
+    *,
+    max_bracket_gap_hours: float,
+    channel: Channel,
+    species: str | None = None,
+) -> float | Refusal:
+    """Return an online series at a time, linear between readings and under the gap cap.
+
+    Raises:
+        ValueError: the time or the gap is not a number, or the gap is negative.
+    """
+    check_number(time_hours, "time_hours")
+    check_gap(max_bracket_gap_hours)
+    try:
+        distinct(series, channel, species)
+        return online(series, channel, species, time_hours, max_bracket_gap_hours)
+    except BalanceRefused as refused:
+        return refused.refusal
+
+
+def cumulative_from_rate(
+    rate: Series, *, max_bracket_gap_hours: float, channel: Channel, species: str | None = None
+) -> Series | Refusal:
+    """Return the trapezoid sum of a rate on its own times, 0 at its first, under the gap cap.
+
+    A rate built from several series is evaluated on their merged times first.
+
+    Raises:
+        ValueError: the gap is not a number or is negative.
+    """
+    check_gap(max_bracket_gap_hours)
+    times = rate.times_hours
+    try:
+        distinct(rate, channel, species)
+        if times:
+            check_span(rate, channel, species, times[0], times[-1], max_bracket_gap_hours)
+    except BalanceRefused as refused:
+        return refused.refusal
+    return Series(times, trapezoid(rate))
+
+
+def density_at(density: Density, time_hours: float) -> float | Refusal:
+    """Return a broth density in g/L at a time; a series is linear and never capped.
+
+    Raises:
+        ValueError: the time is not a number.
+    """
+    check_number(time_hours, "time_hours")
+    try:
+        distinct(density.g_per_l, Channel.DENSITY)
+        return _density(density, time_hours)
+    except BalanceRefused as refused:
+        return refused.refusal
