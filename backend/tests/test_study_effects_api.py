@@ -222,6 +222,7 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
 
     assert (fitted["analysis_plan_revision"], fitted["convention_version"]) == (1, 1)
     assert (fitted["fit"]["test_level"], fitted["fit"]["power"]) == (0.05, 0.80)
+    assert fitted["fit"]["comparison_family"] == "each_effect_alone"
     register = study.client.get("/api/analysis-choices").json()["choices"]
     assert register["effects_test_level_and_power"]["settable_at"] == ["organisation"]
     assert register["effects_test_level_and_power"]["made_before_results"]
@@ -247,6 +248,7 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
     assert choices["one_definition_per_response"]["origin"] == {"kind": "guarantee"}
     assert all(not choice["non_default"] for choice in choices.values())
     for key in (
+        "effects_comparison_family",
         "effects_model_terms",
         "effects_reference_level",
         "effects_replicate_mean",

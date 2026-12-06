@@ -37,11 +37,30 @@ xdist workers per job and the durability settings above.
 - The per-case clone is 84 ms (connect 10, terminate 5, `DROP DATABASE` 21,
   `CREATE DATABASE ... TEMPLATE` 46), about 8 % of the suite. A tmpfs data directory or
   a pool of clones made ahead cannot pass the 10 % bar below, so neither is used.
-- Files cost a median 0.7 s per case and a tenth of them under 0.18 s: the cost is spread
-  across fixtures and test bodies, with no single hot spot.
+- Files cost a median 0.7 s per case and a tenth of them under 0.18 s. File timings
+  alone did not show which fixture costs repeated across the suite.
 - CI therefore runs the suite as eight jobs of whole files, balanced on
   `backend/tests/integration-durations.json` by `backend/tests/ci_shards.py`. Each job
   spends about a minute on setup, mostly Graphviz.
+
+## Alembic startup in migration tests
+
+In the 2026-12-06 hosted profile (each integration shard run serially under `cProfile`,
+#460), 592 calls to `tests/migration_fixtures.py::_alembic` took 806 s of wall time,
+or 1.36 s per call. Each command started a Python interpreter and loaded Alembic and
+the model modules. A full upgrade from the frozen baseline took about 4 s on the same
+runner.
+
+The shared fixture runs the commands in the pytest worker and reuses its imported
+modules. It scopes the migration database URLs to each call and captures the
+command's output and diagnostics. Alembic uses a fileless configuration so `env.py`
+leaves pytest's root logging handlers in place.
+
+With four local xdist workers, an eight-file migration selection took 59.14 s on
+`origin/main`. Two runs with in-process commands took 29.12 s and 27.41 s. All
+three runs passed 46 tests. A random six-file selection took 34.57 s on `origin/main`
+and 24.97 s with in-process commands, with 21 tests passing in both runs. These are
+wall times for the selected Make invocations.
 
 ## The 200-second test was planner-bound, not volume-bound
 

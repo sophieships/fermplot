@@ -348,7 +348,11 @@ def list_input_events(
     """List recorded event timestamps and untimed identities without loading descriptions."""
     context = _context(db, workspace_id, experiment_id, run_id, as_reference)
     query = select(
-        RunEvent.id, RunEvent.event_type, RunEvent.event_ts_utc, RunEvent.time_source
+        RunEvent.id,
+        RunEvent.event_type,
+        RunEvent.event_kind,
+        RunEvent.event_ts_utc,
+        RunEvent.time_source,
     ).where(RunEvent.run_id == run_id)
     if event_type is not None:
         query = query.where(event_type_matches(RunEvent.event_type, event_type))

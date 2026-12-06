@@ -208,12 +208,37 @@ def test_a_centre_point_off_the_grid_is_left_out(prepared_studies, titer):
     assert len(entry.fit.units) == 8
 
 
-def test_any_other_unit_off_the_grid_stays_in_and_empties_a_cell(prepared_studies, titer):
+def test_a_factorial_unit_off_the_grid_stays_in_even_when_its_levels_are_confounded(
+    prepared_studies, titer
+):
     runs = _square(prepared_studies, titer, ("2", "2", "factorial"))
 
     entry = _entry(prepared_studies, titer, runs, (A, B))
 
-    assert (entry.outcome, entry.refusal.reason) == ("refused", "empty_cell")
+    assert (entry.outcome, entry.refusal.reason, entry.refusal.factors) == (
+        "refused",
+        "rank_deficient",
+        ["B"],
+    )
+
+
+def test_the_read_marks_cells_without_fitted_units(prepared_studies, titer):
+    c = ActiveFactor(uuid4(), "C", 1)
+    runs = [
+        prepared_studies.run({titer.id: value}, {A.id: a, B.id: b, c.id: level})
+        for a, b, level in (("1", "1", "1"), ("1", "2", "2"), ("2", "1", "2"), ("2", "2", "1"))
+        for value in (4.0, 6.0)
+    ]
+
+    fit = _fitted(prepared_studies, titer, runs, (A, B, c)).fit
+
+    assert fit.screening
+    assert {tuple(cell.levels) for cell in fit.cells if not cell.run} == {
+        ("1", "1", "2"),
+        ("1", "2", "1"),
+        ("2", "1", "1"),
+        ("2", "2", "2"),
+    }
 
 
 def test_the_block_is_the_design_units_block_label(prepared_studies, titer, blocked):
@@ -388,7 +413,16 @@ def test_a_small_grid_reports_cell_and_effect_intervals(prepared_studies, titer)
     cell_half_width = t_critical * 2
     effect_half_width = t_critical * math.sqrt(8)
 
-    assert [(cell.levels, cell.units) for cell in fit.cells] == [(["1"], 2), (["2"], 2)]
+    assert (fit.model_version, fit.comparison_family, fit.test_level, fit.power) == (
+        4,
+        "each_effect_alone",
+        0.05,
+        0.80,
+    )
+    assert [(cell.levels, cell.units, cell.run) for cell in fit.cells] == [
+        (["1"], 2, True),
+        (["2"], 2, True),
+    ]
     for cell, mean in zip(fit.cells, (10.0, 14.0), strict=True):
         assert (cell.estimate, cell.low, cell.high) == pytest.approx(
             (mean, mean - cell_half_width, mean + cell_half_width)
@@ -397,6 +431,7 @@ def test_a_small_grid_reports_cell_and_effect_intervals(prepared_studies, titer)
     assert (effect.estimate, effect.low, effect.high) == pytest.approx(
         (4.0, 4.0 - effect_half_width, 4.0 + effect_half_width)
     )
+    assert effect.resolution_threshold == pytest.approx(effect_half_width)
 
 
 def test_an_incomplete_cohort_is_refused(prepared_studies, titer, blocked):

@@ -97,10 +97,10 @@ largest absolute standardised residual is U28 in 200 of 200 campaigns on log tit
 and 97 on log and raw acetate. In the null variant no unit is named in more than 20
 campaigns on titer.
 
-## Smallest resolvable effect
+## Detectable effect
 
-Among the fits in which the true effect is at least the fit's own smallest resolvable
-effect, the share that call the effect resolved. Rows in which every such fit resolves,
+Among the fits in which the true effect is at least the fit's own detectable effect,
+the share that call the effect resolved. Rows in which every such fit resolves,
 or all but one, are left out:
 
 | Variant, model | Effect | Scale | Resolved |

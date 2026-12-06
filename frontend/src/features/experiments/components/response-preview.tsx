@@ -20,7 +20,7 @@ import {
   previewWindowSummary,
   sourceSummary,
 } from '../lib/preview-display';
-import { buildSpec, rateAuthoringError, type SpecDraft } from '../lib/response-drafts';
+import { buildSpec, rateAuthoringError, type SpecDraft } from '../lib/response-spec-drafts';
 import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';
 

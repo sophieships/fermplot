@@ -1,30 +1,33 @@
 """Shared migration commands, database URLs, constraint fixtures and pre-revision rows."""
 
 import json
-import subprocess
+import logging
 import sys
+import traceback
+import warnings
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
+from subprocess import CompletedProcess
+from threading import Lock
 from uuid import UUID, uuid4
 
 import pytest
-from alembic.config import Config
+from alembic.config import CommandLine, Config
 from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.db.routing_guard import without_libpq_routing_environment
 from app.db.seeds.workspaces import DEVELOPER_USER_ID
-from app.db.test_database import reset_test_database
+from app.db.test_database import TestDatabaseConfig, reset_test_database
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
     CurationAction,
     DataSource,
     Experiment,
-    ExperimentChange,
-    ExperimentDesignUnit,
-    FactorDefinition,
-    FactorDefinitionVersion,
     IngestionJob,
     Measurement,
     MeasurementRaw,
@@ -39,26 +42,70 @@ from app.models.domain import (
 from app.services import retained_input_files
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
+_ALEMBIC_LOCK = Lock()
 
 
 def alembic_config(database_url: str) -> Config:
     """Return the backend's Alembic configuration bound to ``database_url``."""
-    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    # A file name makes env.py replace pytest's root log handlers.
+    config = Config()
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     config.set_main_option("sqlalchemy.url", database_url)
     return config
 
 
-def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
-    """Run Alembic in a subprocess: env.py reads the *_DATABASE_URL variables before the config."""
-    return subprocess.run(
-        [sys.executable, "-m", "alembic", *arguments],
-        cwd=BACKEND_ROOT,
-        env=target.child_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
+def _alembic(target: TestDatabaseConfig, *arguments: str) -> CompletedProcess[str]:
+    """Run Alembic in this worker against a disposable database and capture its CLI result."""
+    stdout, stderr = StringIO(), StringIO()
+    handler = logging.StreamHandler(stderr)
+    handler.setFormatter(logging.Formatter("%(levelname)-5.5s [%(name)s] %(message)s"))
+    logger = logging.getLogger("alembic")
+    returncode = 0
+    with (
+        _ALEMBIC_LOCK,
+        pytest.MonkeyPatch.context() as patch,
+        without_libpq_routing_environment(),
+        redirect_stdout(stdout),
+        redirect_stderr(stderr),
+        warnings.catch_warnings(record=True) as captured_warnings,
+    ):
+        environment = target.child_environment()
+        for name in ("DATABASE_URL", "MIGRATION_DATABASE_URL"):
+            patch.setenv(name, environment[name])
+        patch.setattr(sys, "path", sys.path.copy())
+        level, propagate = logger.level, logger.propagate
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+        logger.addHandler(handler)
+        try:
+            cli = CommandLine(prog="alembic")
+            options = cli.parser.parse_args(arguments)
+            if not hasattr(options, "cmd"):
+                cli.parser.error("too few arguments")
+            options.raiseerr = True
+            config = alembic_config(environment["MIGRATION_DATABASE_URL"])
+            config.cmd_opts = options
+            config.stdout = config.output_buffer = stdout
+            cli.run_cmd(config, options)
+        except SystemExit as exc:
+            if isinstance(exc.code, int):
+                returncode = exc.code
+            elif exc.code is not None:
+                returncode = 1
+                traceback.print_exc(file=stderr)
+        except Exception:  # noqa: BLE001 - translate migration failures to the CLI result
+            returncode = 1
+            traceback.print_exc(file=stderr)
+        finally:
+            logger.removeHandler(handler)
+            logger.setLevel(level)
+            logger.propagate = propagate
+            handler.close()
+    stderr.writelines(
+        warnings.formatwarning(item.message, item.category, item.filename, item.lineno, item.line)
+        for item in captured_warnings
     )
+    return CompletedProcess(arguments, returncode, stdout.getvalue(), stderr.getvalue())
 
 
 def remove_analysis_plans_for_historical_fixture(guarded_database):
@@ -473,84 +520,3 @@ def stored_response_job(
         },
     )
     return job_id
-
-
-@pytest.fixture
-def design(guarded_database):
-    engine = create_engine(guarded_database.database_url)
-    workspace, foreign_workspace = uuid4(), uuid4()
-    experiment, other_experiment = uuid4(), uuid4()
-    run, unit, factor, version, change = [uuid4() for _ in range(5)]
-    with Session(engine) as db:
-        db.add_all(
-            [
-                Workspace(id=workspace, slug=str(workspace), name="Workspace"),
-                Workspace(id=foreign_workspace, slug=str(foreign_workspace), name="Foreign"),
-            ]
-        )
-        db.flush()
-        db.add_all(
-            [
-                Experiment(id=experiment, workspace_id=workspace, name="Study"),
-                Experiment(id=other_experiment, workspace_id=workspace, name="Other study"),
-            ]
-        )
-        db.flush()
-        db.add_all(
-            [
-                Run(id=run, workspace_id=workspace, experiment_id=experiment, name="Run"),
-                ExperimentDesignUnit(
-                    id=unit, workspace_id=workspace, experiment_id=experiment, position=1
-                ),
-                FactorDefinition(
-                    id=factor,
-                    workspace_id=workspace,
-                    experiment_id=experiment,
-                    name="pH",
-                    kind="numeric",
-                    position=1,
-                ),
-                ExperimentChange(
-                    id=change,
-                    workspace_id=workspace,
-                    experiment_id=experiment,
-                    operation="experiment.create",
-                    actor_name="Test",
-                    record_revision=1,
-                    context_revision=1,
-                    digest="0" * 64,
-                    after_snapshot={},
-                ),
-            ]
-        )
-        db.flush()
-        db.add(
-            FactorDefinitionVersion(
-                id=version,
-                workspace_id=workspace,
-                experiment_id=experiment,
-                factor_id=factor,
-                version=1,
-                name="pH",
-                kind="numeric",
-                dimensionless=True,
-            )
-        )
-        db.commit()
-    try:
-        yield (
-            engine,
-            dict(
-                workspace=workspace,
-                foreign_workspace=foreign_workspace,
-                experiment=experiment,
-                other_experiment=other_experiment,
-                run=run,
-                unit=unit,
-                factor=factor,
-                version=version,
-                change=change,
-            ),
-        )
-    finally:
-        engine.dispose()

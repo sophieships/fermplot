@@ -96,6 +96,15 @@ A response keeps a stable identity. Its numerical content is an immutable
 its digest, the method, the metric and the output identity. A changed specification
 creates the next version.
 
+For a supplied event window, response authoring refuses `unique_event_type:v1` with
+`422 design_validation_failed` and item code `event_type_selector_retired`, naming
+`unique_event_kind:v1`. An unknown catalog code gives `event_kind_unknown`. Explicit
+bindings require `event_kind` and give `event_kind_required` when omitted or
+`event_kind_mismatch` when it differs from the event's current kind. An event outside
+the workspace or the bound run gives a generic 404. Preview applies the same checks
+and returns the issue code and pointer directly. Edits that omit the specification
+can keep a stored label selector or a stored event binding without a kind.
+
 A batch that changes the experiment advances each affected revision once:
 
 - A label or position edit advances only `record_revision`.
@@ -419,6 +428,10 @@ catalog epoch and the active plan id and digest. `stale_reasons`
 artifact judges its cells with it ([artifacts](artifacts.md)). An experiment context or name
 edit never makes an unchanged number stale.
 
+Reclassifying a run event advances the run's data revision and marks its published
+cells stale with `run_changed`. Recomputing an explicit event window whose bound event
+has another kind publishes a current `missing` result with `event_kind_mismatch`.
+
 The immutable scalar outcome and the frozen labels of the consumed output and
 acquisition stay separate from freshness and from the latest job state. A retained
 payload that fermPlot cannot use shows as unavailable, never as a `missing` response
@@ -569,7 +582,8 @@ generic 404, and `total` still describes the whole filtered scope.
 
 An acquisition row records an identity. It claims nothing about metric, quality, unit or
 scientific eligibility. The page shows the known native-origin fields and the declared
-instrument, channel and technical replicate labels as stored. An event can lack an
+instrument, channel and technical replicate labels as stored. Each event row includes
+its catalog kind beside its source label. An event can lack an
 instant, and a phase bound can be open or tied to an event. The read uses no chart points,
 observations, calculated durations, metadata blobs, event resolution, file walks or
 evaluator.

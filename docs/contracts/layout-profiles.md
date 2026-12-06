@@ -411,7 +411,8 @@ The rules below hold for both containers.
   time column; a long table one per time column and tag. A
   time earlier than the last on its clock refuses with `clock_restart`, naming the
   earlier row. An equal time does not. Instants compare to the microsecond.
-- A value cell whose time cell is missing refuses with `time_missing`.
+- A reading, including an unavailable reading, whose time cell is missing refuses with
+  `time_missing`.
 - A second value of one channel at the same instant refuses with `duplicate_timestamp`
   at its value cell, naming the channel, the instant and the earlier row. A repeated
   relative time is read.
@@ -436,7 +437,9 @@ The series listing route names no series; a split names the series its rows name
 
 ### Records
 
-There is one `RawRecord` per non-missing value cell.
+Each non-blank value cell produces one `RawRecord`. A value cell that is empty or
+contains only whitespace produces no reading. Row accounting counts rows independently
+of which value cells produce readings.
 
 - `row_index` is the zero-based physical line, preamble included, or in a workbook the
   zero-based sheet row. A refusal's `row` is the same line or sheet row, one-based.
@@ -444,6 +447,9 @@ There is one `RawRecord` per non-missing value cell.
 - `column_position` and `time_column_position` are header positions.
 - `time_raw` and `value_raw` are the cells as written, or a typed workbook cell's raw
   text.
+- A non-blank missing marker produces an unavailable reading with null `value_numeric`.
+  The condition is `nan` for `nan` or `-nan` after trimming and case folding, and
+  `invalid_lexical` for every other marker.
 - `unit_raw` comes from the header's trailing bracket, from the units-row cell without
   one enclosing bracket pair, or from the unit column. It is null when blank or a
   missing marker, and holds at most 50 characters.

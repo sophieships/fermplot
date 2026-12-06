@@ -9,7 +9,7 @@ import {
   rateFitLabel,
   SOURCE_LABELS,
   specDraft,
-} from '../lib/response-drafts';
+} from '../lib/response-spec-drafts';
 import { ResponseSavedBindings } from './response-bindings-editor';
 
 export function ResponseDefinitionDetails({
