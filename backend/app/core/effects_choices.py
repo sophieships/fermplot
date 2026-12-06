@@ -4,8 +4,8 @@ from collections.abc import Mapping
 
 from pydantic import JsonValue
 
-from app.core.analysis_choice_types import ChoiceKey, FactName
-from app.core.analysis_choices import ANALYSIS_CHOICES
+from app.core.analysis_choice_types import FactName
+from app.core.analysis_choices import ANALYSIS_CHOICES, ChoiceKey
 from app.schemas.analysis_choice_records import (
     ChoiceFact,
     ChoiceRecord,

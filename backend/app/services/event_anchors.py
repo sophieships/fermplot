@@ -8,8 +8,7 @@ from sqlalchemy import SQLColumnExpression, func
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.analysis_choice_types import ChoiceKey
-from app.core.analysis_view_choices import VIEW_CHOICES
+from app.core.analysis_event_choices import EVENT_CHOICES, EventChoiceKey
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import RunEvent
 from app.models.run_events import EventKind
@@ -30,8 +29,8 @@ _TEENS = (
 _TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
 
 
-def _default_origin(key: ChoiceKey, *facts: ChoiceFact) -> DefaultOrigin:
-    rule = VIEW_CHOICES[key].rule
+def _default_origin(key: EventChoiceKey, *facts: ChoiceFact) -> DefaultOrigin:
+    rule = EVENT_CHOICES[key].rule
     assert rule is not None
     return DefaultOrigin(
         kind="default", rule_id=rule.id, rule_version=rule.version, facts=list(facts)

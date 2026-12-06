@@ -7,12 +7,12 @@ from pydantic import ConfigDict, Field, field_validator
 
 from app.core.analysis_choice_types import (
     ChoiceEffect,
-    ChoiceKey,
     ChoiceKind,
     ChoiceLevel,
     FactClass,
     FactName,
 )
+from app.schemas.analysis_choice_records import RegisteredChoiceKey
 from app.schemas.common import Closed
 
 
@@ -78,7 +78,7 @@ class ChoiceLabelsRead(Closed):
 class AnalysisChoicesRead(Closed):
     """The full register and the vocabulary its rules can read."""
 
-    choices: dict[ChoiceKey, AnalysisChoiceRead]
+    choices: dict[RegisteredChoiceKey, AnalysisChoiceRead]
     facts: dict[FactName, FactClass]
     labels: ChoiceLabelsRead
 

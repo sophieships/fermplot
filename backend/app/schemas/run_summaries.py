@@ -4,6 +4,7 @@ from typing import Literal, NamedTuple, Optional
 
 from pydantic import BaseModel, Field
 
+from app.schemas.choice_coverage import choice_bearing
 from app.schemas.common import FiniteFloat, ResponseModel
 
 RunSummaryAggregation = Literal["last", "mean", "min", "max"]
@@ -17,6 +18,7 @@ MAX_SUMMARY_COLUMNS = 6
 SPARKLINE_MAX_POINTS = 40
 
 
+@choice_bearing()
 class RunSummaryColumnSelection(NamedTuple):
     """The metric and aggregation parsed from a run-list summary column."""
 

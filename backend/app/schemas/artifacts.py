@@ -23,6 +23,7 @@ from app.core.artifact_vocabulary import (
 from app.core.job_status import JobStateName
 from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import (
     Closed,
     CommandReceiptRead,
@@ -174,6 +175,7 @@ class ResponseTableSpec(Closed, ResponseModel):
     query: TableQuery
 
 
+@choice_bearing()
 class KpiSpec(Closed, ResponseModel):
     """One approved summary statistic of one response, scoped by block and role.
 
@@ -182,9 +184,11 @@ class KpiSpec(Closed, ResponseModel):
     and pins the scalars that contributed to it.
     """
 
-    kind: Literal["kpi:v1"]
-    schema_version: Literal[1] = 1
-    title: str = Field(min_length=1, max_length=TITLE_MAX)
+    kind: Annotated[Literal["kpi:v1"], NotAChoice("Identifies the artifact format.")]
+    schema_version: Annotated[Literal[1], NotAChoice("Identifies the schema version.")] = 1
+    title: Annotated[str, NotAChoice("Names the artifact.")] = Field(
+        min_length=1, max_length=TITLE_MAX
+    )
     query: TableQuery
     response_id: UUID
     statistic: KpiStatistic

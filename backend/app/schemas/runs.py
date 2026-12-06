@@ -32,6 +32,7 @@ from app.core.run_event_limits import (
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
 from app.schemas.analysis_choice_records import DefaultOrigin
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import (
     CommandReceiptRead,
     Digest,
@@ -288,8 +289,8 @@ class RunFacetsResponse(ResponseModel):
 class ExpectedRunRevision(BaseModel):
     """One ordered comparison input with its required scientific revision."""
 
-    run_id: UUID
-    expected_data_revision: DataRevision
+    run_id: Annotated[UUID, NotAChoice("Identifies the run for the revision check.")]
+    expected_data_revision: Annotated[DataRevision, NotAChoice("Checks run freshness.")]
 
     @field_validator("expected_data_revision", mode="before", json_schema_input_type=str)
     @classmethod
@@ -310,6 +311,7 @@ class RunComparisonTimeRequest(ResponseModel):
     requested_hours: FiniteFloat = Field(ge=-1_000_000, le=1_000_000)
 
 
+@choice_bearing()
 class RunComparisonRequest(ResponseModel):
     """Request body for comparing persisted run time series."""
 
@@ -319,10 +321,14 @@ class RunComparisonRequest(ResponseModel):
         )
     )
 
-    series_representation: SeriesRepresentation
+    series_representation: Annotated[
+        SeriesRepresentation, NotAChoice("Identifies the series wire format.")
+    ]
     run_ids: list[str] = Field(..., min_length=1, max_length=12)
     expected_revisions: Optional[list[ExpectedRunRevision]] = None
-    expected_catalog_fingerprint: Optional[Digest] = None
+    expected_catalog_fingerprint: Annotated[
+        Optional[Digest], NotAChoice("Checks catalog freshness.")
+    ] = None
     metrics: Optional[list[str]] = None
     alignment: RunComparisonAlignmentMode = "relative"
     max_points_per_series: int = Field(default=1000, ge=10, le=10000)
@@ -796,16 +802,27 @@ class ClassifiedRunEventRead(RunEventSummary):
     trigger: EventTrigger | None = None
 
 
+@choice_bearing()
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
     event_type: str = Field(..., max_length=EVENT_TYPE_MAX)
-    event_ts_utc: Optional[TimestampText] = None
-    event_ts_raw: Optional[str] = Field(None, max_length=EVENT_TS_RAW_MAX)
-    time_source: str = Field("manual", max_length=TIME_SOURCE_MAX)
-    timezone: Optional[str] = Field(None, max_length=TIMEZONE_MAX)
-    description: Optional[str] = None
-    metadata: Optional[dict[str, Any]] = None
+    event_ts_utc: Annotated[Optional[TimestampText], NotAChoice("Records the event timestamp.")] = (
+        None
+    )
+    event_ts_raw: Annotated[Optional[str], NotAChoice("Preserves the source timestamp.")] = Field(
+        None, max_length=EVENT_TS_RAW_MAX
+    )
+    time_source: Annotated[str, NotAChoice("Identifies the source of the timestamp.")] = Field(
+        "manual", max_length=TIME_SOURCE_MAX
+    )
+    timezone: Annotated[
+        Optional[str], NotAChoice("Records the time zone of the source timestamp.")
+    ] = Field(None, max_length=TIMEZONE_MAX)
+    description: Annotated[Optional[str], NotAChoice("Describes the event.")] = None
+    metadata: Annotated[
+        Optional[dict[str, Any]], NotAChoice("Preserves supplemental event metadata.")
+    ] = None
 
     @field_validator("timezone")
     @classmethod

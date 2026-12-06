@@ -1,0 +1,170 @@
+"""Analysis choices for study design and Effects."""
+
+from collections.abc import Mapping
+from typing import Literal
+
+from app.core.analysis_choice_types import ChoiceEffect, ChoiceEntry, ChoiceLevel
+
+EffectsChoiceKey = Literal[
+    "analysis_scale",
+    "cohort_exclusion",
+    "effects_comparison_family",
+    "effects_model_terms",
+    "effects_outlier_test",
+    "effects_reference_level",
+    "effects_replicate_mean",
+    "effects_run_eligibility",
+    "effects_test_level_and_power",
+    "effects_unresolved_is_not_no_difference",
+    "run_design",
+]
+
+_EFFECTS_MODEL_TEST = (
+    "tests/test_study_effects.py"
+    "::test_balanced_blocked_factorial_matches_the_textbook_two_way_analysis"
+)
+_RESPONSE_DEFAULTS_TEST = (
+    "tests/test_response_definition_refusals.py"
+    "::test_new_responses_default_to_descriptive_raw_and_non_primary"
+)
+_FIXED: frozenset[ChoiceLevel] = frozenset()
+_ORGANIZATION: frozenset[ChoiceLevel] = frozenset({"organisation"})
+_EXPERIMENT: frozenset[ChoiceLevel] = frozenset({"experiment"})
+_RESPONSE: frozenset[ChoiceLevel] = frozenset({"response"})
+_EFFECTS: frozenset[ChoiceEffect] = frozenset({"effects_read"})
+_AUTHORING = "ResponseBatch.responses[ResponseUpsert]"
+
+EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
+    "analysis_scale": ChoiceEntry.default(
+        "Effects analysis scale",
+        _RESPONSE,
+        _EFFECTS,
+        "raw_analysis_scale",
+        1,
+        "Effects uses the raw scale unless you choose a log scale.",
+        _RESPONSE_DEFAULTS_TEST,
+        schema_paths=(f"{_AUTHORING}.analysis_scale",),
+    ),
+    "effects_comparison_family": ChoiceEntry.default(
+        "Effects comparison family",
+        _FIXED,
+        _EFFECTS,
+        "effects_each_effect_alone",
+        1,
+        "Effects judges each contrast alone at the test level.",
+        _EFFECTS_MODEL_TEST,
+        schema_paths=("EffectsFit.comparison_family",),
+    ),
+    "effects_model_terms": ChoiceEntry.default(
+        "Effects model terms",
+        _EXPERIMENT,
+        _EFFECTS,
+        "effects_terms_suggested_from_design",
+        3,
+        "Effects suggests main effects for screening designs and two-factor interactions when"
+        " the design's units support full rank and at least one residual degree of freedom.",
+        "tests/test_study_effects_screening.py::test_responses_with_different_missing_values_use_the_same_model",
+        facts=("design_blocks_and_factors",),
+        schema_paths=(
+            "AnalysisPlanV1.effects_model",
+            "AnalysisPlanRead.effects_model_suggestion.model",
+            "AnalysisPlanRead.effects_model_suggestion.reason",
+            "EffectsFit.model",
+            "EffectsFit.screening",
+        ),
+    ),
+    "effects_outlier_test": ChoiceEntry.default(
+        "Effects outlier test",
+        _FIXED,
+        _EFFECTS,
+        "effects_bonferroni_studentized_outlier",
+        1,
+        "Flag the run with the largest externally studentized residual when its"
+        " Bonferroni-adjusted p-value across the fitted runs is below the test level.",
+        (
+            "tests/test_study_effects_oracle.py"
+            "::test_a_planted_outlier_matches_the_reference_and_stays_in_the_fit"
+        ),
+        facts=("effect_residuals",),
+    ),
+    "effects_reference_level": ChoiceEntry.default(
+        "Effects reference level",
+        _FIXED,
+        _EFFECTS,
+        "effects_first_level",
+        1,
+        "Use the first level in numeric order if all are finite numbers, otherwise in text order.",
+        _EFFECTS_MODEL_TEST,
+        facts=("design_levels",),
+    ),
+    "effects_replicate_mean": ChoiceEntry.default(
+        "Effects replicate aggregation",
+        _FIXED,
+        _EFFECTS,
+        "effects_mean_on_analysis_scale",
+        1,
+        "Effects averages a replicate group's available values on the declared analysis scale.",
+        "tests/test_study_effects.py::test_a_units_values_are_averaged_on_the_analysis_scale",
+        facts=("replicate_membership", "response_scale"),
+    ),
+    "cohort_exclusion": ChoiceEntry.default(
+        "Study summary and KPI cohort eligibility",
+        _FIXED,
+        frozenset({"summary", "board_figure", "effects_read"}),
+        "summary_cohort_eligibility",
+        1,
+        "Summaries and KPIs exclude reference, archived, unplanned, blank, and unclassified runs.",
+        "tests/test_response_foundation.py::test_summary_exclusion_accounting_is_disjoint_and_keeps_empty_blocks_visible",
+        facts=("run_cohort_membership",),
+    ),
+    "effects_run_eligibility": ChoiceEntry.default(
+        "Effects run eligibility",
+        _FIXED,
+        _EFFECTS,
+        "effects_fit_cohort",
+        1,
+        "Exclude reference, archived, unplanned, blank, unclassified, and validation runs.",
+        "tests/test_study_effects_units.py::test_runs_that_are_not_units_are_counted_by_reason_and_never_reach_the_fit",
+        facts=("run_cohort_membership", "design_levels"),
+    ),
+    "effects_test_level_and_power": ChoiceEntry.default(
+        "Effects test level and power",
+        _ORGANIZATION,
+        _EFFECTS,
+        "effects_test_level_and_power",
+        1,
+        "The initial convention uses a 5% test level for the resolution threshold and"
+        " 80% power at that level for the detectable effect.",
+        _EFFECTS_MODEL_TEST,
+        schema_paths=(
+            "AnalysisConventionsV1.confidence_level",
+            "AnalysisConventionsV1.power",
+            "EffectsFit.test_level",
+            "EffectsFit.power",
+            "EffectsFit.effects.resolution_threshold",
+            "EffectsFit.effects.detectable_effect",
+        ),
+    ),
+    "effects_unresolved_is_not_no_difference": ChoiceEntry(
+        "guarantee",
+        "An unresolved effect is reported as unresolved",
+        _FIXED,
+        frozenset({"display", "board_figure"}),
+        enforced_by=(
+            (
+                "frontend/src/features/experiments/__tests__/study-results-effects.test.tsx"
+                "::describes an unresolved effect without claiming equivalence"
+            ),
+            (
+                "tests/test_author_demo_boards.py"
+                "::test_the_lead_report_states_an_unresolved_difference_and_cites_its_evidence"
+            ),
+        ),
+    ),
+    "run_design": ChoiceEntry(
+        "declaration",
+        "Design unit role, block, factor levels, and replicate kind",
+        frozenset({"experiment"}),
+        frozenset({"effects_read", "summary", "board_figure"}),
+    ),
+}
