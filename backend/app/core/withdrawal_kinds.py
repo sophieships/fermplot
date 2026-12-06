@@ -11,6 +11,7 @@ class WithdrawalKind(StrEnum):
     FINAL_HARVEST = "final_harvest"
 
 
+HARVEST_KINDS = frozenset({WithdrawalKind.PARTIAL_HARVEST, WithdrawalKind.FINAL_HARVEST})
 WITHDRAWAL_KIND_RULE = "withdrawal_kind_default"
 WITHDRAWAL_KIND_VERSION = 1
 WITHDRAWAL_KIND_DEFAULT = WithdrawalKind.ANALYTICAL_SAMPLE

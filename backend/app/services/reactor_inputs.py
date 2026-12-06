@@ -11,7 +11,7 @@ from operator import itemgetter
 from uuid import UUID
 
 from app.core.quality import classify_reading
-from app.core.withdrawal_kinds import WithdrawalKind
+from app.core.withdrawal_kinds import HARVEST_KINDS, WithdrawalKind
 from app.kernel.refusals import CodedError
 from app.models.domain import Sample, Unit
 from app.schemas.run_calibrations import RunCalibrationRead
@@ -171,8 +171,8 @@ def sample_withdrawals(samples: Sequence[Sample], *, has_sampled_volume: bool) -
     final_times: list[float] = []
     for sample in sorted(samples, key=lambda sample: sample.sample_code):
         time, volume = sample.sample_time_hours, sample.volume_ml
-        analytical = sample.withdrawal_kind == WithdrawalKind.ANALYTICAL_SAMPLE
-        if analytical and has_sampled_volume:
+        harvest = sample.withdrawal_kind in HARVEST_KINDS
+        if not harvest and has_sampled_volume:
             continue
         if sample.withdrawal_kind == WithdrawalKind.FINAL_HARVEST and time is not None:
             final_times.append(time)
@@ -181,7 +181,7 @@ def sample_withdrawals(samples: Sequence[Sample], *, has_sampled_volume: bool) -
         if volume is None:
             without_volume.append(sample.sample_code)
         if time is not None and volume is not None:
-            (sampled if analytical else harvested).append((time, volume / _ML_PER_L))
+            (harvested if harvest else sampled).append((time, volume / _ML_PER_L))
     source = WithdrawalSource.CHANNEL if has_sampled_volume else WithdrawalSource.SAMPLES
     if without_time or without_volume:
         source = WithdrawalSource.NOT_SUPPLIED
