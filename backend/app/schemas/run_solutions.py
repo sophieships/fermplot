@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.core.feed_rates import RateBasis
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, FiniteNumber
 from app.schemas.run_volumes import DensityFromConstant, MetricReference
@@ -22,21 +23,23 @@ AdditionKind = Literal["initial_charge", "addition"]
 class SpeciesLineDeclaration(Closed):
     """The strength of a species or ingredient, with its density for a volume fraction."""
 
-    kind: Literal["species"]
-    species: SpeciesCode
-    value: FiniteNumber
-    unit: UnitSymbol
-    used_by_cells: Literal["yes", "no"] | None = None
+    kind: Annotated[Literal["species"], NotAChoice("Identifies a species line.")]
+    species: Annotated[SpeciesCode, NotAChoice("Identifies the ingredient in the recipe.")]
+    value: Annotated[FiniteNumber, NotAChoice("Records the ingredient strength.")]
+    unit: Annotated[UnitSymbol, NotAChoice("States the unit of the recorded strength.")]
+    used_by_cells: Annotated[
+        Literal["yes", "no"] | None, NotAChoice("Records the species' use in this run.")
+    ] = None
     density: DensityFromConstant | None = None
 
 
 class StockLineDeclaration(Closed):
     """A dose of another solution on the same run, stated per volume of the containing solution."""
 
-    kind: Literal["solution"]
-    solution_id: UUID
-    value: FiniteNumber
-    unit: UnitSymbol
+    kind: Annotated[Literal["solution"], NotAChoice("Identifies a stock line.")]
+    solution_id: Annotated[UUID, NotAChoice("Identifies the stock used in the recipe.")]
+    value: Annotated[FiniteNumber, NotAChoice("Records the dose of the stock.")]
+    unit: Annotated[UnitSymbol, NotAChoice("States the unit of the recorded dose.")]
 
 
 SolutionLineDeclaration = Annotated[
@@ -47,18 +50,24 @@ SolutionLineDeclaration = Annotated[
 class BottleScale(Closed):
     """A bottle scale's resolution in grams and the elapsed hours of declared bottle changes."""
 
-    resolution_g: FiniteNumber
-    change_hours: Annotated[list[FiniteNumber], Field(max_length=500)] = Field(default_factory=list)
+    resolution_g: Annotated[FiniteNumber, NotAChoice("Records the scale's resolution.")]
+    change_hours: Annotated[
+        list[FiniteNumber], Field(max_length=500), NotAChoice("Records when the bottles changed.")
+    ] = Field(default_factory=list)
 
 
+@choice_bearing()
 class RunSolutionDeclare(Closed):
     """A named recipe with optional delivery channel, density, lot and bottle scale."""
 
-    name: SolutionName
-    channel_metric_id: UUID | None = None
+    name: Annotated[SolutionName, NotAChoice("Names the recipe.")]
+    channel_metric_id: Annotated[
+        UUID | None, NotAChoice("Identifies the channel that recorded delivery.")
+    ] = None
+    rate_basis: RateBasis | None = Field(default=None, exclude_if=lambda basis: basis is None)
     lines: Annotated[list[SolutionLineDeclaration], Field(max_length=100)]
     density: DensityFromConstant | None = None
-    lot: LotText | None = None
+    lot: Annotated[LotText | None, NotAChoice("Identifies the lot used.")] = None
     bottle: BottleScale | None = None
 
 

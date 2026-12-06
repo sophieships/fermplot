@@ -16573,6 +16573,10 @@
                   "density",
                   "cumulative_mass_delivered",
                   "cumulative_volume_delivered",
+                  "vessel_volume_feed_rate",
+                  "broth_volume_feed_rate",
+                  "vessel_mass_feed_rate",
+                  "broth_mass_feed_rate",
                   "inlet_gas_flow",
                   "inlet_gas_flow_setpoint",
                   "outlet_gas_flow",
@@ -16788,6 +16792,10 @@
                   "density",
                   "cumulative_mass_delivered",
                   "cumulative_volume_delivered",
+                  "vessel_volume_feed_rate",
+                  "broth_volume_feed_rate",
+                  "vessel_mass_feed_rate",
+                  "broth_mass_feed_rate",
                   "inlet_gas_flow",
                   "inlet_gas_flow_setpoint",
                   "outlet_gas_flow",
@@ -17861,6 +17869,10 @@
                   "density",
                   "cumulative_mass_delivered",
                   "cumulative_volume_delivered",
+                  "vessel_volume_feed_rate",
+                  "broth_volume_feed_rate",
+                  "vessel_mass_feed_rate",
+                  "broth_mass_feed_rate",
                   "inlet_gas_flow",
                   "inlet_gas_flow_setpoint",
                   "outlet_gas_flow",
@@ -18265,6 +18277,10 @@
                   "density",
                   "cumulative_mass_delivered",
                   "cumulative_volume_delivered",
+                  "vessel_volume_feed_rate",
+                  "broth_volume_feed_rate",
+                  "vessel_mass_feed_rate",
+                  "broth_mass_feed_rate",
                   "inlet_gas_flow",
                   "inlet_gas_flow_setpoint",
                   "outlet_gas_flow",
@@ -30508,6 +30524,22 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "rate_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vessel",
+                  "current_volume",
+                  "initial_volume"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Basis"
           }
         },
         "required": [
@@ -30593,6 +30625,22 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "rate_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vessel",
+                  "current_volume",
+                  "initial_volume"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Basis"
           }
         },
         "required": [

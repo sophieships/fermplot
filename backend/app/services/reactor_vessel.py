@@ -6,6 +6,7 @@ import math
 from collections.abc import Sequence
 from itertools import accumulate, pairwise
 
+from app.core.feed_rates import RateBasis
 from app.core.withdrawal_kinds import SAMPLE_SHARE_WARNING
 from app.services.reactor_balance_results import RebuiltVolumeCorrection, SampleShareWarning
 from app.services.reactor_reading import (
@@ -314,6 +315,40 @@ def cumulative_from_rate(
     except BalanceRefused as refused:
         return refused.refusal
     return Series(times, trapezoid(rate))
+
+
+def integrate_feed_rate(
+    rate: Series,
+    basis: RateBasis,
+    record: ReactorRecord | None,
+    *,
+    max_bracket_gap_hours: float,
+) -> tuple[Series, float | None]:
+    """Return cumulative delivery in grams or liters and the initial volume if used."""
+    check_gap(max_bracket_gap_hours)
+    initial_volume = None
+    scaled = rate
+    if basis != "vessel":
+        volume = record.volume if record is not None else None
+        vessel = Vessel(ReactorRecord(volume, {}), max_bracket_gap_hours)
+        if basis == "initial_volume":
+            opening = record.opening if record is not None else None
+            if opening is None or opening.inoculation_hours is None:
+                raise refuse(RefusalReason.OPENING_AMOUNT_MISSING)
+            initial_volume = vessel.volume_at(opening.inoculation_hours)
+            values = [value * initial_volume for value in rate.values]
+        else:
+            values = [
+                value * vessel.volume_at(time)
+                for time, value in zip(rate.times_hours, rate.values, strict=True)
+            ]
+        scaled = Series(rate.times_hours, values)
+    amount = cumulative_from_rate(
+        scaled, max_bracket_gap_hours=max_bracket_gap_hours, channel=Channel.DELIVERED
+    )
+    if isinstance(amount, Refusal):
+        raise BalanceRefused(amount)
+    return amount, initial_volume
 
 
 def density_at(density: Density, time_hours: float) -> float | Refusal:

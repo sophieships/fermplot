@@ -22,6 +22,7 @@ from app.core.withdrawal_kinds import (
 
 BalanceChoiceKey = Literal[
     "addition_kind",
+    "feed_rate_basis",
     "opening_assay_window",
     "opening_substrate_supplied_later",
     "opening_zero_declaration",
@@ -34,6 +35,7 @@ BalanceChoiceKey = Literal[
     "off_gas_oxygen_drop",
     "off_gas_mass_basis_tolerance",
     "sample_share_warning",
+    "solution_density",
     "withdrawal_kind",
 ]
 
@@ -61,6 +63,28 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
         _RUN,
         frozenset({"response_results"}),
         schema_paths=("AdditionDeclare.kind",),
+    ),
+    "feed_rate_basis": ChoiceEntry(
+        "declaration",
+        "Feed rate basis",
+        _RUN,
+        frozenset({"response_results"}),
+        schema_paths=("RunSolutionDeclare.rate_basis",),
+    ),
+    "solution_density": ChoiceEntry(
+        "declaration",
+        "Solution density",
+        _RUN,
+        frozenset({"response_results"}),
+        schema_paths=tuple(
+            f"RunSolutionDeclare.{path}"
+            for path in (
+                "density.form",
+                "density.g_per_l",
+                "lines[species].density.form",
+                "lines[species].density.g_per_l",
+            )
+        ),
     ),
     "opening_assay_window": ChoiceEntry.default(
         "Opening assay window",

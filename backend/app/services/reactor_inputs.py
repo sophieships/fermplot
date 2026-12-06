@@ -8,46 +8,23 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import isfinite, isinf
 from operator import itemgetter
-from uuid import UUID
 
-from sqlalchemy import cast, func, select
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.dialects.postgresql import UUID as SqlUUID
-from sqlalchemy.orm import Session
-
+from app.core.feed_rates import FEED_RATES, rate_basis_problem
 from app.core.quality import classify_reading
-from app.core.sample_order import (
-    DEFAULT_SAMPLE_ORDER,
-    SAMPLE_ORDER_DEFAULT_RULE,
-    SAMPLE_ORDER_DEFAULT_VERSION,
-    SampleOrder,
-)
 from app.core.withdrawal_kinds import HARVEST_KINDS, WithdrawalKind
 from app.kernel.refusals import CodedError
-from app.models.domain import (
-    DataSource,
-    IngestionJob,
-    Measurement,
-    MeasurementType,
-    RunVolumeSource,
-    Sample,
-    SourceProfileRevision,
-    Unit,
-)
+from app.models.domain import Sample, Unit
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_solutions import AdditionDeclare, AdditionKind, RunSolutionDeclare
-from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_reading import knots, linear
 from app.services.reactor_record import (
     Pairs,
+    RateDeliveryEvidence,
     ReactorRecord,
-    SampleOrderAssumption,
     Series,
     WithdrawalSource,
 )
-from app.services.reactor_volume_inputs import working_volume
-from app.services.run_opening_amounts import run_opening_context
-from app.services.run_volume_sources import volume_declaration
+from app.services.reactor_vessel import BalanceRefused, integrate_feed_rate
 from app.services.scientific_methods import (
     ObservationAccounting,
     RateObservationAccounting,
@@ -205,86 +182,6 @@ def sample_withdrawals(samples: Sequence[Sample], *, has_sampled_volume: bool) -
     )
 
 
-def _volume_sample_order(db: Session, run_id: UUID, metric_id: UUID) -> SampleOrder | None:
-    generation_pin = IngestionJob.step_details["published_profile_revision_id"].astext
-    revision_id = func.coalesce(
-        cast(generation_pin, SqlUUID), DataSource.source_profile_revision_id
-    )
-    orders = db.scalars(
-        select(cast(SourceProfileRevision.body, JSONB)["sample_order"].astext)
-        .select_from(Measurement)
-        .outerjoin(IngestionJob, IngestionJob.id == Measurement.ingestion_job_id)
-        .outerjoin(DataSource, DataSource.id == IngestionJob.data_source_id)
-        .outerjoin(SourceProfileRevision, SourceProfileRevision.id == revision_id)
-        .where(
-            Measurement.run_id == run_id,
-            Measurement.measurement_type_id == metric_id,
-            Measurement.value_numeric.is_not(None),
-        )
-        .distinct()
-    ).all()
-    return SampleOrder(orders[0]) if len(orders) == 1 and orders[0] is not None else None
-
-
-def with_run_balance_inputs(
-    db: Session,
-    run_id: UUID,
-    record: ReactorRecord,
-    channels: Mapping[UUID, Series],
-    *,
-    assay_origins: Mapping[str, Mapping[float, str]],
-    gas_totals: GasTotals | None = None,
-) -> ReactorRecord:
-    """Apply a run's stored volume, withdrawals, sample order and opening context.
-
-    The caller supplies canonical channels and species inputs, with the origins of their
-    admitted assays and any resolved gas exchange totals. The volume readings'
-    published generations identify their profiles.
-    If they do not establish a common declaration, record the assumption once for the run.
-    """
-    row = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run_id))
-    declaration = volume_declaration(row) if row is not None else None
-    broth_density = None
-    if declaration is not None and declaration.gas_and_evaporation == "not_counted" and gas_totals:
-        density_metric = db.scalar(
-            select(MeasurementType.id).where(
-                MeasurementType.code == "broth_density", MeasurementType.quantity_kind == "density"
-            )
-        )
-        if density_metric is not None:
-            broth_density = channels.get(density_metric)
-    samples = db.scalars(select(Sample).where(Sample.run_id == run_id)).all()
-    withdrawals = sample_withdrawals(
-        samples, has_sampled_volume=record.sampled_volume_l is not None
-    )
-    order = None
-    note = None
-    if declaration is not None and (series := channels.get(declaration.metric_id)) is not None:
-        order = _volume_sample_order(db, run_id, declaration.metric_id)
-        if order is None:
-            count = len(set(series.times_hours).intersection(s.sample_time_hours for s in samples))
-            if count:
-                note = SampleOrderAssumption(
-                    coincident_sample_times=count,
-                    rule_id=SAMPLE_ORDER_DEFAULT_RULE,
-                    rule_version=SAMPLE_ORDER_DEFAULT_VERSION,
-                )
-    return replace(
-        record,
-        volume=working_volume(
-            declaration, channels, gas_totals=gas_totals, broth_density=broth_density
-        ),
-        withdrawals=withdrawals.withdrawals,
-        harvested=withdrawals.harvested,
-        final_harvest_hours=withdrawals.final_harvest_hours,
-        sample_order=order or DEFAULT_SAMPLE_ORDER,
-        sample_order_assumption=note,
-        opening=replace(
-            run_opening_context(db, run_id, record.delivered_g.keys()), assay_origins=assay_origins
-        ),
-    )
-
-
 class BottleReversal(CodedError, ValueError):
     """A bottle gained at least the stated resolution between declared changes."""
 
@@ -331,10 +228,33 @@ class Delivery:
     solution: str
     amount: Series
     weighed: bool
+    rate_evidence: RateDeliveryEvidence | None = None
 
 
-def delivery(declaration: RunSolutionDeclare, kind: str, series: Series) -> Delivery:
-    """Build delivery from a channel read in grams for scales or liters for pumps."""
+def delivery(
+    declaration: RunSolutionDeclare,
+    kind: str,
+    series: Series,
+    *,
+    record: ReactorRecord | None = None,
+    max_bracket_gap_hours: float | None = None,
+) -> Delivery:
+    """Read cumulative grams or liters from an amount or from a rate on its stated basis."""
+    if problem := rate_basis_problem(kind, declaration.rate_basis):
+        raise ValueError(f"Solution {declaration.name!r}. {problem}")
+    if rate := FEED_RATES.get(kind):
+        basis = declaration.rate_basis
+        assert basis is not None
+        if max_bracket_gap_hours is None:
+            raise ValueError("A rate delivery requires a gap cap")
+        try:
+            amount, initial_volume = integrate_feed_rate(
+                series, basis, record, max_bracket_gap_hours=max_bracket_gap_hours
+            )
+        except BalanceRefused as error:
+            raise BalanceRefused(replace(error.refusal, solution=declaration.name)) from error
+        evidence = RateDeliveryEvidence(declaration.name, basis, initial_volume)
+        return Delivery(declaration.name, amount, rate.weighed, evidence)
     match kind:
         case "cumulative_mass_delivered":
             return Delivery(declaration.name, series, True)

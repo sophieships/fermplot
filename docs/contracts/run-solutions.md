@@ -9,7 +9,14 @@ their stated additions.
 A solution has a name unique within the run, ignoring case, and an ordered list of
 composition lines. It can name a delivery channel by its metric ID and carry lot text
 and a density in g/L with its source. The channel records cumulative mass delivered,
-cumulative volume delivered, or bottle weight.
+cumulative volume delivered, bottle weight, or a feed rate.
+
+A rate channel requires `rate_basis`. The whole-vessel metrics `feed_volume_rate`
+(`mL/h`) and `feed_mass_rate` (`g/h`) take `vessel`. The per-litre metrics
+`feed_volume_rate_per_liter` (`mL/(h·L)`) and `feed_mass_rate_per_liter` (`g/L/h`
+or `g/(h·L)`)
+take `current_volume` or `initial_volume`. Cumulative, bottle-weight, and stated
+deliveries omit the rate basis.
 
 A line states its value and the catalog unit symbol. A species line names a species or
 ingredient and states a mass fraction, mass per volume, molarity, or volume fraction.
@@ -92,6 +99,8 @@ stocks.
 | --- | --- | --- |
 | `422 solution_invalid` | `name` | The run already has a solution with this name, ignoring case. |
 | `422 solution_invalid` | `channel_metric_id` | The metric is missing or has a disallowed quantity kind. |
+| `422 solution_invalid` | `channel_metric_id` | The rate channel's unit must convert to the unit of its quantity kind. |
+| `422 solution_invalid` | `rate_basis` | The basis is missing for a rate channel, incompatible with its quantity kind, or supplied without a rate channel. The message names the solution. |
 | `422 solution_invalid` | `bottle` | A bottle-mass channel requires bottle settings. Other channels and recipes without a channel cannot use them. |
 | `422 solution_invalid` | `bottle.resolution_g`, `bottle.change_hours` | Resolution must be positive and change times must strictly increase. |
 | `422 solution_invalid` | `density.g_per_l`, `density.source`, `lines[i].density.g_per_l`, `lines[i].density.source` | A stated density must be positive and have a source. |
@@ -113,6 +122,11 @@ stocks.
 The run retains its raw channel readings. `reactor_inputs.py` computes cumulative
 delivered grams when the balance needs them. The reader supplies bottle weights
 and cumulative weighed amounts in grams, and cumulative pumped amounts in liters.
+
+A rate channel uses its metric's canonical unit. The run reader converts it to a
+rate in grams or liters per hour, with the litre denominator retained for a
+per-litre rate. It scales and integrates the readings as described in
+[reactor balance](reactor-balance.md#rate-deliveries).
 
 A bottle scale counts mass lost since its first reading. At the first reading at
 or after a stated change, the delivered amount holds and that reading becomes the
@@ -141,5 +155,3 @@ basis, and puts the pairs in time order by kind. The balance counts additions in
 excluded from delivered mass. For an unassayed species the unassayed share includes
 its opening amount and the additions counted within the interval. Recorded charges and
 deliveries establish whether a substrate was [first supplied after inoculation](reactor-balance.md#opening-amount-for-run-formation).
-The run reader
-uses the builders in #64 slice 2.

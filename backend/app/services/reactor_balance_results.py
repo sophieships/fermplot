@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
-from app.services.reactor_record import VolumeSource, WithdrawalSource
+from app.services.reactor_record import RateDeliveryEvidence, VolumeSource, WithdrawalSource
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +48,7 @@ class SpeciesBalance:
     opening_amount: OpeningAmountEvidence | None = None
     volume_correction: RebuiltVolumeCorrection | None = None
     volume_warning: str | None = None
+    rate_delivery_evidence: tuple[RateDeliveryEvidence, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

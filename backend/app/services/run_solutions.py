@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.authorization import workspace_not_found
 from app.core.clock import transaction_now
+from app.core.feed_rates import FEED_RATES, MASS_CHANNELS, VOLUME_CHANNELS, rate_basis_problem
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
@@ -39,6 +40,7 @@ from app.services.run_volume_sources import require_metric_kind
 from app.services.solution_recipes import (
     SpeciesCatalog,
     locked_solutions,
+    rate_units,
     recipe_catalogs,
     solution_declaration,
 )
@@ -60,7 +62,6 @@ from app.services.unit_resolution import load_unit_resolver
 
 SOLUTION_INVALID = "solution_invalid"
 SOLUTION_IN_USE = "solution_in_use"
-_CHANNEL_KINDS = ("cumulative_mass_delivered", "cumulative_volume_delivered", "bottle_mass")
 _LINE_FIELDS = {
     SOLUTION_CYCLE: "solution_id",
     SOLUTION_NOT_DECLARED: "solution_id",
@@ -170,11 +171,24 @@ def _validate_declaration(
         raise _refuse("name", f"This run already has a solution named {declaration.name!r}.")
 
     kind = None
+    metric = None
     if declaration.channel_metric_id is not None:
         metric = require_metric_kind(
-            db, declaration.channel_metric_id, _CHANNEL_KINDS, "channel_metric_id", _refuse
+            db,
+            declaration.channel_metric_id,
+            MASS_CHANNELS | VOLUME_CHANNELS,
+            "channel_metric_id",
+            _refuse,
         )
         kind = metric.quantity_kind
+    if problem := rate_basis_problem(kind, declaration.rate_basis):
+        raise _refuse("rate_basis", f"Solution {declaration.name!r}. {problem}")
+    if metric is not None and kind is not None and (rate := FEED_RATES.get(kind)):
+        if rate_units(load_unit_resolver(db), metric.default_unit_id, rate.unit) is None:
+            raise _refuse(
+                "channel_metric_id",
+                f"Solution {declaration.name!r} needs a rate unit convertible to {rate.unit}.",
+            )
     bottle = declaration.bottle
     if kind == "bottle_mass" and bottle is None:
         raise _refuse("bottle", "A bottle-mass channel needs a stated scale resolution.")
@@ -227,8 +241,8 @@ def _validate_strengths(
         try:
             built = solution_strengths(key, recipes, units, catalog)
             if built.density is None and (
-                (kind in ("cumulative_mass_delivered", "bottle_mass") and built.per_liter)
-                or (kind == "cumulative_volume_delivered" and built.per_gram)
+                (kind in MASS_CHANNELS and built.per_liter)
+                or (kind in VOLUME_CHANNELS and built.per_gram)
             ):
                 raise SolutionRefused(
                     SOLUTION_DENSITY_MISSING,
@@ -298,6 +312,7 @@ def _store_recipe(
 ) -> None:
     row.name = declaration.name
     row.channel_metric_id = declaration.channel_metric_id
+    row.rate_basis = declaration.rate_basis
     row.density_g_per_l = declaration.density.g_per_l if declaration.density else None
     row.density_source = declaration.density.source if declaration.density else None
     row.lot = declaration.lot

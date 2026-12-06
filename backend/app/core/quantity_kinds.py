@@ -2,6 +2,8 @@
 
 from typing import Literal, get_args
 
+from app.core.feed_rates import FeedRateKind
+
 SpeciesQuantityKind = Literal[
     "concentration",
     "cell_content",
@@ -33,6 +35,7 @@ PlainQuantityKind = Literal[
     "density",
     "cumulative_mass_delivered",
     "cumulative_volume_delivered",
+    FeedRateKind,
     GasFlowQuantityKind,
 ]
 QuantityKind = Literal[SpeciesQuantityKind, PlainQuantityKind]

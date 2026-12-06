@@ -30,6 +30,7 @@ from app.services.reactor_reading import (
 )
 from app.services.reactor_record import (
     OpeningContext,
+    Pairs,
     ReactorRecord,
     Series,
     SpeciesSort,
@@ -60,6 +61,7 @@ class _Species:
         fraction = record.liquid_fractions.get(species)
         self.fraction = distinct(fraction, Channel.LIQUID_FRACTION, species)
         self.feed = distinct(record.delivered_g.get(species), Channel.DELIVERED, species)
+        self.rate_delivery = record.rate_deliveries.get(species)
         self.removed = distinct(record.removed_g.get(species), Channel.REMOVED, species)
 
     def in_broth(self, time: float) -> float:
@@ -73,7 +75,17 @@ class _Species:
         return self.vessel.volume_at(time) * self.in_broth(time)
 
     def delivered(self, start: float, end: float) -> tuple[float, float]:
-        feed, species, gap = self.feed, self.species, self.vessel.gap
+        before, during = self._delivered(self.feed, start, end)
+        if self.rate_delivery is not None:
+            rate_before, rate_during = self._delivered(self.rate_delivery.grams, start, end)
+            before += rate_before
+            during += rate_during
+        return before, during
+
+    def _delivered(
+        self, feed: Series | Pairs | None, start: float, end: float
+    ) -> tuple[float, float]:
+        species, gap = self.species, self.vessel.gap
         if feed is None:
             return 0.0, 0.0
         signed = self.sort is SpeciesSort.FLOW_ONLY
@@ -161,6 +173,7 @@ class _Species:
                 or (self.vessel.rebuilt is not None and correction is None)
                 else None
             ),
+            rate_delivery_evidence=self.rate_delivery.evidence if self.rate_delivery else (),
         )
 
 
@@ -206,20 +219,22 @@ def _first_supply(reader: _Species, inoculation: float) -> float | None:
     charges = reader.vessel.record.charges_g.get(reader.species, ())
     if any(grams > 0 for _, grams in charges):
         return None
-    feed = reader.feed
-    if isinstance(feed, Series):
-        if not feed.times_hours or feed.times_hours[0] > inoculation or feed.values[0] != 0:
-            return None
-        for time, grams in zip(feed.times_hours[:-1], feed.values[1:], strict=True):
+    rate = reader.rate_delivery
+    feeds = (reader.feed, rate.grams) if rate is not None else (reader.feed,)
+    first = []
+    for feed in feeds:
+        if isinstance(feed, Series):
+            if not feed.times_hours or feed.times_hours[0] > inoculation or feed.values[0] != 0:
+                return None
+            amounts = zip(feed.times_hours[:-1], feed.values[1:], strict=True)
+        else:
+            amounts = iter(feed or ())
+        for time, grams in amounts:
             check_step(time, grams, Channel.DELIVERED, reader.species)
             if grams > 0:
-                return time
-    else:
-        for time, grams in feed or ():
-            check_step(time, grams, Channel.DELIVERED, reader.species)
-            if grams > 0:
-                return time
-    return None
+                first.append(time)
+                break
+    return min(first, default=None)
 
 
 def _opening(
