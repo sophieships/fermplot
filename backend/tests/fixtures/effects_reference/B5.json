@@ -113,7 +113,7 @@
     ]
   },
   "provenance": {
-    "commit": "16693c231cc0808b07488a0094499006d4e057ed",
+    "commit": "9113b2954b9177561e73ae2768f1acc03ac096c1",
     "numpy": "2.3.5",
     "scipy": "1.16.3",
     "seed": 47159,
