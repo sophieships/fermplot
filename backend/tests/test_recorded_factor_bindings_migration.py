@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ExperimentDesignUnit, ExperimentUnitBinding
 from tests.migration_fixtures import _alembic, _refused
-from tests.migration_fixtures import design as design
+from tests.study_design_fixtures import design as design
 
 pytestmark = pytest.mark.integration
 
