@@ -58,6 +58,9 @@ lint = [
 mcp = [
     "mcp==2.2.0",
 ]
+reference = [
+    "statsmodels==0.15.0",
+]
 test-audit = [
     "mutmut==3.8.1",
 ]
