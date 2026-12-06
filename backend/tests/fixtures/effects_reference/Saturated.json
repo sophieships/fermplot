@@ -1,0 +1,144 @@
+{
+  "expected": {
+    "main": {
+      "aliases": {},
+      "coefficient_se": {
+        "A": 0.009499999999999953,
+        "B": 0.009499999999999953,
+        "intercept": 0.009499999999999953
+      },
+      "coefficients": {
+        "A": 0.259,
+        "B": -0.09399999999999997,
+        "intercept": 3.5945
+      },
+      "columns": 3,
+      "curvature": null,
+      "df": 1,
+      "effects": {
+        "A": {"detectable": 0.31034616853474606,"estimate": 0.518,"interval": [0.27658211000779126,0.7594178899922088],"se": 0.018999999999999906,"threshold": 0.24141788999220876},
+        "B": {"detectable": 0.31034616853474606,"estimate": -0.18799999999999994,"interval": [-0.4294178899922087,0.05341788999220881],"se": 0.018999999999999906,"threshold": 0.24141788999220876}
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 1,
+        "f": null,
+        "p": null,
+        "ss": 0.0003609999999999964,
+        "warn": false
+      },
+      "missing": [],
+      "n": 4,
+      "pure_error": {
+        "available": false,
+        "df": 0,
+        "ss": 0.0
+      },
+      "region_kind": "box",
+      "rss": 0.0003609999999999964,
+      "s": 0.018999999999999906,
+      "screening": true,
+      "type_ii": {
+        "A": {"df": 1,"f": 743.2797783933592,"p": 0.023340454718433604,"ss": 0.268324},
+        "B": {"df": 1,"f": 97.90581717451614,"p": 0.06412151357304796,"ss": 0.03534399999999998}
+      }
+    },
+    "two_factor": {
+      "columns": 4,
+      "family": "factorial",
+      "n": 4,
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
+    }
+  },
+  "inputs": {
+    "design": "factorial",
+    "factors": [
+      {"kind": "numeric","levels": ["30","34"],"name": "A","quantity": "temperature","unit": "\u00b0C"},
+      {"kind": "numeric","levels": ["6.4","7.0"],"name": "B","quantity": "pH","unit": "1"}
+    ],
+    "models": {
+      "main": {
+        "terms": "main"
+      },
+      "two_factor": {
+        "terms": "two_factor"
+      }
+    },
+    "power": 0.8,
+    "test_level": 0.05,
+    "units": [
+      {"block": "all","id": "run-01","levels": ["30","6.4"],"response": 3.42},
+      {"block": "all","id": "run-02","levels": ["30","7.0"],"response": 3.251},
+      {"block": "all","id": "run-03","levels": ["34","6.4"],"response": 3.957},
+      {"block": "all","id": "run-04","levels": ["34","7.0"],"response": 3.75}
+    ]
+  },
+  "provenance": {
+    "commit": "9113b2954b9177561e73ae2768f1acc03ac096c1",
+    "numpy": "2.3.5",
+    "scipy": "1.16.3",
+    "seed": 47347,
+    "statsmodels": "0.15.0"
+  },
+  "statsmodels": {
+    "main": {
+      "coefficient_se": {
+        "A": 0.00949999999999995,
+        "B": 0.009499999999999953,
+        "intercept": 0.009499999999999953
+      },
+      "coefficients": {
+        "A": 0.2590000000000001,
+        "B": -0.09400000000000008,
+        "intercept": 3.5945
+      },
+      "columns": 3,
+      "curvature": null,
+      "df": 1,
+      "effects": {
+        "A": {"detectable": 0.31034616853474534,"estimate": 0.5180000000000002,"interval": [0.27658211000779154,0.7594178899922089],"se": 0.0189999999999999,"threshold": 0.24141788999220867},
+        "B": {"detectable": 0.31034616853474545,"estimate": -0.18800000000000017,"interval": [-0.4294178899922089,0.05341788999220859],"se": 0.018999999999999906,"threshold": 0.24141788999220876}
+      },
+      "family": "factorial",
+      "lack_of_fit": {
+        "df": 1,
+        "f": null,
+        "p": null,
+        "ss": 0.0003609999999999964,
+        "warn": false
+      },
+      "missing": [],
+      "n": 4,
+      "pure_error": {
+        "available": false,
+        "df": 0,
+        "ss": 0.0
+      },
+      "region_kind": "box",
+      "rss": 0.0003609999999999964,
+      "s": 0.018999999999999906,
+      "screening": true,
+      "type_ii": {
+        "A": {"df": 1,"f": 743.2797783933592,"p": 0.023340454718433608,"ss": 0.268324},
+        "B": {"df": 1,"f": 97.90581717451614,"p": 0.06412151357304796,"ss": 0.03534399999999998}
+      }
+    },
+    "two_factor": {
+      "columns": 4,
+      "family": "factorial",
+      "n": 4,
+      "refusal": "no_residual_degrees_of_freedom",
+      "region_kind": "box"
+    }
+  },
+  "truth": {
+    "coefficients": {
+      "A": 0.26,
+      "B": -0.14,
+      "intercept": 3.61
+    },
+    "seed": 47347,
+    "sigma": 0.036
+  }
+}

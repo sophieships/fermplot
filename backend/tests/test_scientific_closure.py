@@ -12,9 +12,9 @@ import pytest
 
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import BalanceSelection, ScientificSpecV2, spec_inputs
-from app.services.reactor_balance import RefusalReason
 from app.services.reactor_elements import Basis, Coverage
 from app.services.reactor_record import VolumeSource, WithdrawalSource
+from app.services.reactor_refusals import RefusalReason
 from app.services.scientific_balance import BalanceReason, evaluate_balance
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import (

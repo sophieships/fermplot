@@ -10,7 +10,7 @@ from uuid import UUID
 import pytest
 
 from app.schemas.balance_roles import MetricIdentity
-from app.services.reactor_balance import RefusalReason
+from app.services.reactor_refusals import RefusalReason
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import ObservationAccounting, Outcome, ReasonCode, Unresolved
 from tests import scientific_closure_fixtures as closure

@@ -9,7 +9,6 @@ from dataclasses import replace
 import pytest
 
 from app.core.composition import ElementFractions, FormulaKind, molar_mass, read_formula
-from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import (
     Basis,
     ClosureEntry,
@@ -29,6 +28,7 @@ from app.services.reactor_record import (
     VolumeSource,
     WithdrawalSource,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 MOLECULAR = FormulaKind.MOLECULAR
 FORMULAS = {

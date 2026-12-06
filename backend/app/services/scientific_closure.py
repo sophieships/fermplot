@@ -16,7 +16,7 @@ from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity, balance_r
 from app.schemas.balance_specs import ClosureCalculation, EntryRole, ScientificSpecV2, entry_key
 from app.schemas.gas_specs import CompositionGas, TotalsGas, gas_inputs
 from app.schemas.run_calibrations import RunCalibrationRead
-from app.services.reactor_balance import MIN_BALANCE_OBSERVATIONS, Channel, Refusal, RefusalReason
+from app.services.reactor_balance import MIN_BALANCE_OBSERVATIONS
 from app.services.reactor_elements import (
     CARBON_DIOXIDE,
     OXYGEN,
@@ -37,6 +37,7 @@ from app.services.reactor_record import (
     SpeciesSort,
     VolumeReading,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.scientific_balance import (
     NO_CALIBRATIONS,
     BalanceReason,

@@ -14,13 +14,7 @@ from enum import StrEnum
 from itertools import groupby, pairwise
 
 from app.core.composition import FormulaKind, mass_from_amount, molar_mass, read_formula
-from app.services.reactor_balance import (
-    Channel,
-    Refusal,
-    RefusalReason,
-    cumulative_from_rate,
-    online_value,
-)
+from app.services.reactor_balance import cumulative_from_rate, online_value
 from app.services.reactor_gas_record import (
     ControllerRate,
     ControllerTotal,
@@ -41,6 +35,7 @@ from app.services.reactor_reading import (
     trapezoid_step,
 )
 from app.services.reactor_record import Series
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 _OXYGEN = read_formula("O2", FormulaKind.MOLECULAR)
 _CARBON_DIOXIDE = read_formula("CO2", FormulaKind.MOLECULAR)

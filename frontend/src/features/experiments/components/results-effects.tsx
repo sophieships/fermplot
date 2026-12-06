@@ -1,5 +1,7 @@
 'use client';
 
+import { LoadError } from '@/components/load-error';
+import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
 import type {
   EffectsFit,
   EffectsRefusal,
@@ -11,6 +13,7 @@ import type {
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel } from '@/lib/results-display';
+import { useStudyEffectChoices } from '../hooks/use-study-results';
 
 const EXCLUSION_WORDS = {
   reference: 'reference',
@@ -47,6 +50,7 @@ const REFUSAL_TEXT: Record<
   EffectsRefusalReason,
   (refusal: EffectsRefusal, unit: string) => string
 > = {
+  analysis_plan_missing: () => 'This experiment has no analysis plan revision.',
   undeclared_replicates: (_, unit) =>
     `Run ${unit} has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.`,
   replicate_group_inconsistent: (refusal) =>
@@ -153,7 +157,7 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
               'Factor',
               'Level',
               'Estimate',
-              '95% interval',
+              `${formatMeasurementValue(100 - 100 * fit.test_level)}% interval`,
               'Smallest resolvable effect',
               'Resolution',
             ].map((heading) => (
@@ -245,7 +249,74 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
   }
 }
 
-function ResponsePanel({ response }: { response: ResponseEffects }) {
+type Choice = ResponseEffects['choices'][number];
+type ChoiceRegister = AnalysisChoicesRead['choices'];
+
+function choiceOrigin(origin: Choice['origin']): string {
+  switch (origin.kind) {
+    case 'convention':
+      return `Convention v${origin.version}`;
+    case 'default':
+      return `Rule ${origin.rule_id} v${origin.rule_version}`;
+    case 'guarantee':
+      return 'Guarantee';
+    case 'person':
+      return origin.actor;
+  }
+}
+
+function choiceValue(value: Choice['value']): string {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'test_level' in value &&
+    'power' in value &&
+    typeof value.test_level === 'number' &&
+    typeof value.power === 'number'
+  ) {
+    const level = formatMeasurementValue(100 * value.test_level);
+    const power = formatMeasurementValue(100 * value.power);
+    return `${level}% test level · ${power}% power`;
+  }
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function ResponseChoices({
+  response,
+  register,
+}: {
+  response: ResponseEffects;
+  register: ChoiceRegister;
+}) {
+  return (
+    <details className="rounded-md border px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-medium">Choices</summary>
+      {response.analysis_plan_revision !== null && (
+        <p className="mt-2 font-medium">Analysis plan revision {response.analysis_plan_revision}</p>
+      )}
+      <dl className="mt-2 divide-y">
+        {response.choices.map((choice) => (
+          <div key={choice.key} className="grid gap-1 py-2 sm:grid-cols-2">
+            <dt className="font-medium">{register[choice.key].label}</dt>
+            <dd className="min-w-0 wrap-anywhere">
+              {choiceValue(choice.value)}
+              <div className="text-muted-foreground text-xs">{choiceOrigin(choice.origin)}</div>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+function ResponsePanel({
+  response,
+  register,
+}: {
+  response: ResponseEffects;
+  register?: ChoiceRegister;
+}) {
   const exclusions = Object.entries(EXCLUSION_WORDS)
     .filter(([reason]) => response.exclusions[reason])
     .map(([reason, label]) => `${response.exclusions[reason]} ${label}`);
@@ -270,19 +341,32 @@ function ResponsePanel({ response }: { response: ResponseEffects }) {
         </p>
       )}
       <ResponseOutcome response={response} />
+      {register && response.choices.length > 0 && (
+        <ResponseChoices response={response} register={register} />
+      )}
     </section>
   );
 }
 
 export function EffectsView({ effects }: { effects: StudyEffectsRead }) {
+  const register = useStudyEffectChoices(
+    effects.responses.some((response) => response.choices.length > 0)
+  );
   if (!effects.responses.length)
     return (
       <p className="text-muted-foreground rounded-md border p-6 text-sm">No active response.</p>
     );
   return (
     <div className="min-w-0 space-y-4">
+      {Boolean(register.error) && (
+        <LoadError error={register.error} onRetry={() => void register.refetch()} />
+      )}
       {effects.responses.map((response) => (
-        <ResponsePanel key={response.response_id} response={response} />
+        <ResponsePanel
+          key={response.response_id}
+          response={response}
+          register={register.data?.choices}
+        />
       ))}
     </div>
   );

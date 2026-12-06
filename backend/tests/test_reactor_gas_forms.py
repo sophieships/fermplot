@@ -7,7 +7,6 @@ import pytest
 
 from app.core.composition import FormulaKind, molar_mass, read_formula
 from app.schemas.balance_specs import ScientificSpecV2
-from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_gas import (
     GasForm,
     GasTotals,
@@ -27,6 +26,7 @@ from app.services.reactor_gas_record import (
     Sign,
 )
 from app.services.reactor_record import Series
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import Outcome
 from tests import scientific_closure_fixtures as closure

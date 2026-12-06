@@ -73,7 +73,7 @@ from app.services.response_jobs import (
     admit_refresh,
     check_recompute_visibility,
 )
-from app.services.study_effects_read import read_study_effects
+from app.services.study_effects_queries import read_study_effects
 from app.services.study_summary import read_study_summary
 
 router = APIRouter(

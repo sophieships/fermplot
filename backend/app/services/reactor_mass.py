@@ -12,14 +12,14 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from app.services.reactor_balance import (
-    Channel,
-    Refusal,
-    RefusalReason,
+    BalanceRefused,
+    check_counter,
+    check_step,
     density_at,
     online_value,
 )
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
-from app.services.reactor_reading import between, check_call, knots, segments, simpson
+from app.services.reactor_reading import between, check_call, knots, simpson
 from app.services.reactor_record import (
     Density,
     DensitySeries,
@@ -32,6 +32,7 @@ from app.services.reactor_record import (
     WithdrawalSource,
     WorkingVolume,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 _GAS_CHANNELS = {OXYGEN: Channel.DELIVERED, CARBON_DIOXIDE: Channel.REMOVED}
 
@@ -94,15 +95,9 @@ class MassClosure:
         )
 
 
-class _Refused(Exception):
-    def __init__(self, refusal: Refusal) -> None:
-        super().__init__(refusal.reason)
-        self.refusal = refusal
-
-
 def _read(value: float | Refusal) -> float:
     if isinstance(value, Refusal):
-        raise _Refused(value)
+        raise BalanceRefused(value)
     return value
 
 
@@ -126,10 +121,7 @@ class _Reader:
         self, series: Series, start: float, end: float, channel: Channel, name: str | None = None
     ) -> float:
         change = self.change(series, start, end, channel, name)
-        for right in segments(series, start, end):
-            if series.values[right] < series.values[right - 1]:
-                time = series.times_hours[right - 1]
-                raise _Refused(Refusal(RefusalReason.DECREASING_COUNTER, channel, name, time))
+        check_counter(series, channel, name, start, end)
         return change
 
 
@@ -142,7 +134,7 @@ def _mass(
         litres = reader.online(volume.litres, time, Channel.VOLUME, None)
         mass = litres * _read(density_at(density, time))
     if mass <= 0:
-        raise _Refused(Refusal(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time))
+        raise BalanceRefused(Refusal(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time))
     return mass
 
 
@@ -152,9 +144,7 @@ def _sampled(
     if record.withdrawals is not None:
         grams = []
         for time, litres in between(record.withdrawals, start, end):
-            if litres < 0:
-                channel = Channel.SAMPLED_VOLUME
-                raise _Refused(Refusal(RefusalReason.DECREASING_COUNTER, channel, None, time))
+            check_step(time, litres, Channel.SAMPLED_VOLUME)
             grams.append(litres * _read(density_at(density, time)))
         return math.fsum(grams)
     sampled = record.sampled_volume_l
@@ -206,7 +196,7 @@ def mass_closure(
     try:
         volume = record.volume
         if volume is None:
-            raise _Refused(Refusal(RefusalReason.NO_VOLUME_CHANNEL))
+            raise BalanceRefused(Refusal(RefusalReason.NO_VOLUME_CHANNEL))
         independent, density = _independent(volume, density)
         reader = _Reader(max_bracket_gap_hours)
         start_mass, measured_end_mass = (
@@ -229,7 +219,7 @@ def mass_closure(
             else reader.change(removed_g, start_hours, end_hours, Channel.REMOVED)
         )
         sampled = _sampled(record, density, start_hours, end_hours, reader)
-    except _Refused as refused:
+    except BalanceRefused as refused:
         return refused.refusal
     return MassClosure(
         start_hours=start_hours,
@@ -266,9 +256,9 @@ def _independent(
             raise ValueError("a weight-over-density volume uses its own density")
         return volume, volume.density
     if not isinstance(volume, MeasuredVolume):
-        raise _Refused(Refusal(RefusalReason.END_MASS_NOT_INDEPENDENT, Channel.VOLUME))
+        raise BalanceRefused(Refusal(RefusalReason.END_MASS_NOT_INDEPENDENT, Channel.VOLUME))
     if density is None:
         raise ValueError("a measured volume is weighed with a density")
     if volume.reading is VolumeReading.GASSED_LEVEL:
-        raise _Refused(Refusal(RefusalReason.GASSED_LEVEL, Channel.VOLUME))
+        raise BalanceRefused(Refusal(RefusalReason.GASSED_LEVEL, Channel.VOLUME))
     return volume, density

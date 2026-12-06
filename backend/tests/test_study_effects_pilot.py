@@ -8,6 +8,7 @@ import pytest
 
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
 from app.services.study_effects_read import ActiveFactor, study_effects
+from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 
 PILOT = json.loads(
@@ -39,7 +40,7 @@ def pilot(prepared_studies):
         ]
         study = prepared_studies.study([titer, acetate], runs)
         factors = (TEMPERATURE, IPTG, *extra)
-        return study_effects(study, factors, prepared_studies.raw(study)).responses
+        return study_effects(study, factors, prepared_studies.raw(study), EFFECTS_PLAN).responses
 
     return read
 
@@ -93,7 +94,9 @@ def test_titer_on_the_log_scale_has_a_block_ratio_near_one():
         for unit in PILOT
     ]
 
-    result = fit_study_effects(units, ("Induction temperature", "IPTG"), Scale.LOG)
+    result = fit_study_effects(
+        units, ("Induction temperature", "IPTG"), Scale.LOG, test_level=0.05, power=0.80
+    )
 
     block = next(effect for effect in result.effects if effect.factor is None)
     assert [round(value, 3) for value in (block.estimate, block.low, block.high)] == [
