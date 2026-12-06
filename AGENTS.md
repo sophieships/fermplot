@@ -101,8 +101,10 @@ needs fixing.
   Raising a budget needs `ratchet-loosen`;
   `repo-gates ci-audit --workflow ci.yml --update` lowers budgets to 1.25 times the
   current medians and needs no label.
-- `make ci-scale` is not part of `make ci`. Run it before a release and after changing
-  ingestion, corpus loading, reset or measurement lineage.
+- `make ci-scale` is not part of `make ci`. Every full CI run (the merge train, a
+  migration diff, `gh workflow run ci.yml --ref <branch>`) runs it in `CI success`.
+  Before a release, and on a branch that changes ingestion, corpus loading, reset or
+  measurement lineage, start a full run on the branch.
 
 ## Public text
 

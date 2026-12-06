@@ -11,7 +11,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models")
+LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth")
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 
 GATE_DEFINITION = (
@@ -104,6 +104,14 @@ SCIENTIFIC_CASE_INPUTS = (
     "sample-data/",
 )
 
+# What the synthetic-data generator tests read besides the application code they import.
+SYNTH_INPUTS = (
+    "backend/sample-data/",
+    "backend/scripts/analysis_scoring/",
+    "backend/scripts/synth_data/",
+    "backend/tests/test_synth_",
+)
+
 # Alpha holds a durable database, so migration diffs need full validation before merge.
 SENSITIVE: dict[str, tuple[str, ...]] = {
     "migrations": ("backend/alembic/",),
@@ -130,11 +138,12 @@ class LaneSelection:
     frontend: bool = False
     docstyle: bool = False
     docs_models: bool = False
+    synth: bool = False
 
     @classmethod
     def all(cls) -> LaneSelection:
         """Return the fail-open selection."""
-        return cls(True, True, True, True)
+        return cls(True, True, True, True, True)
 
     def enable(self, *names: str) -> None:
         """Enable named lanes."""
@@ -150,6 +159,8 @@ class LaneSelection:
         targets: list[str] = []
         if self.backend:
             targets.extend(("ci-backend-unit", "ci-compose"))
+        if self.synth:
+            targets.append("test-synth")
         if self.docstyle:
             targets.append("ci-backend-docstyle")
         if self.docs_models:
@@ -176,6 +187,8 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         # Backend integration runs the scientific profile and verifies it complete.
         if path.startswith(SCIENTIFIC_CASE_INPUTS):
             lanes.enable("backend")
+        if path.startswith(SYNTH_INPUTS):
+            lanes.enable("synth")
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
         elif path.startswith(BACKEND_SCRIPTS) or path.startswith(

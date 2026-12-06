@@ -15,7 +15,7 @@ root prints the same target list with one-line descriptions.
 | Inner loop | root | `make test-changed BASE_REF=origin/main` | The pull-request gate's bounded selection, caps and fallbacks for the diff, including uncommitted work (`scripts/test_changed.py`). Migration diffs also use the bounded plan. Not merge evidence |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration and not performance and not synth"` | Tests that need no PostgreSQL |
-| Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run nightly by `.github/workflows/synth-tests.yml` |
+| Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run by every full CI run and by pull requests that change the generator or analysis scoring |
 | Analysis scoring | root | `make analysis-scoring CORPUS=DIR` | The analysis code against generator truth and physical bounds on a corpus directory, one row per quantity and organism model; non-zero on a tolerance breach ([analysis scoring](analysis-scoring.md)) |
 | Backend lint | `backend` | `uv run ruff check .` | Lint and docstring rules from `pyproject.toml` |
 | Backend format | root | `make format-backend` | Sorts imports and runs `ruff format`; `make ci-backend-docstyle` and CI check it |
@@ -26,7 +26,7 @@ root prints the same target list with one-line descriptions.
 | Scientific candidate verification | root | `make ci-scientific-candidate-verify` | Verify the exact candidate inventory/content for an explicit invocation without database work; environment setup in [scientific regression](scientific-regression.md) |
 | Scientific versions | root | `make ci-scientific-versions BASE_REF=origin/main` | Fails when a response an existing baseline records changed and neither `EVALUATOR_VERSION` nor `RESOLVER_VERSION` moved; needs no services |
 | Scientific case debugging | root | `make ci-scientific-case SCIENTIFIC_PYTEST_ARGS='-k CASE_KEY'` | Selected profile cases plus independent goldens; skips complete-profile verification and is not merge evidence |
-| Scale | root | `make ci-scale` | `@pytest.mark.scale` cases (production-sized data); not part of `ci` |
+| Scale | root | `make ci-scale` | `@pytest.mark.scale` cases (production-sized data); not part of `ci`, run by every full CI run |
 | Runtime budgets | root | `make ci-performance` | Serial `performance` cases on an idle machine; run before releases and after simulator performance changes |
 | Fault injection | root | `make ci-fault-injection` | The process-level ingestion fault suite, serially (also inside `ci-integration`) |
 | Coverage | root | `make coverage` | Unit + integration with coverage; HTML in `backend/htmlcov/` |
@@ -154,8 +154,7 @@ that change `backend/pyproject.toml` or `backend/uv.lock`, and weekly on main
 `bun audit --audit-level=high` in `frontend/`, which fails on a high or
 critical advisory in `frontend/bun.lock`. Dependabot's 7-day cooldown in
 `.github/dependabot.yml` holds each version update until the release is a week old.
-The synthetic-data tests run on pull requests that change them and nightly
-(`.github/workflows/synth-tests.yml`). The generative contract-conformance sweep runs
+The generative contract-conformance sweep runs
 nightly and on manual dispatch, never on pull requests or main
 (`.github/workflows/contract-conformance.yml`): a failing night opens or
 comments on the one open `contract-conformance` issue, never `main-red`, and the next
