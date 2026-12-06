@@ -1,0 +1,7 @@
+implemented = false
+files_changed = ["files/offline.xlsx", "case.toml"]
+accounting_prs = [6]
+
+[expected]
+code = "opening_amount_missing"
+outcome = "A declared zero with a reason removes the opening threonine subtraction."

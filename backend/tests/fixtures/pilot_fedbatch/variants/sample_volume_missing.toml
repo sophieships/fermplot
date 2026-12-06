@@ -1,0 +1,6 @@
+implemented = false
+files_changed = ["files/offline.xlsx"]
+accounting_prs = [4]
+
+[expected]
+outcome = "Withdrawal source is not_supplied and the requested result is missing."

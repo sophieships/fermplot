@@ -1,0 +1,6 @@
+implemented = false
+files_changed = ["files/offline.xlsx", "case.toml"]
+accounting_prs = [4, 12]
+
+[expected]
+outcome = "Warn when the partial draw counts against the sample share. Productivity A loses the partial draw's product divided by duration and final volume."

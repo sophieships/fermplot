@@ -1,0 +1,149 @@
+seed = 42718
+start = 2026-03-17T07:34:00-05:00
+timezone = "America/Chicago"
+organism = "Escherichia coli"
+product = "L-threonine"
+gas_knot_hours = [8.0, 16.0, 25.0]
+
+[vessel]
+label = "R1"
+capacity_l = 5.0
+mass_tared = true
+reading_order = "before"
+density_drift_g_per_l_h = 0.26
+
+[streams.batch_medium]
+kind = "initial_charge"
+hour = -2.0
+volume_l = 2.000
+density_g_per_l = 1013.0
+glucose_g_per_l = 12.0
+ammonium_sulfate_g_per_l = 4.0
+potassium_phosphate_g_per_l = 2.7
+magnesium_sulfate_g_per_l = 0.44
+
+[streams.inoculum]
+kind = "initial_charge"
+hour = 0.0
+volume_l = 0.150
+density_g_per_l = 1018.0
+biomass_g_per_l = 3.0
+threonine_g_per_l = 0.80
+glucose_g_per_l = 1.0
+acetate_g_per_l = 0.5
+
+[streams.feed]
+kind = "delivered"
+start_hour = 9.50
+constant_from_hour = 17.0
+end_hour = 30.0
+initial_l_per_h = 0.022
+exponent_per_h = 0.118
+density_g_per_l = 1170.0
+glucose_g_per_l = 400.0
+xylose_g_per_l = 60.0
+primary = "Feed pump total"
+check_only = "Feed bottle"
+opening_bottle_g = 1583.0
+
+[streams.base]
+kind = "delivered"
+start_hour = 0.0
+end_hour = 30.0
+batch_g_per_h = 0.80
+fed_g_per_l_feed = 225.0
+density_g_per_l = 950.0
+ammonia_mass_fraction = 0.125
+primary = "Base pump total"
+check_only = "Base bottle"
+opening_bottle_g = 437.0
+
+[gas]
+basis = "dry"
+inlet_mol_per_h = 5.40
+inlet_o2_fraction = 0.2095
+inlet_co2_fraction = 0.0004
+evaporation_g_per_h = 3.0
+
+[composition]
+biomass = { C = 1.0, H = 1.73, O = 0.42, N = 0.23 }
+biomass_ash_mass_fraction = 0.0577
+glucose = { C = 6, H = 12, O = 6 }
+xylose = { C = 5, H = 10, O = 5 }
+threonine = { C = 4, H = 9, N = 1, O = 3 }
+acetate = { C = 2, H = 4, O = 2 }
+ammonia = { H = 3, N = 1 }
+ammonium_sulfate = { N = 2, H = 8, S = 1, O = 4 }
+oxygen = { O = 2 }
+carbon_dioxide = { C = 1, O = 2 }
+atomic_mass_g_per_mol = { C = 12.011, H = 1.008, O = 15.999, N = 14.007, S = 32.06 }
+
+[model]
+batch_biomass_per_glucose = 0.46
+batch_glucose_reserve_g = 0.038
+fed_biomass_per_sugar = 0.225
+production_biomass_per_sugar = 0.155
+production_threonine_per_sugar = 0.23
+acetate_per_sugar = 0.027
+xylose_consumed_fraction = 0.98
+od_per_biomass_g_per_l = 2.70
+
+[events]
+inoculation = { hour = 0.0, label = "Inoculation" }
+feed_start = { hour = 9.50, label = "Batch end or feed start" }
+production_start = { hour = 13.0, label = "Induction or production start" }
+partial_harvest = { hour = 22.0, label = "Partial harvest", volume_l = 0.500 }
+final_harvest = { hour = 30.0, label = "Final harvest" }
+
+[samples]
+hours = [0.0, 2.0, 4.0, 6.0, 8.0, 9.5, 11.0, 13.0, 16.0, 19.0, 22.0, 25.0, 28.0, 30.0]
+volume_ml = 12.0
+kind = "analytical_sample"
+analysis_delay_min = 392
+
+[resolution]
+mass_g = 1
+pump_total_ml = 0.1
+air_mol_per_h = 0.01
+gas_percentage_points = 0.01
+reported_rate_mol_per_h = 0.0001
+rq = 0.001
+do_percentage_points = 0.1
+ph = 0.01
+temperature_c = 0.1
+stirrer_rpm = 1
+sample_volume_ml = 0.1
+density_g_per_l = 0.01
+dcw_g_per_l = 0.001
+od = 0.01
+hplc_g_per_l = 0.01
+cedex_glucose_g_per_l = 0.01
+cedex_ammonium_mm = 0.01
+glucose_quantification_g_per_l = 0.05
+
+[campaign]
+controller_step_min = 5
+spacing_hours = 48
+runs = [
+    { condition = "lower feed", feed_factor = 0.906 },
+    { condition = "higher feed", feed_factor = 1.078 },
+    { condition = "reference", feed_factor = 0.994, reference = true },
+    { condition = "higher feed", feed_factor = 1.065 },
+    { condition = "lower feed", feed_factor = 0.914 },
+    { condition = "lower feed", feed_factor = 0.898 },
+    { condition = "reference", feed_factor = 1.006, reference = true },
+    { condition = "higher feed", feed_factor = 1.083 },
+]
+
+[files.controller]
+name = "controller.csv"
+step_min = 1
+sha256 = "1b78f0e64f338d8ec55d87bcd6f46bf98ac883d4dfae905aae319ce86d2fb322"
+
+[files.offline]
+name = "offline.xlsx"
+samples_sheet = "Samples"
+harvest_sheet = "Harvest"
+
+[files.cedex]
+name = "cedex.txt"

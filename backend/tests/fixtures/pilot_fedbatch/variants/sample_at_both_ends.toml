@@ -1,0 +1,6 @@
+implemented = false
+files_changed = []
+accounting_prs = [3]
+
+[expected]
+outcome = "At an assay time, the withdrawal enters the interval that opens there and stays out of the interval that closes there."
