@@ -22,7 +22,6 @@ import {
 } from '@/features/runs/components/metric-panel-grid';
 import { MetricTableSheet } from '@/features/runs/components/metric-table-sheet';
 import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-state';
-import { RunOverlayChart } from '@/features/runs/components/run-overlay-chart';
 import {
   UnavailableMetricChip,
   UnavailableMetricsNotice,
@@ -53,6 +52,7 @@ import { useMetricNamesByCode } from '@/hooks/use-metric-search';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { useSlotColor } from '@/lib/chart-theme';
 import { pluralize } from '@/lib/count-label';
+import { dynamic } from '@/lib/dynamic';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import {
@@ -64,6 +64,16 @@ import {
 import { processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
+
+const RunOverlayChart = dynamic(
+  () => import('./run-overlay-chart').then((module) => module.RunOverlayChart),
+  { loading: () => <DataTabSkeleton /> }
+);
+
+const RunGasPanels = dynamic(
+  () => import('./run-gas-panels').then((module) => module.RunGasPanels),
+  { loading: () => <></> }
+);
 
 interface DataTabProps {
   runId: string;
@@ -551,6 +561,13 @@ export function DataTab({
             )}
           </div>
         )}
+
+        <RunGasPanels
+          runId={runId}
+          dataRevision={dataRevision}
+          variables={availableVariables}
+          slotColor={slotColor}
+        />
 
         {(gridNotes || flagNote || censoredNote || cappedOut > 0) && (
           <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">

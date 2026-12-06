@@ -886,14 +886,6 @@ has no usable volume, the normalized points carry `volume_unavailable`. The
 reader omits the normalized series if the run supplies neither basis or the
 volume source measures a gassed level.
 
-## Working volume sources
-
-Each run can declare one [working volume source](run-volume.md). A reconstructed
-source states whether its volume series counts gas exchange and evaporation. It can
-also declare an evaporation channel or a constant evaporation rate with its source.
-The [reactor balance](reactor-balance.md#inputs) uses that declaration when it reads
-the run's working volume.
-
 The oxygen drop is the flow-weighted inlet oxygen fraction minus the outlet
 oxygen fraction, with each fraction on its flow's basis. RQ is hidden below a
 0.05 percentage point oxygen drop
@@ -911,6 +903,19 @@ values are positive and the reported-to-derived ratio is within 1% of 44.01/32.0
 the reading carries `flag: "consistent with a mass basis"`. The flag does not
 change the reading.
 
+
+A scientist opens **Gas source** in the run actions menu to declare or correct these
+inputs. The Data tab shows off-gas panels with the units each series carries. Derived
+panels say **Derived** and reported panels use the channel names. Hover over a gap
+to see its reason or over a marked controller RQ point to see the basis flag.
+
+## Working volume sources
+
+Each run can declare one [working volume source](run-volume.md). A reconstructed
+source states whether its volume series counts gas exchange and evaporation. It can
+also declare an evaporation channel or a constant evaporation rate with its source.
+The [reactor balance](reactor-balance.md#inputs) uses that declaration when it reads
+the run's working volume.
 
 ## Opening amount declarations
 

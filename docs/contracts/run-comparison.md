@@ -369,6 +369,14 @@ the aligned coordinate. Wide CSVs have a timestamp and source elapsed column for
 each series since a shared aligned hour can represent a different instant in
 each run. Long CSVs include the two columns on each observation row.
 
+## Off-gas series
+
+The **Off-gas series** picker overlays one derived quantity across the selected runs
+on an elapsed-hour axis. Compare reads each run's [gas series](run-data.md#off-gas-rates)
+and plots the values in the units the series carries. A refused read appears under
+**No series** with the run name and the refusal message. Saved evidence uses observation
+channels.
+
 ## Cohort summary readings
 
 Every summary column uses only `good` and `suspect` observations with finite values.

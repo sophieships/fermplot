@@ -27,11 +27,10 @@ import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
-export interface MetricPanelSpec {
-  descriptor: SeriesDescriptor;
-  /** Every acquisition the panel draws; more than one only for a run's manual entries. */
-  descriptors: SeriesDescriptor[];
-  observationOrigins: ObservationOrigin[];
+export interface MetricPanelPlot {
+  descriptors?: SeriesDescriptor[];
+  pointNotes?: (string | null)[];
+  cursorStops?: readonly number[];
   code: string;
   /** The metric this panel was built for; one metric can hold several panels. */
   metricCode: string;
@@ -40,17 +39,25 @@ export interface MetricPanelSpec {
   points: [number, number | null][];
   // The hover card reads this by the matched point's own index into `points`, so a
   // shorter or differently ordered array names another point's quality.
-  qualities: Quality[];
+  qualities?: Quality[];
   chartPoints: [number, number | null][];
   gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
   flaggedPoints: MetricPanelFlaggedPoint[];
   toleranceHours: number;
+  footnote?: string;
+}
+
+export interface MetricPanelSpec extends MetricPanelPlot {
+  descriptor: SeriesDescriptor;
+  descriptors: SeriesDescriptor[];
+  observationOrigins: ObservationOrigin[];
+  qualities: Quality[];
   footnote: string;
 }
 
 interface MetricPanelGridProps {
-  panels: readonly MetricPanelSpec[];
+  panels: readonly MetricPanelPlot[];
   groupId: string;
   originLabel?: string;
   xDomain: [number, number];
@@ -61,7 +68,7 @@ interface MetricPanelGridProps {
   slotColor: (slot: number) => string;
   /** Colour slot by panel `code`, from `seriesColorSlots`. */
   seriesSlots: ReadonlyMap<string, number>;
-  onExportPanel: (slot: number) => void;
+  onExportPanel?: (slot: number) => void;
   onViewAsTable?: (slot: number) => void;
   onZoomChange?: (window: ChartWindow | null) => void;
   logMetrics?: ReadonlySet<string>;
@@ -98,7 +105,7 @@ export function MetricPanelGrid({
   // A fresh `chart` prop each render would rebuild every panel's ECharts option and,
   // through `onEvents`, the instance itself.
   const slotOf = useCallback(
-    (panel: MetricPanelSpec, index: number) => seriesSlots.get(panel.code) ?? index,
+    (panel: MetricPanelPlot, index: number) => seriesSlots.get(panel.code) ?? index,
     [seriesSlots]
   );
   const charts = useMemo(
@@ -170,11 +177,12 @@ export function MetricPanelGrid({
                     observation.hours
                   )
                 : undefined,
+            pointNote: match.withinTolerance ? panel.pointNotes?.[match.observationIndex] : null,
             quality: !match.withinTolerance
               ? undefined
               : isAssay
                 ? observation.quality
-                : panel.qualities[match.observationIndex],
+                : panel.qualities?.[match.observationIndex],
             reported: match.withinTolerance && isAssay ? observation.reported : undefined,
             censoring: match.withinTolerance && isAssay ? observation.censoring : undefined,
           };
@@ -207,14 +215,19 @@ export function MetricPanelGrid({
                 footnote={originLabel ? `${originLabel} · ${panel.footnote}` : panel.footnote}
                 chart={charts[slot]}
                 titleDetail={
-                  panel.descriptors.length > 1
-                    ? `Acquisitions ${panel.descriptors.map((entry) => entry.acquisition.id).join(', ')}`
-                    : `Acquisition ${panel.descriptor.acquisition.id}`
+                  (panel.descriptors?.length ?? 0) > 1
+                    ? `Acquisitions ${panel.descriptors?.map((entry) => entry.acquisition.id).join(', ')}`
+                    : panel.descriptors?.[0] && `Acquisition ${panel.descriptors[0].acquisition.id}`
+                }
+                plotLabel={
+                  panel.pointNotes &&
+                  `${panel.name}${panel.unit ? ` (${panel.unit})` : ''} against elapsed hours`
                 }
                 cursorHours={cursorHours}
+                cursorStops={panel.cursorStops}
                 onCursorChange={setCursorHours}
                 onZoomChange={onZoomChange}
-                onExportPng={() => onExportPanel(slot)}
+                onExportPng={onExportPanel && (() => onExportPanel(slot))}
                 onViewAsTable={onViewAsTable && (() => onViewAsTable(slot))}
                 onYScaleChange={
                   onMetricScaleChange && ((scale) => onMetricScaleChange([panel.metricCode], scale))

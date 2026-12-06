@@ -6,6 +6,8 @@ export const RENAME_DENIED = 'Renaming a run needs the scientist role in this wo
 export const ORGANISM_DENIED = 'Setting the organism needs the scientist role in this workspace.';
 export const VOLUME_DENIED =
   'Declaring the volume source needs the scientist role in this workspace.';
+export const GAS_SOURCE_DENIED =
+  'Declaring the gas source needs the scientist role in this workspace.';
 export const SOLUTIONS_DENIED = 'Editing solutions needs the scientist role in this workspace.';
 export const CALIBRATIONS_DENIED =
   'Editing calibrations needs the scientist role in this workspace.';

@@ -79,6 +79,40 @@ export interface CohortPanel {
   offline: boolean;
 }
 
+type CohortPlotSeries = Pick<
+  CohortRunSeries,
+  | 'seriesId'
+  | 'seriesName'
+  | 'runId'
+  | 'slot'
+  | 'dash'
+  | 'condition'
+  | 'points'
+  | 'gapSpans'
+  | 'assayPoints'
+  | 'flaggedPoints'
+  | 'toleranceHours'
+> & {
+  descriptor?: SeriesDescriptor;
+  samples: readonly (Pick<CohortSample, 'hours' | 'value'> & {
+    quality?: Quality;
+    pointNote?: string;
+  })[];
+};
+
+export type CohortPlot = Pick<
+  CohortPanel,
+  | 'code'
+  | 'name'
+  | 'unit'
+  | 'coordinateKey'
+  | 'coordinateLabel'
+  | 'anchorLabel'
+  | 'canUseRunAnnotations'
+  | 'offline'
+  | 'yDomain'
+> & { series: readonly CohortPlotSeries[] };
+
 export type CohortAxisMode = 'relative' | 'clock';
 
 /**
@@ -301,16 +335,16 @@ export function cohortCoordinateDomain(
 }
 
 /** The x span every panel shares: the cohort's longest run. */
-export function cohortXDomain(panels: readonly CohortPanel[]): [number, number] | null {
+export function cohortXDomain(panels: readonly CohortPlot[]): [number, number] | null {
   const hours = panels.flatMap((panel) =>
     panel.series.flatMap((entry) => entry.samples.map((sample) => sample.hours))
   );
   return numericExtent(hours);
 }
 
-export function cohortPanelXAxisName(panel: CohortPanel | undefined): string | undefined {
+export function cohortPanelXAxisName(panel: CohortPlot | undefined): string | undefined {
   if (panel?.anchorLabel) return `Hours from ${panel.anchorLabel}`;
-  const view = panel?.series[0]?.descriptor.view;
+  const view = panel?.series[0]?.descriptor?.view;
   return view ? frameAxisName(view.frame, view.anchor_event_type) : undefined;
 }
 
@@ -340,9 +374,9 @@ export function cohortUnitNote(panel: CohortPanel, units: UnitReconciliation): s
 }
 
 export function cohortHoverRows(
-  panel: CohortPanel,
+  panel: CohortPlot,
   cursorHours: number,
-  rowName: (entry: CohortRunSeries) => string
+  rowName: (entry: CohortPlotSeries) => string
 ): MetricHoverRow[] {
   const rows = panel.series.map((entry) => {
     const match = nearestTemporalObservation(
@@ -362,6 +396,7 @@ export function cohortHoverRows(
       slot: entry.slot,
       dash: entry.dash,
       group: entry.condition ?? undefined,
+      pointNote: match.withinTolerance ? sample?.pointNote : undefined,
       quality: match.withinTolerance ? sample?.quality : undefined,
     };
   });

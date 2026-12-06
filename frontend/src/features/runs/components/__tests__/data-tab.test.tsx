@@ -77,6 +77,8 @@ vi.mock('@/features/runs/components/run-overlay-chart', () => ({
   ),
 }));
 
+vi.mock('../run-gas-panels', () => ({ RunGasPanels: () => null }));
+
 vi.mock(
   '@/lib/api/endpoints/runs',
   () =>

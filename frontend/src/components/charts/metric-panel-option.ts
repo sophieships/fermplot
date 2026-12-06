@@ -184,14 +184,16 @@ export function metricPanelSeriesInputs(
 export function nearestPlottedHours(
   input: MetricPanelSeriesSource,
   hours: number,
-  window: readonly [number, number]
+  window: readonly [number, number],
+  additionalHours: readonly number[] = []
 ): number {
-  const times = metricPanelSeriesInputs(input)
-    .flatMap((entry) => [
+  const times = [
+    ...metricPanelSeriesInputs(input).flatMap((entry) => [
       ...entry.points.filter(([, value]) => value !== null).map(([at]) => at),
       ...(entry.assayPoints ?? []).map((point) => point.hours),
-    ])
-    .filter((at) => at >= window[0] && at <= window[1]);
+    ]),
+    ...additionalHours,
+  ].filter((at) => at >= window[0] && at <= window[1]);
   return nearestTemporalObservation(times, hours, 0, (at) => at).observationHours ?? hours;
 }
 

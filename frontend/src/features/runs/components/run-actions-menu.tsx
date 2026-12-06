@@ -9,6 +9,7 @@ import {
   IconRepeat,
   IconRulerMeasure,
   IconTestPipe,
+  IconWind,
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -31,12 +32,14 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
+import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
 import { useRunCommand } from '../hooks/use-run-command';
 import {
   ARCHIVE_DENIED,
   CALIBRATIONS_DENIED,
+  GAS_SOURCE_DENIED,
   ORGANISM_DENIED,
   RENAME_DENIED,
   SOLUTIONS_DENIED,
@@ -48,6 +51,11 @@ import { RunFactDialog } from './run-fact-dialog';
 import { RunOrganismDialog } from './run-organism-dialog';
 import { RunSolutionsDialog } from './run-solutions-dialog';
 import { RunVolumeDialog } from './run-volume-dialog';
+
+const RunGasSourceDialog = dynamic(
+  () => import('./run-gas-source-dialog').then((module) => module.RunGasSourceDialog),
+  { loading: () => <></> }
+);
 
 interface RunActionsMenuProps {
   run: RunDetail;
@@ -67,6 +75,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const [organismOpen, setOrganismOpen] = useState(false);
   const [solutionsOpen, setSolutionsOpen] = useState(false);
   const [calibrationsOpen, setCalibrationsOpen] = useState(false);
+  const [gasOpen, setGasOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [name, setName] = useState(run.name);
   const [description, setDescription] = useState(run.description ?? '');
@@ -211,6 +220,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconFlask aria-hidden="true" />
               Volume source
             </DropdownMenuItem>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setGasOpen(true)}>
+              <IconWind aria-hidden="true" />
+              Gas source
+            </DropdownMenuItem>
             <DropdownMenuItem disabled={!canRename} onSelect={() => setSolutionsOpen(true)}>
               <IconTestPipe aria-hidden="true" />
               Solutions
@@ -243,6 +256,9 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
                 </DropdownMenuLabel>
                 <DropdownMenuLabel variant="muted" className="max-w-64">
                   {VOLUME_DENIED}
+                </DropdownMenuLabel>
+                <DropdownMenuLabel variant="muted" className="max-w-64">
+                  {GAS_SOURCE_DENIED}
                 </DropdownMenuLabel>
                 <DropdownMenuLabel variant="muted" className="max-w-64">
                   {SOLUTIONS_DENIED}
@@ -308,6 +324,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
         />
       )}
       <RunOrganismDialog run={run} open={organismOpen} onOpenChange={setOrganismOpen} />
+      {gasOpen && <RunGasSourceDialog run={run} onClose={() => setGasOpen(false)} />}
       <RunVolumeDialog runId={run.id} open={volumeOpen} onOpenChange={setVolumeOpen} />
       <RunSolutionsDialog runId={run.id} open={solutionsOpen} onOpenChange={setSolutionsOpen} />
       <RunCalibrationsDialog run={run} open={calibrationsOpen} onOpenChange={setCalibrationsOpen} />

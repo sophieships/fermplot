@@ -60,6 +60,7 @@ export interface MetricPanelProps {
   footnote: React.ReactNode;
   /** The linked group's cursor time, drawn on this panel whichever panel the pointer is over. */
   cursorHours: number | null;
+  cursorStops?: readonly number[];
   onCursorChange?: (hours: number | null) => void;
   onZoomChange?: (window: ChartWindow | null) => void;
   onExportPng?: () => void;
@@ -114,6 +115,7 @@ export function MetricPanel({
   groupId,
   footnote,
   cursorHours,
+  cursorStops,
   onCursorChange,
   onZoomChange,
   onExportPng,
@@ -248,11 +250,11 @@ export function MetricPanel({
       const visible = [hoursAt(PANEL_Y_GUTTER_PX), hoursAt(box.width - PANEL_RIGHT_PX)] as const;
       cursorRef.current?.(
         instance.containPixel({ gridIndex: 0 }, point)
-          ? nearestPlottedHours(chart, hoursAt(point[0]), visible)
+          ? nearestPlottedHours(chart, hoursAt(point[0]), visible, cursorStops)
           : null
       );
     },
-    [chart, instance]
+    [chart, instance, cursorStops]
   );
 
   // After the chart component applies a rebuilt option, which drops the pointer, and before
@@ -293,7 +295,11 @@ export function MetricPanel({
             <button
               type="button"
               aria-label={`${chart.metricName} panel menu`}
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              className={
+                onExportPng || onViewAsTable || onExportCsv || onYScaleChange
+                  ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
+                  : 'hidden'
+              }
             >
               <IconDots className="size-4" />
             </button>

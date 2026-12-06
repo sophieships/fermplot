@@ -3,7 +3,7 @@
 import { IconChartLine, IconDatabaseOff, IconFilterOff } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
-import type { ComparisonEmptyState } from '../lib/comparison-empty-state';
+import type { ComparisonEmptyCause, ComparisonEmptyState } from '../lib/comparison-empty-state';
 
 const ICONS = {
   'no-data': IconDatabaseOff,
@@ -34,24 +34,7 @@ export function ComparisonEmptyResult({
         ) : null}
       </div>
 
-      {state.causes.length > 0 && (
-        <ul
-          className="mx-auto w-full max-w-lg space-y-2 text-left"
-          data-testid="comparison-empty-causes"
-        >
-          {state.causes.map((cause, index) => (
-            <li
-              key={`${cause.code}-${cause.runId ?? index}`}
-              className="rounded-md border bg-muted/40 px-3 py-2 text-sm"
-            >
-              <span className="font-medium">{cause.label}</span>
-              {cause.runName && <span className="text-muted-foreground"> · {cause.runName}</span>}
-              <p className="text-muted-foreground">{cause.message}</p>
-              {cause.hint && <p className="mt-1 text-xs text-foreground">{cause.hint}</p>}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ComparisonMissingSeries causes={state.causes} />
 
       {state.offerElapsed && (
         <Button variant="outline" size="sm" onClick={onUseElapsed}>
@@ -70,5 +53,31 @@ export function ComparisonEmptyResult({
         </div>
       )}
     </div>
+  );
+}
+
+export function ComparisonMissingSeries({
+  causes,
+}: {
+  causes: readonly (Omit<ComparisonEmptyCause, 'code'> & { code: string })[];
+}) {
+  if (causes.length === 0) return null;
+  return (
+    <ul
+      className="mx-auto w-full max-w-lg space-y-2 text-left"
+      data-testid="comparison-empty-causes"
+    >
+      {causes.map((cause, index) => (
+        <li
+          key={`${cause.code}-${cause.runId ?? index}`}
+          className="rounded-md border bg-muted/40 px-3 py-2 text-sm"
+        >
+          <span className="font-medium">{cause.label}</span>
+          {cause.runName && <span className="text-muted-foreground"> · {cause.runName}</span>}
+          <p className="text-muted-foreground">{cause.message}</p>
+          {cause.hint && <p className="mt-1 text-xs text-foreground">{cause.hint}</p>}
+        </li>
+      ))}
+    </ul>
   );
 }
