@@ -14,11 +14,18 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Sample
+from app.models.domain import Acquisition, Run, Sample, Unit
+from app.schemas.balance_specs import BalanceRole, ScientificSpecV2
+from app.schemas.series import AcquisitionRead
 from app.services.reactor_balance import species_balances
 from app.services.reactor_inputs import sample_withdrawals
+from app.services.reactor_reading import linear
 from app.services.reactor_record import DensitySeries, ReactorRecord, Series, WeightOverDensity
 from app.services.reactor_refusals import Refusal
+from app.services.retained_records import resolved_window_instance
+from app.services.retained_snapshot import resolve_window
+from app.services.scientific_balance import evaluate_balance
+from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
 from tests.pilot_fedbatch.forward import CASE, FIXTURE
 from tests.pilot_fedbatch.harness import (
     listed,
@@ -32,6 +39,7 @@ from tests.pilot_fedbatch.harness import (
 )
 from tests.pilot_fedbatch.writer import write_case
 from tests.planning_fixtures import planning as planning
+from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import _new_run, _upload_capacity
 from tests.upload_fixtures import uploads as uploads
 
@@ -163,9 +171,8 @@ def _assay_series(samples, assays, metric):
     return Series(times, values)
 
 
-@pytest.mark.integration
-@pytest.mark.core
-def test_the_pilot_stores_controller_channels_assays_samples_and_events(pilot, tmp_path):
+@pytest.fixture
+def recorded_pilot(pilot, tmp_path):
     client, engine = pilot
     run_id = _new_run(engine)
     write_case(tmp_path)
@@ -176,6 +183,13 @@ def test_the_pilot_stores_controller_channels_assays_samples_and_events(pilot, t
     upload_cedex(client, run_id, FIXTURE / "files")
     write_events(client, run_id)
 
+    return client, engine, run_id
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_the_pilot_stores_controller_channels_assays_samples_and_events(recorded_pilot):
+    client, engine, run_id = recorded_pilot
     channels = read_channels(engine, run_id)
     assert _counts(channels) == CONTROLLER_COUNTS
     assert channels["vessel_weight"][0].ts_utc[0] == datetime.fromisoformat(
@@ -303,3 +317,124 @@ def test_a_cumulative_sampling_channel_and_sample_list_cannot_both_enter_a_recor
     with pytest.raises(ValueError, match=expected["message"]) as refused:
         ReactorRecord(None, {}, sampled_volume_l=counter, withdrawals=listed_withdrawals)
     assert type(refused.value).__name__ == expected["code"]
+
+
+def _pilot_rate_inputs(client, db, run_id, channels, assays):
+    samples = listed(client, run_id, "samples")
+    density = _assay_series(samples, assays, "broth_density")
+    mass = _series(channels["vessel_weight"])
+    volume = [
+        (t, w / linear(density, t)) for t, w in zip(mass.times_hours, mass.values, strict=True)
+    ]
+    hours = {sample["id"]: sample["sample_time_hours"] for sample in samples}
+
+    channel = channels["vessel_weight"][0]
+    acq = channel.acquisition_id
+    inputs = {
+        "volume": (
+            {"metric_id": channel.measurement_type_id, "source_kind": "measurements"},
+            ResolvedAcquisition(acq),
+            db.scalar(select(Unit.id).where(Unit.symbol == "L")),
+            [Observation(str(i), acq, "good", v, t) for i, (t, v) in enumerate(volume)],
+        )
+    }
+    for role, metric in (("biomass", "dry_cell_weight"), ("product", "pilot_threonine")):
+        rows = [assay for assay in assays if assay["metric_code"] == metric]
+        acq = UUID(rows[0]["acquisition_id"])
+        inputs[role] = (
+            {"metric_id": rows[0]["measurement_type_id"], "source_kind": "assay_results"},
+            ResolvedAcquisition(acq),
+            UUID(rows[0]["canonical_unit_id"]),
+            [
+                Observation(
+                    row["id"],
+                    acq,
+                    row["quality"],
+                    row["canonical_value_numeric"],
+                    hours[row["sample_id"]],
+                )
+                for row in rows
+                if row["censoring"] is None
+            ],
+        )
+    return inputs
+
+
+@pytest.mark.integration
+def test_pilot_rate_responses_against_files_and_truth(recorded_pilot):
+    client, engine, run_id = recorded_pilot
+    channels = read_channels(engine, run_id)
+    assays = listed(client, run_id, "assay-results", limit=200)
+    events = {row["event_type"]: row for row in listed(client, run_id, "events")}
+    harvest = CASE["events"]["partial_harvest"]
+    revision = client.get(f"/api/runs/{run_id}").json()["data_revision"]
+    recorded = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={
+            "sample_code": "PARTIAL-HARVEST",
+            "sample_time_hours": harvest["hour"],
+            "sample_ts_utc": events["partial_harvest"]["event_ts_utc"],
+            "volume_ml": 1000 * harvest["volume_l"],
+            "withdrawal_kind": "partial_harvest",
+        },
+        headers=keyed({"If-Match": f'"run:{run_id}:{revision}"'}),
+    )
+    assert recorded.status_code == 201, recorded.text
+    results = {}
+    run_uuid = UUID(run_id)
+    with Session(engine) as db:
+        run = db.get_one(Run, run_uuid)
+        samples = db.scalars(select(Sample).where(Sample.run_id == run_uuid)).all()
+        withdrawals = sample_withdrawals(samples, has_sampled_volume=False)
+        sources = _pilot_rate_inputs(client, db, run_id, channels, assays)
+        rates: tuple[tuple[str, str, str | None, dict[BalanceRole, str]], ...] = (
+            ("mu", "growth_rate_on_amounts:v1", None, {"concentration": "biomass"}),
+            ("qp", "specific_rate:v1", "formation", {"species": "product", "biomass": "biomass"}),
+        )
+        for name, method, direction, roles in rates:
+            supplied = {role: sources[source] for role, source in roles.items()}
+            supplied["volume"] = sources["volume"]
+            parameters = {"max_bracket_gap_hours": 1 / 30}
+            if direction is not None:
+                parameters["direction"] = direction
+            window = {"kind": "event_span"}
+            for edge in ("start", "end"):
+                event = events[CASE["rate_fits"][name][f"{edge}_event"]]
+                window[edge] = {
+                    "policy": "explicit_per_run:v1",
+                    "bindings": [
+                        {
+                            "run_id": run_id,
+                            "event_id": event["id"],
+                            "event_kind": event["event_kind"],
+                        }
+                    ],
+                }
+            spec = ScientificSpecV2.model_validate(
+                {
+                    "schema_version": 2,
+                    "inputs": {role: given[0] for role, given in supplied.items()},
+                    "selection": {"window": window},
+                    "calculation": {"method": method, "parameters": parameters},
+                }
+            )
+            inputs: dict[BalanceRole, RunEvaluationInput] = {}
+            for role, (_, acq, unit, observations) in supplied.items():
+                acquisition = AcquisitionRead.model_validate(
+                    db.get_one(Acquisition, acq.acquisition_id)
+                )
+                window = resolve_window(db, run, acquisition, spec.selection.window)
+                assert [window.start_hours, window.end_hours] == EXPECTED[name]["interval_hours"], (
+                    name,
+                    role,
+                    window,
+                )
+                inputs[role] = RunEvaluationInput(
+                    run_uuid, acq, unit, observations, resolved_window_instance(window)
+                )
+            results[name] = evaluate_balance(spec, inputs, withdrawals=withdrawals)
+
+    assert results["mu"].value == pytest.approx(TRUTH["mu"], rel=TOLERANCES["mu"]["truth_relative"])
+    qp = results["qp"].value
+    assert qp == pytest.approx(EXPECTED["qp"]["value"], rel=TOLERANCES["qp"]["files_relative"])
+    assert qp == pytest.approx(TRUTH["qp"], rel=TOLERANCES["qp"]["truth_relative"])

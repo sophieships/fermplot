@@ -230,6 +230,12 @@ preview, retry and preparation limits. Preview refusals include 413 for request/
 payload limits, 429 admission limits, 503 runtime/busy, 504 deadline, 409 changed
 plan/context and 403 revoked authority.
 
+Response authoring and preview accept `event_span` with a `start` and an `end`
+event selector in a scalar specification. The
+[scientific method list](../../docs/contracts/scientific-specifications.md#methods)
+also describes the separate balance evaluator, including `specific_rate:v1` and
+`mean_specific_rate:v1`. Response jobs take scalar version 1 specifications.
+
 `GET /api/experiments/{id}/effects` is a viewer read of the selected active responses.
 The [analysis plan](../../docs/contracts/analysis-plan.md) can set `effects_model` and
 per-factor `factor_codings` for every response. Its read includes the design suggestions

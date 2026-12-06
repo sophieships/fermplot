@@ -11,24 +11,27 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from uuid import UUID
 
 from app.schemas.balance_specs import (
+    CONCENTRATION_ROLES,
     OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
     BalanceMethodName,
+    BalanceParameters,
     BalanceRole,
     ScientificSpecV2,
+    SpecificRateCalculation,
     entry_key,
     optical_density_keys,
     spec_inputs,
 )
 from app.schemas.run_calibrations import RunCalibrationRead
-from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
 from app.services.reactor_balance import corrected_log_amounts, species_balance, species_yield
-from app.services.reactor_balance_results import RebuiltVolumeCorrection
 from app.services.reactor_inputs import (
+    Withdrawals,
     biomass_from_optical_density,
     classify_balance_observations,
     optical_density_stand_downs,
@@ -44,6 +47,7 @@ from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.scientific_balance_results import (
     NO_CALIBRATIONS,
     BalanceReason,
+    BalanceReduction,
     BalanceResult,
     IntervalCovers,
     IntervalWithheld,
@@ -55,7 +59,6 @@ from app.services.scientific_methods import (
     ObservationAccounting,
     Outcome,
     RateFit,
-    RateFitEvidence,
     RateObservationAccounting,
     ReasonCode,
     ResolvedInterval,
@@ -63,29 +66,19 @@ from app.services.scientific_methods import (
     Unresolved,
     input_context_reason,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class _Reduced:
-    outcome: Outcome
-    value: float | None
-    start_hours: float | None
-    end_hours: float | None
-    reason: ReasonCode | None = None
-    fit: RateFitEvidence | None = None
-    opening_amount: OpeningAmountEvidence | None = None
-    volume_correction: RebuiltVolumeCorrection | None = None
-    volume_warning: str | None = None
+from app.services.scientific_specific_rates import reduce_specific_rate
 
 
 def _net_formation(
-    record: ReactorRecord, start: float, end: float, gap: float
-) -> _Reduced | Refusal:
+    record: ReactorRecord, start: float, end: float, parameters: BalanceParameters
+) -> BalanceReduction | Refusal:
     (species,) = record.concentrations_g_per_l
-    balance = species_balance(record, species, start, end, max_bracket_gap_hours=gap)
+    balance = species_balance(
+        record, species, start, end, max_bracket_gap_hours=parameters.max_bracket_gap_hours
+    )
     if isinstance(balance, Refusal):
         return balance
-    return _Reduced(
+    return BalanceReduction(
         Outcome.VALUE,
         balance.net_formation_g,
         balance.start_hours,
@@ -96,19 +89,21 @@ def _net_formation(
     )
 
 
-def _yield(record: ReactorRecord, start: float, end: float, gap: float) -> _Reduced | Refusal:
+def _yield(
+    record: ReactorRecord, start: float, end: float, parameters: BalanceParameters
+) -> BalanceReduction | Refusal:
     result = species_yield(
         record,
         formed="formed_concentration",
         consumed="consumed_concentration",
         start_hours=start,
         end_hours=end,
-        max_bracket_gap_hours=gap,
+        max_bracket_gap_hours=parameters.max_bracket_gap_hours,
     )
     if isinstance(result, Refusal):
         return result
     span = result.formed
-    return _Reduced(
+    return BalanceReduction(
         Outcome.VALUE,
         result.value_g_per_g,
         span.start_hours,
@@ -118,9 +113,11 @@ def _yield(record: ReactorRecord, start: float, end: float, gap: float) -> _Redu
     )
 
 
-def _growth(record: ReactorRecord, start: float, end: float, gap: float) -> _Reduced | Refusal:
+def _growth(
+    record: ReactorRecord, start: float, end: float, parameters: BalanceParameters
+) -> BalanceReduction | Refusal:
     corrected = corrected_log_amounts(
-        record, "concentration", start, end, max_bracket_gap_hours=gap
+        record, "concentration", start, end, max_bracket_gap_hours=parameters.max_bracket_gap_hours
     )
     if isinstance(corrected, Refusal):
         return corrected
@@ -128,7 +125,9 @@ def _growth(record: ReactorRecord, start: float, end: float, gap: float) -> _Red
     for time, value in zip(corrected.times_hours, corrected.values, strict=True):
         fit.add(time, value)
     reduced = fit.finish()
-    return _Reduced(reduced.outcome, reduced.value, fit.start, fit.end, reduced.reason, reduced.fit)
+    return BalanceReduction(
+        reduced.outcome, reduced.value, fit.start, fit.end, reduced.reason, reduced.fit
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,7 +139,7 @@ class BalanceMethodDefinition:
     """
 
     version: int
-    reduce: Callable[[ReactorRecord, float, float, float], _Reduced | Refusal]
+    reduce: Callable[[ReactorRecord, float, float, BalanceParameters], BalanceReduction | Refusal]
     logged_role: BalanceRole | None = None
     interval_covers: IntervalCovers | None = None
     interval_withheld: IntervalWithheld | None = None
@@ -155,6 +154,16 @@ BALANCE_METHODS: Mapping[BalanceMethodName, BalanceMethodDefinition] = {
     ),
     "growth_rate_on_amounts:v1": BalanceMethodDefinition(
         1, _growth, logged_role="concentration", interval_covers="scatter_about_fit"
+    ),
+    "specific_rate:v1": BalanceMethodDefinition(
+        1,
+        partial(reduce_specific_rate, fitted=True),
+        interval_withheld="not_propagated_through_balance",
+    ),
+    "mean_specific_rate:v1": BalanceMethodDefinition(
+        1,
+        partial(reduce_specific_rate, fitted=False),
+        interval_withheld="not_propagated_through_balance",
     ),
 }
 
@@ -314,34 +323,39 @@ def admit_inputs(
 
 
 def _record(
-    series: Mapping[str, Series], opening: OpeningContext | None, formation_species: str | None
+    series: Mapping[str, Series],
+    opening: OpeningContext | None,
+    names: Mapping[str, str],
+    withdrawals: Withdrawals | None,
 ) -> ReactorRecord:
-    names = {"concentration": formation_species} if formation_species is not None else {}
     return ReactorRecord(
         volume=MeasuredVolume(series["volume"], VolumeReading.UNGASSED_VOLUME),
         concentrations_g_per_l={
-            names.get(role, role): series[role] for role in SPECIES_ROLES if role in series
+            names.get(role, role): series[role] for role in series if role in CONCENTRATION_ROLES
         },
         sampled_volume_l=series.get("sampled_volume"),
         delivered_g={
             names.get(role, role): series[delivered]
             for role, delivered in SPECIES_ROLES.items()
-            if delivered in series
+            if role in series and delivered in series
         },
         opening=opening,
+        withdrawals=withdrawals.withdrawals if withdrawals else None,
+        harvested=withdrawals.harvested if withdrawals else (),
+        final_harvest_hours=withdrawals.final_harvest_hours if withdrawals else None,
     )
 
 
-def _refusal_role(refusal: Refusal, result: BalanceResult) -> BalanceRole | None:
+def _refusal_role(refusal: Refusal, result: BalanceResult) -> str | None:
     if refusal.reason is RefusalReason.NO_VOLUME_CHANNEL or refusal.channel is Channel.VOLUME:
         return "volume"
     if refusal.channel is Channel.SAMPLED_VOLUME:
         return "sampled_volume"
     if result.method == "net_formation:v1" and refusal.species is not None:
         return "delivered" if refusal.channel is Channel.DELIVERED else "concentration"
-    species = next((role for role in SPECIES_ROLES if role == refusal.species), None)
+    species = next((role for role in CONCENTRATION_ROLES if role == refusal.species), None)
     if species is not None and refusal.channel is Channel.DELIVERED:
-        return SPECIES_ROLES[species]
+        return SPECIES_ROLES.get(species)
     if species == "formed_concentration" and "formed_optical_density" in result.calibrations:
         return "formed_optical_density"
     return species
@@ -354,6 +368,7 @@ def evaluate_balance(
     calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
     opening: OpeningContext | None = None,
     formation_species: str | None = None,
+    withdrawals: Withdrawals | None = None,
 ) -> BalanceResult:
     """Evaluate one run's balance quantity from one resolved input per role.
 
@@ -389,43 +404,61 @@ def evaluate_balance(
         interval_covers=definition.interval_covers,
         interval_withheld=definition.interval_withheld,
     )
+    opening_role = None
     if method == "net_formation:v1":
         if not formation_species:
             raise ValueError("net formation requires the concentration metric's species code")
         opening = opening or OpeningContext(empty.run_id)
-        if opening.run_id != empty.run_id:
-            raise ValueError("the opening context belongs to another run")
+        opening_role = "concentration"
+    elif isinstance(spec.calculation, SpecificRateCalculation):
+        opening_role = "species"
+        if opening is not None and formation_species is not None:
+            declaration = opening.declarations.get(formation_species)
+            opening = replace(
+                opening,
+                declarations={"species": declaration} if declaration is not None else {},
+                substrates=frozenset({"species"})
+                if formation_species in opening.substrates
+                else frozenset(),
+            )
+        formation_species = None
     else:
         opening, formation_species = None, None
+    if opening is not None and opening.run_id != empty.run_id:
+        raise ValueError("the opening context belongs to another run")
+    names = {opening_role: formation_species} if opening_role and formation_species else {}
     admitted = admit_inputs(
         empty,
         spec,
         keyed,
-        offline=SPECIES_ROLES.keys() | OPTICAL_DENSITY_ROLES.keys(),
+        offline=CONCENTRATION_ROLES | OPTICAL_DENSITY_ROLES.keys(),
         calibrations=calibrations,
         logged=definition.logged_role,
-        opening_hours=opening.inoculation_hours if opening is not None else None,
+        opening_hours=opening.inoculation_hours
+        if method == "net_formation:v1" and opening is not None
+        else None,
     )
     if isinstance(admitted, BalanceResult):
         return admitted
-    gap = spec.calculation.parameters.max_bracket_gap_hours
     if (
         opening is not None
-        and formation_species is not None
-        and spec.inputs["concentration"].source_kind == "assay_results"
+        and opening_role is not None
+        and spec.inputs[opening_role].source_kind == "assay_results"
     ):
         quality = frozenset(spec.selection.quality)
         origins = {
             observation.time_hours: observation.origin_id
-            for observation in inputs["concentration"].observations
+            for observation in inputs[opening_role].observations
             if observation.time_hours is not None
             and observation.quality in quality
             and observation.value is not None
             and math.isfinite(observation.value)
         }
-        opening = replace(opening, assay_origins={formation_species: origins})
+        opening = replace(opening, assay_origins={names.get(opening_role, opening_role): origins})
     reduced = definition.reduce(
-        _record(admitted.series, opening, formation_species), *admitted.bounds, gap
+        _record(admitted.series, opening, names, withdrawals),
+        *admitted.bounds,
+        spec.calculation.parameters,
     )
     if isinstance(reduced, Refusal):
         return refused(admitted.result, reduced, _refusal_role(reduced, admitted.result))

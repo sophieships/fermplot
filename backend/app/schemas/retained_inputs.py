@@ -217,7 +217,7 @@ class RetainedSourceReference(_RetainedModel):
 class RetainedWindow(_RetainedModel, ResponseModel):
     """The window actually applied: its kind, its coordinates or its unresolved reason."""
 
-    kind: Literal["all", "interval", "phase", "event", "unresolved"]
+    kind: Literal["all", "interval", "phase", "event", "event_span", "unresolved"]
     instance_id: UUID | None = None
     start_hours: FiniteFloat | None = None
     end_hours: FiniteFloat | None = None
@@ -230,7 +230,7 @@ class RetainedWindow(_RetainedModel, ResponseModel):
         values = (self.instance_id, self.start_hours, self.end_hours, self.event_hours, self.reason)
         if self.kind == "all" and any(value is not None for value in values):
             raise ValueError("an unbounded window has no coordinates and no resolved instance")
-        if self.kind == "interval" and (
+        if self.kind in {"interval", "event_span"} and (
             self.start_hours is None
             or self.end_hours is None
             or self.instance_id is not None
@@ -238,7 +238,7 @@ class RetainedWindow(_RetainedModel, ResponseModel):
             or self.reason is not None
             or self.start_hours > self.end_hours
         ):
-            raise ValueError("interval windows retain their own ordered native bounds")
+            raise ValueError("interval and event span windows require ordered native bounds")
         if self.kind == "unresolved" and (
             self.reason is None or any(value is not None for value in values[:-1])
         ):

@@ -97,7 +97,11 @@ specification. An edit to the specification creates the next version and records
 changed choices with their origins. The response read exposes those records with
 the active version.
 
-For a supplied event window, response authoring refuses `unique_event_type:v1` with
+The response editor offers every observation, a time interval, a process phase or a window
+between events. The region between the selected start and end events includes both endpoints.
+Value at an event uses a single event instant.
+
+For a supplied event instant or either boundary of an event span, response authoring refuses `unique_event_type:v1` with
 `422 design_validation_failed` and item code `event_type_selector_retired`, naming
 `unique_event_kind:v1`. An unknown catalog code gives `event_kind_unknown`. Explicit
 bindings require `event_kind` and give `event_kind_required` when omitted or

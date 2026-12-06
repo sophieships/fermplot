@@ -24,7 +24,12 @@ from app.models.domain import (
     Unit,
 )
 from app.models.run_events import EventKind
-from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
+from app.schemas.scientific_specs import (
+    EventSelector,
+    ScientificSpecV1,
+    dimensionless_pointer,
+    event_selectors,
+)
 from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
@@ -141,8 +146,6 @@ def event_window_authoring_issue(
 ) -> dict[str, str] | None:
     """Check the catalog and bound event kinds when a caller supplies a new specification."""
     window = spec.selection.window
-    if window.kind != "event":
-        return None
     if spec.calculation.method == "event_value:v1":
         params = spec.calculation.parameters
         if params.tolerance_rule is not None:
@@ -157,8 +160,18 @@ def event_window_authoring_issue(
                     "pointer": f"{spec_pointer}/calculation/parameters/tolerance_hours",
                     "code": "event_tolerance_default_mismatch",
                 }
-    selector = window.event
-    pointer = f"{spec_pointer}/selection/window/event"
+    for key, selector in event_selectors(window):
+        issue = _event_selector_issue(
+            db, workspace_id, selector, f"{spec_pointer}/selection/window/{key}"
+        )
+        if issue is not None:
+            return issue
+    return None
+
+
+def _event_selector_issue(
+    db: Session, workspace_id: UUID, selector: EventSelector, pointer: str
+) -> dict[str, str] | None:
     if selector.policy == "unique_event_type:v1":
         return {
             "pointer": f"{pointer}/policy",

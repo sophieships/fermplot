@@ -1,9 +1,7 @@
 'use client';
 
-import { LoadError } from '@/components/load-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useRunFactCatalog } from '@/features/runs';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
@@ -24,12 +22,14 @@ import {
   type WindowKind,
 } from '../lib/response-spec-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
+import { ResponseEventSelectorFields } from './response-event-selector-fields';
 import { ResponseMetricFields } from './response-metric-fields';
 
 const WINDOW_LABELS: Record<WindowKind, string> = {
   all: 'Every observation',
   interval: 'Time interval',
   phase: 'Process phase',
+  event_span: 'Between events',
   event: 'Event instant',
 };
 
@@ -87,8 +87,6 @@ export function ResponseSpecFields({
       ? 'Dimensionless'
       : (units.find((unit) => unit.id === unitId)?.symbol ?? `Unit ${unitId}`);
   const isEvent = draft.method === 'event_value:v1';
-  const choosingEventKind = draft.windowKind === 'event' && draft.eventPolicy === 'unique_kind';
-  const eventKinds = useRunFactCatalog('eventKinds', choosingEventKind);
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -356,55 +354,30 @@ export function ResponseSpecFields({
             )}
           </>
         )}
+        {draft.windowKind === 'event_span' &&
+          (['startEvent', 'endEvent'] as const).map((edge) => (
+            <ResponseEventSelectorFields
+              key={edge}
+              id={`${id}-${edge}`}
+              label={edge === 'startEvent' ? 'Start event' : 'End event'}
+              experimentId={experimentId}
+              sourceKind={draft.sourceKind}
+              draft={draft[edge]}
+              disabled={disabled}
+              onChange={(selector) => set(edge, selector)}
+            />
+          ))}
         {draft.windowKind === 'event' && (
           <>
-            <div>
-              <Label htmlFor={`${id}-event-policy`}>Event per run</Label>
-              <select
-                id={`${id}-event-policy`}
-                className={designSelectClass}
-                value={draft.eventPolicy}
-                disabled={disabled}
-                onChange={(event) =>
-                  set('eventPolicy', event.target.value === 'explicit' ? 'explicit' : 'unique_kind')
-                }
-              >
-                {draft.eventPolicy === 'legacy_type' && (
-                  <option value="legacy_type" disabled>
-                    Source label: {draft.legacyEventType}
-                  </option>
-                )}
-                <option value="unique_kind">The single event of a kind</option>
-                <option value="explicit">Bound explicitly per run</option>
-              </select>
-            </div>
-            {choosingEventKind && (
-              <div>
-                <Label htmlFor={`${id}-event-kind`}>Event kind</Label>
-                <select
-                  id={`${id}-event-kind`}
-                  className={designSelectClass}
-                  value={draft.eventKind}
-                  disabled={disabled || !eventKinds.data}
-                  onChange={(event) => set('eventKind', event.target.value)}
-                >
-                  <option value="">{eventKinds.isPending ? 'Loading…' : 'Choose a kind'}</option>
-                  {draft.eventKind &&
-                    !eventKinds.data?.some((row) => row.code === draft.eventKind) && (
-                      <option value={draft.eventKind}>{draft.eventKind}</option>
-                    )}
-                  {eventKinds.data?.map((row) => (
-                    <option key={row.code} value={row.code}>
-                      {row.label}
-                      {row.retired_at ? ' (retired)' : ''}
-                    </option>
-                  ))}
-                </select>
-                {eventKinds.isError && (
-                  <LoadError error={eventKinds.error} onRetry={() => void eventKinds.refetch()} />
-                )}
-              </div>
-            )}
+            <ResponseEventSelectorFields
+              id={`${id}-event`}
+              label="Event"
+              experimentId={experimentId}
+              sourceKind={draft.sourceKind}
+              draft={draft.event}
+              disabled={disabled}
+              onChange={(selector) => set('event', selector)}
+            />
             <div>
               <Label htmlFor={`${id}-selection`}>Observation to take</Label>
               <select
@@ -467,16 +440,6 @@ export function ResponseSpecFields({
           bindings={draft.phaseBindings}
           disabled={disabled}
           onChange={(bindings) => set('phaseBindings', bindings)}
-        />
-      )}
-      {draft.windowKind === 'event' && draft.eventPolicy === 'explicit' && (
-        <ResponseBindingsEditor
-          experimentId={experimentId}
-          kind="event"
-          sourceKind={draft.sourceKind}
-          bindings={draft.eventBindings}
-          disabled={disabled}
-          onChange={(bindings) => set('eventBindings', bindings)}
         />
       )}
     </div>

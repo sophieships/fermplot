@@ -17,6 +17,7 @@ import { countLabel } from '@/lib/count-label';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import {
   AnalysisScaleSchema,
+  type EventSelector,
   type ResponseBatch,
   ResponseObjectiveSchema,
   ScientificSpecV1Schema,
@@ -45,6 +46,14 @@ import {
 import { ResponseDefinitionDetails } from './response-definition-details';
 import { ResponseEditor } from './response-editor';
 
+function eventSummary(event: EventSelector): string {
+  if (event.policy === 'unique_event_type:v1') return `event ${event.event_type}`;
+  if (event.policy === 'unique_event_kind:v1') return `event ${event.event_kind}`;
+  if (event.policy === 'explicit_per_run:v1')
+    return `event bound in ${countLabel(event.bindings.length, 'run')}`;
+  return 'unknown event selector';
+}
+
 function windowSummary(spec: ResponseDefinition['active_spec']['spec']): string {
   const window = spec.selection.window;
   switch (window.kind) {
@@ -58,11 +67,9 @@ function windowSummary(spec: ResponseDefinition['active_spec']['spec']): string 
         return `phase bound in ${countLabel(window.phase.bindings.length, 'run')}`;
       return 'unknown phase selector';
     case 'event':
-      if (window.event.policy === 'unique_event_type:v1') return `event ${window.event.event_type}`;
-      if (window.event.policy === 'unique_event_kind:v1') return `event ${window.event.event_kind}`;
-      if (window.event.policy === 'explicit_per_run:v1')
-        return `event bound in ${countLabel(window.event.bindings.length, 'run')}`;
-      return 'unknown event selector';
+      return eventSummary(window.event);
+    case 'event_span':
+      return `${eventSummary(window.start)} to ${eventSummary(window.end)}`;
     default:
       return 'unknown window';
   }

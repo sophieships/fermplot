@@ -11,13 +11,17 @@ from app.schemas.common import Closed, FiniteNumber
 from app.schemas.gas_specs import EXCHANGE_SPECIES, GasFormSpec, gas_inputs
 from app.schemas.scientific_specs import (
     AllWindow,
+    EventSpanWindow,
     IntervalWindow,
     PhaseWindow,
     SpecInput,
     SpecSelection,
 )
 
-BalanceMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1"]
+AmountMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1"]
+SpecificRateMethodName = Literal["specific_rate:v1", "mean_specific_rate:v1"]
+BalanceMethodName = AmountMethodName | SpecificRateMethodName
+SpecificRateDirection = Literal["formation", "consumption"]
 ClosureMethodName = Literal["closure:v1"]
 MassClosureMethodName = Literal["mass_closure:v1"]
 BalanceMethod = BalanceMethodName | ClosureMethodName | MassClosureMethodName
@@ -38,14 +42,20 @@ BalanceRole = Literal[
     "mass_removed",
     "oxygen_uptake",
     "carbon_dioxide_release",
+    "species",
+    "biomass",
 ]
 
-BalanceWindow = Annotated[AllWindow | IntervalWindow | PhaseWindow, Field(discriminator="kind")]
+BalanceWindow = Annotated[
+    AllWindow | IntervalWindow | PhaseWindow | EventSpanWindow, Field(discriminator="kind")
+]
 
 _REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "net_formation:v1": frozenset({"volume", "concentration"}),
     "yield:v1": frozenset({"volume", "formed_concentration", "consumed_concentration"}),
     "growth_rate_on_amounts:v1": frozenset({"volume", "concentration"}),
+    "specific_rate:v1": frozenset({"volume", "species", "biomass"}),
+    "mean_specific_rate:v1": frozenset({"volume", "species", "biomass"}),
     "closure:v1": frozenset({"volume"}),
     "mass_closure:v1": frozenset(),
 }
@@ -55,6 +65,8 @@ _OPTIONAL_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
         {"sampled_volume", "formed_optical_density", "formed_delivered", "consumed_delivered"}
     ),
     "growth_rate_on_amounts:v1": frozenset({"sampled_volume"}),
+    "specific_rate:v1": frozenset({"sampled_volume", "delivered"}),
+    "mean_specific_rate:v1": frozenset({"sampled_volume", "delivered"}),
     "closure:v1": frozenset({"sampled_volume"}),
     "mass_closure:v1": frozenset(
         {"sampled_volume", "mass_removed", "oxygen_uptake", "carbon_dioxide_release"}
@@ -64,14 +76,16 @@ SPECIES_ROLES: Mapping[BalanceRole, BalanceRole] = {
     "concentration": "delivered",
     "formed_concentration": "formed_delivered",
     "consumed_concentration": "consumed_delivered",
+    "species": "delivered",
 }
+CONCENTRATION_ROLES = SPECIES_ROLES.keys() | {"biomass"}
 OPTICAL_DENSITY_ROLES: Mapping[BalanceRole, BalanceRole] = {
     "formed_optical_density": "formed_concentration",
 }
 
 
 class BalanceSelection(SpecSelection):
-    """Window and quality that admit every input's candidates; no event window."""
+    """Quality and a whole run or closed interval for every input."""
 
     window: BalanceWindow = Field(default_factory=AllWindow)
 
@@ -92,8 +106,21 @@ class BalanceParameters(Closed):
 class BalanceCalculation(Closed):
     """One balance method with its bracket gap, which has no default."""
 
-    method: BalanceMethodName
+    method: AmountMethodName
     parameters: BalanceParameters
+
+
+class SpecificRateParameters(BalanceParameters):
+    """Which sign of net species change the specific rate measures."""
+
+    direction: SpecificRateDirection
+
+
+class SpecificRateCalculation(Closed):
+    """Species turnover per integrated biomass amount."""
+
+    method: SpecificRateMethodName
+    parameters: SpecificRateParameters
 
 
 class ClosureParameters(BalanceParameters):
@@ -190,7 +217,7 @@ class ScientificSpecV2(Closed):
     gas: GasFormSpec | None = Field(default=None, exclude_if=lambda v: v is None)
     selection: BalanceSelection = Field(default_factory=BalanceSelection)
     calculation: Annotated[
-        BalanceCalculation | ClosureCalculation | MassClosureCalculation,
+        BalanceCalculation | SpecificRateCalculation | ClosureCalculation | MassClosureCalculation,
         Field(discriminator="method"),
     ]
 

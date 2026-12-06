@@ -59,6 +59,21 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
 
 
 @dataclass(frozen=True, slots=True)
+class BalanceReduction:
+    """One method's reduced value and evidence before input accounting is attached."""
+
+    outcome: Outcome
+    value: float | None
+    start_hours: float | None
+    end_hours: float | None
+    reason: ReasonCode | None = None
+    fit: RateFitEvidence | None = None
+    opening_amount: OpeningAmountEvidence | None = None
+    volume_correction: RebuiltVolumeCorrection | None = None
+    volume_warning: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class BalanceResult:
     """The outcome of one balance method on one run.
 

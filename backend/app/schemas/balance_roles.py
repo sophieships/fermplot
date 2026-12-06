@@ -37,6 +37,8 @@ _ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
     "mass_removed": "cumulative_amount_removed",
     "oxygen_uptake": "cumulative_net_gas_exchange",
     "carbon_dioxide_release": "cumulative_net_gas_exchange",
+    "species": "concentration",
+    "biomass": "concentration",
 }
 _ENTRY_QUANTITY_KINDS: Mapping[EntryRole, str] = {
     "concentration": "concentration",

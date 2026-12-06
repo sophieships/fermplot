@@ -46,7 +46,10 @@ def run_input(points, *, run=RUN, unit=UNIT, acquisition=None, instance=None, di
     )
 
 
-def balance_spec(method, roles, window=None, gap=GAP):
+def balance_spec(method, roles, window=None, gap=GAP, *, direction=None):
+    parameters = {"max_bracket_gap_hours": gap}
+    if direction is not None:
+        parameters["direction"] = direction
     return ScientificSpecV2.model_validate(
         {
             "schema_version": 2,
@@ -62,17 +65,17 @@ def balance_spec(method, roles, window=None, gap=GAP):
                 for role in roles
             },
             "selection": {"window": window or {"kind": "all"}},
-            "calculation": {"method": method, "parameters": {"max_bracket_gap_hours": gap}},
+            "calculation": {"method": method, "parameters": parameters},
         }
     )
 
 
-def evaluate_run(method, inputs, window=None, gap=GAP, *, inoculation=0):
+def evaluate_run(method, inputs, window=None, gap=GAP, *, inoculation=0, direction=None):
     runs = {
         role: x if isinstance(x, RunEvaluationInput) else run_input(x) for role, x in inputs.items()
     }
     return evaluate_balance(
-        balance_spec(method, runs, window, gap),
+        balance_spec(method, runs, window, gap, direction=direction),
         runs,
         opening=OpeningContext(RUN, inoculation),
         formation_species="product",

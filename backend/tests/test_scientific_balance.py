@@ -5,6 +5,7 @@ module. Units are g, L and h throughout.
 """
 
 import math
+from uuid import UUID
 
 import pytest
 
@@ -73,6 +74,28 @@ def test_exponential_growth_at_constant_volume_is_the_log_slope():
     assert (result.actual_start_hours, result.actual_end_hours) == (0, 10)
     assert result.interval_covers == "scatter_about_fit"
     assert result.interval_withheld is None
+
+
+@pytest.mark.parametrize(("withdrawal", "expected"), [(0, 0.346574), (0.1, 0.371574)])
+def test_growth_on_amounts_fits_the_inoculation_to_feed_start_span(withdrawal, expected):
+    window = {
+        "kind": "event_span",
+        "start": {"policy": "unique_event_kind:v1", "event_kind": "inoculation"},
+        "end": {"policy": "unique_event_kind:v1", "event_kind": "feed_start"},
+    }
+    instance = ResolvedInterval(None, 0, 4, (UUID(int=11), UUID(int=12)))
+    inputs = {
+        "volume": [(0, 1), (2, 1), (4, 1)],
+        "sampled_volume": [(0, 0), (2, withdrawal), (4, withdrawal)],
+        "concentration": [(0, 1), (2, 2), (4, 4), (5, 100)],
+    }
+    result = _evaluate(
+        GROWTH,
+        {role: _input(points, instance=instance) for role, points in inputs.items()},
+        window,
+        gap=2,
+    )
+    assert _value(result) == pytest.approx(expected, abs=5e-7)
 
 
 def test_growth_on_amounts_sees_through_feed_dilution():

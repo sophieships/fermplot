@@ -254,3 +254,56 @@ def test_new_and_edited_specs_refuse_the_source_label_selector(event_window_stud
         (error,) = refused.json()["detail"]["errors"]
         assert error["pointer"] == "/responses/0/spec/selection/window/event/policy"
         assert "unique_event_kind:v1" in error["message"]
+
+
+def test_an_event_span_publishes_only_the_runs_with_ordered_unique_events(event_window_study):
+    client, experiment_id, response, add_run, publish_cells, _ = event_window_study
+    valid, (opening, _) = add_run("Ordered", [("inoculation", 10), ("feed_start", 11)])
+    reverse, (late_opening, _) = add_run(
+        "Reversed", [("inoculation", 12), ("feed_start", 11)], quota=False
+    )
+    missing, (lone_opening,) = add_run("No feed", [("inoculation", 10)], quota=False)
+    repeated, (first, *_) = add_run(
+        "Repeated feed",
+        [("inoculation", 10), ("feed_start", 11), ("feed_start", 12)],
+        quota=False,
+    )
+    response["spec"]["calculation"] = {"method": "sample_mean:v1"}
+    response["spec"]["selection"]["window"] = {
+        "kind": "event_span",
+        "start": {
+            "policy": "explicit_per_run:v1",
+            "bindings": [
+                {"run_id": run_id, "event_id": event_id, "event_kind": "inoculation"}
+                for run_id, event_id in (
+                    (valid, opening),
+                    (reverse, late_opening),
+                    (missing, lone_opening),
+                    (repeated, first),
+                )
+            ],
+        },
+        "end": {"policy": "unique_event_kind:v1", "event_kind": "bad_catalog_code"},
+    }
+    body = {"responses": [response]}
+    refused = _put_responses(client, experiment_id, body)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["errors"] == [
+        {
+            "pointer": "/responses/0/spec/selection/window/end/event_kind",
+            "code": "event_kind_unknown",
+        }
+    ]
+    response["spec"]["selection"]["window"]["end"]["event_kind"] = "feed_start"
+    created = _put_responses(client, experiment_id, body)
+    assert created.status_code == 200, created.text
+
+    cells = publish_cells([valid, reverse, missing, repeated])
+    assert cells[valid]["scalar"]["value"] == 2
+    for run_id, outcome, reason in (
+        (reverse, "incompatible", "event_span_reversed"),
+        (missing, "missing", "event_missing"),
+        (repeated, "ambiguous", "event_repeated"),
+    ):
+        scalar = cells[run_id]["scalar"]
+        assert (scalar["outcome"], scalar["reason"], scalar["value"]) == (outcome, reason, None)

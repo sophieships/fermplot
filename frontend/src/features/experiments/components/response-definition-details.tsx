@@ -98,7 +98,9 @@ export function ResponseDefinitionDetails({
             [
               ['acquisition', draft.acquisitionBindings],
               ['phase', draft.phaseBindings],
-              ['event', draft.eventBindings],
+              ['event', draft.event.bindings],
+              ['start event', draft.startEvent.bindings],
+              ['end event', draft.endEvent.bindings],
             ] as const
           )
             .filter(([, bindings]) => bindings.length)
@@ -107,7 +109,7 @@ export function ResponseDefinitionDetails({
                 <p className="mb-1 font-medium">Saved {kind} bindings</p>
                 <ResponseSavedBindings
                   experimentId={experimentId}
-                  kind={kind}
+                  kind={kind === 'start event' || kind === 'end event' ? 'event' : kind}
                   sourceKind={draft.sourceKind}
                   bindings={bindings}
                   disabled={false}

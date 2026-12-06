@@ -1,0 +1,129 @@
+"""Build cumulative species formation and biomass exposure from one reactor record."""
+
+import math
+from bisect import bisect_right
+from collections.abc import Sequence
+from dataclasses import dataclass
+from itertools import accumulate, pairwise
+
+from app.schemas.run_opening_amounts import OpeningAmountEvidence
+from app.services.reactor_balance import (
+    MIN_BALANCE_OBSERVATIONS,
+    _apply_opening,
+    _opening,
+    _Species,
+)
+from app.services.reactor_balance_results import SpeciesBalance
+from app.services.reactor_reading import (
+    check_call,
+    knots,
+    linear,
+    observations,
+    trapezoid,
+    trapezoid_step,
+)
+from app.services.reactor_record import ReactorRecord, Series
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+from app.services.reactor_vessel import BalanceRefused, Vessel, check_span, refuse
+
+
+@dataclass(frozen=True, slots=True)
+class SpecificRateTerms:
+    """Paired cumulative exposure and species formation on their common observation span."""
+
+    formation: Series
+    exposure: tuple[float, ...]
+    species_observations: frozenset[float]
+    opening: OpeningAmountEvidence | None
+    closing_balance: SpeciesBalance
+
+
+def _biomass_exposure(cells: _Species, times: Sequence[float]) -> tuple[float, ...]:
+    start, end = times[0], times[-1]
+    vessel = cells.vessel
+    check_span(vessel.series, Channel.VOLUME, None, start, end, vessel.gap)
+    clock = knots(start, end, vessel.clock, cells.concentration.times_hours)
+    amounts = []
+    for time in clock:
+        amount = cells.amount(time)
+        if not math.isfinite(amount):
+            raise refuse(RefusalReason.OUT_OF_RANGE, species=cells.species, time=time)
+        if amount <= 0:
+            raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species, time=time)
+        amounts.append(amount)
+    series = Series(clock, amounts)
+    cumulative = trapezoid(series)
+    if not math.isfinite(cumulative[-1]):
+        raise refuse(RefusalReason.OUT_OF_RANGE, species=cells.species)
+    if cumulative[-1] <= 0:
+        raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species)
+    exposure = []
+    for time in times:
+        left = bisect_right(clock, time) - 1
+        exposure.append(
+            cumulative[left]
+            + trapezoid_step(time - clock[left], amounts[left], linear(series, time))
+        )
+    return tuple(exposure)
+
+
+def specific_rate_terms(
+    record: ReactorRecord,
+    species: str,
+    biomass: str,
+    start: float,
+    end: float,
+    *,
+    max_bracket_gap_hours: float,
+    minimum_fit_observations: int | None,
+) -> SpecificRateTerms | Refusal:
+    """Evaluate the cumulative species ledger and in-vessel biomass exposure."""
+    check_call(start, end, max_bracket_gap_hours)
+    try:
+        vessel = Vessel(record, max_bracket_gap_hours)
+        numerator, cells = (_Species(vessel, record, role) for role in (species, biomass))
+        if record.final_harvest_hours is not None:
+            end = min(end, record.final_harvest_hours)
+        context = record.opening
+        opening = None
+        observed_times = numerator.concentration.times_hours
+        species_times = observations(observed_times, start, end)
+        if context is not None and (inoculation := context.inoculation_hours) is not None:
+            if start <= inoculation <= end:
+                opening = _opening(numerator, context, inoculation, end)
+                if opening is not None:
+                    start = opening.time_hours
+                    species_times = observations(species_times, start, end)
+                    if opening.source != "measured" and species_times:
+                        _apply_opening(numerator, opening, species_times[0])
+                        species_times = [start, *(t for t in species_times if t > start)]
+        biomass_times = observations(cells.concentration.times_hours, start, end)
+        for reader, clock in ((numerator, species_times), (cells, biomass_times)):
+            if len(clock) < MIN_BALANCE_OBSERVATIONS:
+                return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=reader.species)
+        start, end = (
+            max(species_times[0], biomass_times[0]),
+            min(species_times[-1], biomass_times[-1]),
+        )
+        if start >= end:
+            return Refusal(RefusalReason.NO_SHARED_INTERVAL)
+        fit_times = frozenset(observations(observed_times, start, end))
+        if minimum_fit_observations is not None and len(fit_times) < minimum_fit_observations:
+            return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS)
+        times = knots(start, end, species_times, biomass_times)
+        if opening is not None and opening.time_hours != start:
+            opening = None
+        exposure = _biomass_exposure(cells, times)
+        steps = []
+        balance = None
+        for left, right in pairwise(times):
+            balance = numerator.balance(left, right, (), opening if left == start else None)
+            assert balance.net_formation_g is not None
+            steps.append(balance.net_formation_g)
+    except BalanceRefused as refused:
+        return refused.refusal
+    amounts = tuple(accumulate(steps, initial=0.0))
+    if not all(map(math.isfinite, amounts)):
+        return Refusal(RefusalReason.OUT_OF_RANGE, species=species)
+    assert balance is not None
+    return SpecificRateTerms(Series(times, amounts), exposure, fit_times, opening, balance)

@@ -74,7 +74,7 @@ export function harvestTiterDraft(position: number): ResponseDraft {
       sourceKind: 'assay_results',
       titerBasis: 'concentration',
       windowKind: 'event',
-      eventKind: 'final_harvest',
+      event: { ...draft.spec.event, kind: 'final_harvest' },
       eventSelection: 'prior',
       defaultTolerance: true,
       toleranceHours: eventToleranceHours('assay_results'),

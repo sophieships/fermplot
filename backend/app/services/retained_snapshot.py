@@ -44,7 +44,14 @@ from app.schemas.retained_inputs import (
     RetainedUnit,
     RetainedWindow,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, TiterPartner, evaluator_input_basis
+from app.schemas.scientific_specs import (
+    EventSpanWindow,
+    EventWindow,
+    ScientificSpecV1,
+    TiterPartner,
+    Window,
+    evaluator_input_basis,
+)
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.catalogue_readiness import (
     CatalogueTooLarge,
@@ -208,16 +215,17 @@ def resolve_window(
     db: Session,
     run: Row,
     acquisition: AcquisitionRead | None,
-    spec: ScientificSpecV1,
+    window: Window,
 ) -> RetainedWindow:
     """Map physical events to a proved run clock without borrowing upload timestamps."""
-    window = spec.selection.window
     if window.kind == "all":
         return RetainedWindow(kind="all")
     if window.kind == "interval":
         return RetainedWindow(
             kind="interval", start_hours=window.start_hours, end_hours=window.end_hours
         )
+    if window.kind == "event_span":
+        return _resolve_event_span(db, run, acquisition, window)
     label = window.kind
     if (
         window.kind == "event"
@@ -326,6 +334,29 @@ def resolve_window(
         instance_id=row.id,
         start_hours=coordinates[0],
         end_hours=coordinates[1],
+        evidence=evidence,
+    )
+
+
+def _resolve_event_span(
+    db: Session, run: Row, acquisition: AcquisitionRead | None, window: EventSpanWindow
+) -> RetainedWindow:
+    start = resolve_window(db, run, acquisition, EventWindow(kind="event", event=window.start))
+    if start.kind == "unresolved":
+        return start
+    end = resolve_window(db, run, acquisition, EventWindow(kind="event", event=window.end))
+    if end.kind == "unresolved":
+        return end
+    assert start.event_hours is not None and end.event_hours is not None
+    evidence = {"start": start.evidence, "end": end.evidence}
+    if end.event_hours < start.event_hours:
+        return RetainedWindow(
+            kind="unresolved", reason=ReasonCode.EVENT_SPAN_REVERSED, evidence=evidence
+        )
+    return RetainedWindow(
+        kind="event_span",
+        start_hours=start.event_hours,
+        end_hours=end.event_hours,
         evidence=evidence,
     )
 
@@ -457,7 +488,7 @@ class RecordContext:
         frame = self.acquisition.native_origin.kind if self.acquisition else None
         if (
             frame in {"absolute_utc", "sample_collection"}
-            and self.spec.selection.window.kind in {"phase", "event"}
+            and self.spec.selection.window.kind in {"phase", "event", "event_span"}
             and self.run.origin_ts_utc is not None
         ):
             if timestamp is not None:

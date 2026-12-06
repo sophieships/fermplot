@@ -93,6 +93,8 @@ export function previewWindowSummary(window: RetainedWindow): string {
       return `Time interval, ${window.start_hours} h to ${window.end_hours} h`;
     case 'phase':
       return `Phase, ${window.start_hours} h to ${window.end_hours} h`;
+    case 'event_span':
+      return `Between events, ${window.start_hours} h to ${window.end_hours} h`;
     case 'event':
       return `Event instant at ${window.event_hours} h`;
     case 'unresolved':

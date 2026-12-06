@@ -85,7 +85,11 @@ describe('GrowthSuggestionCard', () => {
     expect(screen.getByTestId('growth-suggestion-card')).not.toHaveTextContent(
       /standard error|interval|±|\b0\.004\b/i
     );
-    expect(screen.getByText('A concentration rate excludes dilution by feed.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Feed dilution makes a concentration rate read low, and evaporation makes it read high.'
+      )
+    ).toBeVisible();
     expect(screen.getByText('Suggested from the data. Not declared and not saved.')).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Metric' })).toHaveTextContent('Dry Cell Weight');
   });
@@ -136,7 +140,9 @@ describe('GrowthSuggestionCard', () => {
     ).toBeInTheDocument();
     expect(screen.queryByTestId('growth-suggestion-result')).not.toBeInTheDocument();
     expect(
-      screen.queryByText('A concentration rate excludes dilution by feed.')
+      screen.queryByText(
+        'Feed dilution makes a concentration rate read low, and evaporation makes it read high.'
+      )
     ).not.toBeInTheDocument();
   });
 

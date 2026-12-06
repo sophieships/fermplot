@@ -105,7 +105,7 @@ function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactE
         <Fact term="n">{rate.n}</Fact>
       </dl>
       <p className="text-sm text-muted-foreground">
-        A concentration rate excludes dilution by feed.
+        Feed dilution makes a concentration rate read low, and evaporation makes it read high.
       </p>
     </div>
   );
