@@ -36,6 +36,8 @@ A `timeseries.csv` row has these columns:
 - `quality`: `good`, `suspect` or `bad`;
 - `observation_origin`: JSON that names the source, the source row and the column;
 - `ineligibility_reason`: why fermPlot withholds the value, or empty;
+- `reading_notes`: JSON advisory notes on an eligible reading, for example a pH reading
+  outside the calibrated span, or empty;
 - `acquisition_id`, `series_id` and `series_descriptor`: the plot series of the reading.
 
 A blank `value` has an `ineligibility_reason`. For example, an `OD 600` column with no
@@ -60,7 +62,7 @@ import pandas as pd
 bundle_path = "fed-batch-7-1a2b3c4d.zip"
 bundle = zipfile.ZipFile(bundle_path)
 manifest = json.loads(bundle.read("manifest.json"))
-if manifest["bundle_format_version"] != 2:
+if manifest["bundle_format_version"] != 3:
     raise ValueError(f"unknown bundle format {manifest['bundle_format_version']}")
 ```
 
