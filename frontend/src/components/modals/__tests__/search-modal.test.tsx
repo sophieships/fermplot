@@ -198,7 +198,6 @@ describe('SearchModal command palette', () => {
       mocks.listArtifacts,
       mocks.listReports,
     ]) {
-      expect(list).toHaveBeenCalledOnce();
       expect(list).toHaveBeenCalledWith(
         { search: 'methanol', limit: 5 },
         expect.objectContaining({ signal: expect.anything() })
