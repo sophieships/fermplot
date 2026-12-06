@@ -4,12 +4,16 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.core.choice_records import person_origin
+from app.core.study_levels import FactorCoding
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.analysis_conventions import AnalysisConventionVersion
-from app.models.analysis_plans import ExperimentAnalysisPlanRevision
+from app.models.analysis_plans import (
+    ExperimentAnalysisPlanFactorCoding,
+    ExperimentAnalysisPlanRevision,
+)
 from app.models.domain import (
     ExperimentChange,
     ExperimentResponseDefinition,
@@ -21,7 +25,12 @@ from app.models.domain import (
 )
 from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.analysis_plans import AnalysisPlanV1, EffectsModel, EffectsModelSuggestion
+from app.schemas.analysis_plans import (
+    AnalysisPlanV1,
+    EffectsFactorCodingSuggestion,
+    EffectsModel,
+    EffectsModelSuggestion,
+)
 from app.schemas.prepared_study import PreparedRun, PreparedSelection
 from app.schemas.study_effects import StudyEffectsRead
 from app.services.analysis_plans import current_analysis_plan
@@ -29,11 +38,10 @@ from app.services.cohort import resolve_cohort
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import prepare_design_runs, prepare_study
 from app.services.study_effects import Scale
+from app.services.study_effects_prepared_design import ActiveFactor, effects_suggestions
 from app.services.study_effects_read import (
-    ActiveFactor,
     EffectsPlan,
     EffectsScale,
-    effects_model_suggestion,
     study_effects,
 )
 
@@ -75,20 +83,42 @@ def _planned_unit_symbols(db: Session, runs: Sequence[PreparedRun]) -> dict[UUID
     }
 
 
-def read_effects_model_suggestion(
+def read_effects_suggestions(
     db: Session, workspace_id: UUID, experiment_id: UUID
-) -> EffectsModelSuggestion | None:
-    """Suggest Effects terms without reading response cells or retained results."""
+) -> tuple[EffectsModelSuggestion | None, list[EffectsFactorCodingSuggestion]]:
+    """Suggest Effects terms and codings without reading response cells or results."""
     factors = _active_factors(db, workspace_id, experiment_id)
     if not factors:
-        return None
+        return None, []
     query, _ = resolve_cohort(db, workspace_id, experiment_id, PreparedSelection())
     limit = PLANNING_LIMITS["home_runs"]
     rows = db.execute(query.order_by(Run.id).limit(limit + 1)).mappings().all()
-    if len(rows) > limit:
-        return None
-    runs = prepare_design_runs(db, workspace_id, rows)
-    return effects_model_suggestion(runs, factors, _planned_unit_symbols(db, runs))
+    model, numeric = None, None
+    if len(rows) <= limit:
+        revision = current_analysis_plan(db, visible_experiment(db, workspace_id, experiment_id))
+        requested = (
+            AnalysisPlanV1.model_validate(revision.document).effects_model if revision else None
+        )
+        codings = (
+            {item.factor_id: item.coding for item in revision.factor_codings} if revision else {}
+        )
+        runs = prepare_design_runs(db, workspace_id, rows)
+        model, numeric = effects_suggestions(
+            runs, factors, _planned_unit_symbols(db, runs), requested, codings
+        )
+    return model, [
+        EffectsFactorCodingSuggestion(
+            factor_id=factor.id,
+            name=factor.name,
+            coding=None
+            if numeric is None
+            else "number"
+            if factor.name in numeric
+            else "categories",
+        )
+        for factor in factors
+        if factor.kind == "numeric"
+    ]
 
 
 def _model_origin(
@@ -116,6 +146,55 @@ def _model_origin(
     return person_origin(
         change.actor_name, change.actor_principal_id, change.created_at, "experiment"
     )
+
+
+def _factor_coding_origins(
+    db: Session, revision: ExperimentAnalysisPlanRevision
+) -> dict[UUID, tuple[FactorCoding, PersonOrigin]]:
+    row = ExperimentAnalysisPlanRevision
+    coding = ExperimentAnalysisPlanFactorCoding
+    earlier = aliased(row)
+    earlier_coding = aliased(coding)
+    change = ExperimentChange
+    previous = (
+        select(func.max(earlier.revision))
+        .outerjoin(
+            earlier_coding,
+            (earlier_coding.plan_revision_id == earlier.id)
+            & (earlier_coding.factor_id == coding.factor_id),
+        )
+        .where(
+            earlier.workspace_id == revision.workspace_id,
+            earlier.experiment_id == revision.experiment_id,
+            earlier.revision < revision.revision,
+            earlier_coding.coding.is_distinct_from(coding.coding),
+        )
+        .correlate(coding)
+        .scalar_subquery()
+    )
+    rows = db.execute(
+        select(coding.factor_id, coding.coding, row.revision, change)
+        .select_from(coding)
+        .join(
+            row,
+            (row.experiment_id == coding.experiment_id)
+            & (row.workspace_id == coding.workspace_id)
+            & (row.revision == func.coalesce(previous, 0) + 1),
+        )
+        .join(change, change.id == row.change_id)
+        .where(coding.plan_revision_id == revision.id)
+    )
+    choices = {}
+    for factor_id, value, authored_revision, author in rows:
+        assert author.actor_principal_id is not None
+        origin = person_origin(
+            author.actor_name, author.actor_principal_id, author.created_at, "experiment"
+        )
+        choices[factor_id] = (
+            value,
+            origin.model_copy(update={"analysis_plan_revision": authored_revision}),
+        )
+    return choices
 
 
 def read_study_effects(
@@ -176,6 +255,7 @@ def read_study_effects(
             AnalysisConventionsV1.model_validate(pinned.document),
             model,
             _model_origin(db, revision, model) if model is not None else None,
+            _factor_coding_origins(db, revision),
         )
     return study_effects(
         study,

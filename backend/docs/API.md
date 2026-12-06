@@ -231,8 +231,9 @@ payload limits, 429 admission limits, 503 runtime/busy, 504 deadline, 409 change
 plan/context and 403 revoked authority.
 
 `GET /api/experiments/{id}/effects` is a viewer read of the selected active responses.
-The [analysis plan](../../docs/contracts/analysis-plan.md) can set `effects_model` for
-every response. Its read includes `effects_model_suggestion` with a model and reason.
+The [analysis plan](../../docs/contracts/analysis-plan.md) can set `effects_model` and
+per-factor `factor_codings` for every response. Its read includes the design suggestions
+in `effects_model_suggestion` and `effects_factor_coding_suggestions`.
 An explicit two-factor model the design cannot support returns `interaction_not_estimable`
 for each response, with the interaction named in `refusal.factors`.
 The response carries the model version and the fit, refusal, or reason each response

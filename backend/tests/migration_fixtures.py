@@ -113,7 +113,7 @@ def remove_analysis_plans_for_historical_fixture(guarded_database):
     owner = create_engine(guarded_database.migration_database_url)
     try:
         with owner.begin() as connection:
-            connection.execute(text("TRUNCATE experiment_analysis_plan_revisions"))
+            connection.execute(text("TRUNCATE experiment_analysis_plan_revisions CASCADE"))
     finally:
         owner.dispose()
 

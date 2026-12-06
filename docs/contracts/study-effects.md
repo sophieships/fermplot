@@ -64,7 +64,10 @@ response. The refusal names the first interaction whose model prefix lacks rank 
 degrees of freedom on the design's units. A response whose fitted units cannot support the
 selected model is refused. A single factor has no interaction.
 
-**Factor coding.** The default rule `numeric_coding_from_design` version 1 codes a
+**Factor coding.** An [analysis plan](analysis-plan.md) can set a factor's coding to
+`number` or `categories` for every response. A model that the chosen coding makes
+unfittable returns its fit refusal. For unset factors, the default rule
+`numeric_coding_from_design` version 1 codes a
 declared numeric factor as numbers when it has exactly two distinct non-center levels.
 For other declared numeric factors, Effects first checks the plan's model, or the
 categorical model suggestion when the plan leaves the choice unset, using categorical
@@ -79,8 +82,8 @@ converting it to binary64. Each interaction is a product of its parent terms' co
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 7 and is bumped whenever a
-change alters a reported number or changes the fit's output.
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 7. Changes to authored
+codings enter the Effects inputs digest through the analysis plan revision.
 
 ## What it reports
 

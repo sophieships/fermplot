@@ -4,14 +4,24 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, field_validator
 
 from app.core.listing import OffsetPage
+from app.core.study_levels import FactorCoding
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, ResponseModel
 
 type PrimaryQuestion = Literal["difference_from_control", "best_condition"]
 type EffectsModel = Literal["main_effects", "two_factor_interactions"]
+
+
+class AnalysisPlanFactorCoding(ClosedStrict):
+    """The coding authored for one factor identity."""
+
+    factor_id: Annotated[UUID, NotAChoice("Identifies the factor whose coding is set.")] = Field(
+        strict=False
+    )
+    coding: FactorCoding
 
 
 @choice_bearing()
@@ -26,6 +36,17 @@ class AnalysisPlanV1(ClosedStrict):
         NotAChoice("Records the primary question before comparisons use it."),
     ] = Field(default=None, exclude_if=lambda value: value is None)
     effects_model: EffectsModel | None = Field(default=None, exclude_if=lambda value: value is None)
+    factor_codings: list[AnalysisPlanFactorCoding] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+
+    @field_validator("factor_codings")
+    @classmethod
+    def sort_factor_codings(
+        cls, value: list[AnalysisPlanFactorCoding]
+    ) -> list[AnalysisPlanFactorCoding]:
+        """Canonicalize the order of factor declarations."""
+        return sorted(value, key=lambda item: item.factor_id)
 
 
 class AnalysisPlanRevise(ClosedStrict):
@@ -82,6 +103,15 @@ class EffectsModelSuggestion(ClosedStrict):
     reason: Literal["screening_design", "supports_two_factor_interactions"]
 
 
+@choice_bearing("AnalysisPlanRead.effects_factor_coding_suggestions")
+class EffectsFactorCodingSuggestion(ClosedStrict):
+    """A numeric factor and the coding the design rule would give it."""
+
+    factor_id: Annotated[UUID, NotAChoice("Identifies the factor for the suggestion.")]
+    name: Annotated[str, NotAChoice("Labels the factor for the suggestion.")]
+    coding: FactorCoding | None
+
+
 class AnalysisPlanRead(OffsetPage):
     """Current pin, outstanding declarations and a newest-first revision page."""
 
@@ -89,6 +119,7 @@ class AnalysisPlanRead(OffsetPage):
     current_convention_version: int
     missing_declarations: list[Literal["primary_question"]]
     effects_model_suggestion: EffectsModelSuggestion | None
+    effects_factor_coding_suggestions: list[EffectsFactorCodingSuggestion]
     revisions: list[AnalysisPlanRevisionRead]
 
     paging_after = "revisions"

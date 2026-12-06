@@ -11,6 +11,8 @@ import { formatTimestamp } from '@/lib/format-timestamp';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import {
   effectsSuggestionLabel,
+  factorCodingLabels,
+  factorCodingSuggestionLabel,
   firstUseLabel,
   planChangeLabel,
   primaryQuestionLabels,
@@ -18,7 +20,13 @@ import {
 import { AnalysisPlanRevisionDialog } from './analysis-plan-revision-dialog';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 
-function RevisionEntry({ revision }: { revision: AnalysisPlanRevision }) {
+function RevisionEntry({
+  revision,
+  factorNames,
+}: {
+  revision: AnalysisPlanRevision;
+  factorNames: ReadonlyMap<string, string>;
+}) {
   const results = Object.values(revision.results_evidence);
   const earliest = results.reduce<string | null>((first, { first_result_at }) => {
     return first === null || Date.parse(first_result_at) < Date.parse(first)
@@ -52,7 +60,7 @@ function RevisionEntry({ revision }: { revision: AnalysisPlanRevision }) {
       {revision.changed_fields.length > 0 && (
         <ul className="space-y-1">
           {revision.changed_fields.map((field) => (
-            <li key={field.path}>{planChangeLabel(field)}</li>
+            <li key={field.path}>{planChangeLabel(field, factorNames)}</li>
           ))}
         </ul>
       )}
@@ -77,6 +85,9 @@ export function DesignAnalysisPlanPanel({
   const snapshot = query.error ? undefined : query.data;
   const plan = snapshot?.data;
   const current = plan?.current;
+  const factorNames = new Map(
+    plan?.effects_factor_coding_suggestions.map(({ factor_id, name }) => [factor_id, name])
+  );
   const availableVersion =
     plan && current && plan.current_convention_version > current.convention_version
       ? plan.current_convention_version
@@ -103,6 +114,7 @@ export function DesignAnalysisPlanPanel({
                   document: current.document,
                   availableVersion,
                   effectsSuggestion: plan.effects_model_suggestion,
+                  codingSuggestions: plan.effects_factor_coding_suggestions,
                 }
               : undefined
           }
@@ -148,12 +160,25 @@ export function DesignAnalysisPlanPanel({
                 )}
               </dd>
             </div>
+            {plan.effects_factor_coding_suggestions.map(({ factor_id, name, coding }) => {
+              const selected = current.document.factor_codings?.find(
+                (item) => item.factor_id === factor_id
+              )?.coding;
+              return (
+                <div key={factor_id}>
+                  <dt className="text-muted-foreground text-xs">{name}</dt>
+                  <dd className="mt-1">
+                    {selected ? factorCodingLabels[selected] : factorCodingSuggestionLabel(coding)}
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
           <div className="space-y-2" aria-busy={query.isFetching}>
             <h4 className="text-sm font-medium">History</h4>
             <ol className="divide-y rounded-md border bg-card">
               {plan.revisions.map((revision) => (
-                <RevisionEntry key={revision.id} revision={revision} />
+                <RevisionEntry key={revision.id} revision={revision} factorNames={factorNames} />
               ))}
             </ol>
             <DesignPageNav

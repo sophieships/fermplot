@@ -1,6 +1,9 @@
 """Level ordering for study effect references."""
 
 from decimal import Decimal, InvalidOperation
+from typing import Literal
+
+type FactorCoding = Literal["number", "categories"]
 
 
 def ordered_study_levels(labels: set[str]) -> tuple[str, ...]:

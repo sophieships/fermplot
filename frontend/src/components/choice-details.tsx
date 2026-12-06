@@ -55,7 +55,7 @@ export function ChoiceDetails({
             >
               <dt className="font-medium">{choiceLabel(key, register)}</dt>
               <dd className="min-w-0 wrap-anywhere">
-                {choiceValue(value)}
+                {key === 'effects_factor_coding' ? <FieldList value={value} /> : choiceValue(value)}
                 {value_count !== undefined && (
                   <span className="text-muted-foreground text-xs">
                     {' '}

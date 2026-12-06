@@ -68,8 +68,11 @@ attributes the log scale to the change that created the response. It attributes 
 authored model to the analysis plan revision that set it. With the model unset,
 `effects_terms_suggested_from_design` version 3 uses the design units to suggest the model.
 The scientist can override it at the experiment level. The analysis plan read exposes the
-suggestion with its design-based reason. The `effects_factor_coding` choice records
-the coding used for each factor and cites `numeric_coding_from_design` version 1.
+suggestion with its design-based reason. The scientist can set `effects_factor_coding`
+for individual factors at the experiment level. Records for this key map factor names
+to their effective coding and group factors by origin. Authored codings cite the author
+and `analysis_plan_revision` that set each coding. The unset factors cite
+`numeric_coding_from_design` version 1.
 The rule uses the declared `factor_kinds` and the planned design. It assigns numeric
 coding to a declared numeric factor with exactly two non-center levels. For other
 declared numeric factors, incomplete crossings permit numeric coding only if the

@@ -1,33 +1,30 @@
 """Fit current responses of a prepared study under its analysis plan."""
 
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal
 from uuid import UUID
 
 from pydantic import JsonValue
 
 from app.core.analysis_choice_types import FactName
 from app.core.analysis_choices import ChoiceKey
-from app.core.choice_records import EffectiveChoice, effect_choices
+from app.core.choice_records import EffectiveChoice, choice_record, effect_choices
 from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.core.study_levels import ordered_study_levels
+from app.core.study_levels import FactorCoding, ordered_study_levels
 from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
 from app.schemas.analysis_choice_records import ConventionOrigin, PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.analysis_plans import EffectsModel, EffectsModelSuggestion
+from app.schemas.analysis_plans import EffectsModel
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
     PreparedRun,
     PreparedStudy,
-    PreparedUnit,
 )
 from app.schemas.study_effects import (
     EffectsCell,
-    EffectsExclusion,
     EffectsFit,
     EffectsNotCurrentRun,
     EffectsRefusal,
@@ -42,22 +39,17 @@ from app.services.study_effects import (
     Refusal,
     Scale,
     StudyEffectsDesign,
-    StudyUnit,
     fit_effects_design,
 )
-from app.services.study_effects_design import numeric_coding_from_design
 from app.services.study_effects_payload import fit_payload
-from app.services.study_summary import cohort_exclusion, output_unit
-
-
-@dataclass(frozen=True, slots=True)
-class ActiveFactor:
-    """An active factor's identity, current name, version, and declared kind."""
-
-    id: UUID
-    name: str
-    version: int
-    kind: str = "categorical"
+from app.services.study_effects_prepared_design import (
+    ActiveFactor,
+    EffectsDesignUnit,
+    PreparedEffectsDesign,
+    prepare_effects_design,
+    select_effects_model,
+)
+from app.services.study_summary import output_unit
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +61,7 @@ class EffectsPlan:
     convention: AnalysisConventionsV1
     model: EffectsModel | None = None
     model_origin: PersonOrigin | None = None
+    factor_codings: Mapping[UUID, tuple[FactorCoding, PersonOrigin]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,193 +70,6 @@ class EffectsScale:
 
     scale: Scale
     origin: PersonOrigin | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _Unit:
-    unit_id: str
-    name: str
-    runs: tuple[PreparedRun, ...]
-    block: str | None
-    levels: tuple[str, ...]
-    declared: bool
-    center: bool
-
-
-@dataclass(slots=True)
-class _Design:
-    units: list[_Unit] | None = None
-    numeric_factors: frozenset[str] = frozenset()
-    factor_units: dict[str, str | None] = field(default_factory=dict)
-    exclusions: Counter[EffectsExclusion] = field(default_factory=Counter)
-    refusal: EffectsRefusal | None = None
-
-
-def _exclusion(run: PreparedRun) -> EffectsExclusion | None:
-    reason = cohort_exclusion(run)
-    if reason is None and run.unit is not None and run.unit.design_role == "validation":
-        return "validation"
-    return reason
-
-
-def _levels(
-    unit: PreparedUnit, factors: Sequence[ActiveFactor]
-) -> tuple[tuple[str, UUID | None], ...] | None:
-    planned = {item.factor_id: item for item in unit.conditions if item.kind == "planned"}
-    levels = []
-    for factor in factors:
-        item = planned.get(factor.id)
-        if item is not None and item.value_numeric is not None:
-            whole, _, fraction = format(Decimal(item.value_numeric), "f").partition(".")
-            fraction = fraction.rstrip("0")
-            level = f"{whole}.{fraction}" if fraction else whole
-            levels.append(("0" if level == "-0" else level, item.unit_id))
-        elif item is not None and item.value_categorical is not None:
-            levels.append((item.value_categorical, None))
-        else:
-            return None
-    return tuple(levels)
-
-
-def _design(
-    runs: Sequence[PreparedRun],
-    factors: Sequence[ActiveFactor],
-    unit_symbols: Mapping[UUID, str],
-    model: EffectsModel | None,
-) -> _Design:
-    design = _Design()
-    members: dict[tuple[str, str], list[tuple[PreparedRun, PreparedUnit]]] = {}
-    for run in runs:
-        reason = _exclusion(run)
-        if reason is not None:
-            design.exclusions[reason] += 1
-        elif (unit := run.unit) is not None:
-            group = unit.replicate_group if unit.replicate_kind == "grouped" else None
-            key = ("group", group) if group is not None else ("unit", str(unit.id))
-            members.setdefault(key, []).append((run, unit))
-    units = []
-    factor_units: list[set[UUID | None]] = [set() for _ in factors]
-    for (kind, name), pairs in sorted(members.items()):
-        shapes = set()
-        for _, unit in pairs:
-            planned = _levels(unit, factors)
-            levels = None
-            if planned is not None:
-                levels = tuple(level for level, _ in planned)
-                for seen, (_, unit_id) in zip(factor_units, planned, strict=True):
-                    seen.add(unit_id)
-            shapes.add((unit.block_label, levels))
-        if len(shapes) > 1:
-            design.refusal = design.refusal or EffectsRefusal(
-                reason="replicate_group_inconsistent", replicate_group=name
-            )
-            continue
-        ((block, levels),) = shapes
-        if levels is None:
-            design.exclusions["levels_missing"] += len(pairs)
-            continue
-        unit_id, name = min((str(unit.id), run.name) for run, unit in pairs)
-        units.append(
-            _Unit(
-                unit_id=unit_id,
-                name=name,
-                runs=tuple(sorted((run for run, _ in pairs), key=lambda run: run.id)),
-                block=block,
-                levels=levels,
-                declared=kind == "group" or pairs[0][1].replicate_kind == "independent",
-                center=all(unit.design_role == "center_point" for _, unit in pairs),
-            )
-        )
-    if design.refusal is not None:
-        return design
-    for factor, ids in zip(factors, factor_units, strict=True):
-        symbols = [unit_symbols[unit_id] if unit_id is not None else None for unit_id in ids]
-        if len(symbols) > 1:
-            design.refusal = EffectsRefusal(
-                reason="factor_units_differ",
-                factors=[factor.name],
-                units=sorted(symbols, key=lambda symbol: (symbol is not None, symbol)),
-            )
-            return design
-        if symbols:
-            design.factor_units[factor.name] = symbols[0]
-    names = tuple(factor.name for factor in factors)
-    non_center = [unit.levels for unit in units if not unit.center]
-    grid = [{point[i] for point in non_center} for i in range(len(names))]
-
-    def admitted(unit: _Unit, numeric: Collection[str]) -> bool:
-        return not unit.center or all(
-            name in numeric or level in allowed
-            for name, level, allowed in zip(names, unit.levels, grid, strict=True)
-        )
-
-    def categorical_refused() -> bool:
-        categorical = [unit for unit in units if admitted(unit, ())]
-        return StudyEffectsDesign(
-            _model_units(categorical, names), names, model
-        ).estimability_refused
-
-    design.numeric_factors = numeric_coding_from_design(
-        names,
-        non_center,
-        {factor.name for factor in factors if factor.kind == "numeric"},
-        categorical_refused=categorical_refused,
-    )
-    design.units = []
-    for unit in sorted(units, key=lambda unit: unit.unit_id):
-        if admitted(unit, design.numeric_factors):
-            design.units.append(unit)
-        else:
-            design.exclusions["centre_point_off_grid"] += len(unit.runs)
-    undeclared = next((unit for unit in design.units if not unit.declared), None)
-    if not factors:
-        design.refusal = EffectsRefusal(reason="no_factors")
-    elif undeclared is not None:
-        design.refusal = EffectsRefusal(
-            reason="undeclared_replicates",
-            unit_id=undeclared.unit_id,
-            unit_name=undeclared.name,
-        )
-    return design
-
-
-def _model_units(units: Sequence[_Unit], names: Sequence[str]) -> list[StudyUnit]:
-    return [
-        StudyUnit(
-            unit.unit_id, unit.block, dict(zip(names, unit.levels, strict=True)), (), unit.declared
-        )
-        for unit in units
-    ]
-
-
-def _select_model(
-    design: _Design, factors: Sequence[ActiveFactor], model: EffectsModel | None
-) -> StudyEffectsDesign | None:
-    if design.refusal is not None or design.units is None:
-        return None
-    names = [factor.name for factor in factors]
-    return StudyEffectsDesign(
-        _model_units(design.units, names),
-        names,
-        model,
-        numeric_factors=design.numeric_factors,
-    )
-
-
-def effects_model_suggestion(
-    runs: Sequence[PreparedRun],
-    factors: Sequence[ActiveFactor],
-    unit_symbols: Mapping[UUID, str],
-) -> EffectsModelSuggestion | None:
-    """Suggest terms from the same declared units that Effects admits."""
-    design = _design(runs, factors, unit_symbols, None)
-    selection = _select_model(design, factors, None) if design.units else None
-    if selection is None:
-        return None
-    return EffectsModelSuggestion(
-        model=selection.suggestion,
-        reason="screening_design" if selection.screening else "supports_two_factor_interactions",
-    )
 
 
 def _cell(run: PreparedRun, response_id: UUID) -> PreparedCell:
@@ -279,8 +85,8 @@ def _cell_inputs(cell: PreparedCell) -> dict[str, object]:
 
 
 def _digest(
-    design: _Design,
-    units: list[_Unit],
+    design: PreparedEffectsDesign,
+    units: list[EffectsDesignUnit],
     factors: Sequence[ActiveFactor],
     response_id: UUID,
     scale: Scale,
@@ -321,7 +127,7 @@ def _digest(
     )
 
 
-def _refusal(refusal: Refusal, units: list[_Unit]) -> EffectsRefusal:
+def _refusal(refusal: Refusal, units: list[EffectsDesignUnit]) -> EffectsRefusal:
     return EffectsRefusal(
         reason=refusal.reason.value,
         unit_id=refusal.unit_id,
@@ -333,7 +139,7 @@ def _refusal(refusal: Refusal, units: list[_Unit]) -> EffectsRefusal:
 
 def _design_facts(
     study: PreparedStudy,
-    design: _Design,
+    design: PreparedEffectsDesign,
     factors: Sequence[ActiveFactor],
     selection: StudyEffectsDesign | None,
 ) -> dict[FactName, JsonValue]:
@@ -368,7 +174,7 @@ def _design_facts(
 def _response_effects(
     study: PreparedStudy,
     response: PreparedResponse,
-    design: _Design,
+    design: PreparedEffectsDesign,
     factors: Sequence[ActiveFactor],
     response_scale: EffectsScale,
     max_cells: int,
@@ -380,19 +186,24 @@ def _response_effects(
     requested_model = plan.model if plan is not None else None
     model = requested_model or (selection.model if selection is not None else None)
     model_origin = plan.model_origin if plan is not None else None
+    authored = plan.factor_codings if plan is not None else {}
+    default_coding: dict[str, JsonValue] = {}
+    chosen_coding: dict[PersonOrigin, dict[str, JsonValue]] = {}
+    for factor in factors:
+        if (chosen := authored.get(factor.id)) is not None:
+            coding, origin = chosen
+            chosen_coding.setdefault(origin, {})[factor.name] = (
+                "numeric" if coding == "number" else "categorical"
+            )
+        elif design.units is not None:
+            default_coding[factor.name] = (
+                "numeric" if factor.name in design.numeric_factors else "categorical"
+            )
     effective: dict[ChoiceKey, EffectiveChoice | None] = {
         "analysis_scale": (scale.value, response_scale.origin),
         "effects_factor_coding": (
-            (
-                {
-                    factor.name: "numeric"
-                    if factor.name in design.numeric_factors
-                    else "categorical"
-                    for factor in factors
-                },
-                None,
-            )
-            if design.units is not None
+            (default_coding, None)
+            if default_coding or (design.units is not None and not factors)
             else None
         ),
         "effects_model_terms": (model, model_origin) if model is not None else None,
@@ -420,7 +231,13 @@ def _response_effects(
             output_unit=output_unit(study, response.id),
             analysis_plan_revision=plan.revision if plan is not None else None,
             convention_version=plan.convention_version if plan is not None else None,
-            choices=effect_choices("effects_read", effective, facts),
+            choices=[
+                *effect_choices("effects_read", effective, facts),
+                *(
+                    choice_record("effects_factor_coding", value, origin)
+                    for origin, value in chosen_coding.items()
+                ),
+            ],
             inputs_digest=(
                 _digest(design, units, factors, response.id, scale, plan)
                 if units is not None and plan is not None
@@ -494,8 +311,13 @@ def study_effects(
     if not study.cohort_complete or len(study.rows) != study.totals.runs:
         raise ExperimentRefused("prepared_cohort_incomplete", RefusalKind.CONFLICT)
     model = plan.model if plan is not None else None
-    design = _design(study.rows, factors, unit_symbols or {}, model)
-    selection = _select_model(design, factors, model) if plan is not None else None
+    codings = (
+        {factor: choice[0] for factor, choice in plan.factor_codings.items()}
+        if plan is not None
+        else {}
+    )
+    design = prepare_effects_design(study.rows, factors, unit_symbols or {}, model, codings)
+    selection = select_effects_model(design, factors, model) if plan is not None else None
     facts = _design_facts(study, design, factors, selection)
     min_cell_bytes = len(
         EffectsCell(

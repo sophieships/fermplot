@@ -11,7 +11,8 @@ from app.services import study_effects_read
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
 from app.services.study_effects_ols import EffectsOLS
-from app.services.study_effects_read import ActiveFactor, study_effects
+from app.services.study_effects_prepared_design import ActiveFactor
+from app.services.study_effects_read import study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 

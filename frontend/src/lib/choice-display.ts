@@ -22,7 +22,9 @@ export function choiceOrigin(
     case 'person':
       return [
         origin.actor,
-        labels?.levels[origin.level] ?? humanizeCode(origin.level),
+        origin.analysis_plan_revision == null
+          ? (labels?.levels[origin.level] ?? humanizeCode(origin.level))
+          : `Analysis plan revision ${origin.analysis_plan_revision}`,
         formatTimestamp(origin.time),
       ].join(' · ');
   }

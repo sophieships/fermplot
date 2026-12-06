@@ -59,6 +59,9 @@ class PersonOrigin(ClosedStrict):
     principal_id: Annotated[UUID, _EVIDENCE]
     time: Annotated[datetime, _EVIDENCE]
     level: Annotated[ChoiceLevel, _EVIDENCE]
+    analysis_plan_revision: Annotated[
+        int | None, NotAChoice("Identifies the revision that supplied the choice.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 @choice_bearing()
