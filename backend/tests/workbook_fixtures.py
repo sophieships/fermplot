@@ -13,6 +13,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
+from app.core.layout_profile.xlsx_grid import read_grid
 from tests.layout_profile_fixtures import HOURS, document, timestamp, value
 
 GENERAL, DATE, DATETIME, TIME, DURATION, PERCENT, THOUSANDS, GROUPED = range(8)
@@ -438,3 +439,17 @@ def refusal(
     assert not result["success"]
     assert result["raw_records"] == []
     return result["error_code"], result["error_context"]
+
+
+def grid_cells(data: bytes, sheet: str = "Vessel 1") -> tuple[Any, dict[tuple[int, int], Any]]:
+    """Read a workbook sheet as its parts and its non-empty cells by position."""
+    parts, grid = read_grid(data, sheet)
+    cells: dict[tuple[int, int], Any] = {
+        (row, grid.offset + index): cell
+        for row, values in enumerate(grid.rows)
+        for index, cell in enumerate(values)
+        if cell != ""
+    }
+    cells |= {position: ("error", text) for position, text in parts.facts.errors.items()}
+    cells |= {position: ("uncached",) for position in parts.facts.uncached}
+    return parts, cells
