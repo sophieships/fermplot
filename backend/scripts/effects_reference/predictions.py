@@ -5,7 +5,7 @@ from itertools import product
 import numpy as np
 from scipy.stats import t
 
-from .hull import TOLERANCE, Region, lp_contains
+from .hull import TOLERANCE, Region, point_contains
 from .optimum import exact, interpolate, polynomial, refined
 
 
@@ -96,7 +96,9 @@ def evaluate(inputs, model, design, predict, *, coefficients=None, values=None, 
         for point, item in zip(points, predict(points), strict=True):
             _, _, region = contexts[tuple(point[design.categorical])]
             numeric = point[design.numeric]
-            inside = lp_contains(region, numeric) if natural else region.contains(numeric)[0]
+            inside = (
+                point_contains(region.points, numeric) if natural else region.contains(numeric)[0]
+            )
             results[name].append(
                 {"coded": point.tolist(), "extrapolation": bool(not inside), **item}
             )

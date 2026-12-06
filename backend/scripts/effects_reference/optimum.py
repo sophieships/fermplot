@@ -12,7 +12,7 @@ from .hull import TOLERANCE
 def polynomial(design, coefficients, context):
     """Extract the constant, linear term, and symmetric quadratic matrix for one category."""
     numeric = design.numeric
-    fixed = np.append(context, 0.5) if "block" in design.terms else context
+    fixed = np.r_[context, np.full(design.block.shape[1], 1 / len(design.block_levels))]
     other = np.setdiff1d(np.arange(len(fixed)), numeric)
     constant, linear, quadratic = (
         0.0,

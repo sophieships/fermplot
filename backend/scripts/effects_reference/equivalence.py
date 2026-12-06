@@ -26,19 +26,27 @@ def result(design, margins, estimate, se, df, interval, p):
     }
 
 
+def endpoint_groups(design):
+    """Return samples for a simple unblocked, two-endpoint design."""
+    levels = design.coded[:, 0]
+    if not design.blocked and len(design.factors) == 1 and set(levels) == {-1, 1}:
+        return design.y[levels == -1], design.y[levels == 1]
+
+
 def pooled(design, margins, effect, df):
-    """Use pooled two-sample variance or the partial contrast in a blocked fit."""
-    if "block" in design.terms:
+    """Use pooled variance for two samples and a fitted contrast for other designs."""
+    groups = endpoint_groups(design)
+    if groups is None:
         estimate, se = (
             (effect["log_contrast"], effect["log_se"])
             if design.log_scale
             else (effect["estimate"], effect["se"])
         )
     else:
-        low, high = (design.y[design.coded[:, 0] == sign] for sign in (-1, 1))
+        low, high = groups
         pooled_variance = (
             (len(low) - 1) * low.var(ddof=1) + (len(high) - 1) * high.var(ddof=1)
-        ) / df
+        ) / (len(low) + len(high) - 2)
         estimate, se = (
             high.mean() - low.mean(),
             (pooled_variance * (1 / len(low) + 1 / len(high))) ** 0.5,

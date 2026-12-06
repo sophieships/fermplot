@@ -295,14 +295,8 @@ class Design:
     def prediction_rows(self, points, *, natural=False):
         """Evaluate model rows at each observed block in block order."""
         points = np.atleast_2d(points)
-        rows = (
-            [
-                np.column_stack([points, np.full(len(points), block)])
-                for block, _ in enumerate(self.block_levels)
-            ]
-            if self.blocked
-            else [points]
-        )
+        indicators = np.eye(len(self.block_levels))[:, 1:]
+        rows = [np.column_stack([points, np.tile(row, (len(points), 1))]) for row in indicators]
         if natural:
             rows = [self.midpoints + row * self.half_ranges for row in rows]
         return np.array([monomial_columns(row, self.terms.values()) for row in rows])

@@ -479,5 +479,43 @@ def datasets(test_level=0.05, power=0.80):
     inputs, truth = data["C12"]
     data["C12-level-power"] = (inputs | {"test_level": 0.10, "power": 0.90}, truth)
 
+    inputs, truth = data["Q1-center"]
+    data["Q1-center"] = (
+        inputs
+        | {
+            "equivalence_margins": [-0.36, 0.42],
+            "equivalence_margin_scale": "difference",
+        },
+        truth,
+    )
+
+    center_square = np.vstack([square, np.zeros((2, 2), int)])
+    three, truth = _data(
+        np.tile(center_square, (3, 1)),
+        {"intercept": 6.74, "A": 0.44, "B": -0.36, "A:B": 0.15, "A^2": -0.31, "block": 0.58},
+        61339,
+        0.087,
+        models={"two_factor": BASIC_MODELS["two_factor"]},
+        blocks=["early"] * 6 + ["late"] * 6 + ["middle"] * 6,
+    )
+    data["J-three-blocks"] = (three | {"probes": [[0, 0], [1, 1]]}, truth)
+    data["H2-replicated"] = _data(
+        np.column_stack([np.tile(center_square, (2, 1)), np.repeat([0, 1], 6)]),
+        {
+            "intercept": 4.87,
+            "A": 0.29,
+            "B": -0.41,
+            "C": 0.75,
+            "A:C": -0.19,
+            "B:C": 0.17,
+            "A^2": 0.25,
+        },
+        61351,
+        0.073,
+        models={"two_factor": BASIC_MODELS["two_factor"]},
+        factor_defs=(*FACTORS[:2], ("strain", "1", "", "")),
+        categorical={"C": ("red", "slate")},
+    )
+
     for name, (inputs, truth) in sorted((data | dict(_surfaces())).items()):
         yield name, {"test_level": test_level, "power": power, **inputs}, truth

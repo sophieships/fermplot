@@ -108,12 +108,13 @@ def compute(inputs, model, *, reference=None):
         contrast = full.t_test(weights)
         estimate, se = contrast.effect.item(), contrast.sd.item()
         interval = contrast.conf_int(alpha=2 * design.level)[0]
-        if design.blocked:
+        groups = equivalence.endpoint_groups(design)
+        if groups is None:
             above = full.t_test((weights, lower)).tvalue.item()
             below = full.t_test((weights, upper)).tvalue.item()
             p = max(t.sf(above, df), t.cdf(below, df))
         else:
-            a, b = (y[design.coded[:, 0] == sign] for sign in (1, -1))
-            p = ttost_ind(a, b, lower, upper, usevar="pooled")[0]
+            low_group, high_group = groups
+            p = ttost_ind(high_group, low_group, lower, upper, usevar="pooled")[0]
         result["equivalence"] = equivalence.result(design, margins, estimate, se, df, interval, p)
     return analysis_scale(design, result)

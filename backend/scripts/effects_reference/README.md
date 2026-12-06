@@ -12,9 +12,9 @@ choices, truth, seed, and the generator commit and library versions.
 | `least_squares.py` | Fits in natural units by SVD and maps coefficients and covariance to coded units. Type II tests compare nested fits that omit the strict multiples of the tested monomial. |
 | `power.py` | Solves for the detectable effect using the two symmetric noncentral t survival probabilities. Squared t and noncentral F give the independent power check. |
 | `predictions.py` | Gives equal-weight block means, pointwise confidence intervals, one-run intervals by block, and limit verdicts. |
-| `hull.py` | Checks Euclidean signed facet distance against 1e-9 coded units with inequalities and a linear program. |
+| `hull.py` | Checks membership with normalized facets and an independent Euclidean projection onto the fitted points' convex hull. |
 | `optimum.py` | Enumerates simplex faces and verifies the optimum with a grid and local refinement. |
-| `equivalence.py` | Computes pooled or blocked TOST for differences and ratios. |
+| `equivalence.py` | Computes pooled TOST for exactly two unblocked groups and model-contrast TOST otherwise. |
 | `statsmodels_check.py` | Fits coded OLS models, compares explicit nested models, and obtains effect intervals from linear contrasts. |
 | `backend/tests/independent_check.py` | Builds a separate coded design from fixture text and checks the fit, Type II tests, pure error, lack of fit, and curvature. |
 | `__main__.py` | Writes deterministic JSON with binary64 round-trip precision. |
@@ -37,8 +37,8 @@ Residual sums of squares come from fitted residuals. A residual RMS at or below
 
 The region rule uses a box of fitted numeric ranges for main-effects and
 two-factor models. Models with squares use a convex hull of fitted coordinates
-for each categorical combination. Both hull paths use Euclidean signed facet
-distance with a tolerance of 1e-9 coded units.
+for each categorical combination. The facet and point-only Euclidean distance
+checks each use a tolerance of 1e-9 coded units.
 
 The optimum search supports up to five numeric factors. Only fitted responses
 qualify an optimum for the run label. Its intervals are pointwise at the chosen

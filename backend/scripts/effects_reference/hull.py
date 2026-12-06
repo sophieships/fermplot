@@ -1,9 +1,9 @@
-"""Convex-hull membership from face inequalities and barycentric feasibility."""
+"""Convex-hull membership from facets and point-based Euclidean projection."""
 
 from itertools import product
 
 import numpy as np
-from scipy.optimize import linprog
+from scipy.optimize import nnls
 from scipy.spatial import ConvexHull
 
 TOLERANCE = 1e-9
@@ -75,22 +75,13 @@ class Region:
         return bool((abs(distances) <= TOLERANCE).any())
 
 
-def lp_contains(region, point):
-    """Check Euclidean signed facet slack by linear programming."""
-    shifted = point - region.origin
-    projected = shifted @ region.basis
-    if np.linalg.norm(shifted - projected @ region.basis.T) > TOLERANCE:
-        return False
-    if not len(region.offsets):
-        return True
-    solved = linprog(
-        [1.0],
-        A_ub=-np.ones((len(region.offsets), 1)),
-        b_ub=region.offsets - region.normals @ projected,
-        bounds=[(None, None)],
-        method="highs",
-        options={"primal_feasibility_tolerance": 1e-10},
+def point_contains(points, point):
+    """Compare the distance to the points' convex hull with the coded tolerance."""
+    shifted = points - point
+    weights, _ = nnls(
+        np.vstack([shifted.T, np.ones(len(points))]),
+        np.r_[np.zeros(shifted.shape[1]), 1.0],
     )
-    if not solved.success:
-        raise ValueError(solved.message)
-    return solved.fun <= TOLERANCE
+    # Fixing the total weight leaves the same minimizer as the simplex-constrained problem.
+    total = weights.sum()
+    return bool(total > 0 and np.linalg.norm(shifted.T @ weights) <= TOLERANCE * total)

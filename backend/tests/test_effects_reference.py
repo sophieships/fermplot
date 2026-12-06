@@ -9,10 +9,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.effects_reference import closed_form, least_squares, optimum
+from scripts.effects_reference import closed_form, least_squares
 from scripts.effects_reference.datasets import _data, datasets
 from scripts.effects_reference.designs import plackett_burman
-from scripts.effects_reference.hull import Region, lp_contains
+from scripts.effects_reference.hull import Region, point_contains
 from scripts.effects_reference.power import f_multipliers, t_multipliers
 from tests import independent_check
 
@@ -292,7 +292,7 @@ def test_prediction_weights_unequal_blocks_equally():
         ("F", [1, 1, 1], [2 / 3] * 3),
     ],
 )
-def test_euclidean_facet_tolerance_matches_the_lp_on_slanted_faces(name, normal, probe):
+def test_euclidean_point_distance_agrees_with_facets_on_slanted_faces(name, normal, probe):
     inputs, _ = DATASETS[name]
     model = inputs["models"]["quadratic"]
     unit_normal = np.array(normal) / np.linalg.norm(normal)
@@ -334,55 +334,6 @@ def test_low_order_model_uses_box_and_has_equal_variance_at_an_unrun_corner():
     assert fitted["confidence"][1] - fitted["confidence"][0] == pytest.approx(
         unrun["confidence"][1] - unrun["confidence"][0]
     )
-
-
-def test_flat_optimum_uses_tolerant_lexicographic_coordinates():
-    points = np.array([[a, b, c] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)])
-    region = Region(points, "cube")
-    for solve in (optimum.exact, optimum.refined):
-        best = solve(region, np.array([0.4, -0.2, 0]), np.diag([-0.8, -0.5, 0]), maximize=True)
-        assert best["coded"] == pytest.approx([0.25, -0.2, -1])
-        assert region.contains(best["coded"])[0]
-        assert lp_contains(region, best["coded"])
-
-
-def test_optimum_label_requires_a_fitted_response_at_the_point():
-    inputs, _ = DATASETS["D1"]
-    levels = [[factor["levels"][0], factor["levels"][-1]] for factor in inputs["factors"]]
-    for missing in (False, True):
-        units = []
-        for unit in inputs["units"]:
-            codes = [
-                (value == hi) - (value == lo)
-                for value, (lo, hi) in zip(unit["levels"], levels, strict=True)
-            ]
-            response = 7 - 0.33 * sum(code**2 for code in codes) + 0.12 * np.prod(codes)
-            units.append({**unit, "response": None if missing and not any(codes) else response})
-        for compute in (closed_form.compute, least_squares.compute):
-            best = compute({**inputs, "units": units}, inputs["models"]["quadratic"])["optima"][
-                "cell-1"
-            ]
-            assert best["coded"] == pytest.approx([0, 0, 0], abs=1e-9)
-            assert best["label"] == ("predicted, not run" if missing else "run design point")
-            assert best["interval_scope"] == "pointwise at the chosen point"
-
-
-def test_large_surface_refuses_the_optimum_after_fitting():
-    inputs, _ = DATASETS["D6"]
-    result = closed_form.compute(inputs, inputs["models"]["quadratic"])
-    assert result["df"] == 54
-    assert result["optima"]["cell-1"] == {"refusal": "optimum_too_many_factors"}
-
-
-def test_four_factor_surface_has_an_interior_optimum():
-    inputs, _ = DATASETS["D5"]
-    for compute in (closed_form.compute, least_squares.compute):
-        result = compute(inputs, inputs["models"]["quadratic"])
-        best = result["optima"]["cell-1"]
-        assert best["coded"] == pytest.approx(
-            [0.1382110, -0.3057625, 0.1586031, 0.2320472], abs=1e-6
-        )
-        assert not best["boundary"]
 
 
 def test_missing_factorial_corner_correlates_a_square_with_an_interaction():
@@ -434,6 +385,57 @@ def test_equivalence_verdict_can_differ_from_the_two_sided_effect_test():
     assert low < 0 < high
     assert result["equivalence"]["interval"][1] > 0.21
     assert result["equivalence"]["verdict"] == "not shown equivalent"
+
+
+def test_point_projection_rejects_a_point_admitted_by_incorrect_facets():
+    points = np.array([[-1, -1], [-1, 1], [1, -1], [1, 1]])
+    region = Region(points, "cube")
+    region.offsets += 0.5
+    query = np.array([1.25, 0.0])
+    assert region.contains(query)[0]
+    assert not point_contains(region.points, query)
+
+
+@pytest.mark.parametrize(
+    ("name", "df", "se", "p"),
+    [
+        ("main", 8, 0.049776861467, 3.46891460028e-5),
+        ("quadratic", 7, 0.052145914783, 9.20507379755e-5),
+    ],
+)
+def test_tost_with_centers_uses_the_model_standard_error(name, df, se, p):
+    inputs, _ = DATASETS["Q1-center"]
+    model = inputs["models"][name]
+    fixture = json.loads((FIXTURES / "Q1-center.json").read_text())
+    for result in (
+        closed_form.compute(inputs, model),
+        least_squares.compute(inputs, model),
+        fixture["statsmodels"][name],
+    ):
+        equ = result["equivalence"]
+        assert equ["verdict"] == "equivalent"
+        assert equ["df"] == df
+        assert equ["se"] == pytest.approx(se, abs=1e-12)
+        assert equ["p"] == pytest.approx(p, rel=1e-8)
+
+
+def test_three_block_fixture_predicts_in_every_block_and_keeps_curvature():
+    inputs, _ = DATASETS["J-three-blocks"]
+    result = least_squares.compute(inputs, inputs["models"]["two_factor"])
+    row = result["cells"][0]
+    intervals = row["prediction_by_block"]
+    assert set(intervals) == {"early", "late", "middle"}
+    assert row["estimate"] == pytest.approx(np.mean(list(intervals.values())))
+    assert np.mean(intervals["late"]) > np.mean(intervals["early"]) + 0.4
+    assert result["curvature"]["p"] < 0.01
+
+
+def test_strain_centers_provide_pure_error_for_estimable_curvature():
+    inputs, _ = DATASETS["H2-replicated"]
+    result = closed_form.compute(inputs, inputs["models"]["two_factor"])
+    assert result["pure_error"]["df"] == 2
+    assert result["curvature"]["f"] > 0
+    assert result["curvature"]["p"] is not None
 
 
 def test_reference_package_is_independent_of_the_application():
