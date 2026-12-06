@@ -8,7 +8,8 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from app.core.analysis_choice_types import ChoiceKey, FactName
+from app.core.analysis_choice_types import FactName
+from app.core.analysis_choices import ChoiceKey
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.effects_choices import EffectiveChoice, effects_choices
 from app.core.study_levels import ordered_study_levels

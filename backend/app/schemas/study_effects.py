@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.analysis_plans import EffectsModel
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.prepared_study import Freshness, FreshnessReason, RefreshStatus
 from app.schemas.retained_inputs import RetainedUnit
@@ -32,127 +33,193 @@ WithheldReason = Literal["responses_not_current", "no_current_values"]
 class EffectsTerm(ClosedStrict):
     """One term's nested test; ``factors`` is empty for the block."""
 
-    factors: list[str]
-    sum_of_squares: FiniteFloat
-    numerator_df: int
-    denominator_df: int
-    f_statistic: FiniteFloat | None = Field(description="Null when the residual is exactly zero.")
-    p_value: FiniteFloat
-    resolved: bool
+    factors: Annotated[
+        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    sum_of_squares: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    numerator_df: Annotated[int, NotAChoice("Reports a value or identifier from the fitted model.")]
+    denominator_df: Annotated[
+        int, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    f_statistic: Annotated[
+        FiniteFloat | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ] = Field(description="Null when the residual is exactly zero.")
+    p_value: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    resolved: Annotated[bool, NotAChoice("Reports a value or identifier from the fitted model.")]
 
 
 class EffectsCell(ClosedStrict):
     """The model's mean of one combination of factor levels, averaged over the blocks."""
 
-    levels: list[str]
-    units: int
-    run: bool
-    estimate: FiniteFloat
-    low: FiniteFloat
-    high: FiniteFloat
+    levels: Annotated[list[str], NotAChoice("Reports a value or identifier from the fitted model.")]
+    units: Annotated[int, NotAChoice("Reports a value or identifier from the fitted model.")]
+    run: Annotated[bool, NotAChoice("Reports whether the cell has a fitted unit.")]
+    estimate: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    low: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
+    high: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
 
 
 class EffectsMargin(ClosedStrict):
     """The model's mean at one level of the block (``factor`` null) or of a factor."""
 
-    factor: str | None
-    level: str | None
-    estimate: FiniteFloat
-    low: FiniteFloat
-    high: FiniteFloat
+    factor: Annotated[
+        str | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    level: Annotated[str | None, NotAChoice("Reports a value or identifier from the fitted model.")]
+    estimate: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    low: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
+    high: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
 
 
 class EffectsEffect(ClosedStrict):
     """One level's margin against the reference level's, with its resolution and power."""
 
-    factor: str | None
-    level: str | None
-    reference: str | None
-    estimate: FiniteFloat
-    low: FiniteFloat
-    high: FiniteFloat
+    factor: Annotated[
+        str | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    level: Annotated[str | None, NotAChoice("Reports a value or identifier from the fitted model.")]
+    reference: Annotated[
+        str | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    estimate: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    low: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
+    high: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
     resolution_threshold: FiniteFloat
     detectable_effect: FiniteFloat
-    resolved: bool
+    resolved: Annotated[bool, NotAChoice("Reports the significance decision for this contrast.")]
 
 
 class EffectsUnit(ClosedStrict):
     """A unit in the fit and the runs whose values it averages."""
 
-    unit_id: str
-    unit_name: str
-    run_ids: list[UUID]
-    response: FiniteFloat
-    value_count: int
-    standardised_residual: FiniteFloat | None
+    unit_id: Annotated[str, NotAChoice("Reports a value or identifier from the fitted model.")]
+    unit_name: Annotated[str, NotAChoice("Reports a value or identifier from the fitted model.")]
+    run_ids: Annotated[
+        list[UUID], NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    response: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    value_count: Annotated[int, NotAChoice("Reports a value or identifier from the fitted model.")]
+    standardised_residual: Annotated[
+        FiniteFloat | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
 
 
 class EffectsLeftOut(ClosedStrict):
     """A unit that declares the design but has no value for this response."""
 
-    unit_id: str
-    unit_name: str
-    run_ids: list[UUID]
-    reason: Literal["missing_response"]
+    unit_id: Annotated[str, NotAChoice("Reports a value or identifier from the fitted model.")]
+    unit_name: Annotated[str, NotAChoice("Reports a value or identifier from the fitted model.")]
+    run_ids: Annotated[
+        list[UUID], NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    reason: Annotated[
+        Literal["missing_response"],
+        NotAChoice("Reports a value or identifier from the fitted model."),
+    ]
 
 
 class EffectsOutlierTest(ClosedStrict):
     """The test result for the unit with the largest absolute studentized residual."""
 
-    kind: Literal["tested"]
-    unit_id: str
-    unit_name: str
-    studentized_residual: FiniteFloat
-    df: int
-    p_value: FiniteFloat
-    adjusted_p_value: FiniteFloat
-    significance_level: FiniteFloat
-    flagged: bool
+    kind: Annotated[
+        Literal["tested"], NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    unit_id: Annotated[str, NotAChoice("Reports a value or identifier from the fitted model.")]
+    unit_name: Annotated[str, NotAChoice("Reports a value or identifier from the fitted model.")]
+    studentized_residual: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    df: Annotated[int, NotAChoice("Reports a value or identifier from the fitted model.")]
+    p_value: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    adjusted_p_value: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    significance_level: Annotated[FiniteFloat, NotAChoice("Echoes the fit's test level.")]
+    flagged: Annotated[bool, NotAChoice("Reports a value or identifier from the fitted model.")]
 
 
 class EffectsOutlierUnavailable(ClosedStrict):
     """The reason a fit has no outlier test result."""
 
-    kind: Literal["unavailable"]
-    reason: Literal[
-        "insufficient_residual_df",
-        "zero_residual_sum_of_squares",
-        "exact_fit_without_one_unit",
-        "no_defined_residuals",
+    kind: Annotated[
+        Literal["unavailable"], NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    reason: Annotated[
+        Literal[
+            "insufficient_residual_df",
+            "zero_residual_sum_of_squares",
+            "exact_fit_without_one_unit",
+            "no_defined_residuals",
+        ],
+        NotAChoice("Reports a value or identifier from the fitted model."),
     ]
 
 
 class EffectsAlias(ClosedStrict):
     """A correlation between an omitted interaction column and another model column."""
 
-    levels: list[str] = Field(min_length=2, max_length=2)
-    with_factors: list[str]
-    with_levels: list[str]
-    correlation: FiniteFloat
-    kind: Literal["full", "partial"]
+    levels: Annotated[
+        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
+    ] = Field(min_length=2, max_length=2)
+    with_factors: Annotated[
+        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    with_levels: Annotated[
+        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    correlation: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    kind: Annotated[
+        Literal["full", "partial"],
+        NotAChoice("Reports a value or identifier from the fitted model."),
+    ]
 
 
 class EffectsOmittedInteraction(ClosedStrict):
     """A two-factor interaction assumed absent from a main-effects fit."""
 
-    factors: list[str] = Field(min_length=2, max_length=2)
+    factors: Annotated[
+        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
+    ] = Field(min_length=2, max_length=2)
     aliases: list[EffectsAlias]
 
 
+@choice_bearing()
 class EffectsFit(ClosedStrict):
     """The fitted model, with the field names of ``app.services.study_effects``."""
 
-    model_version: int
+    model_version: Annotated[int, NotAChoice("Identifies the version of the fitted model.")]
     model: EffectsModel
-    scale: Literal["raw", "log"]
+    scale: Annotated[
+        Literal["raw", "log"], NotAChoice("Echoes the scale declared on the response.")
+    ]
     comparison_family: Literal["each_effect_alone"]
     test_level: FiniteFloat
     power: FiniteFloat
     screening: bool
-    factors: list[str]
-    residual_sd: FiniteFloat
-    residual_df: int
-    residual_sum_of_squares: FiniteFloat
+    factors: Annotated[list[str], NotAChoice("Names the fitted factors in order.")]
+    residual_sd: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    residual_df: Annotated[int, NotAChoice("Reports a value or identifier from the fitted model.")]
+    residual_sum_of_squares: Annotated[
+        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
     terms: list[EffectsTerm]
     omitted_interactions: list[EffectsOmittedInteraction]
     cells: list[EffectsCell]

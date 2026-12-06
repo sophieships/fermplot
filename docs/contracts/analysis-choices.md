@@ -73,12 +73,10 @@ the effective kind and occurrence beside their origins.
 ## Coverage
 
 Guard tests collect named pytest nodes, locate named Vitest cases, and check the facts
-used by rules for choices that precede results. The field guard walks scientific scalar
-specs, response definitions, analysis conventions, analysis plan documents, Effects
-suggestions and fits, Compare requests and series queries. It also walks KPI specs, run
-event and operation mode requests, and parsed run-summary columns.
-It includes each union variant in its field paths, even when the variant has only
-a discriminator. Each path belongs to one choice or has a reason for exclusion.
+used by rules for choices that precede results. The field guard checks every opted-in
+model's leaf classifications. It includes each union variant in its field paths, even when
+the variant has only a discriminator. Each leaf belongs to one register entry or carries
+a field annotation with a nonempty reason for exclusion.
 The API test checks that the read exposes entries and display labels. Test references
 and field paths stay in Python for the guards.
 

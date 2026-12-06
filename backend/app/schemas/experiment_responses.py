@@ -20,6 +20,7 @@ from app.core.listing import OffsetPage
 from app.core.response_job_status import ResponseFailureCode, ResponseJobState
 from app.core.response_objective import ResponseObjective
 from app.core.study_limits import RESPONSE_DEFINITIONS
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import CommandReceiptRead, ResponseModel, Revision
 from app.schemas.experiment_design import RetireDesignItem, stored_decimal
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
@@ -33,9 +34,14 @@ class ResponseUpsert(BaseModel):
     """Create a response or patch its definition; a changed spec creates a new version."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    id: UUID | None = None
-    label: str | MISSING = Field(MISSING, min_length=1, max_length=120)
-    position: Annotated[int, Field(ge=1, le=2147483647, strict=True)] | MISSING = MISSING
+    id: Annotated[UUID | None, NotAChoice("Identifies the response to edit.")] = None
+    label: Annotated[str | MISSING, NotAChoice("Names the response.")] = Field(
+        MISSING, min_length=1, max_length=120
+    )
+    position: Annotated[
+        Annotated[int, Field(ge=1, le=2147483647, strict=True)] | MISSING,
+        NotAChoice("Orders the response for display."),
+    ] = MISSING
     objective: ResponseObjective | MISSING = MISSING
     target_value: str | None = Field(None, min_length=1, max_length=80)
     range_low: str | None = Field(None, min_length=1, max_length=80)
@@ -56,6 +62,7 @@ class ResponseUpsert(BaseModel):
         return self
 
 
+@choice_bearing()
 class ResponseBatch(BaseModel):
     """Atomic batch of response upserts and retirements."""
 

@@ -1,96 +1,58 @@
-"""Analysis choices for comparisons, series reads, and summary views."""
+"""Analysis choices for series, summaries, and board views."""
 
 from collections.abc import Mapping
+from typing import Literal
 
-from app.core.analysis_choice_types import (
-    ChoiceEffect,
-    ChoiceEntry,
-    ChoiceKey,
-    ChoiceLevel,
-    FactName,
-)
+from app.core.analysis_choice_types import ChoiceEffect, ChoiceEntry, ChoiceLevel
 
-_VIEW: frozenset[ChoiceLevel] = frozenset({"view"})
+ViewChoiceKey = Literal[
+    "growth_rate_window",
+    "kpi_aggregation",
+    "kpi_block",
+    "kpi_cohort",
+    "kpi_response",
+    "kpi_sample_role",
+    "run_summary_statistic",
+    "series_acquisition",
+    "series_metric_selection",
+    "series_overlays",
+    "series_phase_filter",
+    "series_point_budget",
+    "series_qualities",
+    "series_run_selection",
+    "series_time_range",
+    "view_preserves_stored_numbers",
+]
+
 _FIXED: frozenset[ChoiceLevel] = frozenset()
 _COMPARE: frozenset[ChoiceEffect] = frozenset({"summary", "display"})
+_VIEW: frozenset[ChoiceLevel] = frozenset({"view"})
 _SERIES: frozenset[ChoiceEffect] = frozenset({"board_figure", "display"})
 _BOARD: frozenset[ChoiceEffect] = frozenset({"board_figure"})
-_AT_TIME_FACTS: tuple[FactName, ...] = (
-    "comparison_series",
-    "reading_source_kind",
-    "requested_comparison_time",
-    "observation_times",
-)
-
 _LEGACY = "RunComparisonRequest"
 _TYPED = "SeriesQuery"
 _KPI = "KpiSpec"
 
-VIEW_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
-    "compare_alignment": ChoiceEntry.default(
-        "Compare time alignment",
-        _VIEW,
+VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
+    "growth_rate_window": ChoiceEntry.default(
+        "Exploratory growth-rate window",
+        _FIXED,
+        frozenset({"display"}),
+        "steepest_qualifying_doubling_window",
+        1,
+        "Use the steepest eligible log-linear doubling window with R² at least 0.95.",
+        "tests/test_growth_window.py::test_the_search_agrees_with_the_contract_rule_on_noisy_logistic_curves",
+        facts=("growth_readings", "observation_times"),
+    ),
+    "view_preserves_stored_numbers": ChoiceEntry(
+        "guarantee",
+        "Views preserve stored numbers",
+        _FIXED,
         frozenset({"summary", "board_figure", "display"}),
-        "compare_elapsed_or_event",
-        1,
-        "Compare uses elapsed time when no event anchor applies.",
-        "tests/test_run_comparison_frames.py::test_the_anchor_is_the_earliest_timed_event_of_any_case",
-        facts=("anchor_event_type", "event_times"),
-        schema_paths=(
-            f"{_LEGACY}.alignment",
-            f"{_LEGACY}.event_anchor_kind",
-            f"{_TYPED}.alignment",
-            f"{_TYPED}.event_anchor",
-            f"{_TYPED}.event_anchor_kind",
+        enforced_by=(
+            "tests/test_retained_execution.py::test_prepared_context_changes_preserve_scalar_and_update_summary_eligibility",
+            "tests/test_retained_execution.py::test_retained_matrix_exports_match_live_and_completion_representations",
         ),
-    ),
-    "compare_event_occurrence_label": ChoiceEntry.default(
-        "Compare event occurrence",
-        _VIEW,
-        _COMPARE | _SERIES,
-        "compare_event_occurrence_label",
-        1,
-        "Event alignment uses the first occurrence by default and names it when the kind repeats.",
-        "tests/test_run_comparison_frames.py::test_repeated_feed_selects_and_names_occurrences",
-        facts=("event_times",),
-        schema_paths=(f"{_LEGACY}.occurrence", f"{_TYPED}.occurrence"),
-    ),
-    "growth_anchor_inoculation": ChoiceEntry.default(
-        "Growth comparison anchor",
-        _VIEW,
-        _COMPARE | _SERIES,
-        "growth_anchor_inoculation",
-        1,
-        "Growth comparisons align on inoculation to preserve any growth lag.",
-        "tests/test_run_comparison_frames.py::test_growth_defaults_to_inoculation",
-        facts=("metric_kinds",),
-    ),
-    "compare_at_time": ChoiceEntry(
-        "declaration",
-        "Compare time column metric and hour",
-        _VIEW,
-        _COMPARE,
-        schema_paths=(f"{_LEGACY}.at_times.metric_code", f"{_LEGACY}.at_times.requested_hours"),
-    ),
-    "compare_at_time_assay_tolerance": ChoiceEntry.default(
-        "Compare nearest assay tolerance",
-        _FIXED,
-        _COMPARE,
-        "compare_at_time_assay_tolerance",
-        1,
-        "Compare uses the unique nearest eligible assay within 4 hours of the requested hour.",
-        "tests/test_assay_censoring.py::test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category",
-        facts=_AT_TIME_FACTS,
-    ),
-    "compare_at_time_reading_tolerance": ChoiceEntry.default(
-        "Compare nearest reading tolerance",
-        _FIXED,
-        _COMPARE,
-        "compare_at_time_reading_tolerance",
-        1,
-        "Compare uses the unique nearest eligible reading within 1 hour of the requested hour.",
-        "tests/test_run_comparison_at_time.py::test_at_time_uses_full_resolution_and_inclusive_reading_tolerance",
-        facts=_AT_TIME_FACTS,
     ),
     "kpi_aggregation": ChoiceEntry(
         "declaration", "KPI statistic", _VIEW, _BOARD, schema_paths=(f"{_KPI}.statistic",)
@@ -105,23 +67,6 @@ VIEW_CHOICES: Mapping[ChoiceKey, ChoiceEntry] = {
         "tests/test_artifact_template_blocks_api.py::test_an_unset_kpi_captures_the_whole_cohort",
         facts=("block_selection", "run_cohort_membership"),
         schema_paths=(f"{_KPI}.block_label",),
-    ),
-    "compare_compatibility": ChoiceEntry.default(
-        "Compare compatibility handling",
-        _VIEW,
-        _COMPARE,
-        "compare_warn_on_incompatibility",
-        1,
-        "Compare warns by default. Strict mode refuses a comparison with a compatibility warning.",
-        "tests/test_runs_api.py::TestRunEndpointsWithMocks::test_compare_runs_warns_for_unit_mismatch_and_skipped_rows",
-        schema_paths=(f"{_LEGACY}.compatibility_mode",),
-    ),
-    "compare_requested_unit": ChoiceEntry(
-        "declaration",
-        "Compare unit to check for",
-        _VIEW,
-        _COMPARE,
-        schema_paths=(f"{_LEGACY}.requested_unit",),
     ),
     "kpi_cohort": ChoiceEntry(
         "declaration",
