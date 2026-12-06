@@ -17,6 +17,7 @@ import type { RequestConfig } from '../types';
 type Schemas = components['schemas'];
 
 export type ArtifactState = ArtifactRead['state'];
+export type ArtifactChoiceEvidence = Schemas['ArtifactChoiceEvidence'];
 export type DataState = ArtifactFreshness['data_state'];
 export type ArtifactAttribution = Schemas['ArtifactAttribution'];
 export type ArtifactDependencyRead = Schemas['ArtifactDependencyRead'];

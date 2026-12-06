@@ -125,6 +125,19 @@ A KPI table shows each contributor's run and retained scalar, with copyable exec
 result and input manifest IDs under that run's provenance disclosure. A minimum or maximum
 names every contributor whose exact retained scalar equals the stored statistic.
 
+Saved table and KPI reads include `choice_evidence` beside the frozen payload. The read
+gets the records from the retained scalar manifests pinned by the materialization. A table
+counts response cells that show a value on its saved page. A KPI counts the retained
+scalars listed as contributors and marks the headline when any contributor used a
+non-default choice.
+Each distinct key, value and origin has a count of the displayed values that used it.
+Marked values carry `non_default_choices` keys and indices into that list, keyed by
+retained result ID. The marker shows the register label and recorded origin. The Choices
+disclosure lists the records and their counts, including the count of values with choices
+not recorded. Those values come from manifests written before resolver version 11 and
+have no marker. The records stay tied to the captured inputs after a recompute. Refresh
+uses the pins of the new capture.
+
 The narrative AST is a closed discriminated union: headings (levels 1–4), paragraphs,
 ordered and unordered lists, and the inline nodes text, emphasis, inline code and
 citation. There is no node for raw HTML, an image, a link, a URL, an embed, a callback or
