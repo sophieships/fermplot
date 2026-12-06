@@ -325,6 +325,7 @@ def study_effects(
     *,
     unit_symbols: Mapping[UUID, str] | None = None,
     primary_objective: ResponseObjective | None = None,
+    consumed_runs: set[UUID] | None = None,
 ) -> StudyEffectsRead:
     """Fit each response of a complete prepared study on its declared scale.
 
@@ -379,6 +380,8 @@ def study_effects(
             remaining_cells -= len(response.fit.cells) + sum(
                 len(pair.cells) for pair in response.fit.interaction_means
             )
+    if consumed_runs is not None and any(item.inputs_digest is not None for item in responses):
+        consumed_runs.update(run.id for unit in design.units or () for run in unit.runs)
     result = StudyEffectsRead(
         experiment_id=study.experiment_id,
         record_revision=study.record_revision,

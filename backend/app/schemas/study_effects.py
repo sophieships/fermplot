@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.artifact_vocabulary import EffectsCaptureCause
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
@@ -457,7 +458,7 @@ class EffectsCaptureRead(ClosedStrict):
     """The exact response outcome and the provenance of its first capture."""
 
     id: UUID
-    cause: Literal["completion", "plan_revision"]
+    cause: EffectsCaptureCause
     created_at: datetime
     plan_revision_id: UUID
     model_version: int

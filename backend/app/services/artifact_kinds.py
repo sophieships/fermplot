@@ -1,4 +1,4 @@
-"""Preparation of the four artifact kinds over the shared scientific query services.
+"""Preparation of the artifact kinds over the shared scientific query services.
 
 Every kind reads through the same bounded services the interactive queries use, so a
 saved artifact can never see more than a query may. Table and KPI evidence comes from
@@ -9,7 +9,7 @@ reaches an observation table, and neither recomputes a scalar.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
@@ -29,13 +29,17 @@ from app.core.digests import (
     payload_digest,
     presentation_digest,
 )
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     ArtifactEdgeKind,
+    ArtifactKind,
     ArtifactManifestKind,
     ArtifactMaterialization,
+    Experiment,
     Run,
 )
+from app.models.effects_captures import ExperimentEffectsCapture
 from app.schemas.artifacts import (
     NARRATIVE_BYTES,
     PAYLOAD_SCHEMA_BUILD,
@@ -56,6 +60,7 @@ from app.schemas.artifacts import (
     TimeseriesSpec,
 )
 from app.schemas.auth import Principal
+from app.schemas.effects_artifacts import EffectsPayload, EffectsPreviewPayload, EffectsSpec
 from app.schemas.prepared_study import (
     MATRIX_CONTROL_FIELDS,
     PreparedCell,
@@ -65,11 +70,15 @@ from app.schemas.prepared_study import (
     PreparedStudy,
 )
 from app.schemas.scientific_queries import PAYLOAD_BYTES, CompareCapture
+from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
 from app.services.artifact_errors import ArtifactPreparationError
 from app.services.artifact_timeseries import prepare_timeseries
 from app.services.cohort import resolve_cohort
+from app.services.effects_captures import capture_effects
+from app.services.prepared_study import prepare_study
 from app.services.scientific_queries import build_prepared_study_and_cohort
+from app.services.study_effects_queries import read_study_effects
 from app.services.study_summary import summarize_study, summary_exclusion
 
 
@@ -107,6 +116,7 @@ class PreparedArtifact:
     payload_hash: str
     captured_at: datetime
     cells: tuple[FrozenCell, ...] = ()
+    effects: StudyEffectsRead | None = None
 
     @property
     def renderer_profile(self) -> str:
@@ -255,6 +265,13 @@ def _prepared_edges(
         }
         for run_id in revisions
     )
+    return edges + _response_edges(study.experiment_id, pinned)
+
+
+def _response_edges(
+    experiment_id: UUID, pinned: list[tuple[PreparedRun, PreparedCell]]
+) -> list[dict]:
+    edges = []
     for row, cell in pinned:
         if (
             cell.analysis_run_id is None
@@ -266,7 +283,7 @@ def _prepared_edges(
         edges.append(
             {
                 "edge_kind": ArtifactEdgeKind.RESPONSE_RESULT.value,
-                "experiment_id": study.experiment_id,
+                "experiment_id": experiment_id,
                 "response_id": cell.response_id,
                 "spec_version_id": cell.spec_version_id,
                 "analysis_run_id": cell.analysis_run_id,
@@ -466,6 +483,83 @@ def _prepare_kpi(
     )
 
 
+def _prepare_effects(
+    db: Session, actor: Principal, spec: EffectsSpec
+) -> tuple[dict, list[dict], dict, dict]:
+    workspace_id = active_workspace(actor).id
+    selection = PreparedSelection(response_ids=[spec.response_id])
+    study = prepare_study(db, workspace_id, spec.experiment_id, selection)
+    consumed: set[UUID] = set()
+    effects = read_study_effects(
+        db, workspace_id, spec.experiment_id, selection, prepared=study, consumed_runs=consumed
+    )
+    (response,) = effects.responses
+    if response.outcome == "withheld":
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            "artifact_effects_results_not_current",
+            message="The response's results must be current before saving Effects.",
+            headers=NO_STORE,
+        )
+    assert response.analysis_plan_revision is not None and response.convention_version is not None
+    payload = EffectsPreviewPayload(
+        kind="effects:v1",
+        response=response,
+        analysis_plan_revision=response.analysis_plan_revision,
+        convention_version=response.convention_version,
+        model_version=effects.model_version,
+        inputs_digest=response.inputs_digest,
+    )
+    pinned = [(row, cell) for row in study.rows if row.id in consumed for cell in row.cells]
+    cells = _frozen_cells(pinned)
+    edges = [
+        {
+            "edge_kind": ArtifactEdgeKind.EFFECTS_CAPTURE.value,
+            "experiment_id": study.experiment_id,
+            "response_id": spec.response_id,
+        },
+        {
+            "edge_kind": ArtifactEdgeKind.EXPERIMENT.value,
+            "experiment_id": study.experiment_id,
+            "context_revision": int(study.context_revision),
+        },
+        *_response_edges(study.experiment_id, pinned),
+    ]
+    return (
+        payload.model_dump(mode="json"),
+        edges,
+        _prepared_manifest(study, cells),
+        {"warnings": [], "cells": cells, "effects": effects},
+    )
+
+
+def bind_effects_capture(db: Session, prepared: PreparedArtifact) -> PreparedArtifact:
+    """Retain the fenced Effects outcome and bind the original capture to its evidence."""
+    effects = prepared.effects
+    assert effects is not None
+    (response,) = effects.responses
+    experiment = db.get_one(Experiment, effects.experiment_id)
+    capture_id = capture_effects(db, experiment, effects, "artifact")[response.response_id]
+    capture = db.get_one(ExperimentEffectsCapture, capture_id)
+    edges = (dict(prepared.edges[0], capture_id=capture_id), *prepared.edges[1:])
+    frozen, size = _checked_payload(
+        {
+            **prepared.payload,
+            "capture_id": str(capture_id),
+            "cause": capture.cause,
+            "model_version": capture.model_version,
+        }
+    )
+    return replace(
+        prepared,
+        payload=frozen,
+        payload_bytes=size,
+        payload_hash=payload_digest(frozen),
+        edges=edges,
+        input_vector_hash=_input_vector_hash(edges, prepared.selection),
+    )
+
+
 def _prepare_markdown(
     db: Session, actor: Principal, spec: MarkdownSpec
 ) -> tuple[dict, list[dict], dict, dict]:
@@ -555,6 +649,7 @@ KIND_REGISTRY = (
     ("response_table:v1", ResponseTableSpec, ResponseTablePayload, "Response table", True),
     ("kpi:v1", KpiSpec, KpiPayload, "Key performance indicator", True),
     ("markdown:v1", MarkdownSpec, MarkdownPayload, "Narrative", False),
+    (ArtifactKind.EFFECTS.value, EffectsSpec, EffectsPayload, "Effects", False),
 )
 
 
@@ -588,6 +683,10 @@ def definition_scope(kind: str, spec: dict) -> ArtifactScope:
             response_count=None,
             citation_count=None,
         )
+    if isinstance(definition, EffectsSpec):
+        return ArtifactScope(
+            run_count=None, metric_count=None, response_count=1, citation_count=None
+        )
     runs = definition.query.run_ids
     responses = (
         [definition.response_id]
@@ -605,6 +704,20 @@ def definition_scope(kind: str, spec: dict) -> ArtifactScope:
 def _edge_identity(edge: dict) -> dict:
     """Return one edge's ordered identity, dropping the columns its kind leaves null."""
     return {key: value for key, value in sorted(edge.items()) if value is not None}
+
+
+def _input_vector_hash(edges: tuple[dict, ...], selection: dict) -> str:
+    return input_vector_digest(
+        [_edge_identity(edge) for edge in edges] + selection.get("uncomputed_cells", [])
+    )
+
+
+def _checked_payload(payload: dict) -> tuple[dict, int]:
+    frozen = canonical_object(payload, ARTIFACT_V1)
+    size = len(canonical_bytes(frozen, ARTIFACT_V1))
+    if size > PAYLOAD_BYTES:
+        raise ArtifactPreparationError("artifact_payload_too_large", status=413)
+    return frozen, size
 
 
 def prepare_artifact(
@@ -635,17 +748,16 @@ def prepare_artifact(
             payload, edges, manifest, extra = _prepare_kpi(db, actor, spec)
         case MarkdownSpec():
             payload, edges, manifest, extra = _prepare_markdown(db, actor, spec)
-    ordered = [{**edge, "ordinal": index} for index, edge in enumerate(edges)]
-    canonical_payload = canonical_object(payload, ARTIFACT_V1)
-    body = canonical_bytes(canonical_payload, ARTIFACT_V1)
-    if len(body) > PAYLOAD_BYTES:
-        raise ArtifactPreparationError("artifact_payload_too_large", status=413)
+        case EffectsSpec():
+            payload, edges, manifest, extra = _prepare_effects(db, actor, spec)
+    ordered = tuple({**edge, "ordinal": index} for index, edge in enumerate(edges))
+    canonical_payload, size = _checked_payload(payload)
     return PreparedArtifact(
         kind=spec.kind,
         payload=canonical_payload,
-        payload_bytes=len(body),
+        payload_bytes=size,
         warnings=extra["warnings"],
-        edges=tuple(ordered),
+        edges=ordered,
         definition_hash=definition_digest(
             kind=spec.kind, title=spec.title, spec=spec.model_dump(mode="json")
         ),
@@ -654,13 +766,11 @@ def prepare_artifact(
             renderer_profile=RENDERER_PROFILE,
             presentation=_presentation(spec),
         ),
-        input_vector_hash=input_vector_digest(
-            [_edge_identity(edge) for edge in ordered]
-            + manifest["selection"].get("uncomputed_cells", [])
-        ),
+        input_vector_hash=_input_vector_hash(ordered, manifest["selection"]),
         payload_hash=payload_digest(canonical_payload),
         captured_at=utc_now(),
         cells=tuple(extra.get("cells", ())),
+        effects=extra.get("effects"),
         **manifest,
     )
 

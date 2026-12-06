@@ -6,8 +6,9 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.artifact_vocabulary import TITLE_MAX, DataStateReason
 from app.models.domain import REPORT_ITEM_LIMIT
-from app.schemas.artifacts import TITLE_MAX, ArtifactAttribution, DataStateReason
+from app.schemas.artifacts import ArtifactAttribution
 from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
 from app.schemas.report_publication import CAPTION_MAX, PublicationLayout
 

@@ -1,8 +1,8 @@
 import { screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
 import { EffectsView } from '../components/results-effects';
-import { effectsPayload } from './study-effects-fixtures';
 
 vi.mock('@/hooks/use-analysis-choices', () => ({
   useAnalysisChoices: () => ({ data: undefined }),

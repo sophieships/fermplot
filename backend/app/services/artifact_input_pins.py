@@ -7,7 +7,15 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import ArtifactDependency, ArtifactInputManifest, ArtifactManifestKind
+from app.models.analysis_plans import ExperimentAnalysisPlanRevision
+from app.models.domain import (
+    ArtifactDependency,
+    ArtifactInputManifest,
+    ArtifactManifestKind,
+    Experiment,
+)
+from app.models.effects_captures import ExperimentEffectsCapture
+from app.schemas.artifacts import ArtifactDependencyRead
 
 type Cell = tuple[UUID, UUID]
 type ConditionKeys = dict[str, str | None]
@@ -31,6 +39,8 @@ class FrozenEdge:
     response_id: UUID | None = None
     analysis_result_id: UUID | None = None
     materialization_id: UUID | None = None
+    capture_id: UUID | None = None
+    analysis_plan_revision: int | None = None
     data_revision: int | None = None
     context_revision: int | None = None
     catalogue_epoch: int | None = None
@@ -42,7 +52,9 @@ class FrozenEdge:
 type Edges = Sequence[ArtifactDependency | FrozenEdge]
 
 
-def frozen_edge(edge: dict, selection: dict) -> FrozenEdge:
+def frozen_edge(
+    edge: dict, selection: dict, *, analysis_plan_revision: int | None = None
+) -> FrozenEdge:
     """Return the comparable identity of one prepared edge."""
     conditions = selection.get("run_condition_keys", {})
     run = str(edge.get("run_id"))
@@ -53,6 +65,8 @@ def frozen_edge(edge: dict, selection: dict) -> FrozenEdge:
         response_id=edge.get("response_id"),
         analysis_result_id=edge.get("analysis_result_id"),
         materialization_id=edge.get("materialization_id"),
+        capture_id=edge.get("capture_id"),
+        analysis_plan_revision=analysis_plan_revision,
         data_revision=edge.get("data_revision"),
         context_revision=edge.get("context_revision"),
         catalogue_epoch=edge.get("catalogue_epoch"),
@@ -113,3 +127,77 @@ def read_manifest_pins(
         if unit_ids:
             units[manifest_id] = unit_ids
     return uncomputed, conditions, units
+
+
+def effects_revisions(
+    db: Session, workspace_id: UUID, edges: Edges
+) -> tuple[dict[UUID, int], dict[UUID, int]]:
+    """Read the current and captured plan revisions of pinned Effects outcomes."""
+    experiment_ids = {edge.experiment_id for edge in edges if edge.edge_kind == "effects_capture"}
+    if not experiment_ids:
+        return {}, {}
+    plan = ExperimentAnalysisPlanRevision
+    revision = (
+        select(plan.revision)
+        .where(plan.workspace_id == workspace_id, plan.experiment_id == Experiment.id)
+        .order_by(plan.revision.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    latest = (
+        db.execute(
+            select(Experiment.id, revision).where(
+                Experiment.workspace_id == workspace_id, Experiment.id.in_(experiment_ids)
+            )
+        )
+        .tuples()
+        .all()
+    )
+    capture_ids = {edge.capture_id for edge in edges if edge.capture_id is not None}
+    capture = ExperimentEffectsCapture
+    pinned = (
+        db.execute(
+            select(capture.id, plan.revision)
+            .join(plan, capture.plan_revision_id == plan.id)
+            .where(capture.workspace_id == workspace_id, capture.id.in_(capture_ids))
+        )
+        .tuples()
+        .all()
+        if capture_ids
+        else ()
+    )
+    return dict(latest), dict(pinned)
+
+
+def read_edges(db: Session, manifest_id: UUID) -> list[ArtifactDependency]:
+    """Read one manifest's ordered dependency edges."""
+    return list(
+        db.scalars(
+            select(ArtifactDependency)
+            .where(ArtifactDependency.manifest_id == manifest_id)
+            .order_by(ArtifactDependency.ordinal)
+        ).all()
+    )
+
+
+def dependency_read(edge: ArtifactDependency) -> ArtifactDependencyRead:
+    """Expose the scoped identities and digests of an immutable edge."""
+    return ArtifactDependencyRead(
+        edge_kind=edge.edge_kind,
+        run_id=edge.run_id,
+        acquisition_id=edge.acquisition_id,
+        data_source_id=edge.data_source_id,
+        source_sha256=edge.source_sha256,
+        experiment_id=edge.experiment_id,
+        response_id=edge.response_id,
+        spec_version_id=edge.spec_version_id,
+        analysis_run_id=edge.analysis_run_id,
+        analysis_result_id=edge.analysis_result_id,
+        scientific_input_manifest_id=edge.scientific_input_manifest_id,
+        materialization_id=edge.materialization_id,
+        capture_id=edge.capture_id,
+        data_revision=edge.data_revision,
+        context_revision=edge.context_revision,
+        catalogue_epoch=edge.catalogue_epoch,
+        digest=edge.digest,
+    )

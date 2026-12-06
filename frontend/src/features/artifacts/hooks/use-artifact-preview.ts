@@ -43,7 +43,8 @@ export function useArtifactPreview(current: ArtifactSpec | null) {
           read.payload,
           spec.title,
           { ...PREVIEW_RENDER, theme },
-          read.renderer_build
+          read.renderer_build,
+          true
         );
         return {
           preview: result.supported

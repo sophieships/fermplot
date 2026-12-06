@@ -1513,7 +1513,8 @@
                       "timeseries:v1",
                       "response_table:v1",
                       "kpi:v1",
-                      "markdown:v1"
+                      "markdown:v1",
+                      "effects:v1"
                     ],
                     "type": "string"
                   },
@@ -1691,6 +1692,47 @@
               "event_alignment"
             ],
             "title": "CompareCapture",
+            "type": "object"
+          },
+          "EffectsSpec": {
+            "additionalProperties": false,
+            "description": "One response's Effects outcome in its experiment.",
+            "properties": {
+              "experiment_id": {
+                "format": "uuid",
+                "title": "Experiment Id",
+                "type": "string"
+              },
+              "kind": {
+                "const": "effects:v1",
+                "title": "Kind",
+                "type": "string"
+              },
+              "response_id": {
+                "format": "uuid",
+                "title": "Response Id",
+                "type": "string"
+              },
+              "schema_version": {
+                "const": 1,
+                "default": 1,
+                "title": "Schema Version",
+                "type": "integer"
+              },
+              "title": {
+                "maxLength": 200,
+                "minLength": 1,
+                "title": "Title",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "experiment_id",
+              "response_id"
+            ],
+            "title": "EffectsSpec",
             "type": "object"
           },
           "EmphasisNode": {
@@ -2885,9 +2927,10 @@
         "additionalProperties": false,
         "properties": {
           "spec": {
-            "description": "The artifact definition; `kind` selects timeseries:v1 (a series query overlay), response_table:v1 (a study matrix page), kpi:v1 (one statistic of one response) or markdown:v1 (a narrative whose citation nodes name materializations).",
+            "description": "The artifact definition; `kind` selects timeseries:v1 (a series query overlay), response_table:v1 (a study matrix page), kpi:v1 (one statistic of one response), effects:v1 (the Effects outcome of one experiment response), or markdown:v1 (a narrative whose citation nodes name materializations).",
             "discriminator": {
               "mapping": {
+                "effects:v1": "#/$defs/EffectsSpec",
                 "kpi:v1": "#/$defs/KpiSpec",
                 "markdown:v1": "#/$defs/MarkdownSpec",
                 "response_table:v1": "#/$defs/ResponseTableSpec",
@@ -2907,6 +2950,9 @@
               },
               {
                 "$ref": "#/$defs/MarkdownSpec"
+              },
+              {
+                "$ref": "#/$defs/EffectsSpec"
               }
             ],
             "title": "Spec"
@@ -3231,6 +3277,47 @@
             "title": "CompareCapture",
             "type": "object"
           },
+          "EffectsSpec": {
+            "additionalProperties": false,
+            "description": "One response's Effects outcome in its experiment.",
+            "properties": {
+              "experiment_id": {
+                "format": "uuid",
+                "title": "Experiment Id",
+                "type": "string"
+              },
+              "kind": {
+                "const": "effects:v1",
+                "title": "Kind",
+                "type": "string"
+              },
+              "response_id": {
+                "format": "uuid",
+                "title": "Response Id",
+                "type": "string"
+              },
+              "schema_version": {
+                "const": 1,
+                "default": 1,
+                "title": "Schema Version",
+                "type": "integer"
+              },
+              "title": {
+                "maxLength": 200,
+                "minLength": 1,
+                "title": "Title",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "experiment_id",
+              "response_id"
+            ],
+            "title": "EffectsSpec",
+            "type": "object"
+          },
           "EmphasisNode": {
             "additionalProperties": false,
             "description": "Emphasised literal text, rendered as emphasis or strong emphasis.",
@@ -4429,9 +4516,10 @@
             "type": "string"
           },
           "spec": {
-            "description": "The artifact definition; `kind` selects timeseries:v1 (a series query overlay), response_table:v1 (a study matrix page), kpi:v1 (one statistic of one response) or markdown:v1 (a narrative whose citation nodes name materializations).",
+            "description": "The artifact definition; `kind` selects timeseries:v1 (a series query overlay), response_table:v1 (a study matrix page), kpi:v1 (one statistic of one response), effects:v1 (the Effects outcome of one experiment response), or markdown:v1 (a narrative whose citation nodes name materializations).",
             "discriminator": {
               "mapping": {
+                "effects:v1": "#/$defs/EffectsSpec",
                 "kpi:v1": "#/$defs/KpiSpec",
                 "markdown:v1": "#/$defs/MarkdownSpec",
                 "response_table:v1": "#/$defs/ResponseTableSpec",
@@ -4451,6 +4539,9 @@
               },
               {
                 "$ref": "#/$defs/MarkdownSpec"
+              },
+              {
+                "$ref": "#/$defs/EffectsSpec"
               }
             ],
             "title": "Spec"

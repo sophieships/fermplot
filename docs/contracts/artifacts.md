@@ -1,6 +1,6 @@
 # Immutable artifacts and explicit materialization
 
-Locked decisions for the artifact graph, its four kinds, its canonical JSON profile and
+Locked decisions for the artifact graph, its five kinds, its canonical JSON profile and
 the commands that publish saved evidence. Related contracts:
 [typed scientific queries](scientific-queries.md),
 [retained scientific inputs](retained-scientific-inputs.md),
@@ -87,13 +87,14 @@ definition and every payload a report cites, and the audit target types cannot b
 narrowed while such a row names one. On a database that never used the capability the
 downgrade removes every table, trigger and function it added.
 
-## The four kinds (2026-09-06)
+## The five kinds
 
 | Kind | Definition | Saved evidence |
 | --- | --- | --- |
 | `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and condition and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch at capture, and the plotted metrics' catalogue scopes |
 | `response_table:v1` | A `TableQuery` over the prepared experiment matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
 | `kpi:v1` | One approved summary statistic of one response across the selected study cohort, with optional block and role filters | The named value, its scope and unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
+| `effects:v1` | One response of one experiment | The exact Effects outcome, the capture ID and its first cause, the analysis plan revision, convention and model versions, and inputs digest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
 
 The first Save Evidence from an event-aligned comparison sends
@@ -138,6 +139,17 @@ disclosure lists the records and their counts, including the count of values wit
 not recorded. Those values come from manifests written before resolver version 11 and
 have no marker. The records stay tied to the captured inputs after a recompute. Refresh
 uses the pins of the new capture.
+
+Effects uses the live Effects reader over the selected response and its home cohort.
+It saves both a fit and a refused fit. A withheld outcome answers
+`409 artifact_effects_results_not_current`. The response's results must be current
+before the command can save evidence. Preview returns the outcome without capture
+provenance. On publication the command writes or reuses the
+[Effects capture](study-planning.md#effects-captures) in the same transaction as the
+evidence. A new capture has cause `artifact`. Reuse preserves the first cause,
+including `completion` or `plan_revision`. The capture edge pins the same response,
+experiment and workspace as the capture. Downgrade refuses while an Effects artifact
+or an artifact-caused capture exists.
 
 The narrative AST is a closed discriminated union: headings (levels 1–4), paragraphs,
 ordered and unordered lists, and the inline nodes text, emphasis, inline code and
@@ -226,7 +238,7 @@ asset and a callback attribute.
   revisions. For a time series with condition pins,
   `condition_changed` compares each plotted run's frozen condition key with the key it
   would use now. Edits to unplotted runs or to assignments outside the chart's condition
-  keys leave it fresh. Tables and KPIs get their catalogue freshness from the cells.
+  keys leave it fresh. Tables, KPIs and Effects get their catalogue freshness from the cells.
   A response cell is judged
   by `stale_reasons` (`services/response_dependencies.py`), the function the experiment
   matrix uses, so the artifact is stale exactly when a cell it shows is: `spec_changed`,
@@ -236,7 +248,10 @@ asset and a callback attribute.
   not, because a first or new result there changes which runs the page shows. A computed cell is
   a `response_result` edge; a cell with no result has no execution to pin and is named
   in the manifest's `selection.uncomputed_cells`. A cell whose current result is not the
-  pinned one, or that now has a first result, is `result_changed`. Archival makes
+  pinned one, or that now has a first result, is `result_changed`. Effects pins the
+  cells its outcome read, the experiment context and the capture. When the experiment's
+  current analysis plan revision differs from the captured revision, freshness includes
+  `analysis_plan_changed`. Archival makes
   it `unavailable`: an archived run or experiment, a retired response, or a narrative whose
   cited evidence belongs to an archived artifact (`citation_removed`, the same sense in
   which a retired response is `source_removed`) blocks live refresh while the historical
@@ -251,13 +266,14 @@ Current-state reads look up the pinned runs, experiments, plotted assignments, r
 versions and result pointers by identity. A time series manifest records the source and
 plotted unit IDs by metric so the reader can recheck each pinned scope once per read.
 Response cells recheck their catalogue digest after an epoch change. No read scans an
-observation table, queues work or refreshes evidence.
+observation table, fits Effects, queues work or refreshes evidence.
 
 Reasons are reported only after the complete dependency chain is authorized, and that
 authorization is relational rather than a second pass of visibility calls. Every edge
 reaches its manifest on `(manifest_id, workspace_id)` and its domain row on a composite
 key that carries the same `workspace_id`, so an edge naming a run, acquisition, source,
-experiment, response spec version or cited materialization outside its manifest's workspace is
+experiment, response spec version, Effects capture or cited materialization outside its
+manifest's workspace is
 unrepresentable — the insert is refused by the foreign key, not by a service check. A
 read resolves the artifact in the caller's active workspace first, so the pinned identity
 set it then compares is already inside that workspace. A caller in another workspace gets
@@ -369,8 +385,8 @@ credential identity (never a bearer secret) and the receipt that admitted it. Th
 references its job, so neither exists without the other, and a command that rolls back
 leaves neither.
 
-Only a kind whose catalogue entry says `supports_async_preparation` accepts it;
-`markdown:v1` prepares inline only and answers
+Only a kind whose catalogue entry says `supports_async_preparation` accepts it.
+`markdown:v1` and `effects:v1` prepare inline and answer
 `409 artifact_async_preparation_unsupported`.
 
 An async **create** without a Compare capture precondition inserts the artifact and

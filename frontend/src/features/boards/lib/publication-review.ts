@@ -15,13 +15,14 @@ import {
   type ReportPublishRequest,
 } from '@/lib/validation/reports.schema';
 
-export type SharedInput = 'run' | 'study' | 'response' | 'catalogue';
+export type SharedInput = 'run' | 'study' | 'response' | 'catalogue' | 'analysis_plan';
 
 const SHARED_INPUT_WORDS: Record<SharedInput, string> = {
   run: 'a run',
   study: 'an experiment',
   response: 'a response specification',
   catalogue: 'the unit catalog',
+  analysis_plan: 'an analysis plan',
 };
 
 /** Per item, the kinds of shared input it consumes at a different revision than another item. */
@@ -46,6 +47,13 @@ export function coherenceByItem(
         record('study', String(edge.experiment_id), edge.context_revision, index);
       if (edge.edge_kind === 'response_result')
         record('response', String(edge.response_id), edge.spec_version_id, index);
+      if (edge.edge_kind === 'effects_capture')
+        record(
+          'analysis_plan',
+          String(edge.experiment_id),
+          materialization.payload.analysis_plan_revision,
+          index
+        );
       if (edge.catalogue_epoch !== null) record('catalogue', '', edge.catalogue_epoch, index);
     }
   });

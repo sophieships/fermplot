@@ -1,10 +1,12 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { LoadError } from '@/components/load-error';
+import { SaveEvidenceDialog } from '@/features/boards/index';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
+import { TITLE_MAX } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useCompletionSnapshot, useCompletionSnapshots } from '../hooks/use-completion-snapshots';
 import { useStudyEffects } from '../hooks/use-study-results';
@@ -92,5 +94,28 @@ export default function StudyEffectsPanel({
       </section>
     );
   }
-  return !captureId && live.data ? <EffectsView effects={live.data} /> : <LoadingEffects />;
+  return !captureId && live.data ? (
+    <EffectsView
+      effects={live.data}
+      responseAction={(response) =>
+        response.outcome !== 'withheld' && (
+          <SaveEvidenceDialog
+            disabled={live.isFetching}
+            build={() => ({
+              draft: {
+                kind: 'effects:v1',
+                title: `Effects · ${response.label}`.slice(0, TITLE_MAX),
+                experimentId: experiment.id,
+                responseId: response.response_id,
+              },
+              summary: null,
+              refusals: [],
+            })}
+          />
+        )
+      }
+    />
+  ) : (
+    <LoadingEffects />
+  );
 }

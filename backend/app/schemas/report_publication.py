@@ -13,7 +13,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from app.core.artifact_vocabulary import ArtifactKindName
+from app.core.artifact_vocabulary import TITLE_MAX, ArtifactKindName
 from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_digest, payload_digest
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
@@ -21,7 +21,6 @@ from app.models.domain import (
     REPORT_RETAINED_POINT_LIMIT,
 )
 from app.schemas.artifacts import (
-    TITLE_MAX,
     ArtifactAttribution,
     ArtifactPayload,
     KpiPayload,

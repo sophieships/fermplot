@@ -15,6 +15,7 @@ import {
   narrativeMaterialization,
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
+import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
@@ -235,4 +236,34 @@ describe.each(['light', 'dark'] as const)('board editor in the %s theme', (initi
     const qualityCell = within(screen.getAllByRole('table')[0]).getAllByText('Suspect')[0];
     expect(qualityCell.parentElement?.textContent).toContain('!');
   });
+});
+
+it('renders the frozen response label, terms and means on the board', async () => {
+  const response = { ...effectsPayload.responses[0], label: 'Frozen titer', choices: [] };
+  vi.mocked(boardsAPI.get).mockResolvedValue(
+    versionedBoard(boardDetail([chartItem({ kind: 'effects:v1', title: 'Saved fit' })]))
+  );
+  vi.mocked(artifactsAPI.materialization).mockResolvedValue(
+    chartMaterialization({
+      payload: {
+        kind: 'effects:v1',
+        schema_version: 1,
+        capture_id: boardIds.chart,
+        cause: 'artifact',
+        analysis_plan_revision: response.analysis_plan_revision,
+        convention_version: response.convention_version,
+        model_version: effectsPayload.model_version,
+        inputs_digest: response.inputs_digest,
+        response,
+      },
+    })
+  );
+
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  const card = within(await screen.findByRole('article', { name: 'Board item 1: Saved fit' }));
+  expect(await card.findByRole('heading', { name: 'Frozen titer' })).toBeVisible();
+  expect(card.getByRole('region', { name: 'Terms for Frozen titer' })).toHaveTextContent(
+    'Temperature'
+  );
+  expect(card.getByRole('table', { name: /cell means/i })).toHaveTextContent('0.1');
 });

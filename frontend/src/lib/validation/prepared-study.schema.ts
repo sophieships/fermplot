@@ -176,7 +176,7 @@ export const RetainedScalarResultSchema = z
     'Rate fit evidence must match its evaluator version.'
   );
 
-const RetainedUnitSchema = z.object({
+export const RetainedUnitSchema = z.object({
   id: UuidSchema,
   symbol: z.string(),
   base_unit_id: UuidSchema.nullable(),

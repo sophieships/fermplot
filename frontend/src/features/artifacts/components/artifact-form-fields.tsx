@@ -15,6 +15,7 @@ import {
   type CitedEvidence,
   citeEvidence,
   draftBlockId,
+  type EffectsDraft,
   type KpiDraft,
   type MarkdownDraft,
   type NarrativeDraftBlock,
@@ -262,6 +263,34 @@ export function ResponseTableFields({
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <TableFields draft={draft} onChange={(patch) => onChange({ ...draft, ...patch })} />
+    </div>
+  );
+}
+
+export function EffectsFields({
+  draft,
+  onChange,
+}: {
+  draft: EffectsDraft;
+  onChange: (draft: EffectsDraft) => void;
+}) {
+  const responses = useExperimentResponses(draft.experimentId);
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Experiment">
+        <ExperimentSelect
+          value={draft.experimentId}
+          onChange={(experimentId) => onChange({ ...draft, experimentId, responseId: '' })}
+        />
+      </Field>
+      <Field label="Response">
+        <ResponseSelect
+          responses={responses}
+          emptyLabel="Select response"
+          value={draft.responseId}
+          onChange={(responseId) => onChange({ ...draft, responseId })}
+        />
+      </Field>
     </div>
   );
 }

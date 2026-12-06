@@ -6,6 +6,8 @@ from typing import Literal
 from app.core.analysis_choice_types import ChoiceEffect, ChoiceEntry, ChoiceLevel
 
 ViewChoiceKey = Literal[
+    "effects_artifact_experiment",
+    "effects_artifact_response",
     "growth_rate_window",
     "kpi_aggregation",
     "kpi_block",
@@ -34,6 +36,20 @@ _TYPED = "SeriesQuery"
 _KPI = "KpiSpec"
 
 VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
+    "effects_artifact_experiment": ChoiceEntry(
+        "declaration",
+        "Effects experiment",
+        _VIEW,
+        _BOARD,
+        schema_paths=("EffectsSpec.experiment_id",),
+    ),
+    "effects_artifact_response": ChoiceEntry(
+        "declaration",
+        "Effects response",
+        _VIEW,
+        _BOARD,
+        schema_paths=("EffectsSpec.response_id",),
+    ),
     "growth_rate_window": ChoiceEntry.default(
         "Exploratory growth-rate window",
         _FIXED,

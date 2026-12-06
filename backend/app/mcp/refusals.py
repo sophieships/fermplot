@@ -49,6 +49,8 @@ REPAIR_HINTS: dict[str, str] = {
     "invalid_artifact_request": "The spec breaks a rule checked across fields: a repeated id, "
     "start_hours after end_hours, a KPI with matrix controls, a role-scoped KPI naming a "
     "count. Fix it and preview_artifact again.",
+    "artifact_effects_results_not_current": "The response's results must be current before "
+    "saving Effects.",
     "artifact_response_not_selected": "The KPI's response_id is not among the responses its "
     "query selects; add it to query.response_ids or omit response_ids.",
     "artifact_kpi_block_not_present": "block_label names no block the study declares; omit "

@@ -53,6 +53,7 @@ from app.schemas.artifacts import (
     SeriesPayload,
 )
 from app.schemas.auth import Principal
+from app.schemas.effects_artifacts import EffectsPayload
 from app.schemas.report_publication import (
     PAYLOAD_BYTES_MAX,
     PUBLICATION_RENDERER_PROFILE,
@@ -127,7 +128,7 @@ class PinnedItem:
     materialization: ArtifactMaterialization
     manifest: ArtifactInputManifest
     edges: list[ArtifactDependency]
-    payload: SeriesPayload | ResponseTablePayload | KpiPayload | MarkdownPayload
+    payload: ArtifactPayload
 
 
 def resolve_pins(db: Session, workspace_id: UUID, body: ReportPublishRequest) -> list[PinnedItem]:
@@ -307,6 +308,12 @@ def _assert_coherent(items: list[PinnedItem]) -> None:
     """
     observed: dict[tuple[str, object], set] = defaultdict(set)
     for item in items:
+        if isinstance(item.payload, EffectsPayload):
+            for edge in item.edges:
+                if edge.edge_kind == "effects_capture":
+                    observed[("analysis_plan", edge.experiment_id)].add(
+                        item.payload.analysis_plan_revision
+                    )
         units = {item.manifest.id: item.manifest.selection.get("catalogue_units") or {}}
         for edge in item.edges:
             if edge.edge_kind in ("run", "response_result"):
@@ -394,6 +401,8 @@ def _evidence(
                 experiments[edge.experiment_id] = edge.context_revision
             if edge.spec_version_id is not None:
                 spec_versions.add(edge.spec_version_id)
+            if isinstance(item.payload, EffectsPayload) and edge.scientific_input_manifest_id:
+                scalar_manifests.add(edge.scientific_input_manifest_id)
             if edge.data_source_id is not None:
                 sources[edge.data_source_id] = edge.source_sha256
         if isinstance(item.payload, ResponseTablePayload):

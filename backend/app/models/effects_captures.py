@@ -1,16 +1,14 @@
 """Immutable Effects evidence and its completion and analysis plan citations."""
 
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.artifact_vocabulary import EffectsCaptureCause
 from app.models.base import Base
-
-type EffectsCaptureCause = Literal["completion", "plan_revision"]
 
 _SCOPE = ("experiment_id", "workspace_id")
 
@@ -44,7 +42,7 @@ class ExperimentEffectsCapture(Base):
         UniqueConstraint("response_id", "payload_digest", name="uq_effects_capture_payload"),
         UniqueConstraint("id", "response_id", *_SCOPE, name="uq_effects_capture_scope"),
         CheckConstraint(
-            "cause IN ('completion', 'plan_revision')", name="chk_effects_capture_cause"
+            "cause IN ('completion', 'plan_revision', 'artifact')", name="chk_effects_capture_cause"
         ),
     )
 

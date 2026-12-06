@@ -45,6 +45,11 @@ const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
   loading: () => <Skeleton className="h-80 w-full" />,
 });
 
+const EffectsEvidence = dynamic(
+  () => import('@/features/experiments/index').then(({ EffectsView }) => EffectsView),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
+
 export function StatusPill({ status }: { status: RenderStatus }) {
   return (
     <Badge variant="status" tone={status.tone} title={status.detail ?? undefined}>
@@ -423,6 +428,7 @@ export function ArtifactEvidence({
   return (
     <div className="space-y-6">
       <EvidenceNotices notices={rendering.notices} />
+      {rendering.effects && <EffectsEvidence effects={{ responses: [rendering.effects] }} />}
 
       {rendering.kpi ? (
         <section aria-label="Reported statistic" className="space-y-1">
