@@ -133,8 +133,10 @@ with no assay is unassayed in the balance.
 
 Stated additions give the balance elapsed-hour and gram pairs for each species.
 The builder converts each amount to grams or liters, applies the strength on that
-basis, and puts the pairs in time order. The balance counts the pairs as steps.
-For an assayed species, the measured start amount already accounts for additions
-at or before the first shared observation. For an unassayed species, all delivered
-mass through the end of the interval counts in the unassayed share. The run reader
-uses the builders in #64 slice 2.
+basis, and puts the pairs in time order. The balance counts additions in `[t0, t1)`
+because the vessel readings precede events at their own times. A source declared
+`after` counts additions in `(t0, t1]`. The balance takes batch medium and inoculum
+as separate initial charges. Charges at or before `t0` belong to the opening state
+and are excluded from delivered mass. For an unassayed species the unassayed share
+includes its opening amount and the additions counted within the interval. The run
+reader uses the builders in #64 slice 2.

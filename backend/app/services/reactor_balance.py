@@ -13,11 +13,11 @@ from itertools import accumulate, pairwise
 
 from app.services.reactor_reading import (
     assay_clocks,
-    between,
     check_call,
     check_gap,
     check_number,
     dilution,
+    event_pairs,
     knots,
     linear,
     observations,
@@ -52,8 +52,8 @@ class SpeciesBalance:
     """One species' terms in grams over the interval its call shares.
 
     Net formation is end minus start amount, minus delivered, plus withdrawn, plus removed.
-    An unassayed species starts with what was delivered up to ``start_hours``; its end
-    amount, withdrawn amount and net formation are unknown.
+    An unassayed species starts with its charges and deliveries included in the opening
+    state. Its end amount, withdrawn amount and net formation are unknown.
     """
 
     species: str
@@ -132,13 +132,9 @@ def check_step(time: float, amount: float, channel: Channel, species: str | None
         raise _refuse(RefusalReason.DECREASING_COUNTER, channel, species, time)
 
 
-def _steps(
-    pairs: Pairs, after: float, upto: float, channel: Channel, species: str | None = None
-) -> list[tuple[float, float]]:
-    taken = between(pairs, after, upto)
-    for time, amount in taken:
+def _check_steps(pairs: Pairs, channel: Channel, species: str | None = None) -> None:
+    for time, amount in pairs:
         check_step(time, amount, channel, species)
-    return taken
 
 
 def _online(
@@ -198,7 +194,9 @@ class _Vessel:
         return volume
 
     def samples(self, start: float, end: float) -> list[tuple[float, float]]:
-        return _steps(self.record.withdrawals or (), start, end, Channel.SAMPLED_VOLUME)
+        taken = event_pairs(self.record.withdrawals or (), start, end, self.record.sample_order)
+        _check_steps(taken, Channel.SAMPLED_VOLUME)
+        return taken
 
     def dilution(self, times: Sequence[float]) -> list[float]:
         sampled = self.sampled
@@ -239,19 +237,21 @@ class _Species:
         if feed is None:
             return 0.0, 0.0
         signed = self.sort is SpeciesSort.FLOW_ONLY
-        since = -math.inf if self.sort is SpeciesSort.UNASSAYED else start
+        unassayed = self.sort is SpeciesSort.UNASSAYED
         if isinstance(feed, Series):
             before = _online(feed, Channel.DELIVERED, species, start, gap)
             after = _online(feed, Channel.DELIVERED, species, end, gap)
             if not signed:
-                check_counter(
-                    feed, Channel.DELIVERED, species, max(since, feed.times_hours[0]), end
-                )
+                since = feed.times_hours[0] if unassayed else start
+                check_counter(feed, Channel.DELIVERED, species, since, end)
             return before, after - before
+        order = self.vessel.record.sample_order
+        opening = event_pairs(feed, -math.inf, start, order) if unassayed else ()
+        taken = event_pairs(feed, start, end, order)
         if not signed:
-            _steps(feed, since, end, Channel.DELIVERED, species)
-        before = math.fsum(grams for _, grams in between(feed, -math.inf, start))
-        return before, math.fsum(grams for _, grams in between(feed, start, end))
+            _check_steps(opening, Channel.DELIVERED, species)
+            _check_steps(taken, Channel.DELIVERED, species)
+        return math.fsum(grams for _, grams in opening), math.fsum(grams for _, grams in taken)
 
     def withdrawn(self, start: float, end: float) -> float:
         """Simpson's rule, because between the merged knots each piece is a quadratic."""
@@ -278,21 +278,34 @@ class _Species:
         assayed = self.sort is None
         start_amount, end_amount = (self.amount(start), self.amount(end)) if assayed else (0.0, 0.0)
         before, delivered = self.delivered(start, end)
+        record = self.vessel.record
+        charges = record.charges_g.get(self.species, ())
+        taken = [
+            (time, grams)
+            for time, grams in event_pairs(charges, start, end, record.sample_order)
+            if time > start
+        ]
+        _check_steps(taken, Channel.DELIVERED, self.species)
+        delivered += math.fsum(grams for _, grams in taken)
+        unknown = self.sort is SpeciesSort.UNASSAYED
+        if unknown:
+            opening = [(time, grams) for time, grams in charges if time <= start]
+            _check_steps(opening, Channel.DELIVERED, self.species)
+            start_amount = before + math.fsum(grams for _, grams in opening)
         withdrawn = self.withdrawn(start, end) if assayed else 0.0
         removed = self.removed_between(start, end)
         net = end_amount - start_amount - delivered + withdrawn + removed
-        unknown = self.sort is SpeciesSort.UNASSAYED
         return SpeciesBalance(
             species=self.species,
             start_hours=start,
             end_hours=end,
-            start_amount_g=before if unknown else start_amount,
+            start_amount_g=start_amount,
             end_amount_g=None if unknown else end_amount,
             delivered_g=delivered,
             withdrawn_g=None if unknown else withdrawn,
             removed_g=removed,
             net_formation_g=None if unknown else net,
-            withdrawal_source=self.vessel.record.withdrawal_source,
+            withdrawal_source=record.withdrawal_source,
             volume_source=self.vessel.source,
         )
 

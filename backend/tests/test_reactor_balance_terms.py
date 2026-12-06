@@ -4,6 +4,7 @@ Every expected value is worked out by hand from the run's definition. Units are 
 """
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -19,6 +20,7 @@ from app.services.reactor_balance import (
 from app.services.reactor_record import (
     MeasuredVolume,
     ReactorRecord,
+    SampleOrder,
     Series,
     SpeciesSort,
     VolumeReading,
@@ -74,15 +76,82 @@ def test_a_conserved_tracer_sampled_as_a_list_forms_nothing():
     assert balance.net_formation_g == pytest.approx(0, abs=1e-12)
 
 
+@pytest.mark.parametrize(
+    ("order", "volumes", "start_g", "end_g", "withdrawn_g"),
+    [
+        (None, [2.0, 1.9, 1.8], 2.0, 9.0, 0.4),
+        (SampleOrder.AFTER, [1.9, 1.8, 1.7], 1.9, 8.5, 0.8),
+    ],
+    ids=["before", "after"],
+)
+def test_net_formation_counts_samples_between_the_readings(
+    order, volumes, start_g, end_g, withdrawn_g
+):
+    times = [0, 10, 20]
+    record = ReactorRecord(
+        volume=_measured(times, volumes),
+        concentrations_g_per_l={"product": Series(times, [1.0, 3.0, 5.0])},
+        withdrawals=[(0, 0.1), (10, 0.1), (20, 0.1)],
+    )
+    if order is not None:
+        record = replace(record, sample_order=order)
+    balance = _balance(record, "product", end=20)
+    assert (balance.start_amount_g, balance.end_amount_g, balance.withdrawn_g) == pytest.approx(
+        (start_g, end_g, withdrawn_g)
+    )
+    assert balance.net_formation_g == pytest.approx(7.4)
+
+
+def test_batch_medium_at_the_start_is_part_of_the_measured_opening_amount():
+    record = ReactorRecord(
+        volume=_measured([0, 10], [2.0, 1.9]),
+        concentrations_g_per_l={"glucose": Series([0, 10], [20.0, 5.0])},
+        withdrawals=[(0, 0.1)],
+        charges_g={"glucose": [(0, 40.0)]},
+    )
+    balance = _balance(record, "glucose")
+    assert (balance.start_amount_g, balance.end_amount_g) == (40, 9.5)
+    assert (balance.delivered_g, balance.withdrawn_g) == (0, 2)
+    assert balance.net_formation_g == pytest.approx(-28.5)
+
+
+def test_a_charge_after_the_opening_reading_is_delivered():
+    record = ReactorRecord(
+        volume=_measured([-2, 10], [2.0, 2.0]),
+        concentrations_g_per_l={"tracer": Series([-2, 10], [1.0, 7.5])},
+        charges_g={"tracer": [(0, 10.0)]},
+    )
+    balance = _balance(record, "tracer", start=-2, gap=12)
+    assert (balance.start_amount_g, balance.end_amount_g) == (2, 15)
+    assert (balance.delivered_g, balance.net_formation_g) == (10, 3)
+
+
+@pytest.mark.parametrize(
+    ("order", "end_g_per_l", "delivered_g"),
+    [(SampleOrder.BEFORE, 1.0, 0), (SampleOrder.AFTER, 6.0, 10)],
+)
+def test_a_charge_at_the_closing_reading_follows_the_declared_order(
+    order, end_g_per_l, delivered_g
+):
+    record = ReactorRecord(
+        volume=TWO_LITRES,
+        concentrations_g_per_l={"tracer": Series([0, 10], [1.0, end_g_per_l])},
+        charges_g={"tracer": [(10, 10.0)]},
+        sample_order=order,
+    )
+    balance = _balance(record, "tracer", gap=5)
+    assert (balance.delivered_g, balance.net_formation_g) == (delivered_g, 0)
+
+
 def test_the_balance_says_how_sampling_was_counted():
-    fields = {"volume": TWO_LITRES, "concentrations_g_per_l": {"x": FLAT}}
+    base = ReactorRecord(volume=TWO_LITRES, concentrations_g_per_l={"x": FLAT})
     for source, record in (
         (
             WithdrawalSource.CHANNEL,
-            ReactorRecord(**fields, sampled_volume_l=Series([0, 10], [0.0, 0.0])),
+            replace(base, sampled_volume_l=Series([0, 10], [0.0, 0.0])),
         ),
-        (WithdrawalSource.SAMPLES, ReactorRecord(**fields, withdrawals=[])),
-        (WithdrawalSource.NOT_SUPPLIED, ReactorRecord(**fields)),
+        (WithdrawalSource.SAMPLES, replace(base, withdrawals=[])),
+        (WithdrawalSource.NOT_SUPPLIED, base),
     ):
         balance = _balance(record, "x")
         assert (balance.withdrawal_source, balance.withdrawn_g) == (source, 0)
@@ -130,26 +199,29 @@ def test_a_bolus_between_two_observations_is_counted_in_full(observed):
     assert (balance.delivered_g, balance.net_formation_g) == (5, -5)
 
 
-def test_an_addition_at_the_start_is_held_and_one_at_the_end_is_delivered():
+@pytest.mark.parametrize(("order", "delivered"), [(SampleOrder.BEFORE, 2), (SampleOrder.AFTER, 3)])
+def test_listed_additions_follow_the_order_of_the_readings(order, delivered):
     record = ReactorRecord(
         volume=TWO_LITRES,
         concentrations_g_per_l={"s": FLAT},
         delivered_g={"s": [(0, 2.0), (10, 3.0)]},
+        sample_order=order,
     )
-    assert _balance(record, "s").delivered_g == 3
+    assert _balance(record, "s").delivered_g == delivered
 
 
-def test_an_unassayed_species_starts_with_what_was_delivered_before_the_interval():
+def test_an_unassayed_species_separates_opening_charges_and_deliveries():
     record = ReactorRecord(
-        volume=TWO_LITRES,
-        concentrations_g_per_l={"x": Series([1, 6], [1.0, 2.0])},
-        delivered_g={"extract": [(0, 10.0), (4, 2.0), (8, 1.0)]},
+        volume=_measured([-2, 6], [2.0, 2.0]),
+        concentrations_g_per_l={"x": Series([-2, 6], [1.0, 2.0])},
+        charges_g={"extract": [(-2, 4.0), (-3, 6.0), (0, 7.0)]},
+        delivered_g={"extract": [(-3, 1.0), (-2, 3.0), (4, 2.0), (6, 1.0), (8, 1.0)]},
         sorts={"extract": SpeciesSort.UNASSAYED},
     )
-    balances = species_balances(record, ["x", "extract"], 0, 10, max_bracket_gap_hours=10)
+    balances = species_balances(record, ["x", "extract"], -2, 10, max_bracket_gap_hours=10)
     extract = balances["extract"]
-    assert (extract.start_hours, extract.end_hours) == (1, 6)
-    assert (extract.start_amount_g, extract.delivered_g) == (10, 2)
+    assert (extract.start_hours, extract.end_hours) == (-2, 6)
+    assert (extract.start_amount_g, extract.delivered_g) == (11, 12)
     assert (extract.end_amount_g, extract.withdrawn_g, extract.net_formation_g) == (
         None,
         None,
@@ -159,7 +231,7 @@ def test_an_unassayed_species_starts_with_what_was_delivered_before_the_interval
         record,
         formed="x",
         consumed="extract",
-        start_hours=0,
+        start_hours=-2,
         end_hours=10,
         max_bracket_gap_hours=10,
     ) == Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species="extract")
@@ -221,17 +293,17 @@ def test_a_removed_series_falls_freely_and_a_delivered_one_with_a_concentration_
 
 
 def test_a_listed_amount_below_zero_falls_unless_the_species_is_flow_only():
-    fields = {"volume": TWO_LITRES, "concentrations_g_per_l": {"x": FLAT}}
-    returned = ReactorRecord(**fields, delivered_g={"x": [(6, -1.0)]})
+    record = ReactorRecord(volume=TWO_LITRES, concentrations_g_per_l={"x": FLAT})
+    returned = replace(record, delivered_g={"x": [(6, -1.0)]})
     assert species_balance(returned, "x", 0, 10, max_bracket_gap_hours=10) == Refusal(
         RefusalReason.DECREASING_COUNTER, Channel.DELIVERED, "x", 6
     )
-    negative = ReactorRecord(**fields, withdrawals=[(2, 0.1), (5, -0.1)])
+    negative = replace(record, withdrawals=[(2, 0.1), (5, -0.1)])
     assert species_balance(negative, "x", 0, 10, max_bracket_gap_hours=10) == Refusal(
         RefusalReason.DECREASING_COUNTER, Channel.SAMPLED_VOLUME, None, 5
     )
-    vented = ReactorRecord(
-        **fields,
+    vented = replace(
+        record,
         delivered_g={"oxygen": [(4, 3.0), (6, -1.0)]},
         sorts={"oxygen": SpeciesSort.FLOW_ONLY},
     )
@@ -244,10 +316,10 @@ def test_growth_adds_each_listed_sample_over_the_working_volume_at_its_time():
     record = ReactorRecord(
         volume=_measured([0, 1, 2, 3], [2.0] * 4),
         concentrations_g_per_l=concentrations,
-        withdrawals=[(1.5, 0.2)],
+        withdrawals=[(0, 0.2), (1.5, 0.2), (3, 0.3)],
     )
     corrected = _value(corrected_log_amounts(record, "x", 0, 3, max_bracket_gap_hours=1), Series)
-    expected = [math.log(2 * c) + d for c, d in ((1, 0), (2, 0), (4, 0.1), (8, 0.1))]
+    expected = [math.log(2 * c) + d for c, d in ((1, 0), (2, 0.1), (4, 0.2), (8, 0.2))]
     assert corrected.values == pytest.approx(expected, rel=1e-12)
     sparse = ReactorRecord(
         volume=_measured([0, 3], [2.0, 2.0]),
@@ -259,17 +331,20 @@ def test_growth_adds_each_listed_sample_over_the_working_volume_at_its_time():
     )
 
 
-def test_contradictory_or_malformed_records_cannot_be_built():
-    for fields, reason in (
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
         ({"sampled_volume_l": Series([0, 10], [0.0, 0.1]), "withdrawals": [(5, 0.1)]}, "sampling"),
         ({"liquid_fractions": {"y": Series([0, 10], [0.9, 0.9])}}, "liquid fraction"),
         ({"sorts": {"x": SpeciesSort.FLOW_ONLY}}, "no concentration.*flow-only"),
         ({"sorts": {"y": "measured"}}, "measured.*SpeciesSort"),
         ({"withdrawals": [(5, math.nan)]}, "pair.*finite"),
         ({"delivered_g": {"x": [(math.inf, 1.0)]}}, "pair.*finite"),
-    ):
-        with pytest.raises(ValueError, match=reason):
-            ReactorRecord(volume=TWO_LITRES, concentrations_g_per_l={"x": FLAT}, **fields)
+    ],
+)
+def test_contradictory_or_malformed_records_cannot_be_built(fields, reason):
+    with pytest.raises(ValueError, match=reason):
+        ReactorRecord(volume=TWO_LITRES, concentrations_g_per_l={"x": FLAT}, **fields)
 
 
 def test_an_online_series_is_read_under_the_gap_cap_with_the_channel_given():
