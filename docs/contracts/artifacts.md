@@ -180,16 +180,16 @@ An unset `block_label` with no `all_blocks` field identifies a KPI captured over
 unblocked runs. It keeps its original value, denominators, exclusions and contributors.
 Refreshing that definition captures the whole selected cohort and records `all_blocks: true`.
 
-Time series capture each bound run's condition key, label and level order when it has
+Time series capture each plotted run's condition key, label and level order when it has
 assignments. Compare and capture order factors by name in UTF-16 code unit order. Each
-factor uses its planned value when present and its recorded value otherwise. A capture pins
-the home study context of every bound run in the selection when the study is unarchived.
-It captures conditions from archived studies without pinning those studies. Board and
-report charts use Compare's condition colors and replicate dashes,
+factor uses its planned value when present and its recorded value otherwise. A capture records
+each plotted run's key in `selection.run_condition_keys`, with `null` for a plotted run without
+conditions.
+A capture without `run_condition_keys` keeps the study context rule.
+Board and report charts use Compare's condition colors and replicate dashes,
 group their legend by condition, and give extra series of a run the next unused dash of
 its color on that chart. Conditionless time series use palette slots in captured series
-order with a new dash when the palette wraps. Earlier payloads keep their exact stored
-hash under `artifact-payload-1`.
+order with a new dash when the palette wraps.
 
 Shared fixtures live in `docs/contracts/fixtures/artifact-payloads/`. They include a
 current supported example per kind, a time series with frozen conditions, and a series
@@ -203,7 +203,10 @@ asset and a callback attribute.
 
 - `data_state` is `fresh`, `stale` or `unavailable`. It compares the frozen edges to the
   current identities: a run's `data_revision`, an experiment's `context_revision`, a cited
-  artifact's state and the catalogue epoch. A response cell of a table or KPI is judged
+  artifact's state and the catalogue epoch. For a time series with condition pins,
+  `condition_changed` compares each plotted run's frozen condition key with the key it
+  would use now. Edits to unplotted runs or to assignments outside the chart's condition
+  keys leave it fresh. A response cell of a table or KPI is judged
   by `stale_reasons` (`services/response_dependencies.py`), the function the experiment
   matrix uses, so the artifact is stale exactly when a cell it shows is: `spec_changed`,
   `method_changed`, `resolver_changed`, `run_changed`, `catalogue_changed` or
@@ -224,8 +227,8 @@ asset and a callback attribute.
   input change.
 
 Every current-state read uses bounded indexed lookups keyed by identity — runs, experiments,
-response spec versions, the result pointers of the pinned cells, the active plan and the
-single-row catalogue epoch. Nothing scans an observation
+plotted run assignments, response spec versions, the result pointers of the pinned cells,
+the active plan and the single-row catalogue epoch. Nothing scans an observation
 table, and no read enqueues work or refreshes anything.
 
 Reasons are reported only after the complete dependency chain is authorized, and that
@@ -260,8 +263,9 @@ Every mutation is one scoped command with a receipt.
    visibility, capability gate, then receipt replay.
 7. Only on first execution: assert `If-Match` against the artifact's current revision,
    re-read the frozen input vector under share locks taken in canonical identity order —
-   the pinned experiments, then the pinned runs, then each pinned response with its newest
-   spec version, and last the single-row catalogue epoch — and refuse a changed vector
+   the pinned experiments and the plotted runs' current home studies, then the pinned runs,
+   then each pinned response with its newest spec version, and last the single-row catalogue
+   epoch — and refuse a changed vector
    with `409 inputs_changed`, publishing nothing. Experiments are locked before runs, which
    is the order `edit_reference` and `admit_recompute` already take them, so an artifact
    command and a membership edit queue behind each other instead of deadlocking.

@@ -69,6 +69,7 @@ DataStateReason = Literal[
     "run_changed",
     "catalogue_changed",
     "context_changed",
+    "condition_changed",
     "spec_changed",
     "method_changed",
     "resolver_changed",

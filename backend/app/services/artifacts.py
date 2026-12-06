@@ -61,7 +61,17 @@ from app.schemas.artifacts import (
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import CompareCapture
 from app.services.artifact_errors import CompareCaptureChanged
+from app.services.artifact_input_pins import (
+    Cell,
+    ConditionKeys,
+    Edges,
+    FrozenEdge,
+    condition_pin,
+    frozen_edge,
+    read_manifest_pins,
+)
 from app.services.artifact_kinds import PreparedArtifact, definition_scope, prepare_artifact
+from app.services.artifact_timeseries import read_series_conditions
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
@@ -115,51 +125,12 @@ def visible_artifact(
 
 
 @dataclass(frozen=True)
-class FrozenEdge:
-    """One prepared edge's comparable identity, before any manifest owns it.
-
-    Preparation happens outside the command transaction, so the fence needs the frozen
-    identities without adding transient ``ArtifactDependency`` instances to the live
-    session that is about to publish.
-    """
-
-    edge_kind: str
-    manifest_id: UUID | None = None
-    run_id: UUID | None = None
-    experiment_id: UUID | None = None
-    response_id: UUID | None = None
-    analysis_result_id: UUID | None = None
-    materialization_id: UUID | None = None
-    data_revision: int | None = None
-    context_revision: int | None = None
-    catalogue_epoch: int | None = None
-
-
-def frozen_edge(edge: dict) -> FrozenEdge:
-    """Return the comparable identity of one prepared edge."""
-    return FrozenEdge(
-        edge_kind=edge["edge_kind"],
-        run_id=edge.get("run_id"),
-        experiment_id=edge.get("experiment_id"),
-        response_id=edge.get("response_id"),
-        analysis_result_id=edge.get("analysis_result_id"),
-        materialization_id=edge.get("materialization_id"),
-        data_revision=edge.get("data_revision"),
-        context_revision=edge.get("context_revision"),
-        catalogue_epoch=edge.get("catalogue_epoch"),
-    )
-
-
-@dataclass(frozen=True)
 class ActiveSpec:
     """The newest spec version of one response."""
 
     id: UUID
     version: int
     method: str
-
-
-Cell = tuple[UUID, UUID]
 
 
 @dataclass(frozen=True)
@@ -181,9 +152,9 @@ class InputVector:
     plan: tuple[UUID, str] | None
     results: dict[Cell, PublishedResult]
     uncomputed: dict[UUID, tuple[Cell, ...]]
-
-
-Edges = Sequence[ArtifactDependency | FrozenEdge]
+    condition_pins: dict[UUID, ConditionKeys]
+    condition_keys: ConditionKeys
+    unlocked_condition_runs: set[str]
 
 
 def _pinned(edges: Edges, attribute: str, also: Sequence[UUID] = ()) -> list[UUID]:
@@ -191,61 +162,36 @@ def _pinned(edges: Edges, attribute: str, also: Sequence[UUID] = ()) -> list[UUI
     return sorted(pinned.union(also), key=str)
 
 
-def _uncomputed_cells(
-    db: Session, workspace_id: UUID, edges: Edges
-) -> dict[UUID, tuple[Cell, ...]]:
-    """Read the cells each stored prepared-study manifest recorded as having no result."""
-    manifests = {
-        edge.manifest_id
-        for edge in edges
-        if edge.edge_kind == ArtifactEdgeKind.EXPERIMENT and edge.manifest_id is not None
-    }
-    if not manifests:
-        return {}
-    rows = db.execute(
-        select(ArtifactInputManifest.id, ArtifactInputManifest.selection["uncomputed_cells"]).where(
-            ArtifactInputManifest.id.in_(manifests),
-            ArtifactInputManifest.workspace_id == workspace_id,
-        )
-    ).all()
-    return {
-        manifest_id: tuple(
-            (UUID(group["response_id"]), UUID(run_id))
-            for group in groups
-            for run_id in group["run_ids"]
-        )
-        for manifest_id, groups in rows
-        if groups
-    }
-
-
 def read_input_vector(
     db: Session, workspace_id: UUID, edges: Edges, *, lock: bool = False
 ) -> InputVector:
     """Read the current identity of every pinned input with bounded indexed lookups.
 
-    Nothing here scans an observation table: runs, studies, response definitions, cited
-    evidence and the catalogue epoch each answer from their own key. ``lock`` share-locks
-    every identity the comparison then reads, in the order every other command already
-    takes them — studies, then runs, then each pinned response with its newest spec
-    version, and the catalogue epoch last, which is the order ``fence_catalog_epoch``
-    requires. Taking a study before a run is what keeps an artifact command from
-    deadlocking against ``edit_reference`` and ``admit_recompute``, which both hold the
-    study exclusively while they wait for the run.
-
-    Cited materializations are immutable and are read without a lock: archiving the
-    artifact that owns one changes no byte of the evidence a citation pins. The active
-    plan and the result pointers of the pinned cells are read without a lock too; one
-    that moves after this read shows on the next freshness read.
+    Lock studies before runs, including the current homes of chart runs, to match
+    condition and membership writers. Response specs and the catalog epoch follow.
     """
-    uncomputed = _uncomputed_cells(db, workspace_id, edges)
+    uncomputed, condition_pins = read_manifest_pins(db, workspace_id, _pinned(edges, "manifest_id"))
+    condition_runs = {
+        edge.run_id
+        for edge in edges
+        if edge.edge_kind == "run"
+        and edge.run_id is not None
+        and condition_pin(edge, condition_pins) is not None
+    }
     empty = [cell for cells in uncomputed.values() for cell in cells]
     runs = _pinned(edges, "run_id", [run_id for _, run_id in empty])
-    experiments = _pinned(edges, "experiment_id")
+    experiments = set(_pinned(edges, "experiment_id"))
+    if lock and condition_runs:
+        homes = db.scalars(
+            select(Run.experiment_id).where(
+                Run.id.in_(condition_runs), Run.workspace_id == workspace_id
+            )
+        )
+        experiments.update(home for home in homes if home is not None)
     responses = _pinned(edges, "response_id", [response_id for response_id, _ in empty])
     citations = _pinned(edges, "materialization_id")
     run_statement = (
-        select(Run.id, Run.data_revision, Run.status)
+        select(Run.id, Run.data_revision, Run.status, Run.experiment_id)
         .where(Run.id.in_(runs), Run.workspace_id == workspace_id)
         .order_by(Run.id)
     )
@@ -259,6 +205,12 @@ def read_input_vector(
         experiment_statement = experiment_statement.with_for_update(read=True)
     experiment_rows = db.execute(experiment_statement).all() if experiments else []
     run_rows = db.execute(run_statement).all() if runs else []
+    unlocked = {
+        run_id
+        for run_id, _, _, home in run_rows
+        if lock and run_id in condition_runs and home is not None and home not in experiments
+    }
+    conditions = read_series_conditions(db, workspace_id, condition_runs - unlocked)
     active: dict[UUID, ActiveSpec] = {}
     retired: set[UUID] = set()
     plan = None
@@ -321,6 +273,9 @@ def read_input_vector(
         plan=plan,
         results=results,
         uncomputed=uncomputed,
+        condition_pins=condition_pins,
+        condition_keys={str(run_id): value.key for run_id, value in conditions.items()},
+        unlocked_condition_runs={str(run_id) for run_id in unlocked},
     )
 
 
@@ -371,9 +326,13 @@ def compare_input_vector(
                 reasons.add("run_archived")
             elif current.run_revisions.get(edge.run_id) != edge.data_revision:
                 reasons.add("run_changed")
+            if (pin := condition_pin(edge, current.condition_pins)) is not None:
+                run, key = pin
+                if run in current.unlocked_condition_runs or current.condition_keys.get(run) != key:
+                    reasons.add("condition_changed")
             if edge.catalogue_epoch != current.catalogue_epoch:
                 reasons.add("catalogue_changed")
-        elif edge.edge_kind == "experiment":
+        elif edge.edge_kind == "experiment" and edge.manifest_id not in current.condition_pins:
             if edge.experiment_id in current.archived_experiments:
                 unavailable = True
                 reasons.add("experiment_archived")
@@ -809,7 +768,7 @@ def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedA
     """
     cells = [cell for item in prepared for cell in item.cells]
     frozen = [
-        frozen_edge(edge)
+        frozen_edge(edge, item.selection.get("run_condition_keys", {}))
         for item in prepared
         for edge in item.edges
         if edge["edge_kind"] != ArtifactEdgeKind.RESPONSE_RESULT
