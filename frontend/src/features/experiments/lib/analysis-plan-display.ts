@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { components } from '@/lib/api/generated/openapi';
 
 export const primaryQuestionLabels = {
@@ -10,6 +11,15 @@ export const effectsModelLabels = {
   main_effects: 'Main effects',
   two_factor_interactions: 'Two-factor interactions',
 } satisfies Record<components['schemas']['EffectsModel'], string>;
+
+export const factorCodingLabels = {
+  number: 'Number',
+  categories: 'Categories',
+} satisfies Record<components['schemas']['FactorCoding'], string>;
+
+export function factorCodingSuggestionLabel(coding: components['schemas']['FactorCoding'] | null) {
+  return coding ? `${factorCodingLabels[coding]} (suggested)` : 'Use design suggestion';
+}
 
 export function effectsSuggestionLabel(
   suggestion: components['schemas']['EffectsModelSuggestion'] | null
@@ -43,6 +53,7 @@ export function firstUseLabel(operation: string | null): string {
 const fieldLabels: Record<string, string> = {
   '/convention_version': 'Convention version',
   '/document/effects_model': 'Effects model',
+  '/document/factor_codings': 'Factor coding',
   '/document/primary_question': 'Primary question',
   '/document/schema_version': 'Schema version',
 };
@@ -64,10 +75,28 @@ function changeValue(path: string, value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
-export function planChangeLabel({
-  path,
-  before,
-  after,
-}: components['schemas']['AnalysisPlanFieldChange']) {
-  return `${fieldLabels[path] ?? path}: ${changeValue(path, before)} → ${changeValue(path, after)}`;
+const historyCodings = z.array(
+  z.object({ factor_id: z.string(), coding: z.enum(['number', 'categories']) })
+);
+
+export function planChangeLabel(
+  { path, before, after }: components['schemas']['AnalysisPlanFieldChange'],
+  factorNames: ReadonlyMap<string, string>
+) {
+  function label(value: unknown) {
+    if (path === '/document/factor_codings') {
+      const parsed = historyCodings.safeParse(value);
+      if (parsed.success) {
+        return parsed.data
+          .map(
+            ({ factor_id, coding }) =>
+              `${factorNames.get(factor_id) ?? factor_id} (${factorCodingLabels[coding]})`
+          )
+          .join(', ');
+      }
+    }
+    return changeValue(path, value);
+  }
+
+  return `${fieldLabels[path] ?? path}: ${label(before)} → ${label(after)}`;
 }

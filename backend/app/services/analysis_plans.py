@@ -1,32 +1,42 @@
 """First-use convention pins and authored analysis plan revisions."""
 
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 from sqlalchemy import Select, func, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.response_objective import ResponseObjective
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.analysis_conventions import AnalysisConventionVersion
-from app.models.analysis_plans import ExperimentAnalysisPlanRevision
+from app.models.analysis_plans import (
+    ExperimentAnalysisPlanFactorCoding,
+    ExperimentAnalysisPlanRevision,
+)
 from app.models.domain import (
+    ConditionAssignment,
+    DesignRole,
     Experiment,
     ExperimentChange,
     ExperimentDesignUnit,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
+    FactorDefinition,
+    FactorKind,
     SampleRole,
 )
 from app.schemas.analysis_plans import (
+    AnalysisPlanFactorCoding,
     AnalysisPlanFieldChange,
     AnalysisPlanRead,
     AnalysisPlanResultEvidence,
     AnalysisPlanRevise,
     AnalysisPlanRevisionRead,
     AnalysisPlanV1,
+    EffectsFactorCodingSuggestion,
     EffectsModelSuggestion,
 )
 from app.services.analysis_conventions import current_analysis_convention
@@ -62,6 +72,117 @@ def current_analysis_plan(
     )
 
 
+def analysis_plan_document(row: ExperimentAnalysisPlanRevision) -> AnalysisPlanV1:
+    """Assemble authored declarations from the revision and its factor rows."""
+    return AnalysisPlanV1.model_validate(
+        {
+            **row.document,
+            "factor_codings": [
+                AnalysisPlanFactorCoding(factor_id=item.factor_id, coding=item.coding)
+                for item in row.factor_codings
+            ],
+        }
+    )
+
+
+def _stage_revision(
+    db: Session, row: ExperimentAnalysisPlanRevision, document: AnalysisPlanV1
+) -> None:
+    if document.factor_codings:
+        # Inserting the parent seals its coding set against further writes.
+        db.add_all(
+            [
+                ExperimentAnalysisPlanFactorCoding(
+                    plan_revision_id=row.id,
+                    experiment_id=row.experiment_id,
+                    workspace_id=row.workspace_id,
+                    factor_id=item.factor_id,
+                    coding=item.coding,
+                )
+                for item in document.factor_codings
+            ]
+        )
+        db.flush()
+    db.add(row)
+
+
+def _number_levels(
+    db: Session, experiment: Experiment, ids: set[UUID]
+) -> tuple[dict[UUID, set[Decimal]], set[UUID]]:
+    levels: dict[UUID, set[Decimal]] = {factor_id: set() for factor_id in ids}
+    invalid = set()
+    item = ConditionAssignment
+    unit = ExperimentDesignUnit
+    rows = db.execute(
+        select(item.factor_id, item.value_numeric, item.value_categorical, unit.design_role)
+        .join(unit, unit.id == item.unit_id)
+        .where(
+            item.workspace_id == experiment.workspace_id,
+            item.experiment_id == experiment.id,
+            item.factor_id.in_(ids),
+            item.kind == "planned",
+            item.superseded_at.is_(None),
+            unit.retired_at.is_(None),
+            unit.design_role != DesignRole.VALIDATION,
+        )
+    )
+    for factor_id, numeric, categorical, role in rows:
+        try:
+            value = Decimal(numeric if numeric is not None else categorical or "")
+        except InvalidOperation:
+            invalid.add(factor_id)
+            continue
+        if not value.is_finite():
+            invalid.add(factor_id)
+        elif role != DesignRole.CENTER_POINT:
+            levels[factor_id].add(value)
+    return levels, invalid
+
+
+def _validate_factor_codings(db: Session, experiment: Experiment, document: AnalysisPlanV1) -> None:
+    codings = document.factor_codings
+    if not codings:
+        return
+    ids = {item.factor_id for item in codings}
+    factors = {
+        row.id: row
+        for row in db.scalars(
+            select(FactorDefinition).where(
+                FactorDefinition.id.in_(ids),
+                FactorDefinition.workspace_id == experiment.workspace_id,
+                FactorDefinition.experiment_id == experiment.id,
+            )
+        )
+    }
+    if ids - factors.keys():
+        raise NotVisible()
+    if len(ids) != len(codings):
+        raise Refusal(
+            RefusalKind.INVALID,
+            "analysis_plan_duplicate_factor_coding",
+            message="Set each factor's coding once.",
+        )
+    numbers = [factors[item.factor_id] for item in codings if item.coding == "number"]
+    if not numbers:
+        return
+    levels, invalid = _number_levels(db, experiment, {factor.id for factor in numbers})
+    for factor in numbers:
+        if factor.kind != FactorKind.NUMERIC:
+            reason = "the factor must be declared numeric"
+        elif factor.id in invalid:
+            reason = "all planned levels must be finite decimals"
+        elif len(levels[factor.id]) < 2:
+            reason = "the design needs at least two distinct non-centre levels"
+        else:
+            continue
+        raise Refusal(
+            RefusalKind.INVALID,
+            "analysis_plan_number_coding_invalid",
+            factor_id=str(factor.id),
+            message=f"{factor.name}: {reason}.",
+        )
+
+
 def ensure_analysis_plan(
     db: Session,
     experiment: Experiment,
@@ -78,10 +199,11 @@ def ensure_analysis_plan(
     convention = convention or current_analysis_convention(db)
     values = document.model_dump(mode="json")
     row = ExperimentAnalysisPlanRevision(
+        id=uuid4(),
         workspace_id=experiment.workspace_id,
         experiment_id=experiment.id,
         revision=1,
-        document=values,
+        document=document.model_dump(mode="json", exclude={"factor_codings"}),
         document_digest=canonical_digest(values, ARTIFACT_V1),
         convention_version_id=convention.id,
         cause="first_use",
@@ -91,7 +213,7 @@ def ensure_analysis_plan(
         correction=False,
         change_id=change_id,
     )
-    db.add(row)
+    _stage_revision(db, row, document)
     return row
 
 
@@ -137,8 +259,8 @@ def revise_analysis_plan(
             current_convention_version=latest_convention.version,
         )
 
-    document = body.document.model_dump(mode="json")
-    digest = canonical_digest(document, ARTIFACT_V1)
+    _validate_factor_codings(db, experiment, body.document)
+    digest = canonical_digest(body.document.model_dump(mode="json"), ARTIFACT_V1)
     pinned_id = current.convention_version_id if current else latest_convention.id
     new_convention_id = latest_convention.id if body.convention_version is not None else pinned_id
     before_digest = (
@@ -165,29 +287,42 @@ def revise_analysis_plan(
         latest_convention.version if body.convention_version is not None else pinned_version
     )
     evidence = _results_evidence(db, experiment)
-    db.add(
-        ExperimentAnalysisPlanRevision(
-            workspace_id=experiment.workspace_id,
-            experiment_id=experiment.id,
-            revision=current.revision + 1,
-            document=document,
-            document_digest=digest,
-            convention_version_id=new_convention_id,
-            cause="revision",
-            after_results=bool(evidence),
-            results_evidence=evidence,
-            correction=body.correction,
-            correction_evidence=body.correction_evidence if body.correction else None,
-            reason=body.reason,
-            change_id=change_id,
-        )
+    document = body.document.model_dump(mode="json", exclude={"factor_codings"})
+    revised = ExperimentAnalysisPlanRevision(
+        id=uuid4(),
+        workspace_id=experiment.workspace_id,
+        experiment_id=experiment.id,
+        revision=current.revision + 1,
+        document=document,
+        document_digest=digest,
+        convention_version_id=new_convention_id,
+        cause="revision",
+        after_results=bool(evidence),
+        results_evidence=evidence,
+        correction=body.correction,
+        correction_evidence=body.correction_evidence if body.correction else None,
+        reason=body.reason,
+        change_id=change_id,
     )
+    _stage_revision(db, revised, body.document)
     return publish_experiment_change(
         db,
         context,
         experiment,
-        {"analysis_plan": {"document": current.document, "convention_version": pinned_version}},
-        {"analysis_plan": {"document": document, "convention_version": new_version}},
+        {
+            "analysis_plan": {
+                "revision": current.revision,
+                "document": current.document,
+                "convention_version": pinned_version,
+            }
+        },
+        {
+            "analysis_plan": {
+                "revision": revised.revision,
+                "document": document,
+                "convention_version": new_version,
+            }
+        },
         change_id=change_id,
         reason=body.reason,
     )
@@ -219,17 +354,19 @@ def _missing_declarations(
 def _revision_read(
     row: ExperimentAnalysisPlanRevision,
     version: int,
-    before: dict[str, JsonValue] | None,
+    previous: ExperimentAnalysisPlanRevision | None,
     before_version: int | None,
     change: ExperimentChange | None,
 ) -> AnalysisPlanRevisionRead:
-    before = before or {}
+    document = analysis_plan_document(row)
+    after = document.model_dump(mode="json")
+    before = analysis_plan_document(previous).model_dump(mode="json") if previous else {}
     fields = [
         AnalysisPlanFieldChange(
-            path=f"/document/{key}", before=before.get(key), after=row.document.get(key)
+            path=f"/document/{key}", before=before.get(key), after=after.get(key)
         )
-        for key in sorted(before.keys() | row.document.keys())
-        if before.get(key) != row.document.get(key)
+        for key in sorted(before.keys() | after.keys())
+        if before.get(key) != after.get(key)
     ]
     if before_version != version:
         fields.append(
@@ -240,7 +377,7 @@ def _revision_read(
     return AnalysisPlanRevisionRead(
         id=row.id,
         revision=row.revision,
-        document=AnalysisPlanV1.model_validate(row.document),
+        document=document,
         document_digest=row.document_digest,
         convention_version=version,
         cause=row.cause,
@@ -268,6 +405,7 @@ def read_analysis_plan(
     limit: int,
     offset: int,
     effects_model_suggestion: EffectsModelSuggestion | None,
+    effects_factor_coding_suggestions: list[EffectsFactorCodingSuggestion],
 ) -> AnalysisPlanRead:
     """Read the current pin and a page with deltas from each row's predecessor."""
     row = ExperimentAnalysisPlanRevision
@@ -278,10 +416,11 @@ def read_analysis_plan(
     query = (
         rows.add_columns(
             AnalysisConventionVersion.version,
-            previous.document,
+            previous,
             previous_convention.version,
             ExperimentChange,
         )
+        .options(selectinload(row.factor_codings), selectinload(previous.factor_codings))
         .join(AnalysisConventionVersion, AnalysisConventionVersion.id == row.convention_version_id)
         .outerjoin(
             previous,
@@ -302,6 +441,7 @@ def read_analysis_plan(
         current_convention_version=current_analysis_convention(db).version,
         missing_declarations=_missing_declarations(db, workspace_id, experiment_id, current),
         effects_model_suggestion=effects_model_suggestion,
+        effects_factor_coding_suggestions=effects_factor_coding_suggestions,
         revisions=revisions,
         total=total,
         limit=limit,

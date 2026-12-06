@@ -8,6 +8,54 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.core
+@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+def test_authored_coding_preserves_the_two_level_fit_and_cites_its_revision(study):
+    dose, feed = study.client.get(study.root + "/factors").json()["factors"]
+    path = study.root + "/analysis-plan"
+    read = study.client.get(path).json()
+    assert read["effects_factor_coding_suggestions"] == [
+        {"factor_id": factor["id"], "name": factor["name"], "coding": "number"}
+        for factor in (dose, feed)
+    ]
+    study.refresh(study.run_ids)
+    before = study.effects()
+    document = {
+        "schema_version": 1,
+        "factor_codings": [{"factor_id": dose["id"], "coding": "categories"}],
+    }
+    study.write("PUT", "/analysis-plan", {"document": document})
+    current = study.client.get(path).json()["current"]
+    revised = study.effects()
+    assert revised["inputs_digest"] != before["inputs_digest"]
+    assert revised["fit"]["factor_coding"]["Dose"]["kind"] == "categorical"
+    assert revised["fit"]["factor_coding"]["Feed"]["kind"] == "numeric"
+    for old, new in zip(before["fit"]["effects"], revised["fit"]["effects"], strict=True):
+        assert (old["factor"], old["level"]) == (new["factor"], new["level"])
+        fields = ("estimate", "low", "high", "resolution_threshold", "detectable_effect")
+        assert [new[field] for field in fields] == pytest.approx(
+            [old[field] for field in fields], rel=1e-9, abs=1e-12
+        )
+    choices = [choice for choice in revised["choices"] if choice["key"] == "effects_factor_coding"]
+    default, chosen = choices
+    assert default["value"] == {"Feed": "numeric"}
+    assert default["origin"]["rule_id"] == "numeric_coding_from_design"
+    assert chosen["value"] == {"Dose": "categorical"}
+    assert chosen["non_default"]
+    assert chosen["origin"] == {
+        "kind": "person",
+        "actor": current["actor"],
+        "principal_id": current["actor_principal_id"],
+        "time": current["created_at"],
+        "level": "experiment",
+        "analysis_plan_revision": current["revision"],
+    }
+    study.write(
+        "PUT", "/analysis-plan", {"document": {**document, "primary_question": "best_condition"}}
+    )
+    assert chosen in study.effects()["choices"]
+
+
 @pytest.mark.parametrize("study", ["factorial"], indirect=True)
 def test_revising_effects_model_changes_the_fit_and_records_when_it_was_chosen(study):
     path = study.root + "/analysis-plan"

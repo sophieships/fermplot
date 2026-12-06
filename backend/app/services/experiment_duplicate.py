@@ -19,7 +19,11 @@ from app.models.domain import (
     FactorDefinitionVersion,
 )
 from app.schemas.analysis_plans import AnalysisPlanV1
-from app.services.analysis_plans import current_analysis_plan, ensure_analysis_plan
+from app.services.analysis_plans import (
+    analysis_plan_document,
+    current_analysis_plan,
+    ensure_analysis_plan,
+)
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_context import encoded_context
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _json_value
@@ -281,13 +285,25 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
             for row in rows
         ]
     source_analysis_plan = current_analysis_plan(db, source)
+    document = (
+        analysis_plan_document(source_analysis_plan)
+        if source_analysis_plan
+        else AnalysisPlanV1(schema_version=1)
+    )
     ensure_analysis_plan(
         db,
         experiment,
         context.request.operation,
         change_id=change_id,
-        document=AnalysisPlanV1.model_validate(
-            source_analysis_plan.document if source_analysis_plan else {"schema_version": 1}
+        document=AnalysisPlanV1(
+            schema_version=document.schema_version,
+            primary_question=document.primary_question,
+            effects_model=document.effects_model,
+            factor_codings=[
+                item.model_copy(update={"factor_id": factor_map[item.factor_id]})
+                for item in document.factor_codings
+                if item.factor_id in factor_map
+            ],
         ),
     )
     encoded_context(snapshot)

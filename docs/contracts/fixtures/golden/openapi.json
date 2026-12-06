@@ -963,6 +963,26 @@
         "title": "AnalysisConventionsV1",
         "type": "object"
       },
+      "AnalysisPlanFactorCoding": {
+        "additionalProperties": false,
+        "description": "The coding authored for one factor identity.",
+        "properties": {
+          "coding": {
+            "$ref": "#/components/schemas/FactorCoding"
+          },
+          "factor_id": {
+            "format": "uuid",
+            "title": "Factor Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor_id",
+          "coding"
+        ],
+        "title": "AnalysisPlanFactorCoding",
+        "type": "object"
+      },
       "AnalysisPlanFieldChange": {
         "description": "A field's previous and new values at a JSON Pointer.",
         "properties": {
@@ -1001,6 +1021,13 @@
           "current_convention_version": {
             "title": "Current Convention Version",
             "type": "integer"
+          },
+          "effects_factor_coding_suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsFactorCodingSuggestion"
+            },
+            "title": "Effects Factor Coding Suggestions",
+            "type": "array"
           },
           "effects_model_suggestion": {
             "anyOf": [
@@ -1045,6 +1072,7 @@
           "current_convention_version",
           "missing_declarations",
           "effects_model_suggestion",
+          "effects_factor_coding_suggestions",
           "revisions",
           "total",
           "limit",
@@ -1105,7 +1133,7 @@
             "title": "Correction Evidence"
           },
           "document": {
-            "$ref": "#/components/schemas/AnalysisPlanV1"
+            "$ref": "#/components/schemas/AnalysisPlanV1-Input"
           },
           "reason": {
             "anyOf": [
@@ -1188,7 +1216,7 @@
             "type": "string"
           },
           "document": {
-            "$ref": "#/components/schemas/AnalysisPlanV1"
+            "$ref": "#/components/schemas/AnalysisPlanV1-Output"
           },
           "document_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -1258,7 +1286,7 @@
         "title": "AnalysisPlanRevisionRead",
         "type": "object"
       },
-      "AnalysisPlanV1": {
+      "AnalysisPlanV1-Input": {
         "additionalProperties": false,
         "description": "Experiment-wide analysis declarations in their canonical document form.",
         "properties": {
@@ -1271,6 +1299,57 @@
                 "type": "null"
               }
             ]
+          },
+          "factor_codings": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanFactorCoding"
+            },
+            "title": "Factor Codings",
+            "type": "array"
+          },
+          "primary_question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrimaryQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schema_version": {
+            "maximum": 1.0,
+            "minimum": 1.0,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version"
+        ],
+        "title": "AnalysisPlanV1",
+        "type": "object"
+      },
+      "AnalysisPlanV1-Output": {
+        "additionalProperties": false,
+        "description": "Experiment-wide analysis declarations in their canonical document form.",
+        "properties": {
+          "effects_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "factor_codings": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanFactorCoding"
+            },
+            "title": "Factor Codings",
+            "type": "array"
           },
           "primary_question": {
             "anyOf": [
@@ -9513,6 +9592,38 @@
         "title": "EffectsEffect",
         "type": "object"
       },
+      "EffectsFactorCodingSuggestion": {
+        "additionalProperties": false,
+        "description": "A numeric factor and the coding the design rule would give it.",
+        "properties": {
+          "coding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactorCoding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "factor_id": {
+            "format": "uuid",
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor_id",
+          "name",
+          "coding"
+        ],
+        "title": "EffectsFactorCodingSuggestion",
+        "type": "object"
+      },
       "EffectsFit": {
         "additionalProperties": false,
         "description": "The fitted model, with the field names of ``app.services.study_effects``.",
@@ -12282,6 +12393,13 @@
         ],
         "title": "FactorBatch",
         "type": "object"
+      },
+      "FactorCoding": {
+        "enum": [
+          "number",
+          "categories"
+        ],
+        "type": "string"
       },
       "FactorListResponse": {
         "description": "Bounded factor discovery including retained retired definitions.",
@@ -39742,6 +39860,17 @@
             "title": "Actor",
             "type": "string"
           },
+          "analysis_plan_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Plan Revision"
+          },
           "kind": {
             "const": "person",
             "title": "Kind",
@@ -51121,7 +51250,9 @@
                                   "not": {
                                     "enum": [
                                       "analysis_convention_version_not_current",
-                                      "analysis_plan_correction_evidence_required"
+                                      "analysis_plan_correction_evidence_required",
+                                      "analysis_plan_duplicate_factor_coding",
+                                      "analysis_plan_number_coding_invalid"
                                     ]
                                   }
                                 }
@@ -51142,6 +51273,58 @@
                           },
                           "required": [
                             "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_duplicate_factor_coding",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_number_coding_invalid",
+                              "type": "string"
+                            },
+                            "factor_id": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "factor_id",
+                            "message"
                           ],
                           "type": "object"
                         }

@@ -8,6 +8,7 @@ from pydantic import AfterValidator, Field, JsonValue, StrictStr, TypeAdapter
 
 from app.core.analysis_choice_types import ChoiceLevel, FactName
 from app.core.analysis_choices import ANALYSIS_CHOICES
+from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import ClosedStrict
 
 
@@ -57,6 +58,9 @@ class PersonOrigin(ClosedStrict):
     principal_id: UUID
     time: datetime
     level: ChoiceLevel
+    analysis_plan_revision: Annotated[
+        int | None, NotAChoice("Identifies the revision that supplied the choice.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ChoiceRecord(ClosedStrict):

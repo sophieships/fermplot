@@ -6,8 +6,33 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from tests.migration_fixtures import _alembic, prepared_target
+from tests.planning_fixtures import _design_edit, _design_seed
+from tests.planning_fixtures import planning as planning
 
 pytestmark = pytest.mark.integration
+
+
+def test_factor_coding_migration_replays_without_rewriting_existing_plans(
+    planning, guarded_database
+):
+    client, _, _ = planning
+    experiment, (factor, _), _ = _design_seed(client)
+    path = f"/api/experiments/{experiment}/analysis-plan"
+    before = client.get(path).json()["current"]
+    for operation, revision in (("downgrade", "run_gas_sources_20261206"), ("upgrade", "head")):
+        result = _alembic(guarded_database, operation, revision)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert client.get(path).json()["current"] == before
+    document = {
+        "schema_version": 1,
+        "factor_codings": [{"factor_id": factor["id"], "coding": "categories"}],
+    }
+    updated = _design_edit(client, experiment, "analysis-plan", {"document": document})
+    assert updated.status_code == 200, updated.text
+    refused = _alembic(guarded_database, "downgrade", "run_gas_sources_20261206")
+    assert refused.returncode != 0
+    assert "Authored analysis plan factor codings require a backup" in refused.stderr
+    assert client.get(path).json()["current"]["document"] == document
 
 
 def test_backfill_pins_only_experiments_with_existing_design_responses_or_runs(guarded_database):

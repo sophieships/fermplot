@@ -11,7 +11,8 @@ Creating an experiment leaves it unpinned. The first changed factor, planned
 unit, condition or response write, run binding, run move or explicit start pins the current
 convention version. A move pins each experiment whose membership changes. A duplicate
 starts its own analysis plan at revision 1 with the source's current document, if any,
-and the current convention version. The source keeps its history and pin.
+and the current convention version. It copies codings for the factors it duplicates and
+uses their new factor IDs. The source keeps its history and pin.
 
 An authored revision can be the first use. In that case the same command writes the
 initial pin and the authored revision, both linked to the experiment change. A migration
@@ -26,10 +27,12 @@ version must be the current organization version. Omitting the version keeps the
 If the document and pin match, the command returns a receipt without adding a revision
 or audit. Pinning requires an experiment change, so a no-op leaves an experiment with
 no revision unpinned. Every authored revision advances the experiment's record and context
-revision and retains the before and after analysis plan in the experiment change.
+revision. The experiment change retains the before and after plan revision numbers,
+convention versions and experiment-wide fields.
 
 `GET /api/experiments/{experiment_id}/analysis-plan` returns the current revision or null,
-the current organization convention version, missing declarations, and `effects_model_suggestion`.
+the current organization convention version, missing declarations, `effects_model_suggestion`,
+and `effects_factor_coding_suggestions`.
 Its `revisions` page
 uses `limit` and `offset` and is ordered by decreasing revision. Each revision carries the
 changed fields as JSON Pointers with before and after values, its labels, evidence, reason,
@@ -56,6 +59,19 @@ Setting, changing, or clearing the choice uses the after-results rule. The read 
 the suggested model and its design-based reason even when the document sets a choice.
 The suggestion is null when there are no admitted units with a complete design to assess.
 The [Effects contract](study-effects.md#the-model) defines the suggestion and fit refusals.
+
+`factor_codings` applies to each named factor across all responses. The document lists
+`{factor_id, coding}` entries in factor ID order. `number` requires a declared numeric
+factor with finite decimal planned levels and at least two distinct non-centre levels
+among active design units outside validation. `categories` is allowed for any factor.
+A factor can occur once and must belong to the experiment and workspace. Omitting a
+factor uses its design suggestion. The read supplies a suggestion for each active numeric
+factor, or null when the Effects design cannot supply one.
+
+The revision's factor coding rows are the source for that list. Composite keys tie each
+row to the revision and factor in the same experiment and workspace. The rows are retained
+with the revision and cannot be added after it is written. The canonical document assembled
+for reads, history, and the digest omits an empty list.
 
 New experiment-wide fields can be optional document keys. Unset keys stay out of
 canonical JSON so adding a field preserves existing document digests. Fields that

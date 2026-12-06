@@ -22,6 +22,8 @@ import { useReviseAnalysisPlan } from '../hooks/use-analysis-plan';
 import {
   effectsModelLabels,
   effectsSuggestionLabel,
+  factorCodingLabels,
+  factorCodingSuggestionLabel,
   primaryQuestionLabels,
 } from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
@@ -45,11 +47,13 @@ type RevisionTarget = {
   document: AnalysisPlanRevise['document'];
   availableVersion: number | null;
   effectsSuggestion: components['schemas']['EffectsModelSuggestion'] | null;
+  codingSuggestions: components['schemas']['EffectsFactorCodingSuggestion'][];
 };
 type RevisionDraft = RevisionTarget &
   Omit<z.input<typeof RevisionForm>, 'primaryQuestion' | 'effectsModel'> & {
     primaryQuestion: string;
     effectsModel: string;
+    factorCodings: Record<string, components['schemas']['FactorCoding']>;
   };
 
 export function AnalysisPlanRevisionDialog({
@@ -70,10 +74,13 @@ export function AnalysisPlanRevisionDialog({
       ? z.flattenError(parsed.error).fieldErrors.evidence?.[0]
       : undefined;
   const blocked = command.busy || command.conflict || (!target && !command.uncertain);
+  const savedCodings = draft?.document.factor_codings ?? [];
   const unchanged =
     draft &&
     draft.primaryQuestion === (draft.document.primary_question ?? '') &&
     draft.effectsModel === (draft.document.effects_model ?? '') &&
+    savedCodings.length === Object.keys(draft.factorCodings).length &&
+    savedCodings.every(({ factor_id, coding }) => draft.factorCodings[factor_id] === coding) &&
     !draft.adoptVersion;
   const canSave = !blocked && !unchanged;
 
@@ -84,6 +91,9 @@ export function AnalysisPlanRevisionDialog({
         ...target,
         primaryQuestion: target.document.primary_question ?? '',
         effectsModel: target.document.effects_model ?? '',
+        factorCodings: Object.fromEntries(
+          (target.document.factor_codings ?? []).map(({ factor_id, coding }) => [factor_id, coding])
+        ),
         adoptVersion: false,
         reason: '',
         correction: false,
@@ -95,6 +105,15 @@ export function AnalysisPlanRevisionDialog({
     setOpen(next);
   }
 
+  function changeCoding(factorId: string, value: string) {
+    const selected = z.enum(['', 'number', 'categories']).safeParse(value);
+    if (!draft || !selected.success) return;
+    const factorCodings = { ...draft.factorCodings };
+    if (selected.data) factorCodings[factorId] = selected.data;
+    else delete factorCodings[factorId];
+    setDraft({ ...draft, factorCodings });
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || !parsed || !canSave) return;
@@ -102,12 +121,17 @@ export function AnalysisPlanRevisionDialog({
     if (!parsed.success) return;
     const { primaryQuestion, effectsModel, adoptVersion, reason, correction, evidence } =
       parsed.data;
+    const factorCodings = Object.entries(draft.factorCodings).map(([factor_id, coding]) => ({
+      factor_id,
+      coding,
+    }));
     const receipt = await command.revise(
       {
         document: {
           ...draft.document,
           primary_question: primaryQuestion || undefined,
           effects_model: effectsModel || undefined,
+          factor_codings: factorCodings.length ? factorCodings : undefined,
         },
         ...(adoptVersion && { convention_version: draft.availableVersion }),
         ...(reason && { reason }),
@@ -168,6 +192,24 @@ export function AnalysisPlanRevisionDialog({
                   ))}
                 </select>
               </div>
+              {draft.codingSuggestions.map(({ factor_id, name, coding }) => (
+                <div key={factor_id} className="space-y-1">
+                  <Label htmlFor={`${id}-${factor_id}`}>{name}</Label>
+                  <select
+                    id={`${id}-${factor_id}`}
+                    className={designSelectClass}
+                    value={draft.factorCodings[factor_id] ?? ''}
+                    onChange={(event) => changeCoding(factor_id, event.target.value)}
+                  >
+                    <option value="">{factorCodingSuggestionLabel(coding)}</option>
+                    {Object.entries(factorCodingLabels).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
               {draft.availableVersion !== null && (
                 <label className="flex items-center gap-2 text-sm">
                   <input

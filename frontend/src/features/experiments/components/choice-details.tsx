@@ -19,7 +19,9 @@ function choiceOrigin(origin: Choice['origin'], labels?: AnalysisChoicesRead['la
     case 'person':
       return [
         origin.actor,
-        labels?.levels[origin.level] ?? humanizeCode(origin.level),
+        origin.analysis_plan_revision == null
+          ? (labels?.levels[origin.level] ?? humanizeCode(origin.level))
+          : `Analysis plan revision ${origin.analysis_plan_revision}`,
         formatTimestamp(origin.time),
       ].join(' · ');
   }
@@ -64,10 +66,13 @@ export function ChoiceDetails({
           const entry = register?.choices[key];
           const rule = entry && 'rule' in entry ? entry.rule : undefined;
           return (
-            <div key={key} className="grid gap-1 py-2 sm:grid-cols-2">
+            <div
+              key={origin.kind === 'person' ? `${key}-${origin.analysis_plan_revision ?? ''}` : key}
+              className="grid gap-1 py-2 sm:grid-cols-2"
+            >
               <dt className="font-medium">{entry?.label ?? humanizeCode(key)}</dt>
               <dd className="min-w-0 wrap-anywhere">
-                {choiceValue(value)}
+                {key === 'effects_factor_coding' ? <FieldList value={value} /> : choiceValue(value)}
                 <div className="text-muted-foreground text-xs">
                   {choiceOrigin(origin, register?.labels)}
                 </div>

@@ -1,5 +1,7 @@
 """Immutable versions of an experiment's analysis declarations."""
 
+from __future__ import annotations
+
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -14,8 +16,9 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.study_levels import FactorCoding
 from app.models.base import Base
 
 type AnalysisPlanCause = Literal["first_use", "revision"]
@@ -27,6 +30,9 @@ class ExperimentAnalysisPlanRevision(Base):
     __tablename__ = "experiment_analysis_plan_revisions"
     __table_args__ = (
         UniqueConstraint("experiment_id", "revision", name="uq_analysis_plan_experiment_revision"),
+        UniqueConstraint(
+            "id", "experiment_id", "workspace_id", name="uq_analysis_plan_revision_scope"
+        ),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
@@ -86,3 +92,44 @@ class ExperimentAnalysisPlanRevision(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=text("CURRENT_TIMESTAMP")
     )
+    factor_codings: Mapped[list[ExperimentAnalysisPlanFactorCoding]] = relationship(
+        viewonly=True, order_by="ExperimentAnalysisPlanFactorCoding.factor_id"
+    )
+
+
+class ExperimentAnalysisPlanFactorCoding(Base):
+    """An immutable factor declaration within one analysis plan revision."""
+
+    __tablename__ = "experiment_analysis_plan_factor_codings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_revision_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_analysis_plan_revisions.id",
+                "experiment_analysis_plan_revisions.experiment_id",
+                "experiment_analysis_plan_revisions.workspace_id",
+            ],
+            ondelete="CASCADE",
+            deferrable=True,
+            initially="DEFERRED",
+            name="fk_analysis_plan_coding_revision",
+        ),
+        ForeignKeyConstraint(
+            ["factor_id", "experiment_id", "workspace_id"],
+            [
+                "factor_definitions.id",
+                "factor_definitions.experiment_id",
+                "factor_definitions.workspace_id",
+            ],
+            name="fk_analysis_plan_coding_factor",
+        ),
+        CheckConstraint(
+            "coding IN ('number', 'categories')", name="chk_analysis_plan_factor_coding"
+        ),
+    )
+
+    plan_revision_id: Mapped[UUID] = mapped_column(primary_key=True)
+    factor_id: Mapped[UUID] = mapped_column(primary_key=True)
+    experiment_id: Mapped[UUID]
+    workspace_id: Mapped[UUID]
+    coding: Mapped[FactorCoding] = mapped_column(Text)

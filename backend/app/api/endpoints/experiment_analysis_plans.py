@@ -19,7 +19,7 @@ from app.schemas.auth import Principal
 from app.schemas.experiments import CommandReceiptRead
 from app.services.analysis_plans import read_analysis_plan, revise_analysis_plan
 from app.services.command_receipts import CommandRequest, command_body
-from app.services.study_effects_queries import read_effects_model_suggestion
+from app.services.study_effects_queries import read_effects_suggestions
 
 _TOO_LARGE = "command_body_too_large"
 
@@ -45,13 +45,15 @@ def get_analysis_plan(
 ) -> AnalysisPlanRead:
     """Read the current analysis plan, any missing declarations and its revision history."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
+    model, codings = read_effects_suggestions(db, workspace_id, experiment_id)
     return read_analysis_plan(
         db,
         workspace_id,
         experiment_id,
         limit=limit,
         offset=offset,
-        effects_model_suggestion=read_effects_model_suggestion(db, workspace_id, experiment_id),
+        effects_model_suggestion=model,
+        effects_factor_coding_suggestions=codings,
     )
 
 
@@ -61,6 +63,8 @@ def get_analysis_plan(
     responses={
         **validation_responses(
             coded_refusal("analysis_plan_correction_evidence_required"),
+            coded_refusal("analysis_plan_duplicate_factor_coding", message=TEXT),
+            coded_refusal("analysis_plan_number_coding_invalid", factor_id=TEXT, message=TEXT),
             coded_refusal(
                 "analysis_convention_version_not_current", current_convention_version=INTEGER
             ),

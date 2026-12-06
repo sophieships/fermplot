@@ -1,12 +1,15 @@
 """The Effects read chooses coding on planned units and the selected model."""
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 
-from app.schemas.analysis_choice_records import DefaultOrigin
-from app.services.study_effects_read import ActiveFactor, study_effects
+from app.schemas.analysis_choice_records import DefaultOrigin, PersonOrigin
+from app.services.study_effects_prepared_design import ActiveFactor
+from app.services.study_effects_read import study_effects
+from scripts.effects_reference.least_squares import compute
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects_reference import _fixture
@@ -61,6 +64,58 @@ def test_the_read_codings_follow_the_estimability_of_the_requested_model(prepare
     assert requested.fit is not None
     assert requested.fit.model == "two_factor_interactions"
     assert all(coding.kind == "numeric" for coding in requested.fit.factor_coding.values())
+
+    author = PersonOrigin(
+        kind="person",
+        actor="Scientist",
+        principal_id=uuid4(),
+        time=datetime.now(UTC),
+        level="experiment",
+        analysis_plan_revision=2,
+    )
+    numeric = {factor.id: ("number", author) for factor in factors}
+    for model, terms in ((None, "two_factor"), ("main_effects", "main")):
+        plan = replace(EFFECTS_PLAN, revision=2, model=model, factor_codings=numeric)
+        (revised,) = study_effects(study, factors, scales, plan).responses
+        reference = compute(inputs, {"terms": terms})
+        fit = revised.fit
+        assert fit is not None
+        assert fit.model == (model or "two_factor_interactions")
+        assert all(coding.kind == "numeric" for coding in fit.factor_coding.values())
+        assert (fit.residual_df, fit.residual_sum_of_squares) == pytest.approx(
+            (reference["df"], reference["rss"]), rel=1e-9, abs=1e-12
+        )
+        for factor, expected in reference["effects"].items():
+            high = next(item["levels"][-1] for item in inputs["factors"] if item["name"] == factor)
+            effect = next(
+                item for item in fit.effects if item.factor == factor and item.level == high
+            )
+            assert (
+                effect.estimate,
+                effect.low,
+                effect.high,
+                effect.resolution_threshold,
+                effect.detectable_effect,
+            ) == pytest.approx(
+                (
+                    expected["estimate"],
+                    *expected["interval"],
+                    expected["threshold"],
+                    expected["detectable"],
+                ),
+                rel=1e-9,
+                abs=1e-12,
+            )
+        assert revised.inputs_digest != suggested.inputs_digest
+
+    categorical = {factor.id: ("categories", author) for factor in factors}
+    plan = replace(
+        EFFECTS_PLAN, revision=2, model="two_factor_interactions", factor_codings=categorical
+    )
+    (refused,) = study_effects(study, factors, scales, plan).responses
+    assert refused.fit is None
+    assert refused.refusal is not None
+    assert refused.refusal.reason == "interaction_not_estimable"
 
 
 @pytest.mark.parametrize(

@@ -59,7 +59,7 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
     ),
     "effects_factor_coding": ChoiceEntry.default(
         "Effects factor coding",
-        _FIXED,
+        _EXPERIMENT,
         _EFFECTS,
         "numeric_coding_from_design",
         1,
@@ -69,6 +69,8 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         "tests/test_study_effects_numeric.py::test_numeric_center_runs_stay_in_the_fit",
         facts=("factor_kinds", "design_levels"),
         schema_paths=(
+            "AnalysisPlanV1.factor_codings.coding",
+            "AnalysisPlanRead.effects_factor_coding_suggestions.coding",
             "EffectsFit.factor_coding[numeric].kind",
             "EffectsFit.factor_coding[categorical].kind",
         ),
