@@ -29,14 +29,7 @@ from app.schemas.balance_specs import (
 )
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
-from app.services.reactor_balance import (
-    Channel,
-    Refusal,
-    RefusalReason,
-    corrected_log_amounts,
-    species_balance,
-    species_yield,
-)
+from app.services.reactor_balance import corrected_log_amounts, species_balance, species_yield
 from app.services.reactor_elements import ElementClosure
 from app.services.reactor_gas import GasTotals
 from app.services.reactor_inputs import (
@@ -46,6 +39,7 @@ from app.services.reactor_inputs import (
 )
 from app.services.reactor_mass import MassClosure
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
     IMPLEMENTATION_DIGEST,

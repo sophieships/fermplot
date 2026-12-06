@@ -13,8 +13,9 @@ from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.rate_interval import rate_interval, slope_interval
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.reactor_balance import RefusalReason, corrected_log_amounts
+from app.services.reactor_balance import corrected_log_amounts
 from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
+from app.services.reactor_refusals import RefusalReason
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import (
     Observation,

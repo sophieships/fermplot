@@ -14,13 +14,7 @@ from app.schemas.run_solutions import (
     SpeciesLineDeclaration,
     StockLineDeclaration,
 )
-from app.services.reactor_balance import (
-    Channel,
-    Refusal,
-    RefusalReason,
-    SpeciesBalance,
-    species_balance,
-)
+from app.services.reactor_balance import SpeciesBalance, species_balance
 from app.services.reactor_elements import (
     ClosureEntry,
     Element,
@@ -38,6 +32,7 @@ from app.services.reactor_record import (
     Series,
     SpeciesSort,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.solution_strengths import SolutionRefused, Strengths, solution_strengths
 from app.services.species import SpeciesNumbers
 

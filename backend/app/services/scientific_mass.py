@@ -22,7 +22,6 @@ from app.schemas.balance_specs import (
     ScientificSpecV2,
 )
 from app.schemas.gas_specs import CompositionGas
-from app.services.reactor_balance import Channel, Refusal, RefusalReason
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
 from app.services.reactor_gas import GasFractionRefusal, GasTotals
 from app.services.reactor_mass import MassClosure, mass_closure
@@ -40,6 +39,7 @@ from app.services.reactor_record import (
     WeightOverDensity,
     WorkingVolume,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.scientific_balance import (
     BalanceReason,
     BalanceResult,

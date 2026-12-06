@@ -8,9 +8,6 @@ import math
 import pytest
 
 from app.services.reactor_balance import (
-    Channel,
-    Refusal,
-    RefusalReason,
     SpeciesBalance,
     corrected_log_amounts,
     density_at,
@@ -29,6 +26,7 @@ from app.services.reactor_record import (
     VolumeSource,
     WeightOverDensity,
 )
+from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 
 UNGASSED = VolumeReading.UNGASSED_VOLUME
 FLAT = {"x": Series([0, 10], [1.0, 1.0])}
