@@ -8,8 +8,22 @@ from datetime import datetime
 from typing import Literal, SupportsIndex, overload
 
 from app.core.withdrawal_kinds import WithdrawalKind
+from app.kernel.refusals import CodedError
 
 Censoring = Literal["left", "right"]
+
+
+class AssayCSVError(CodedError, ValueError):
+    """Raised when an assay CSV is structurally invalid or a row fails validation."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "assay_csv_invalid",
+        context: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(message, code=code, context=context)
 
 
 @dataclass
@@ -31,6 +45,7 @@ class ParsedAssayRow:
     phase_label: str | None = None
     volume_ml: float | None = None
     withdrawal_kind: WithdrawalKind | None = None
+    storage_condition: dict[str, float | str] | None = None
     method: str | None = None
     preparation: str | None = None
     dilution_factor: float | None = None

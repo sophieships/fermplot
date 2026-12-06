@@ -62,6 +62,20 @@ do so at severity `warn` or `error`. Threshold, flatline, spike, warm-up and che
 for unusual rates of change are advisory at every severity. They attach flags
 and leave the reading's quality as it was.
 
+A scientist can declare or replace the run's inline pH calibration at
+`PUT /api/runs/{run_id}/ph-calibration` with an `Idempotency-Key`. The declaration
+lists at least two distinct buffer pH values. `GET` returns the buffers in ascending
+order or null before a declaration. Changes record both buffer lists in the run's
+audit history and advance its data revision. An identical declaration leaves the revision
+unchanged.
+
+Rule `ph_outside_calibrated_span` v1 attaches the advisory note
+`outside_calibrated_span` to a finite inline pH reading strictly below the lowest
+buffer or above the highest. The note carries `lower_ph` and `upper_ph` as decimal
+strings. The current declaration in the read snapshot governs the run's inline pH
+series. A run without a declaration supplies no note. The rule leaves the reading's
+quality and eligibility unchanged.
+
 Use thresholds for supported ranges. A threshold configures a finite `min`,
 `max`, or both. A reading that crosses a threshold gets a `below_threshold` or
 `above_threshold` flag with the value and the crossed bound in `params`.
@@ -515,6 +529,16 @@ for canonical-unit adoption and scientific readiness.
   `Idempotency-Key` and a kind declaration also requires the current run's
   `If-Match` tag, `"run:<id>:<data_revision>"`. A committed change advances the
   run's data revision.
+- A sample can carry a `storage_condition` with a label of up to 255 characters or
+  a finite `temperature_c` and its `origin`, either `lab_preset` or `measured`.
+  Creation accepts the condition and corrections can replace or clear it. Storage
+  never changes the run's process temperature or enters a balance. A calculation
+  that requires a measured storage temperature refuses a missing condition, label
+  or preset and names the sample.
+- A plain assay CSV accepts `sample_storage` and optional `sample_storage_origin`.
+  The storage cell is a label when the origin is blank and a Celsius number when
+  the origin is `lab_preset` or `measured`. A mapped samples profile can also supply
+  the storage condition.
 - An assay correction replaces the reported value in the result's recorded unit and
   recomputes canonical conversion evidence. It keeps the unit review while the
   reported unit, metric version and canonical unit stay the same. A numeric correction
@@ -526,7 +550,7 @@ for canonical-unit adoption and scientific readiness.
   prior and corrected fields, reason, actor, timestamp, and resulting run revision.
   fermPlot keeps conversion evidence with the assay value it describes.
 - Assay imports continue to fill missing sample metadata and refuse conflicts on
-  uncorrected fields. A corrected time, volume, or withdrawal kind takes precedence
+  uncorrected fields. A corrected time, volume, withdrawal kind or storage condition takes precedence
   over the file for that field. A time correction also governs the raw timestamp and its time zone.
 - A generation reset and a generation replacement delete the assay results and import
   links of the generation. During replacement, fermPlot matches a corrected result by

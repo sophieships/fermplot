@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.services.assay_csv import ResolvedSampleMetadata
+from app.services.assay_sample_metadata import ResolvedSampleMetadata
 from app.services.assay_samples import AssaySampleRefused, assay_sample_hours
 
 ORIGIN = datetime(2026, 7, 1, tzinfo=UTC)

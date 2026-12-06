@@ -9,6 +9,7 @@ import re
 import tempfile
 import zipfile
 from collections.abc import Buffer, Iterable, Iterator, Sequence, Sized
+from decimal import Decimal
 from pathlib import Path
 from time import monotonic
 from typing import IO, Any, Literal, overload
@@ -22,6 +23,7 @@ from sqlalchemy.orm.query import RowReturningQuery
 from app.core.authorization import active_workspace
 from app.core.clock import utc_now
 from app.core.digests import Sha256Stream
+from app.core.ph_calibration import outside_calibrated_span, ph_span
 from app.core.quality import QUALITY_VALUES
 from app.db.database import ScientificReadUnavailable
 from app.kernel.roles import role_at_least
@@ -60,7 +62,7 @@ from app.services.scientific_eligibility import run_assay_ineligibility_reason
 
 logger = logging.getLogger(__name__)
 
-BUNDLE_FORMAT_VERSION = 2
+BUNDLE_FORMAT_VERSION = 3
 BUNDLE_MAX_BYTES = 64 * 1024 * 1024
 BUNDLE_PREPARATION_SECONDS = 10
 
@@ -100,6 +102,7 @@ TIMESERIES_HEADER = (
     "series_descriptor",
     "observation_origin",
     "ineligibility_reason",
+    "reading_notes",
 )
 ASSAYS_HEADER = (
     "sample_code",
@@ -609,7 +612,8 @@ def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[tuple[
     )
     for code in dict.fromkeys(code for code, _ in _channel_metrics(db, run)):
         channels = fetch_stored_channels(db, workspace_id, run_ids=[run.id], metric_codes=[code])
-        yield from _metric_rows(channels, unit_fingerprints, catalog, view)
+        span = ph_span(code, run.ph_calibration_buffers)
+        yield from _metric_rows(channels, unit_fingerprints, catalog, view, span)
 
 
 def _metric_rows(
@@ -617,6 +621,7 @@ def _metric_rows(
     unit_fingerprints: dict[str, str],
     catalog: str,
     view: SeriesView,
+    span: tuple[Decimal, Decimal] | None,
 ) -> Iterator[tuple[Any, ...]]:
     """Yield one metric's points ordered by acquisition, time, data source, row and column."""
     if not channels:
@@ -654,12 +659,18 @@ def _metric_rows(
         channel = stored.channel
         reason = reasons[index][place]
         display_name, series_id, descriptor = series[index]
+        value = float(stored.value[place]) if reason is None else None
+        note = (
+            outside_calibrated_span(value, span)
+            if span is not None and value is not None and not stored.unavailable[place]
+            else None
+        )
         yield (
             float(stored.time_hours[place]),
             stored.metric_code,
             display_name,
             stored.unit,
-            float(stored.value[place]) if reason is None else None,
+            value,
             CHANNEL_QUALITY_CODES[int(stored.quality[place])],
             channel.acquisition_id,
             series_id,
@@ -671,6 +682,7 @@ def _metric_rows(
                 sort_keys=True,
             ),
             reason,
+            f"[{note.model_dump_json()}]" if note is not None else None,
         )
 
 

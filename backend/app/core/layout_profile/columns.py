@@ -9,6 +9,8 @@ from pydantic import Field, field_validator
 
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.withdrawal_kinds import WithdrawalKind
+from app.schemas.choice_coverage import NotAChoice
+from app.schemas.sample_storage import StorageOrigin
 
 METRIC_CODE_CHARS = 50
 UNIT_CHARS = 50
@@ -171,6 +173,15 @@ class WithdrawalKindColumn(GrammarModel):
         return normalized
 
 
+class SampleStorageColumn(GrammarModel):
+    """A storage label column or a Celsius column with a declared value origin."""
+
+    role: Annotated[Literal["sample_storage"], NotAChoice("Maps the sample storage column.")]
+    origin: Annotated[
+        StorageOrigin | None, NotAChoice("Declares the source of Celsius values.")
+    ] = None
+
+
 class UnreadColumn(GrammarModel):
     """A column that cannot be read as numbers, with the reason."""
 
@@ -189,6 +200,7 @@ Column = Annotated[
     | AnalyteColumn
     | SampleVolumeColumn
     | WithdrawalKindColumn
+    | SampleStorageColumn
     | UnreadColumn,
     Field(discriminator="role"),
 ]

@@ -3,9 +3,10 @@
 import pytest
 
 from app.core.ambr.history import classify_value
+from app.core.assay_rows import AssayCSVError
 from app.core.csv_processor import CSVProcessor
 from app.models.domain import ValueCondition
-from app.services.assay_csv import AssayCSVError, parse_assay_csv
+from app.services.assay_csv import parse_assay_csv
 
 MISSING = "missing"
 NON_FINITE = "non_finite"

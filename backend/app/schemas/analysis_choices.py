@@ -115,6 +115,8 @@ CHOICE_LABELS = ChoiceLabelsRead(
         "event_times": "Recorded event times",
         "growth_readings": "Growth readings",
         "metric_kinds": "Declared metric kinds",
+        "ph_calibration_buffers": "Declared pH calibration buffers",
+        "ph_readings": "Inline pH readings",
         "observation_times": "Observation times",
         "quality_rule_configuration": "Configured quality rules",
         "reading_source_kind": "Reading source kind",

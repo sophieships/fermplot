@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import AssayResult, DataSource, IngestionJob, Run, Sample
-from app.services import ingestion_pipeline
+from app.services import assay_samples, ingestion_pipeline
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import (
     AssayRowResolutionError,
@@ -128,7 +128,7 @@ def _fake_creators(monkeypatch):
         "unit_evidence_fingerprints",
         lambda _db: _AnyMetricFingerprints(),
     )
-    monkeypatch.setattr(ingestion_pipeline, "create_sample", fake_create_sample)
+    monkeypatch.setattr(assay_samples, "create_sample", fake_create_sample)
     monkeypatch.setattr(ingestion_pipeline, "create_assay_result", fake_create_assay_result)
     monkeypatch.setattr(
         ingestion_pipeline,

@@ -146,7 +146,8 @@
     "unit": "data_revision+catalog_fingerprint",
     "values": "data_revision+catalog_fingerprint+request",
     "variable_display_name": "data_revision+catalog_fingerprint",
-    "variable_name": "data_revision+catalog_fingerprint"
+    "variable_name": "data_revision+catalog_fingerprint",
+    "reading_notes": "data_revision+catalog_fingerprint+request"
   },
   "RunDataWarning": {
     "code": "data_revision",
@@ -200,7 +201,8 @@
     "timezone": "data_revision",
     "updated_at": "data_revision",
     "volume_ml": "data_revision",
-    "withdrawal_kind": "data_revision"
+    "withdrawal_kind": "data_revision",
+    "storage_condition": "data_revision"
   },
   "ScientificMetricDefinition": {
     "code": "catalog_fingerprint",
@@ -240,5 +242,17 @@
     "actor": "data_revision",
     "at": "data_revision",
     "kind": "data_revision"
+  },
+  "OutsideCalibratedSpanNote": {
+    "code": "data_revision",
+    "lower_ph": "data_revision",
+    "upper_ph": "data_revision"
+  },
+  "StorageLabel": {
+    "label": "data_revision"
+  },
+  "StorageTemperature": {
+    "origin": "data_revision",
+    "temperature_c": "data_revision"
   }
 }

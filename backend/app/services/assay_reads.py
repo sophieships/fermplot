@@ -57,6 +57,7 @@ def sample_read(sample: Sample) -> SampleRead:
         phase_label=sample.phase_label,
         volume_ml=sample.volume_ml,
         withdrawal_kind=sample.withdrawal_kind,
+        storage_condition=sample.storage_condition,
         kind_origin=sample.kind_origin,
         metadata=sample.sample_metadata,
         created_at=sample.created_at,

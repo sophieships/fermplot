@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
 from datetime import datetime
 
-from app.core.assay_rows import AssayParseResult, ParsedAssayRow
+from pydantic import ValidationError
+
+from app.core.assay_rows import AssayCSVError, AssayParseResult, ParsedAssayRow
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
@@ -24,39 +25,12 @@ from app.core.withdrawal_kinds import (
     withdrawal_kind_from_label,
 )
 from app.kernel.refusals import CodedError
+from app.schemas.sample_storage import STORAGE_LABEL_LIMIT, StorageLabel, StorageTemperature
+from app.services.assay_sample_metadata import validate_sample_metadata
 from app.services.csv_reader import CsvStructureError, read_csv_document
 
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
-
-
-@dataclass(frozen=True)
-class ResolvedSampleMetadata:
-    """Validated sample-scoped metadata coalesced across assay result rows."""
-
-    sample_code: str
-    sample_name: str | None
-    sample_time_hours: float | None
-    sample_ts_utc: datetime | None
-    sample_ts_raw: str | None
-    timestamp_timezone: str | None
-    source_offset: str | None
-    phase_label: str | None
-    volume_ml: float | None = None
-    withdrawal_kind: WithdrawalKind | None = None
-
-
-class AssayCSVError(CodedError, ValueError):
-    """Raised when an assay CSV is structurally invalid or a row fails validation."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        code: str = "assay_csv_invalid",
-        context: dict[str, object] | None = None,
-    ) -> None:
-        super().__init__(message, code=code, context=context)
 
 
 def _optional(value: str) -> str | None:
@@ -206,6 +180,34 @@ def _parse_kind(raw: str, row_number: int) -> WithdrawalKind | None:
     return kind
 
 
+def _parse_storage(row: dict[str, str], row_number: int) -> dict[str, float | str] | None:
+    raw = row.get("sample_storage", "").strip()
+    origin = row.get("sample_storage_origin", "").strip()
+    if not raw and not origin:
+        return None
+    try:
+        storage = (
+            StorageTemperature.model_validate(
+                {
+                    "temperature_c": _parse_float(
+                        raw, row_number=row_number, field="sample_storage"
+                    ),
+                    "origin": origin,
+                }
+            )
+            if origin
+            else StorageLabel(label=raw)
+        )
+    except ValidationError as exc:
+        raise AssayCSVError(
+            f"Row {row_number}: sample_storage {raw!r} with origin {origin!r} must be "
+            f"a label of at most {STORAGE_LABEL_LIMIT} characters without an origin, "
+            "or a Celsius temperature with origin lab_preset or measured",
+            context={"row": row_number, "field": "sample_storage", "value": raw, "origin": origin},
+        ) from exc
+    return storage.model_dump()
+
+
 def _parse_quality(row: dict[str, str], columns: set[str], row_number: int) -> str:
     """Parse the optional quality cell against the locked quality vocabulary."""
     if "quality" not in columns:
@@ -262,6 +264,7 @@ def _parse_row(
         phase_label=_optional(row.get("phase_label", "")),
         volume_ml=_parse_volume(row, columns, row_number),
         withdrawal_kind=_parse_kind(row.get("withdrawal_kind", ""), row_number),
+        storage_condition=_parse_storage(row, row_number),
         method=_optional(row.get("method", "")),
         preparation=_optional(row.get("preparation", "")),
         dilution_factor=_parse_dilution(row, columns, row_number),
@@ -357,95 +360,7 @@ def _validate_results(rows: Sequence[ParsedAssayRow]) -> None:
                 },
             )
         seen_results[identity] = row.row_number
-    _validate_sample_metadata(rows)
-
-
-def _validate_sample_metadata(rows: Sequence[ParsedAssayRow]) -> None:
-    """Reject conflicting sample-scoped values repeated for one sample code."""
-    seen: dict[str, dict[str, tuple[object, object, int]]] = {}
-    for row in rows:
-        sample_values = (
-            ("sample_name", row.sample_name, row.sample_name),
-            ("sample_time_hours", row.sample_time_hours, row.sample_time_hours),
-            ("sample_timestamp", row.sample_ts_utc, row.sample_ts_raw),
-            ("phase_label", row.phase_label, row.phase_label),
-            ("sample_volume_ml", row.volume_ml, row.volume_ml),
-            ("withdrawal_kind", row.withdrawal_kind, row.withdrawal_kind),
-        )
-        values_by_field = seen.setdefault(row.sample_code, {})
-        for field, semantic_value, display_value in sample_values:
-            if semantic_value is None:
-                continue
-            previous = values_by_field.get(field)
-            if previous is None:
-                values_by_field[field] = (semantic_value, display_value, row.row_number)
-                continue
-            previous_value, previous_display, previous_row_number = previous
-            if semantic_value != previous_value:
-                raise AssayCSVError(
-                    f"Sample {row.sample_code!r} has conflicting {field} values "
-                    f"{previous_display!r} (row {previous_row_number}) and "
-                    f"{display_value!r} (row {row.row_number})"
-                )
-
-
-def resolve_sample_metadata(
-    rows: Sequence[ParsedAssayRow],
-) -> dict[str, ResolvedSampleMetadata]:
-    """Coalesce validated sample metadata without changing source rows."""
-    _validate_sample_metadata(rows)
-    resolved: dict[str, ResolvedSampleMetadata] = {}
-    for row in rows:
-        current = resolved.get(row.sample_code)
-        if current is None:
-            resolved[row.sample_code] = ResolvedSampleMetadata(
-                sample_code=row.sample_code,
-                sample_name=row.sample_name,
-                sample_time_hours=row.sample_time_hours,
-                sample_ts_utc=row.sample_ts_utc,
-                sample_ts_raw=row.sample_ts_raw,
-                timestamp_timezone=row.timestamp_timezone,
-                source_offset=row.source_offset,
-                phase_label=row.phase_label,
-                volume_ml=row.volume_ml,
-                withdrawal_kind=row.withdrawal_kind,
-            )
-            continue
-
-        sample_ts_utc = current.sample_ts_utc
-        sample_ts_raw = current.sample_ts_raw
-        if sample_ts_utc is None and row.sample_ts_utc is not None:
-            sample_ts_utc = row.sample_ts_utc
-            sample_ts_raw = row.sample_ts_raw
-
-        timestamp_timezone = current.timestamp_timezone
-        if timestamp_timezone is None and row.timestamp_timezone is not None:
-            timestamp_timezone = row.timestamp_timezone
-        source_offset = current.source_offset
-        if source_offset is None and row.source_offset is not None:
-            source_offset = row.source_offset
-
-        resolved[row.sample_code] = ResolvedSampleMetadata(
-            sample_code=row.sample_code,
-            sample_name=(
-                current.sample_name if current.sample_name is not None else row.sample_name
-            ),
-            sample_time_hours=(
-                current.sample_time_hours
-                if current.sample_time_hours is not None
-                else row.sample_time_hours
-            ),
-            sample_ts_utc=sample_ts_utc,
-            sample_ts_raw=sample_ts_raw,
-            timestamp_timezone=timestamp_timezone,
-            source_offset=source_offset,
-            phase_label=(
-                current.phase_label if current.phase_label is not None else row.phase_label
-            ),
-            volume_ml=current.volume_ml if current.volume_ml is not None else row.volume_ml,
-            withdrawal_kind=current.withdrawal_kind or row.withdrawal_kind,
-        )
-    return resolved
+    validate_sample_metadata(rows)
 
 
 def parse_assay_csv(

@@ -125,6 +125,8 @@
   "DELETE /api/data-sources/{data_source_id}/clock-alignment": "workspace_technician",
   "GET /api/runs/{run_id}/volume-source": "workspace_viewer",
   "GET /api/runs/{run_id}/calibrations": "workspace_viewer",
+  "GET /api/runs/{run_id}/ph-calibration": "workspace_viewer",
+  "PUT /api/runs/{run_id}/ph-calibration": "workspace_scientist",
   "PUT /api/runs/{run_id}/calibrations/{metric_id}": "workspace_scientist",
   "DELETE /api/runs/{run_id}/calibrations/{metric_id}": "workspace_scientist",
   "GET /api/runs/{run_id}/solutions": "workspace_viewer",

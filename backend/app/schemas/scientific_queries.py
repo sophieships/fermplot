@@ -19,6 +19,7 @@ from app.schemas.common import (
     StrictNumber,
     allow_omitted_response_fields,
 )
+from app.schemas.ph_calibration import ReadingNotes
 from app.schemas.prepared_study import (
     MatrixControls,
     PreparedCell,
@@ -269,6 +270,9 @@ class QuerySeries(Closed):
     timestamps: list[datetime | None]
     values: list[float]
     qualities: list[MeasurementQuality]
+    reading_notes: Annotated[
+        ReadingNotes, NotAChoice("Reports advisory evidence by returned point index.")
+    ] = Field(default_factory=dict, exclude_if=lambda notes: not notes)
     gap_after: list[bool]
     median_interval_hours: float | None
     original_point_count: int = Field(ge=0)

@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -12,11 +13,12 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import text
 
@@ -57,6 +59,7 @@ class Run(Base):
         operation_mode_origin: Evidence for the declared operating regime.
         organism_code: Optional code of the catalogue organism the run grew.
         strain: Optional free-text strain or cell line inside the organism.
+        ph_calibration_buffers: Declared pH buffer values for the inline probe.
         data_revision: Monotonic freshness identity for persisted scientific plot inputs.
         created_at: Timestamp of creation.
         updated_at: Timestamp of last modification.
@@ -164,6 +167,7 @@ class Run(Base):
         nullable=True,
     )
     strain: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    ph_calibration_buffers: Mapped[list[Decimal] | None] = mapped_column(ARRAY(Numeric()))
     data_revision: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(
         "created_at",

@@ -5,10 +5,13 @@ from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.quality import MeasurementQuality
 from app.core.withdrawal_kinds import WithdrawalKind
+from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import Closed, FiniteNumber, ResponseModel, Revision, TimestampText
+from app.schemas.sample_storage import StorageCondition
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 
@@ -54,6 +57,9 @@ class SampleRead(ResponseModel):
     kind_origin: Annotated[
         WithdrawalKindDefaultOrigin | WithdrawalKindPersonOrigin, Field(discriminator="kind")
     ]
+    storage_condition: Annotated[
+        StorageCondition | None, NotAChoice("Reports a sample storage fact.")
+    ] = Field(default=None, exclude_if=lambda storage: storage is None)
     sample_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
@@ -78,6 +84,9 @@ class SampleCreateRequest(BaseModel):
     withdrawal_kind: WithdrawalKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None
     )
+    storage_condition: Annotated[
+        StorageCondition | None, NotAChoice("Records a sample storage fact.")
+    ] = Field(default=None, exclude_if=lambda storage: storage is None)
     metadata: Optional[dict[str, Any]] = None
 
     @model_validator(mode="after")
@@ -207,7 +216,7 @@ class CorrectionRequest(BaseModel):
 
 
 class SampleCorrectRequest(CorrectionRequest):
-    """Correct the time anchor, withdrawal volume, or withdrawal kind."""
+    """Correct the time anchor, withdrawal, or storage condition."""
 
     sample_time_hours: FiniteNumber | None = None
     sample_ts_utc: TimestampText | None = None
@@ -216,9 +225,13 @@ class SampleCorrectRequest(CorrectionRequest):
         default=None, exclude_if=lambda kind: kind is None
     )
 
+    storage_condition: Annotated[
+        StorageCondition | None | MISSING, NotAChoice("Revises or clears a sample storage fact.")
+    ] = MISSING
+
     @model_validator(mode="after")
     def _require_correction(self) -> "SampleCorrectRequest":
-        if all(
+        if self.storage_condition is MISSING and all(
             value is None
             for value in (
                 self.sample_time_hours,
@@ -227,7 +240,9 @@ class SampleCorrectRequest(CorrectionRequest):
                 self.withdrawal_kind,
             )
         ):
-            raise ValueError("Provide a corrected time, withdrawal volume, or withdrawal kind")
+            raise ValueError(
+                "Provide a corrected time, withdrawal volume, withdrawal kind, or storage condition"
+            )
         return self
 
 

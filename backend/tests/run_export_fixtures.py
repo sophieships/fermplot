@@ -23,6 +23,7 @@ def export_run(**overrides):
         "description": "pilot",
         "status": "completed",
         "data_revision": 0,
+        "ph_calibration_buffers": None,
         "timezone": "UTC",
         "origin_ts_utc": NOW,
         "origin_kind": "declared",

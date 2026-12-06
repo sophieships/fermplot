@@ -44,6 +44,7 @@ from app.schemas.common import (
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.organisms import OrganismCode
+from app.schemas.ph_calibration import ReadingNotes
 from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.schemas.series import (
@@ -418,6 +419,9 @@ class DescribedSeries(ResponseModel):
     """A series whose identifiers come from its descriptor."""
 
     descriptor: SeriesDescriptor
+    reading_notes: Annotated[
+        ReadingNotes, NotAChoice("Reports advisory evidence by returned point index.")
+    ] = Field(default_factory=dict, exclude_if=lambda notes: not notes)
 
     @computed_field
     @property

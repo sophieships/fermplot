@@ -4,6 +4,7 @@ from datetime import UTC
 from typing import Any
 from uuid import UUID
 
+from pydantic.experimental.missing_sentinel import MISSING
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
@@ -141,6 +142,9 @@ def create_sample(
         phase_label=payload.phase_label,
         volume_ml=payload.volume_ml,
         withdrawal_kind=payload.withdrawal_kind,
+        storage_condition=payload.storage_condition.model_dump()
+        if payload.storage_condition
+        else None,
         metadata=payload.metadata,
     )
     stage_required_audit(
@@ -157,6 +161,7 @@ def create_sample(
             "volume_ml": sample.volume_ml,
             "withdrawal_kind": sample.withdrawal_kind,
             "kind_origin": sample.kind_origin,
+            "storage_condition": sample.storage_condition,
         },
         workspace_id=run.workspace_id,
     )
@@ -399,6 +404,11 @@ def correct_sample(
         sample.withdrawal_kind = kind
         sample.kind_origin = withdrawal_kind_origin(kind, context.audit.actor_name)
         after.update(withdrawal_kind=kind, kind_origin=sample.kind_origin)
+    if payload.storage_condition is not MISSING:
+        storage = payload.storage_condition.model_dump() if payload.storage_condition else None
+        if storage != sample.storage_condition:
+            before["storage_condition"] = sample.storage_condition
+            sample.storage_condition = after["storage_condition"] = storage
     if not after:
         return CommandResult(200, "sample", sample.id, run.data_revision, None)
     return _record_correction(

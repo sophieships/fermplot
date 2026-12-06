@@ -1,5 +1,5 @@
 {
-  "bundle_format_version": 2,
+  "bundle_format_version": 3,
   "dataset_protocol": "scientific-dataset-v2",
   "series_representation": "acquisition-v1",
   "data_revision": "1",
