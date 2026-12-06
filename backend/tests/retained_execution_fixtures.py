@@ -28,10 +28,11 @@ from app.models.domain import (
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services import retained_execution as execution
 from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
+from app.services.retained_execution import prepare_retained_scalar
+from app.services.retained_publication import begin_retained_publication, publish_retained_scalar
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import retained_file_exclusion
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
@@ -278,7 +279,7 @@ def refresh_fixture_plan(db: Session, plan: PilotCataloguePlan) -> PilotCatalogu
 
 def prepare(fixture, guard=None, limit_bytes=8 * 1024**2):
     guard = guard or SyntheticAttemptGuard()
-    prepared = execution.prepare_retained_scalar(
+    prepared = prepare_retained_scalar(
         fixture.engine,
         fixture.actor,
         fixture.run_id,
@@ -296,9 +297,9 @@ def publish(fixture, prepared, guard):
         fixture.root, tuple(fixture.root / item.storage_key for item in prepared.file_proofs)
     ):
         with Session(fixture.engine) as db, db.begin():
-            publication = execution.begin_retained_publication(
+            publication = begin_retained_publication(
                 db, fixture.actor, prepared, storage_root=fixture.root
             )
-            return execution.publish_retained_scalar(
+            return publish_retained_scalar(
                 db, publication, guard, audit=AuditContext.test(fixture.actor)
             )

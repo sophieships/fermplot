@@ -35,17 +35,14 @@ from app.schemas.retained_inputs import (
     RetainedScalarResult,
     RetainedSourceReference,
 )
-from app.services.retained_execution import (
-    RESOLVER_IMPLEMENTATION_DIGEST,
-    _input,
-    _observation,
-    _root_digest,
-)
+from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
 from app.services.retained_input_files import (
     CHUNK_FORMAT_VERSION,
     read_retained_chunk,
     verify_retained_file,
 )
+from app.services.retained_publication import _root_digest
+from app.services.retained_records import _input, _observation
 from app.services.retained_storage import (
     RetainedStorageError,
     retained_file_exclusion,

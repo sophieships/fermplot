@@ -55,8 +55,10 @@ from app.services.initiating_authority import initiating_actor
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
 from app.services.retained_execution import (
     RESOLVER_IMPLEMENTATION_DIGEST,
-    begin_retained_publication,
     prepare_retained_scalar,
+)
+from app.services.retained_publication import (
+    begin_retained_publication,
     publish_retained_scalar,
 )
 from app.services.retained_reservation import ScalarReservation
