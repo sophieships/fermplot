@@ -1,4 +1,6 @@
-"""The profiled table producer, and the message each layout refusal gives the job (#2030)."""
+"""Stored layout interpretations and the messages layout refusals give the job."""
+
+from dataclasses import replace
 
 import pytest
 
@@ -177,6 +179,35 @@ def test_stored_options_that_are_not_a_profile_cannot_be_reproduced(tmp_path):
     result = _read(tmp_path, b"Time (h),T\n0,1\n", stored)
 
     assert result["error_code"] == "source_interpretation_unsupported"
+
+
+def test_stored_v1_skips_markers_with_the_same_row_accounting_as_v2(tmp_path):
+    layout = profile(
+        VESSEL,
+        [HOURS, SERIES_KEY, value()],
+        series="A",
+        missing=("BAD",),
+        unread_rows={"column": 1, "texts": ["note"]},
+    )
+    data = b"Time (h),Vessel,T\n0,A,1\n0,B,2\n,note,\n\n1,A,BAD\n2,A,\n"
+    current = profiled_interpretation(layout, None)
+
+    before = _read(tmp_path, data, replace(current, parser_version="fermplot_table_v1"))
+    after = _read(tmp_path, data, current)
+
+    assert [(r["time_hours"], r["value_numeric"]) for r in before["raw_records"]] == [(0.0, 1.0)]
+    assert [(r["time_hours"], r["value_numeric"]) for r in after["raw_records"]] == [
+        (0.0, 1.0),
+        (1.0, None),
+    ]
+    for result in (before, after):
+        accounting = result["metadata"]["accounting"]
+        assert (
+            accounting["rows_read"],
+            accounting["rows_excluded"],
+            accounting["rows_unread"],
+            accounting["blank_rows"],
+        ) == (3, 1, 1, 1)
 
 
 MESSAGE_CASES = [

@@ -214,6 +214,10 @@ A source can report an observation without a usable value: an empty cell, the te
 - The counts of a series include only points of the selected qualities.
 - The tidy CSV reader skips blanks and missing markers such as `NaN`. It refuses
   infinity and numeric overflow.
+- The time-series layout-profile reader skips blank value cells and stores non-blank
+  missing markers as unavailable readings. It stores the original text in `value_raw`
+  and null in `value_numeric`. After trimming and case folding, `nan` and `-nan` have
+  condition `nan`, and other markers have condition `invalid_lexical`.
 - Another reader of files emits an unavailable value with `value_numeric` null, the token
   in `value_raw` and the condition in `value_condition`.
 - An unavailable observation keeps its normalized quality through validation.

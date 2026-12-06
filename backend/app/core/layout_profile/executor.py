@@ -54,11 +54,14 @@ class _Execution:
         table: Table | SheetTable,
         timezone: str | None,
         max_records: int = MAX_RECORDS,
+        *,
+        retain_missing_markers: bool = True,
     ) -> None:
         self.profile = profile
         self.table = table
         self.timezone = timezone
         self.max_records = max_records
+        self.retain_missing_markers = retain_missing_markers
         self.find = profile.read_header()
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
@@ -279,11 +282,14 @@ class _Execution:
         cell = cells[position]
         text = cell_text(cell)
         if isinstance(cell, str) and is_missing(cell, self.missing):
-            return
-        try:
-            value = cell_value(cell, self.profile.number.decimal)
-        except CellRejected as exc:
-            raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
+            if not self.retain_missing_markers or not cell.strip():
+                return
+            value = None
+        else:
+            try:
+                value = cell_value(cell, self.profile.number.decimal)
+            except CellRejected as exc:
+                raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
         time_position = self._value_column(position).time_column
         when = times[time_position]
         if when is None:
@@ -330,8 +336,12 @@ class _Execution:
         when: When,
         name: str,
         unit: str | None,
-        value: float,
+        value: float | None,
     ) -> RawRecord:
+        text = cell_text(cells[position])
+        condition = FINITE_CONDITION
+        if value is None:
+            condition = "nan" if text.strip().casefold() in {"nan", "-nan"} else "invalid_lexical"
         record: RawRecord = {
             "row_index": index,
             "column_name": name,
@@ -341,9 +351,9 @@ class _Execution:
             "time_raw": cell_text(cells[time_position]),
             "time_hours": 0.0,
             "ts_utc": None,
-            "value_raw": cell_text(cells[position]),
+            "value_raw": text,
             "value_numeric": value,
-            "value_condition": FINITE_CONDITION,
+            "value_condition": condition,
             "unit_raw": stated_unit(unit),
             "raw_metadata": None,
             "channel_descriptor": {
@@ -449,6 +459,7 @@ def execute(
     origin_ts_utc: datetime | None = None,
     origin_kind: OriginKind | None = None,
     max_records: int = MAX_RECORDS,
+    retain_missing_markers: bool = True,
 ) -> ParseResult:
     """Read an export under a layout profile into raw records, or refuse it whole.
 
@@ -459,13 +470,20 @@ def execute(
         origin_ts_utc: The run's origin, if one is known.
         origin_kind: Whether that origin was declared or derived.
         max_records: The most records the file may yield before it is refused.
+        retain_missing_markers: Whether non-blank missing markers produce unavailable readings.
 
     Returns:
-        A successful result with a record for every finite value cell, or a failure whose
+        A successful result with finite and unavailable readings, or a failure whose
         ``error_code`` names the rule and whose ``error_context`` names the cell.
     """
     try:
-        execution = _Execution(profile, read_file(data, profile), timezone, max_records)
+        execution = _Execution(
+            profile,
+            read_file(data, profile),
+            timezone,
+            max_records,
+            retain_missing_markers=retain_missing_markers,
+        )
         execution.run()
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:
