@@ -61,6 +61,27 @@ PINS = sorted(
             "location": ["body", "metadata", "\x00"],
             "missing": False,
         },
+        {
+            "id": "runs-96",
+            "method": "PATCH",
+            "path": "/api/runs/{run_id}/events/{event_id}",
+            "query": [],
+            "body": {"event_kind": "harvest"},
+            "status": 428,
+            "response": {"detail": {"code": "precondition_required"}},
+            "missing": False,
+        },
+        {
+            "id": "runs-97",
+            "method": "PATCH",
+            "path": "/api/runs/{run_id}/events/{event_id}",
+            "query": [],
+            "body": {"event_kind": "harvest"},
+            "status": 404,
+            "response": {"detail": {"code": "not_found"}},
+            "missing": False,
+            "missing_event": True,
+        },
     ],
     key=lambda pin: int(pin["id"].split("-")[1]),
 )
@@ -103,6 +124,18 @@ def _seed_addition(client, run_id, solution_id, headers):
     return created.json()["result"]["id"]
 
 
+def _run_identifiers(path, study, ids, client, headers):
+    if "{event_id}" not in path:
+        return ids(study)
+    created = client.post(
+        f"/api/runs/{study.run_ids[0]}/events",
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+        json={"event_type": "Harvest"},
+    )
+    assert created.status_code == 201, created.text
+    return ids(study, event_id=created.json()["result"]["id"])
+
+
 @pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_runs(operation, series_study, authed_client, ids, principal_factory):
@@ -114,7 +147,7 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     )
     client = authed_client(series_study, actor)
     headers = authorized_headers(actor)
-    identifiers = ids(series_study)
+    identifiers = _run_identifiers(operation.path, series_study, ids, client, headers)
     if operation.path == CALIBRATION:
         identifiers.update(ids(series_study, metric_id=optical_density_metric(series_study)))
     if any(parameter.name == "phase_id" for parameter in operation.path_parameters):
@@ -208,10 +241,13 @@ def _matches_pin(pin, case, response, identifiers, acquisition_ids):
         return False
     if response.status_code != pin["status"]:
         return False
-    if pin["missing"] and (case.path_parameters or {}).get("run_id") != identifiers["run_id"][1]:
+    parameters = case.path_parameters or {}
+    if pin["missing"] and parameters.get("run_id") != identifiers["run_id"][1]:
+        return False
+    if pin.get("missing_event") and parameters.get("event_id") != identifiers["event_id"][1]:
         return False
     if pin.get("missing_acquisition"):
-        if (case.path_parameters or {}).get("run_id") != identifiers["run_id"][0]:
+        if parameters.get("run_id") != identifiers["run_id"][0]:
             return False
         selected = (case.query or {}).get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]
@@ -262,10 +298,12 @@ def test_pin_runs(pin, series_study, authed_client, ids, principal_factory):
     )
     client = authed_client(series_study, actor)
     headers = {**authorized_headers(actor), "Idempotency-Key": str(uuid4())}
-    identifiers = ids(series_study)
+    identifiers = _run_identifiers(pin["path"], series_study, ids, client, headers)
     parameters = {}
     if "{run_id}" in pin["path"]:
         parameters["run_id"] = identifiers["run_id"][int(pin["missing"])]
+    if "{event_id}" in pin["path"]:
+        parameters["event_id"] = identifiers["event_id"][int(pin.get("missing_event", False))]
     if pin["method"] == "DELETE" and not pin["missing"]:
         with Session(series_study.engine) as db:
             target = Run(
