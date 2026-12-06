@@ -8,7 +8,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.db.database import engine
 from app.models.domain import MeasurementChannel, MeasurementType
+from tests.ingestion_job_fixtures import ingestion_job_loop
 from tests.layout_profile_fixtures import (
     SAMPLE_CODE,
     SERIES_KEY,
@@ -20,7 +22,7 @@ from tests.layout_profile_fixtures import (
 from tests.pilot_fedbatch.forward import CASE, to_minute
 from tests.pilot_fedbatch.writer import CONTROLLER, OFFLINE, SAMPLED_VOLUME, sample_code
 from tests.unit_resolution_support import adopt_default_units, keyed
-from tests.upload_fixtures import _approved_revision, _ingest, _promote, _stage, metric_rule
+from tests.upload_fixtures import _approved_revision, _promote, _stage, metric_rule
 
 CHANNELS = {
     "Broth mass (g)": ("vessel_weight", "g"),
@@ -127,7 +129,8 @@ def offline_layout() -> dict:
 
 def _completed(client, response):
     assert response.status_code == 202, response.text
-    _ingest()
+    # The worker loop renews the lease while a large file ingests, as in production.
+    assert ingestion_job_loop(engine).run_once() is True
     job_id = response.json()["job_id"]
     detail = client.get(f"/api/ingestions/{job_id}")
     assert detail.status_code == 200, detail.text
