@@ -23,8 +23,10 @@ import { formatTimestamp } from '@/lib/format-timestamp';
 import { FRESHNESS_REASON_LABELS, scalarDisplay, valueChangeDetail } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { useAnalysisChoices } from '../hooks/use-study-results';
 import { designSelectClass } from '../lib/design-utils';
 import { previewWindowSummary } from '../lib/preview-display';
+import { ChoiceDetails } from './choice-details';
 import { RateEvidence } from './rate-evidence';
 
 export type ResponseHistoryTarget = {
@@ -85,6 +87,7 @@ function changeLabel(path: string): string {
     ['/science/acquisition', 'Acquisition evidence'],
     ['/science/eligible_acquisition_count', 'Eligible acquisitions'],
     ['/science/metric', 'Metric identity'],
+    ['/science/choices', 'Choices'],
     ['/science/spec/output/dimensionless', 'Dimensionless output'],
     ['/science/spec', 'Response definition'],
     ['/dependencies/run_data_revision', 'Run data version'],
@@ -164,6 +167,9 @@ export function ResponseHistory({
     gcTime: 0,
   });
   const entries = history.data?.entries ?? [];
+  const register = useAnalysisChoices(
+    entries.some((entry) => Boolean(entry.science.choices?.length))
+  );
   const from = chosen?.from ?? entries[1]?.analysis_run_id ?? '';
   const to = chosen?.to ?? entries[0]?.analysis_run_id ?? '';
   const choices = [
@@ -274,6 +280,14 @@ export function ResponseHistory({
                               Release {entry.metadata.release}
                             </p>
                           )}
+                          {entry.science.choices && (
+                            <div className="mt-2">
+                              <ChoiceDetails
+                                choices={entry.science.choices}
+                                register={register.data}
+                              />
+                            </div>
+                          )}
                           <details className="mt-2">
                             <summary className="cursor-pointer text-xs">
                               Retained scientific evidence
@@ -299,7 +313,11 @@ export function ResponseHistory({
                               )}
                             </div>
                             <div className="mt-3">
-                              <FieldList value={entry.science} />
+                              <FieldList
+                                value={Object.fromEntries(
+                                  Object.entries(entry.science).filter(([key]) => key !== 'choices')
+                                )}
+                              />
                             </div>
                           </details>
                         </li>

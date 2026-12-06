@@ -187,6 +187,30 @@ def test_an_event_binding_refuses_another_kind_and_stales_on_reclassification(ev
     before = publish_cells([run_id])[run_id]
     assert before["freshness"] == "current" and before["scalar"]["value"] == 3
 
+    response_id = before["response_id"]
+    history_path = f"/api/experiments/{experiment_id}/responses/{response_id}/history"
+
+    def choices():
+        result = client.get(history_path, params={"run_id": run_id})
+        assert result.status_code == 200, result.text
+        return [
+            {choice["key"]: choice for choice in entry["science"]["choices"]}
+            for entry in result.json()["entries"]
+        ]
+
+    [original] = choices()
+    assert original["event_type"]["value"] == "production_start"
+    assert original["event_kind"]["value"] == "induction"
+    assert original["event_kind"]["origin"] == {
+        "kind": "default",
+        "rule_id": "event_kind_from_label",
+        "rule_version": 1,
+        "facts": [{"name": "event_source_label", "value": "production_start"}],
+    }
+    assert original["event_value_tolerance"]["origin"]["facts"] == [
+        {"name": "event_selection", "value": "exact"}
+    ]
+
     updated = client.patch(
         f"/api/runs/{run_id}/events/{event_id}",
         json={"event_kind": "inoculation"},
@@ -206,6 +230,12 @@ def test_an_event_binding_refuses_another_kind_and_stales_on_reclassification(ev
         "event_kind_mismatch",
         None,
     )
+    current, previous = choices()
+    assert previous == original
+    assert current["event_kind"]["value"] == "inoculation"
+    assert current["event_kind"]["origin"]["kind"] == "person"
+    assert current["event_kind"]["origin"]["level"] == "run"
+    assert set(after["non_default_choices"]) == {"response_window", "event_kind"}
 
 
 def test_new_and_edited_specs_refuse_the_source_label_selector(event_window_study):

@@ -41,6 +41,7 @@ from app.schemas.retained_inputs import (
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services import retained_publication, retained_records
 from app.services.pilot_catalogue_plans import plan_admission_refusal
+from app.services.response_result_choices import result_choices
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_input_files import MAX_CHUNK_BYTES, MAX_CHUNKS, RetainedFile
 from app.services.retained_reservation import ScalarReservation, retained_bytes
@@ -95,7 +96,7 @@ PREVIEW_LOCK_MS = 250
 PREVIEW_ROW_LIMIT = 1_000_000
 
 
-RESOLVER_VERSION = 10
+RESOLVER_VERSION = 11
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
@@ -148,12 +149,7 @@ def _stream_scalar_snapshot(
     budget: SnapshotBudget,
     writer: retained_publication._ChunkWriter | None,
 ) -> _StreamedSnapshot:
-    """Select, verify and evaluate one run's scalar inside an already open snapshot.
-
-    Both preparations run this one path. ``writer`` is the durable chunk writer that
-    retains every observation and provenance record; a preview passes none and keeps only
-    the bounded source evidence the same verification produced.
-    """
+    """Resolve and evaluate a scalar, with a chunk writer for durable executions."""
     run = db.execute(
         select(Run.id, Run.data_revision, Run.origin_ts_utc, Run.origin_kind).where(
             Run.id == run_id, Run.workspace_id == workspace_id
@@ -358,12 +354,9 @@ def prepare_retained_scalar(
     *,
     catalogue_plan: PilotCataloguePlan,
     storage_root: Path,
+    spec_version_id: UUID | None = None,
 ) -> retained_publication.PreparedScalarExecution:
-    """Freeze every selected-domain record and evaluate within one bounded scientific snapshot.
-
-    The snapshot sizes the attempt and reserves through ``reservation`` before it writes a
-    chunk; a caller that does not publish abandons ``reservation.reservation_id``.
-    """
+    """Freeze bounded scalar evidence under a reservation the caller owns."""
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as authority_db:
@@ -388,7 +381,14 @@ def prepare_retained_scalar(
             budget=RETAINED_BUDGET,
             writer=writer,
         )
-    context = RetainedManifestContext(reservation_id=reservation.held, **dict(snapshot.context))
+        choices = (
+            result_choices(db, spec_version_id, snapshot.context)
+            if spec_version_id is not None
+            else None
+        )
+    context_data = dict(snapshot.context)
+    context_data["choices"] = choices
+    context = RetainedManifestContext(reservation_id=reservation.held, **context_data)
     context_bytes = canonical_bytes(context.model_dump(mode="json"), ASCII_COMPACT_FINITE)
     if len(context_bytes) > MAX_CONTEXT_BYTES:
         raise RetainedStorageError("retained_context_limit")

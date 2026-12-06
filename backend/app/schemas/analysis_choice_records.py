@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, Field, JsonValue, StrictStr
+from pydantic import AfterValidator, Field, JsonValue, StrictStr, TypeAdapter
 
 from app.core.analysis_choice_types import ChoiceLevel, FactName
 from app.core.analysis_choices import ANALYSIS_CHOICES
@@ -69,3 +69,6 @@ class ChoiceRecord(ClosedStrict):
         Field(discriminator="kind"),
     ]
     non_default: bool
+
+
+CHOICE_RECORDS = TypeAdapter(list[ChoiceRecord])

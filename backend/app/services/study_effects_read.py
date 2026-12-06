@@ -10,8 +10,8 @@ from pydantic import JsonValue
 
 from app.core.analysis_choice_types import FactName
 from app.core.analysis_choices import ChoiceKey
+from app.core.choice_records import EffectiveChoice, effect_choices
 from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.core.effects_choices import EffectiveChoice, effects_choices
 from app.core.study_levels import ordered_study_levels
 from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
@@ -420,7 +420,7 @@ def _response_effects(
             output_unit=output_unit(study, response.id),
             analysis_plan_revision=plan.revision if plan is not None else None,
             convention_version=plan.convention_version if plan is not None else None,
-            choices=effects_choices(effective, facts),
+            choices=effect_choices("effects_read", effective, facts),
             inputs_digest=(
                 _digest(design, units, factors, response.id, scale, plan)
                 if units is not None and plan is not None

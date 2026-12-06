@@ -67,6 +67,7 @@ function MatrixCell({
     <td className="group max-w-56 px-3 py-2 align-top">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono tabular-nums">{display.text}</span>
+        {!!cell.non_default_choices?.length && <Badge variant="outline">Non-default choices</Badge>}
         {cell.value_change && (
           <Tooltip>
             <TooltipTrigger asChild>

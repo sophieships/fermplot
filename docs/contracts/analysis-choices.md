@@ -51,7 +51,7 @@ origin has one of four kinds.
 
 | Kind | What it records |
 | --- | --- |
-| `guarantee` | A fixed rule the calculation follows |
+| `guarantee` | A fixed rule, including use of source values as recorded |
 | `default` | The rule ID, rule version, and the available facts as name and value pairs |
 | `convention` | The pinned organization convention version |
 | `person` | The actor, principal ID, time, and level of the choice |
@@ -70,6 +70,21 @@ design cannot support the requested or suggested categorical model. Design decla
 several changes or a backfill. They join the choice records when
 [per-result choice tracking](https://github.com/sophieships/fermplot/issues/414) records
 their origins.
+
+A response spec version records the choices made in its scientific specification.
+An edit preserves the origins of unchanged choices. The result's input manifest adds
+resolved facts, such as acquisition eligibility and the kind of a selected event,
+to those records. It includes the guarantees that apply to the method and input,
+the available run facts, and the pinned convention for the rate interval. The
+scalar consumes recorded quality and time coordinates. Import time-zone defaults
+and quality-rule settings affect their upstream production.
+
+A result records a person's run declaration from its stored evidence or audit event.
+For a source-supplied value with no person or default rule, the guarantee records
+that fermPlot used the recorded value as supplied. Default facts include the
+evidence available at the time of writing. For earlier response spec versions, the
+immutable change supplies the author when fermPlot writes the next result.
+Previously retained results keep their original evidence.
 
 Compare records an explicit selection as a live `request` origin. Its default
 origins use the same rule ID, version, and facts as a choice record.

@@ -11,6 +11,7 @@ from uuid import UUID
 from pydantic import Field, JsonValue, field_validator, model_validator
 
 from app.core.quality import MeasurementQuality
+from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.catalogue_readiness import (
     ConversionExpectation,
     PilotMetricApproval,
@@ -431,6 +432,7 @@ class ScalarSnapshotContext(_RetainedModel, ResponseModel):
     selected_count: int = Field(ge=0, le=25_000_000)
     resolver_exclusions: dict[ResolverReason, Annotated[int, Field(ge=0)]]
     result: RetainedScalarResult
+    choices: list[ChoiceRecord] | None = Field(default=None, exclude_if=lambda v: v is None)
     runtime_python: str
     runtime_implementation: str
     resolver_implementation_digest: Digest

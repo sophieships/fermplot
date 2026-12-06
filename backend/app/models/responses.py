@@ -293,6 +293,7 @@ class ExperimentResponseSpecVersion(Base):
         response_id: Stable response identity.
         version: Version number within the response, from 1.
         spec: Canonical effective specification JSON with every default applied.
+        choices: Origins of the effective specification choices, when recorded.
         spec_digest: SHA-256 of the canonical spec JSON.
         method: Method name copied from the spec calculation.
         metric_id: Catalogue metric the spec selects.
@@ -360,6 +361,7 @@ class ExperimentResponseSpecVersion(Base):
     response_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     spec: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    choices: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
     spec_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     method: Mapped[MethodName] = mapped_column(String(30), nullable=False)
     metric_id: Mapped[uuid.UUID] = mapped_column(

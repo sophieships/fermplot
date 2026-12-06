@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.choice_records import person_origin
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import ExperimentAnalysisPlanRevision
@@ -112,12 +113,8 @@ def _model_origin(
         .limit(1)
     ).one()
     assert change.actor_principal_id is not None
-    return PersonOrigin(
-        kind="person",
-        actor=change.actor_name,
-        principal_id=change.actor_principal_id,
-        time=change.created_at,
-        level="experiment",
+    return person_origin(
+        change.actor_name, change.actor_principal_id, change.created_at, "experiment"
     )
 
 
@@ -158,9 +155,7 @@ def read_study_effects(
             assert actor is not None and principal_id is not None and time is not None, (
                 "a log-scale response has an authored first spec version"
             )
-            origin = PersonOrigin(
-                kind="person", actor=actor, principal_id=principal_id, time=time, level="response"
-            )
+            origin = person_origin(actor, principal_id, time, "response")
         scales[identity] = EffectsScale(Scale(scale), origin)
     if selection.response_ids is None:
         selection = selection.model_copy(update={"response_ids": list(scales) or None})

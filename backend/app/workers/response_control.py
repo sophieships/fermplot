@@ -194,6 +194,7 @@ def _compute(
                 reservation,
                 guard,
                 catalogue_plan=plan,
+                spec_version_id=request.spec_version_id,
                 storage_root=storage_root,
             )
         except DBAPIError as exc:
