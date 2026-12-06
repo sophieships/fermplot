@@ -17,7 +17,9 @@ import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/forma
 import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import { useAnalysisChoices } from '../hooks/use-study-results';
+import { formatPValue } from '../lib/effects-display';
 import { ChoiceDetails } from './choice-details';
+import { FitChecksDetail } from './results-effects-fit-checks';
 
 const EXCLUSION_WORDS = {
   reference: 'reference',
@@ -77,10 +79,6 @@ const REFUSAL_TEXT: Record<
     `${unit} has a value at or below zero, which the log scale cannot take.`,
 };
 
-function pValue(value: number): string {
-  return value < 0.0001 ? '< 0.0001' : value.toFixed(4);
-}
-
 type OutlierTest = EffectsFit['outlier_test'];
 
 const OUTLIER_UNAVAILABLE_TEXT: Record<
@@ -98,7 +96,7 @@ function outlierText(test: OutlierTest): string {
     return `Outlier test unavailable: ${OUTLIER_UNAVAILABLE_TEXT[test.reason]}`;
   }
   const level = formatMeasurementValue(100 * test.significance_level);
-  const p = pValue(test.adjusted_p_value);
+  const p = formatPValue(test.adjusted_p_value);
   if (test.flagged) {
     const residual = formatMeasurementValue(test.studentized_residual);
     return `Possible outlier at ${level}%: ${test.unit_name} (studentized residual ${residual}, adjusted p ${p})`;
@@ -136,7 +134,7 @@ function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
               <td className="px-3 py-2 font-mono tabular-nums">
                 {term.numerator_df}, {term.denominator_df}
               </td>
-              <td className="px-3 py-2 font-mono tabular-nums">{pValue(term.p_value)}</td>
+              <td className="px-3 py-2 font-mono tabular-nums">{formatPValue(term.p_value)}</td>
               <td className="px-3 py-2">{resolution(term.resolved)}</td>
             </tr>
           ))}
@@ -365,6 +363,7 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
               {percent(1 - fit.test_level)}
             </h4>
             <TermsTable fit={fit} label={response.label} />
+            <FitChecksDetail fit={fit} />
             <EffectsTable fit={fit} label={response.label} unit={unit} />
             {fit.omitted_interactions.length > 0 && (
               <OmittedInteractions interactions={fit.omitted_interactions} />

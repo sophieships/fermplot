@@ -18,15 +18,18 @@ from app.schemas.analysis_plans import EffectsModel
 from app.schemas.study_effects import (
     EffectsCategoricalCoding,
     EffectsDesignPoint,
+    EffectsFitChecks,
     EffectsNumericCoding,
     EffectsOmittedInteraction,
+    FitWarning,
 )
 from app.services.study_effects_aliases import omitted_interactions
 from app.services.study_effects_design import EffectsDesign, Level, numeric_coding_from_design
+from app.services.study_effects_fit_checks import study_fit_checks
 from app.services.study_effects_ols import ROUNDING, EffectsOLS, unsupported_term
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 6
+STUDY_MODEL_VERSION = 7
 
 
 class Scale(StrEnum):
@@ -215,6 +218,8 @@ class StudyEffects:
     units: tuple[UnitFit, ...]
     left_out: tuple[LeftOutUnit, ...]
     outlier_test: OutlierTest | OutlierUnavailableReason
+    fit_checks: EffectsFitChecks
+    warnings: list[FitWarning]
 
 
 def _check_call(units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
@@ -316,6 +321,7 @@ class StudyEffectsDesign:
             (unit.block, tuple(unit.levels[name] for name in names)) for unit in self.units
         ]
         full = EffectsDesign(self.planned, names, numeric_factors)
+        self.full_design = full
         cells = [full.values(block, levels) for block, levels in self.planned]
         matrix = _model_matrix(full, cells)
         self.screening = isinstance(matrix, Refusal)
@@ -447,6 +453,7 @@ def fit_study_effects(
         test_level=test_level,
         power=power,
         max_cells=max_cells,
+        declared_numeric=declared_numeric,
     )
 
 
@@ -458,6 +465,7 @@ def fit_effects_design(
     test_level: float,
     power: float,
     max_cells: int | None,
+    declared_numeric: Collection[str],
 ) -> StudyEffects | Refusal:
     """Fit response values supplied in the design's unit ID order."""
     scale = Scale(scale)
@@ -499,6 +507,17 @@ def fit_effects_design(
         for combo in product(*cell_levels)
     ]
     margins, effects = _margins(design, fit, power)
+    fit_checks, warnings = study_fit_checks(
+        fit,
+        design,
+        cells,
+        all_numeric_coded=all(
+            isinstance(design.coding.get(name), EffectsNumericCoding) for name in declared_numeric
+        ),
+        two_factor_matrix=lambda: (
+            x if design is selection.full_design else _design_matrix(selection.full_design, cells)
+        ),
+    )
     return StudyEffects(
         model_version=STUDY_MODEL_VERSION,
         model=selection.model,
@@ -536,4 +555,6 @@ def fit_effects_design(
             deleted_rss_floor=(len(y) - 1) * fit.floor**2,
             refit_rss_without=fit.deleted_residual_sum_of_squares,
         ),
+        fit_checks=fit_checks,
+        warnings=warnings,
     )

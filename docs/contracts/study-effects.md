@@ -79,7 +79,7 @@ converting it to binary64. Each interaction is a product of its parent terms' co
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 6 and is bumped whenever a
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 7 and is bumped whenever a
 change alters a reported number or changes the fit's output.
 
 ## What it reports
@@ -99,6 +99,37 @@ as rounding error and skips constant columns.
 
 **Residual.** Standard deviation `s`, degrees of freedom `n − p` (units used minus
 columns) and sum of squares, on the analysis scale.
+
+**Fit checks.** Each fitted response reports `fit_checks` on its analysis scale and
+uses only fitted units. A design point is one tuple of factor levels, with block
+modeled separately. See the [reference calculations](../evidence/2026-12-05-effects-reference.md).
+
+- **Pure error.** `SS_PE` is the residual sum of squares of the additive block and
+  one mean per distinct fitted design point. Its degrees of freedom `df_PE` are
+  the number of fitted units minus that model's rank. The read gives
+  `no_repeated_design_points` when each point has one unit, `no_pure_error_df` when
+  blocks consume the remaining degrees of freedom, and `zero_pure_error` when
+  the residual is [numerically zero](#a-residual-of-zero).
+- **Lack of fit.** `SS_LOF = RSS − SS_PE`, where `RSS` comes from the fitted
+  residuals. Its degrees of freedom are `ν − df_PE`, where `ν` is the fitted
+  model's residual degrees of freedom. When that difference is zero, the read
+  gives `no_lack_of_fit_df`. Otherwise it tests `F = MS_LOF / MS_PE` when pure
+  error is available. The denominator degrees of freedom are `df_PE`.
+- **Curvature.** The test requires a fitted center and exactly two non-center
+  levels per numeric factor. Each non-center design point has its own mean.
+  The reduced model predicts the center from the equal-weight mean of the distinct
+  non-center points in its categorical combination. Both models adjust for blocks.
+  The extra sum of squares from adding the center indicator is tested against pure
+  error with `F(1, df_PE)`. The read gives `curvature_not_applicable` outside these
+  designs and `curvature_not_estimable` when the indicator adds no rank to the
+  corner basis or selected model, or the adjusted contrast is not orthogonal to the
+  block, main-effect, and two-factor columns within relative tolerance `10⁻⁹`.
+
+The checks give sum of squares and degrees of freedom wherever defined. An unavailable
+test gives a reason and null `F` and `p`. Lack of fit and curvature inherit pure error's
+reason when their own degrees of freedom and contrast permit a test. The fit's
+`warnings` include `lack_of_fit_resolved` and `curvature_resolved` when the respective
+test's `p` is below the fit's pinned test level.
 
 **Terms.** For each term, its sum of squares, degrees of freedom, `F` and `p`. Each row
 compares the model holding every term that does not contain this one, with and without
@@ -350,8 +381,9 @@ unit with that id, as the results matrix names the run.
 the model. It lists each term with `F`, degrees of freedom, `p`, and the call, and each
 effect with its interval, resolution threshold, detectable effect, call, and factor coding.
 It also shows cell means with intervals and fitted unit counts, the residual standard
-deviation, the units left out, and the outlier test result or why it is unavailable. The headings give
-the confidence level for judging each factor or effect alone and the power for the
+deviation, the units left out, the outlier test, and the three fit checks with their warnings.
+Tests that are unavailable give their reasons. The headings give the confidence level
+for judging each factor or effect alone and the power for the
 detectable effect. If there is no fit, the tab shows the refusal or why the fit is withheld.
 For a withheld fit with blocking runs, it links each run and shows its freshness,
 reasons, and available refresh status.
