@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { derivedGas, dryAirGasSource, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
+import { derivedGas, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
 import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
@@ -254,7 +254,6 @@ async function hoverGas(series: GasSeries[], chart: string, x: number) {
     vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({
         run_id: runId,
-        gas_source: dryAirGasSource,
         series,
       })
     )

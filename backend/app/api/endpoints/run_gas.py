@@ -1,4 +1,4 @@
-"""Declare a run's gas source and read derived and reported gas series."""
+"""Read and declare a run's gas source and read its gas series."""
 
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from app.api.command_routes import run_command
 from app.api.refusals import TEXT, coded_refusal, coded_validation_responses, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import (
+    active_workspace,
     require_workspace_scientist,
     require_workspace_viewer,
 )
@@ -21,10 +22,36 @@ from app.schemas.run_gas import RunGasSeriesRead, RunGasSourceDeclare
 from app.schemas.runs import RunCommandReceiptRead
 from app.services.command_receipts import command_body
 from app.services.run_commands import visible_run
-from app.services.run_gas_series import GAS_SOURCE_MISSING, read_gas_series
-from app.services.run_gas_sources import GAS_SOURCE_INVALID, declare_gas_source
+from app.services.run_gas_series import read_gas_series
+from app.services.run_gas_sources import (
+    GAS_SOURCE_INVALID,
+    GAS_SOURCE_MISSING,
+    declare_gas_source,
+    read_gas_source,
+)
 
 router = APIRouter(dependencies=[Depends(require_auth)])
+
+
+@router.get(
+    "/runs/{run_id}/gas-source",
+    response_model=RunGasSourceDeclare,
+    responses={
+        **coded_validation_responses(GAS_SOURCE_MISSING, message=TEXT),
+        404: {"description": "No run in the active workspace has this id"},
+    },
+)
+@limiter.limit(DATA_LIMIT)
+def get_run_gas_source(
+    request: Request,
+    response: Response,
+    run_id: UUID,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db, scope="function"),
+) -> RunGasSourceDeclare:
+    """Return the stored gas source declaration."""
+    response.headers.update(NO_STORE)
+    return read_gas_source(db, active_workspace(actor).id, run_id)
 
 
 @router.put(

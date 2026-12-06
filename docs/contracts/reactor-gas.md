@@ -143,9 +143,10 @@ for positive duration and exceeds the caller's `max_bracket_gap_hours` is
 `bracket_too_wide` with that segment's bounds. Coverage and divisor volume are checked
 on the same domain. The totals form has no gap cap.
 
-The [run gas read](run-data.md#off-gas-rates) evaluates the same composition
-exchange at each outlet oxygen observation and integrates the rates on that
-grid. It keeps refusals at individual knots.
+The [run gas routes](run-data.md#off-gas-rates) expose the stored declaration
+through `GET /api/runs/{run_id}/gas-source`. The series read evaluates the same
+composition exchange at each outlet oxygen observation and integrates the rates
+on that grid. It keeps refusals at individual knots.
 
 ## Refusals
 

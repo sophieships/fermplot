@@ -1,13 +1,20 @@
 """Off-gas route conformance on curated readings and scoped commands."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.core.composition import FormulaKind, molar_mass, read_formula
 from app.db.database import SessionLocal
-from app.models.domain import AuditLog, MeasurementChannel, MeasurementType, Run, Workspace
+from app.models.domain import (
+    AuditLog,
+    MeasurementChannel,
+    MeasurementType,
+    Run,
+    RunGasSource,
+    Workspace,
+)
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.gas_specs import CompositionGas
 from app.services.reactor_gas_record import GasTotals
@@ -199,7 +206,6 @@ def test_source_correction_and_replay_record_only_changes(client, gas_run):
         ]
     read = client.get(_url(SERIES, run), headers=headers)
     assert read.status_code == 200, read.text
-    assert read.json()["gas_source"] == correction
     rates = next(item for item in read.json()["series"] if item["metric"] == "our")
     assert [point["value"] for point in rates["points"]] == pytest.approx(
         [29.3132, 19.5421],
@@ -207,7 +213,61 @@ def test_source_correction_and_replay_record_only_changes(client, gas_run):
     )
 
 
-def test_source_write_is_scoped_to_the_run_and_its_channels(client, gas_run, monkeypatch):
+@pytest.mark.parametrize("operation", [registered(schema[SOURCE]["get"])])
+def test_pin_gas_source_read(operation, client, gas_run):
+    run, headers, body, _ = gas_run
+    undeclared = check_case(
+        operation.Case(path_parameters={"run_id": run}, headers=headers), client
+    )
+    assert undeclared.status_code == 422, undeclared.text
+    assert undeclared.json() == {
+        "detail": {
+            "code": "gas_source_missing",
+            "message": "This run is missing a gas source declaration.",
+        }
+    }
+    put = client.put(_url(SOURCE, run), headers=keyed(headers), json=body)
+    assert put.status_code == 200, put.text
+    declared = check_case(operation.Case(path_parameters={"run_id": run}, headers=headers), client)
+    assert declared.status_code == 200, declared.text
+    assert declared.json()["gas"]["lines"]["air"]["oxygen"] == {"constant": 0.2095}
+    missing = check_case(
+        operation.Case(path_parameters={"run_id": str(uuid4())}, headers=headers), client
+    )
+    assert missing.status_code == 404, missing.text
+    assert missing.json() == {"detail": {"code": "not_found"}}
+
+
+def test_viewer_reads_declaration_after_channel_removal(client, gas_run, monkeypatch):
+    run, headers, body, channels = gas_run
+    put = client.put(_url(SOURCE, run), headers=keyed(headers), json=body)
+    assert put.status_code == 200, put.text
+    with SessionLocal() as db:
+        db.execute(
+            delete(MeasurementChannel).where(
+                MeasurementChannel.run_id == UUID(run),
+                MeasurementChannel.measurement_type_id == UUID(channels["o2_percent"]["metric_id"]),
+            )
+        )
+        stored = db.get_one(RunGasSource, UUID(run)).declaration
+        db.commit()
+    authorize_ingest_api_key(monkeypatch, "gas-viewer", role="viewer")
+    viewer = {"X-Api-Key": "gas-viewer"}
+    source = client.get(_url(SOURCE, run), headers=viewer)
+    assert source.status_code == 200, source.text
+    assert source.json() == stored
+    series = client.get(_url(SERIES, run), headers=viewer)
+    assert series.status_code == 422, series.text
+    assert series.json() == {
+        "detail": {
+            "code": "gas_source_invalid",
+            "field": "gas.outlet.oxygen",
+            "message": "Expected one eligible acquisition with compatible units and distinct times.",
+        }
+    }
+
+
+def test_source_routes_are_scoped_to_the_run_and_its_channels(client, gas_run, monkeypatch):
     run, headers, body, _ = gas_run
     other = create_run("Unrelated run")
     wrong_channel = client.put(_url(SOURCE, other), headers=keyed(headers), json=body)
@@ -226,6 +286,9 @@ def test_source_write_is_scoped_to_the_run_and_its_channels(client, gas_run, mon
     hidden = client.put(_url(SOURCE, hidden_id), headers=keyed(headers), json=body)
     assert hidden.status_code == 404, hidden.text
     assert hidden.json()["detail"] == {"code": "not_found"}
+    hidden_read = client.get(_url(SOURCE, hidden_id), headers=headers)
+    assert hidden_read.status_code == 404, hidden_read.text
+    assert hidden_read.json() == {"detail": {"code": "not_found"}}
     authorize_ingest_api_key(monkeypatch, "gas-viewer", role="viewer")
     viewer = client.put(_url(SOURCE, run), headers=keyed({"X-Api-Key": "gas-viewer"}), json=body)
     assert viewer.status_code == 403, viewer.text

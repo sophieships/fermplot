@@ -1,4 +1,4 @@
-"""Scoped commands for a run's declared composition and flow inputs."""
+"""Read and declare a run's composition and flow inputs."""
 
 from uuid import UUID
 
@@ -20,11 +20,25 @@ from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.scientific_specs import SpecInput
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.run_commands import locked_run
+from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_gas import unused_gas_inputs
 
 GAS_SOURCE_INVALID = "gas_source_invalid"
+GAS_SOURCE_MISSING = "gas_source_missing"
+
+
+def read_gas_source(db: Session, workspace_id: UUID, run_id: UUID) -> RunGasSourceDeclare:
+    """Return the visible run's declaration without resolving its inputs."""
+    run = visible_run(db, workspace_id, run_id)
+    row = db.get(RunGasSource, run.id)
+    if row is None:
+        raise Refusal(
+            RefusalKind.INVALID,
+            GAS_SOURCE_MISSING,
+            message="This run is missing a gas source declaration.",
+        )
+    return RunGasSourceDeclare.model_validate(row.declaration)
 
 
 def invalid_source(field: str, message: str) -> Refusal:

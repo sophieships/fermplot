@@ -14,16 +14,10 @@ from sqlalchemy.orm import Session
 from app.core.authorization import active_workspace
 from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, MOLAR_FLOW_ROOT
 from app.core.quality import DEFAULT_QUALITY_FILTER
-from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import MeasurementType, RunGasSource, RunVolumeSource, Unit
+from app.models.domain import MeasurementType, RunVolumeSource, Unit
 from app.schemas.auth import Principal
 from app.schemas.gas_specs import CompositionGas, gas_inputs
-from app.schemas.run_gas import (
-    GasPoint,
-    GasSeries,
-    RunGasSeriesRead,
-    RunGasSourceDeclare,
-)
+from app.schemas.run_gas import GasPoint, GasSeries, RunGasSeriesRead
 from app.schemas.run_volumes import DensityFromConstant, DensityFromSeries, DensityFromValue
 from app.services.channel_decimation import GAP_FACTOR, median_positive_interval
 from app.services.channel_series import ChannelSeries, read_channel_series
@@ -32,13 +26,15 @@ from app.services.reactor_gas import composition_rates
 from app.services.reactor_gas_record import CompositionRate
 from app.services.reactor_record import Series
 from app.services.reactor_refusals import Refusal as ReactorRefusal
-from app.services.run_commands import visible_run
-from app.services.run_gas_sources import acquisition_for, gas_identities, invalid_source
+from app.services.run_gas_sources import (
+    acquisition_for,
+    gas_identities,
+    invalid_source,
+    read_gas_source,
+)
 from app.services.run_volume_sources import volume_declaration
 from app.services.scientific_gas import fraction_inputs, resolve_composition, unused_gas_inputs
 from app.services.unit_conversion import conversion_root, normalize_value
-
-GAS_SOURCE_MISSING = "gas_source_missing"
 
 _REPORTED = frozenset(
     {
@@ -264,16 +260,8 @@ def _constant(value: float) -> ValueAt:
 
 def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeriesRead:
     """Derive gas series and return eligible native controller series on the same snapshot."""
-    run = visible_run(db, active_workspace(actor).id, run_id)
-    row = db.get(RunGasSource, run.id)
-    if row is None:
-        raise Refusal(
-            RefusalKind.INVALID,
-            GAS_SOURCE_MISSING,
-            message="This run is missing a gas source declaration.",
-        )
-    declaration = RunGasSourceDeclare.model_validate(row.declaration)
-    volume = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run.id))
+    declaration = read_gas_source(db, active_workspace(actor).id, run_id)
+    volume = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run_id))
     metric_ids = {item.spec_input.metric_id for item in gas_inputs(declaration.gas).values()}
     if volume is not None and declaration.volume_l is None:
         metric_ids.add(volume.metric_id)
@@ -301,11 +289,11 @@ def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeries
     channels = read_channel_series(
         db,
         actor,
-        run_ids=(run.id,),
+        run_ids=(run_id,),
         metric_codes=sorted(codes),
         qualities=DEFAULT_QUALITY_FILTER,
     ).series
-    outlet, rates = _composition_rates(db, run.id, declaration.gas, channels, metrics)
+    outlet, rates = _composition_rates(db, run_id, declaration.gas, channels, metrics)
     derived = derived_gas_series(
         outlet.times,
         rates,
@@ -315,8 +303,7 @@ def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeries
     quotient = next(item for item in derived if item.metric == "rq")
     rq = _Trace.build(outlet.times, [point.value for point in quotient.points])
     return RunGasSeriesRead(
-        run_id=run.id,
-        gas_source=declaration,
+        run_id=run_id,
         series=[
             *derived,
             *(

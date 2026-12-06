@@ -8,6 +8,14 @@ export type GasSeries = Schemas['GasSeries'];
 export type GasInput = Schemas['SpecInput-Input'];
 
 export const runGasAPI = {
+  getSource: (runId: string, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/gas-source',
+      { params: { path: { run_id: runId } } },
+      config
+    ),
+
   get: (runId: string, config: RequestConfig = {}) =>
     openapiRequest(
       'get',

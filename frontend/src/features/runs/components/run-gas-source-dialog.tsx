@@ -19,6 +19,8 @@ import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { type GasInput, type GasSourceDeclaration, runGasAPI } from '@/lib/api/endpoints/run-gas';
 import { type RunDetail, type RunReceipt, runsAPI } from '@/lib/api/endpoints/runs';
+import { isAPIError } from '@/lib/api/errors';
+import { problemCode } from '@/lib/api/problem';
 import { acquisitionDetailLabel } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -190,7 +192,23 @@ function declaration(
 
 export function RunGasSourceDialog({ run, onClose }: { run: RunDetail; onClose: () => void }) {
   const { scopeKey } = useCurrentUser();
-  const source = useQuery(gasSeriesQuery(scopeKey, run.id, run.data_revision));
+  const source = useQuery({
+    queryKey: runKeys.gasSource(scopeKey, run.id),
+    queryFn: async ({ signal }) => {
+      try {
+        return await runGasAPI.getSource(run.id, { signal });
+      } catch (error) {
+        if (
+          isAPIError(error) &&
+          error.status === 422 &&
+          problemCode(error.body) === 'gas_source_missing'
+        )
+          return null;
+        throw error;
+      }
+    },
+  });
+  const series = useQuery(gasSeriesQuery(scopeKey, run.id, run.data_revision));
   const metrics = useQuery({
     queryKey: runKeys.volumeMetrics(scopeKey),
     queryFn: ({ signal }) => listAllMetrics(signal),
@@ -205,7 +223,7 @@ export function RunGasSourceDialog({ run, onClose }: { run: RunDetail; onClose: 
     queryFn: ({ signal }) => runsAPI.getData(run.id, channelSelection, { signal }),
   });
   const units = useUnitCatalogue();
-  const error = source.error ?? metrics.error ?? channels.error ?? units.error;
+  const error = source.error ?? series.error ?? metrics.error ?? channels.error ?? units.error;
 
   const options: Channel[] = [];
   for (const metric of metrics.data ?? []) {
@@ -241,20 +259,18 @@ export function RunGasSourceDialog({ run, onClose }: { run: RunDetail; onClose: 
             error={error}
             onRetry={() => {
               if (source.error) void source.refetch();
+              if (series.error) void series.refetch();
               if (metrics.error) void metrics.refetch();
               if (channels.error) void channels.refetch();
               if (units.error) units.refetch();
             }}
           />
-        ) : source.data && metrics.data && channels.data && !units.loading ? (
+        ) : source.isSuccess && series.data && metrics.data && channels.data && !units.loading ? (
           <GasSourceForm
             run={run}
-            source={source.data.data?.gas_source ?? null}
-            refusal={
-              source.data.refusal?.code === 'gas_source_invalid'
-                ? source.data.refusal.message
-                : null
-            }
+            source={source.data}
+            refusal={readFieldRefusal(series.data.refusal?.error, 'gas_source_invalid')}
+            metrics={metrics.data}
             options={options}
             molarFlowUnit={Array.from(units.symbols).find(([, symbol]) => symbol === 'mol/h')?.[0]}
             onClose={onClose}
@@ -271,13 +287,15 @@ function GasSourceForm({
   run,
   source,
   refusal,
+  metrics,
   options,
   molarFlowUnit,
   onClose,
 }: {
   run: RunDetail;
   source: GasSourceDeclaration | null;
-  refusal: string | null;
+  refusal: Issue | null;
+  metrics: readonly MetricListItem[];
   options: readonly Channel[];
   molarFlowUnit?: string;
   onClose: () => void;
@@ -292,9 +310,14 @@ function GasSourceForm({
     )
   );
   const nextId = useRef(lineIds.length);
-  const [issue, setIssue] = useState<Issue | null>(null);
+  const [issueOverride, setIssue] = useState<Issue | null>();
+  const issue = issueOverride === undefined ? refusal : issueOverride;
   const command = useReceiptCommand<RunReceipt>({
-    invalidate: [runKeys.gasSeriesAll(scopeKey, run.id), runKeys.detail(scopeKey, run.id)],
+    invalidate: [
+      runKeys.gasSource(scopeKey, run.id),
+      runKeys.gasSeriesAll(scopeKey, run.id),
+      runKeys.detail(scopeKey, run.id),
+    ],
     refusal: (failure) => {
       const field = readFieldRefusal(failure, 'gas_source_invalid');
       if (field) {
@@ -353,6 +376,14 @@ function GasSourceForm({
               : metric.quantity_kind === 'outlet_gas_flow')
           : metric.quantity_kind === (inlet ? 'inlet_gas_fraction' : 'outlet_gas_fraction'))
     );
+    const selected = fields[path];
+    const unavailable =
+      selected &&
+      selected !== NONE &&
+      selected !== CONSTANT &&
+      !matching.some(({ value }) => value === selected);
+    const [metricId, acquisitionId] = (selected ?? '').split('/');
+    const metricLabel = metrics.find(({ id }) => id === metricId)?.display_name ?? metricId;
     return (
       <div className="grid gap-2">
         <SelectField
@@ -361,6 +392,11 @@ function GasSourceForm({
         >
           {mode === 'optional' && <SelectItem value={NONE}>None</SelectItem>}
           {mode === 'fraction' && <SelectItem value={CONSTANT}>Constant mole fraction</SelectItem>}
+          {unavailable && (
+            <SelectItem value={selected} disabled>
+              {[metricLabel, 'Unavailable', acquisitionId].filter(Boolean).join(' · ')}
+            </SelectItem>
+          )}
           {matching.map((item) => (
             <SelectItem key={item.value} value={item.value}>
               {item.label}
@@ -399,11 +435,6 @@ function GasSourceForm({
         save();
       }}
     >
-      {refusal && (
-        <p role="alert" className="text-sm text-destructive">
-          {refusal}
-        </p>
-      )}
       <fieldset className="grid gap-3 sm:grid-cols-2" disabled={command.busy}>
         <legend className="mb-2 text-sm font-medium">Outlet</legend>
         {basis('outlet.fraction_basis', 'Outlet fraction basis')}

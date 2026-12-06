@@ -6,6 +6,7 @@ import { dryAirGasSource, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-ga
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import type { GasSourceDeclaration } from '@/lib/api/endpoints/run-gas';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { renderWithProviders } from './test-utils';
 
@@ -26,6 +27,22 @@ const metrics = [
   metricFixture('exhaust_co2', 'Exhaust CO₂', {
     quantity_kind: 'outlet_gas_fraction',
     species: 'carbon_dioxide',
+  }),
+  metricFixture('exhaust_water', 'Exhaust water', {
+    quantity_kind: 'outlet_gas_fraction',
+    species: 'water',
+  }),
+  metricFixture('exhaust_flow', 'Exhaust flow', {
+    quantity_kind: 'outlet_gas_flow',
+    default_unit_id: 'unit-flow',
+  }),
+  metricFixture('exhaust_nitrogen', 'Exhaust nitrogen', {
+    quantity_kind: 'outlet_gas_fraction',
+    species: 'dinitrogen',
+  }),
+  metricFixture('inlet_water', 'Air feed water', {
+    quantity_kind: 'inlet_gas_fraction',
+    species: 'water',
   }),
   metricFixture('analyzer', 'Analyzer sample flow', {
     quantity_kind: 'analyser_sample_flow',
@@ -66,6 +83,7 @@ beforeEach(() => {
         },
         { status: 422 }
       );
+    if (path.endsWith('/gas-source')) return jsonResponse(GAS_SOURCE_MISSING, { status: 422 });
     throw new Error(`Unexpected request to ${path}`);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -109,7 +127,7 @@ it('declares the selected composition with its idempotency key and attaches a re
     )
   );
   expect(oxygen).toHaveAttribute('aria-invalid', 'true');
-  const write = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/gas-source'));
+  const write = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
   expect(write?.[0]).toEqual(expect.stringContaining(`/api/runs/${run.id}/gas-source`));
   const headers = new Headers(write?.[1]?.headers);
   expect(headers.get('Idempotency-Key')).toBeTruthy();
@@ -145,20 +163,82 @@ it('declares the selected composition with its idempotency key and attaches a re
   });
 });
 
-it('opens a saved declaration with its inputs selected for correction', async () => {
+it('prefills a stored declaration and marks its removed acquisition on the outlet oxygen field', async () => {
+  const { gas } = dryAirGasSource;
+  const saved = {
+    gas: {
+      ...gas,
+      lines: {
+        Air: {
+          ...gas.lines.Air,
+          inert: { constant: 0.79 },
+          water: { metric_id: 'id-inlet_water', source_kind: 'measurements' },
+        },
+      },
+      outlet: {
+        ...gas.outlet,
+        fraction_basis: 'wet',
+        oxygen: {
+          ...gas.outlet.oxygen,
+          acquisition_selection: {
+            policy: 'explicit_per_run:v1',
+            bindings: [{ run_id: run.id, acquisition_id: 'removed-acq' }],
+          },
+        },
+        water: { metric_id: 'id-exhaust_water', source_kind: 'measurements' },
+        flow: {
+          flow: { metric_id: 'id-exhaust_flow', source_kind: 'measurements' },
+          basis: 'dry',
+        },
+        inert: {
+          gas: 'nitrogen',
+          fraction: { metric_id: 'id-exhaust_nitrogen', source_kind: 'measurements' },
+        },
+      },
+    },
+    volume_l: 3,
+  } satisfies GasSourceDeclaration;
+  const message = 'Expected one eligible acquisition with compatible units and distinct times.';
   const request = fetchMock.getMockImplementation()!;
-  fetchMock.mockImplementation((url, init) =>
-    String(url).endsWith('/gas-series')
-      ? Promise.resolve(
-          jsonResponse({ gas_source: { ...dryAirGasSource, volume_l: 3 }, series: [] })
-        )
-      : request(url, init)
-  );
-  await openGasSource();
+  fetchMock.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/gas-source')) return jsonResponse(saved);
+    if (String(url).endsWith('/gas-series'))
+      return jsonResponse(
+        { detail: { code: 'gas_source_invalid', field: 'gas.outlet.oxygen', message } },
+        { status: 422 }
+      );
+    return request(url, init);
+  });
+  const user = await openGasSource();
 
   expect(screen.getByLabelText('Inlet name')).toHaveValue('Air');
-  expect(screen.getByLabelText('Inlet flow')).toHaveTextContent('Air feed');
-  expect(screen.getByLabelText('Outlet oxygen')).toHaveTextContent('Exhaust O₂');
   expect(screen.getByLabelText('Inlet oxygen mole fraction')).toHaveValue('0.2095');
+  expect(screen.getByLabelText('Inlet carbon dioxide mole fraction')).toHaveValue('0.0004');
+  expect(screen.getByLabelText('Inlet inert fraction mole fraction')).toHaveValue('0.79');
   expect(screen.getByLabelText('Fixed working volume (L)')).toHaveValue('3');
+  for (const [field, value] of Object.entries({
+    'Inlet flow': 'Air feed',
+    'Inlet flow basis': 'Dry',
+    'Inlet fraction basis': 'Dry',
+    'Inlet oxygen': 'Constant mole fraction',
+    'Inlet carbon dioxide': 'Constant mole fraction',
+    'Inlet inert fraction': 'Constant mole fraction',
+    'Inlet water': 'Air feed water',
+    'Outlet fraction basis': 'Wet',
+    'Outlet carbon dioxide': 'Exhaust CO₂',
+    'Outlet water': 'Exhaust water',
+    'Outlet flow': 'Exhaust flow',
+    'Outlet flow basis': 'Dry',
+    'Inert gas': 'Nitrogen',
+    'Outlet inert fraction': 'Exhaust nitrogen',
+  })) {
+    expect(screen.getByLabelText(field)).toHaveTextContent(value);
+  }
+  const oxygen = screen.getByLabelText('Outlet oxygen');
+  expect(oxygen).toHaveTextContent('Exhaust O₂ · Unavailable · removed-acq');
+  expect(oxygen).toHaveAccessibleDescription(message);
+  expect(oxygen).toHaveAttribute('aria-invalid', 'true');
+  await chooseOption(oxygen, 'Exhaust O₂ · acq-1', user);
+  expect(oxygen).toHaveTextContent('Exhaust O₂ · acq-1');
+  expect(oxygen).not.toHaveAttribute('aria-invalid');
 });
