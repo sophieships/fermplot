@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field, JsonValue
 
 from app.core.listing import OffsetPaging
+from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.prepared_study import FreshnessReason
 from app.schemas.rate_interval import RateInterval
@@ -37,6 +38,7 @@ class ResponseHistoryScience(ClosedStrict):
     spec: ScientificSpecV1
     input_evidence: ResponseInputEvidence
     scalar: RetainedScalarResult
+    choices: list[ChoiceRecord] | None = Field(default=None, exclude_if=lambda v: v is None)
     output_unit: RetainedUnit | None
     rate: RetainedRateContext | None = Field(default=None, exclude_if=lambda v: v is None)
     units: list[RetainedUnit]

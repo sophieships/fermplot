@@ -39,6 +39,7 @@ from app.models.domain import (
     Job,
     ResponseJob,
 )
+from app.schemas.analysis_choice_records import CHOICE_RECORDS
 from app.schemas.auth import Principal
 from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.experiment_responses import (
@@ -150,6 +151,11 @@ def _response_read(
             id=version.id,
             version=version.version,
             spec=ScientificSpecV1.model_validate_json(json.dumps(version.spec)),
+            choices=(
+                CHOICE_RECORDS.validate_json(json.dumps(version.choices))
+                if version.choices is not None
+                else None
+            ),
             spec_digest=version.spec_digest,
             method=version.method,
             metric_id=version.metric_id,

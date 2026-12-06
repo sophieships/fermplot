@@ -263,30 +263,16 @@ def test_refresh_downgrade_without_admissions_drops_its_sequence_and_upgrades_ag
 
     engine = responses[1]
     _setup(responses, runs=1)
+    specifications = text(
+        "SELECT to_jsonb(v) - 'choices' FROM public.experiment_response_spec_versions v ORDER BY id"
+    )
     with engine.connect() as connection:
-        versions = (
-            connection.execute(
-                text(
-                    "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
-                )
-            )
-            .scalars()
-            .all()
-        )
+        versions = connection.execute(specifications).scalars().all()
     remove_analysis_plans_for_historical_fixture(guarded_database)
     downgraded = _alembic(guarded_database, "downgrade", "report_publication_20260906_01")
     assert downgraded.returncode == 0, downgraded.stderr
     with engine.connect() as connection:
-        assert (
-            connection.execute(
-                text(
-                    "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
-                )
-            )
-            .scalars()
-            .all()
-            == versions
-        )
+        assert connection.execute(specifications).scalars().all() == versions
         assert (
             connection.execute(
                 text("SELECT to_regclass('public.response_job_admission_order_seq')")

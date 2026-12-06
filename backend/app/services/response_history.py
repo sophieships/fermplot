@@ -329,6 +329,7 @@ def _entry(
         rate_interval=rate_interval(scalar),
         science=ResponseHistoryScience(
             spec=context.spec,
+            choices=context.choices,
             scalar=scalar,
             units=units,
             rate=context.rate,

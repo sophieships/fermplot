@@ -16,8 +16,8 @@ import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
-import { useStudyEffectChoices } from '../hooks/use-study-results';
-import { effectsModelLabels } from '../lib/analysis-plan-display';
+import { useAnalysisChoices } from '../hooks/use-study-results';
+import { ChoiceDetails } from './choice-details';
 
 const EXCLUSION_WORDS = {
   reference: 'reference',
@@ -382,75 +382,12 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
   }
 }
 
-type Choice = ResponseEffects['choices'][number];
-type ChoiceRegister = AnalysisChoicesRead['choices'];
-
-function choiceOrigin(origin: Choice['origin']): string {
-  switch (origin.kind) {
-    case 'convention':
-      return `Convention v${origin.version}`;
-    case 'default':
-      return `Rule ${origin.rule_id} v${origin.rule_version}`;
-    case 'guarantee':
-      return 'Guarantee';
-    case 'person':
-      return origin.actor;
-  }
-}
-
-function choiceValue(value: Choice['value']): string {
-  if (value === 'main_effects' || value === 'two_factor_interactions')
-    return effectsModelLabels[value];
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    'test_level' in value &&
-    'power' in value &&
-    typeof value.test_level === 'number' &&
-    typeof value.power === 'number'
-  ) {
-    const level = formatMeasurementValue(100 * value.test_level);
-    const power = formatMeasurementValue(100 * value.power);
-    return `${level}% test level · ${power}% power`;
-  }
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  return typeof value === 'string' ? value : JSON.stringify(value);
-}
-
-function ResponseChoices({
-  response,
-  register,
-}: {
-  response: ResponseEffects;
-  register: ChoiceRegister;
-}) {
-  return (
-    <details className="rounded-md border px-3 py-2 text-sm">
-      <summary className="cursor-pointer font-medium">Choices</summary>
-      {response.analysis_plan_revision !== null && (
-        <p className="mt-2 font-medium">Analysis plan revision {response.analysis_plan_revision}</p>
-      )}
-      <dl className="mt-2 divide-y">
-        {response.choices.map((choice) => (
-          <div key={choice.key} className="grid gap-1 py-2 sm:grid-cols-2">
-            <dt className="font-medium">{register[choice.key].label}</dt>
-            <dd className="min-w-0 wrap-anywhere">
-              {choiceValue(choice.value)}
-              <div className="text-muted-foreground text-xs">{choiceOrigin(choice.origin)}</div>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </details>
-  );
-}
-
 function ResponsePanel({
   response,
   register,
 }: {
   response: ResponseEffects;
-  register?: ChoiceRegister;
+  register?: AnalysisChoicesRead;
 }) {
   const exclusions = Object.entries(EXCLUSION_WORDS)
     .filter(([reason]) => response.exclusions[reason])
@@ -477,14 +414,18 @@ function ResponsePanel({
       )}
       <ResponseOutcome response={response} />
       {register && response.choices.length > 0 && (
-        <ResponseChoices response={response} register={register} />
+        <ChoiceDetails
+          choices={response.choices}
+          register={register}
+          analysisPlanRevision={response.analysis_plan_revision}
+        />
       )}
     </section>
   );
 }
 
 export function EffectsView({ effects }: { effects: StudyEffectsRead }) {
-  const register = useStudyEffectChoices(
+  const register = useAnalysisChoices(
     effects.responses.some((response) => response.choices.length > 0)
   );
   if (!effects.responses.length)
@@ -497,11 +438,7 @@ export function EffectsView({ effects }: { effects: StudyEffectsRead }) {
         <LoadError error={register.error} onRetry={() => void register.refetch()} />
       )}
       {effects.responses.map((response) => (
-        <ResponsePanel
-          key={response.response_id}
-          response={response}
-          register={register.data?.choices}
-        />
+        <ResponsePanel key={response.response_id} response={response} register={register.data} />
       ))}
     </div>
   );

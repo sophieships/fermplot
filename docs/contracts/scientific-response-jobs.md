@@ -92,8 +92,10 @@ and `range_objective_mismatch`.
 
 A response keeps a stable identity. Its numerical content is an immutable
 `experiment_response_spec_versions` row. The row holds the effective `ScientificSpecV1`,
-its digest, the method, the metric and the output identity. A changed specification
-creates the next version.
+its digest, the method, the metric, the output identity, and `choices` for the
+specification. An edit to the specification creates the next version and records the
+changed choices with their origins. The response read exposes those records with
+the active version.
 
 For a supplied event window, response authoring refuses `unique_event_type:v1` with
 `422 design_validation_failed` and item code `event_type_selector_retired`, naming
@@ -438,6 +440,10 @@ acquisition stay separate from freshness and from the latest job state. A retain
 payload that fermPlot cannot use shows as unavailable, never as a `missing` response
 result. This read does not verify file integrity.
 
+The matrix projects `non_default_choices` from the published manifest as a list
+of keys. Cells omit the field when the manifest has no override. Response history
+returns the complete records.
+
 The live matrix returns the latest recorded `value_change` for each cell that has one.
 The Changed mark gives both recorded outcomes, the causes and the date. An equal
 re-evaluation leaves the mark in place. Earlier frozen payloads omit the field.
@@ -750,7 +756,9 @@ viewer the earlier results of one cell and compare two of them. They read the im
 links between job, execution, result and manifest, in the same workspace. A foreign or
 mixed nested id gives a generic 404. The comparison shows scientific evidence, including
 the window proof, apart from incidental execution and build identifiers. fermPlot reads
-supported older formats and uses the retained evidence for each entry. It uses current
+supported older formats and uses the retained evidence for each entry. The entry's
+`science.choices` contains the records from its retained manifest. Older manifests
+without choices omit the field. History uses current
 dependencies only to label the result the pointer names. A history page or diff with
 unreadable or inconsistent selected evidence fails whole with
 `409 response_history_unavailable` and `Cache-Control: private, no-store`.

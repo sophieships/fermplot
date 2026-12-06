@@ -128,9 +128,9 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         facts=("run_cohort_membership", "design_levels"),
     ),
     "effects_test_level_and_power": ChoiceEntry.default(
-        "Effects test level and power",
+        "Analysis test level and power",
         _ORGANIZATION,
-        _EFFECTS,
+        frozenset({"effects_read", "response_results"}),
         "effects_test_level_and_power",
         1,
         "The initial convention uses a 5% test level for the resolution threshold and"

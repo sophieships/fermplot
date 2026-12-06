@@ -9,6 +9,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.choice_records import person_origin
 from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.study_limits import RESPONSE_DEFINITIONS
@@ -34,6 +35,7 @@ from app.services.experiment_design import (
     _visible_rows,
 )
 from app.services.experiments import publish_experiment_change, visible_experiment
+from app.services.response_spec_choices import specification_choices, version_choices
 from app.services.study_effects import Scale
 
 DEFINITION_FIELDS = (
@@ -278,6 +280,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         )
     change_id = uuid4()
     now = utc_now()
+    authored = person_origin(context.audit.actor_name, context.actor.id, now, "response")
     # The partial label and primary indexes are immediate; temporarily retiring the rows
     # being rewritten lets one batch swap labels or move the primary flag atomically.
     for row, *_ in changes:
@@ -304,6 +307,14 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
                 response_id=row.id,
                 version=previous.version + 1 if previous is not None else 1,
                 spec=spec,
+                choices=[
+                    choice.model_dump(mode="json")
+                    for choice in specification_choices(
+                        spec,
+                        authored,
+                        version_choices(db, previous) if previous is not None else (),
+                    )
+                ],
                 spec_digest=digest,
                 method=spec["calculation"]["method"],
                 metric_id=UUID(spec["input"]["metric_id"]),

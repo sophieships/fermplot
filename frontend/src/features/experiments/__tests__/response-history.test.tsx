@@ -1,12 +1,17 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
 import type { ResponseHistoryEntry } from '@/lib/api/endpoints/experiment-responses';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { ResponseHistory } from '../components/response-history';
 import { historyEntry, ids } from './study-results-fixtures';
 
+vi.mock('@/lib/api/endpoints/analysis-choices', () => ({
+  analysisChoicesAPI: { list: vi.fn() },
+}));
 vi.mock(
   '@/lib/api/endpoints/experiment-responses',
   () =>
@@ -147,4 +152,43 @@ describe('Response history release', () => {
     await screen.findByText(/^13\.5 frozen g\/L · /, { selector: 'li > p' });
     expect(screen.queryByText(/^Release /)).not.toBeInTheDocument();
   });
+});
+
+it('reads choice labels from the register and shows the retained author and level', async () => {
+  const entry = historyEntry();
+  entry.science.choices = [
+    {
+      key: 'response_window',
+      value: { kind: 'interval', start_hours: 4, end_hours: 8 },
+      origin: {
+        kind: 'person',
+        actor: 'Fixture scientist',
+        principal_id: ids.job,
+        level: 'response',
+        time: '2026-09-05T00:00:00Z',
+      },
+      non_default: true,
+    },
+  ];
+  vi.mocked(analysisChoicesAPI.list).mockResolvedValue({
+    choices: {
+      response_window: {
+        label: 'Response time window',
+        kind: 'default',
+        settable_at: ['response'],
+        made_before_results: true,
+        affects: ['response_results'],
+        rule: { id: 'response_whole_run', version: 1, reason: 'Use the whole run.', facts: [] },
+      },
+    },
+    facts: {},
+    labels: { kinds: {}, levels: { response: 'Response' }, affects: {}, facts: {} },
+  });
+
+  const user = userEvent.setup();
+  await renderHistory(entry);
+  const dialog = await screen.findByRole('dialog');
+  await user.click(await within(dialog).findByText('Choices'));
+  expect(await within(dialog).findByText('Response time window')).toBeVisible();
+  expect(within(dialog).getByText(/Fixture scientist · Response/)).toBeVisible();
 });

@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Sequence, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 from typing import cast as type_cast
@@ -90,6 +90,7 @@ class RetainedProjection:
     manifest_plan: str | None
     manifest_resolver: str | None = None
     input_digests: ResponseInputDigests = ResponseInputDigests(None, None)
+    non_default_choices: list[str] = field(default_factory=list)
 
     @property
     def consumed(self) -> ConsumedDependencies:
@@ -367,6 +368,9 @@ def _retained(
             context["catalogue_epoch"].astext.label("manifest_epoch"),
             context["plan"]["plan_digest"].astext.label("manifest_plan"),
             context["resolver_implementation_digest"].astext.label("manifest_resolver"),
+            func.jsonb_path_query_array(
+                context, cast("$.choices[*] ? (@.non_default == true).key", JSONPATH)
+            ).label("non_default_choices"),
             AnalysisResult.catalogue_digest,
             AnalysisResult.plan_approval_digest,
         )
@@ -405,6 +409,7 @@ def _retained(
             manifest_epoch=row.manifest_epoch,
             manifest_plan=row.manifest_plan,
             manifest_resolver=row.manifest_resolver,
+            non_default_choices=row.non_default_choices or [],
             input_digests=ResponseInputDigests(row.catalogue_digest, row.plan_approval_digest),
         )
         for row in _bounded_rows(db, query)
@@ -565,6 +570,15 @@ def prepared_cell(
             != evidence.selected_count
         ):
             raise ValueError("Retained scalar correspondence is invalid")
+        return PreparedCell(
+            **identities,
+            freshness="stale" if reasons else "current",
+            freshness_reasons=reasons,
+            scalar=scalar,
+            rate_interval=rate_interval(scalar),
+            evidence=evidence,
+            non_default_choices=retained.non_default_choices,
+        )
     except (ValidationError, ValueError, TypeError):
         return PreparedCell(
             **identities,
@@ -572,14 +586,6 @@ def prepared_cell(
             freshness_reasons=reasons,
             unavailable_reason="retained_payload_unavailable",
         )
-    return PreparedCell(
-        **identities,
-        freshness="stale" if reasons else "current",
-        freshness_reasons=reasons,
-        scalar=scalar,
-        rate_interval=rate_interval(scalar),
-        evidence=evidence,
-    )
 
 
 def _factor_columns(

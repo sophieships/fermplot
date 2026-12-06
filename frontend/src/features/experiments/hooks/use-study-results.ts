@@ -202,7 +202,7 @@ export function useStudyEffects(experiment: Experiment, enabled: boolean) {
   });
 }
 
-export function useStudyEffectChoices(enabled: boolean) {
+export function useAnalysisChoices(enabled: boolean) {
   const { scopeKey } = useCurrentUser();
   return useQuery({
     queryKey: ['analysis-choices', scopeKey],

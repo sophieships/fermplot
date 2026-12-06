@@ -17912,6 +17912,13 @@
             ],
             "title": "Method"
           },
+          "non_default_choices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Non Default Choices",
+            "type": "array"
+          },
           "plan_digest": {
             "anyOf": [
               {
@@ -22817,6 +22824,20 @@
                 "type": "null"
               }
             ]
+          },
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceRecord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
           },
           "eligible_acquisition_count": {
             "minimum": 0.0,
@@ -30099,6 +30120,20 @@
             "title": "Catalogue Fingerprint",
             "type": "string"
           },
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceRecord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
           "eligible_acquisition_count": {
             "minimum": 0.0,
             "title": "Eligible Acquisition Count",
@@ -34020,6 +34055,20 @@
       "SpecVersionRead": {
         "description": "Immutable effective spec content pinned by jobs and current results.",
         "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceRecord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",

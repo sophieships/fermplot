@@ -158,9 +158,13 @@ function render() {
 
 describe('Prepared results matrix', () => {
   it('reads the server default selection and renders the retained value with its output unit', async () => {
+    vi.mocked(studyResultsAPI.matrix).mockResolvedValue(
+      study({ rows: [run({ cells: [cell({ non_default_choices: ['response_window'] })] })] })
+    );
     await render();
     const row = await screen.findByRole('row', { name: /Run A/ });
     expect(row).toHaveTextContent('13.5 frozen g/L');
+    expect(row).toHaveTextContent('Non-default choices');
     expect(row).not.toHaveTextContent('Current');
     expect(row).toHaveTextContent('Treatment · Block A');
     expect(lastParams()).toEqual({ limit: 50, offset: 0, condition_kind: 'planned' });

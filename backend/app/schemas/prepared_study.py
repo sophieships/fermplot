@@ -18,6 +18,7 @@ from pydantic import (
 from app.core.response_job_status import ResponseFailureCode
 from app.core.response_objective import ResponseObjective
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
+from app.schemas.analysis_choice_records import RegisteredChoiceKey
 from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import (
     Closed,
@@ -385,6 +386,9 @@ class PreparedCell(ClosedStrict, ResponseModel):
     scalar: RetainedScalarResult | None = None
     rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     evidence: PreparedEvidence | None = None
+    non_default_choices: list[RegisteredChoiceKey] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     latest_job: PreparedJob | None = None
 
     @model_serializer(mode="wrap")
