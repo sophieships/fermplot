@@ -12,7 +12,7 @@ choices, truth, seed, and the generator commit and library versions.
 | `least_squares.py` | Fits in natural units by SVD and maps coefficients and covariance to coded units. Type II tests compare nested fits that omit the strict multiples of the tested monomial. |
 | `power.py` | Solves for the detectable effect using the two symmetric noncentral t survival probabilities. Squared t and noncentral F give the independent power check. |
 | `statsmodels_check.py` | Fits coded OLS models, compares explicit nested models, and obtains effect intervals from linear contrasts. |
-| `independent_check.py` | Builds a separate coded design from fixture text and checks the fit, Type II tests, pure error, lack of fit, and curvature. |
+| `backend/tests/independent_check.py` | Builds a separate coded design from fixture text and checks the fit, Type II tests, pure error, lack of fit, and curvature. |
 | `__main__.py` | Writes deterministic JSON with binary64 round-trip precision. |
 
 The alias matrix has main-effect rows and two-factor interaction columns. A separate

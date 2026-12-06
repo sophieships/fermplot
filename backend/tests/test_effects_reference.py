@@ -8,9 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from scripts.effects_reference import closed_form, independent_check, least_squares
+from scripts.effects_reference import closed_form, least_squares
 from scripts.effects_reference.datasets import datasets
 from scripts.effects_reference.designs import plackett_burman
+from tests import independent_check
 
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURES = BACKEND / "tests" / "fixtures" / "effects_reference"
@@ -173,7 +174,7 @@ def test_three_level_numeric_labels_choose_nine_as_the_reference():
 
 def test_reference_package_is_independent_of_the_application():
     package = BACKEND / "scripts" / "effects_reference"
-    for path in package.rglob("*.py"):
+    for path in [*package.rglob("*.py"), BACKEND / "tests" / "independent_check.py"]:
         for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
