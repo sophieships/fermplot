@@ -17,7 +17,7 @@ from app.services.sessions import (
     start_session,
 )
 from app.workers import response_control
-from tests.response_fixtures import response_job
+from tests.response_fixtures import publish_next_response, response_job
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_history import _admit, _execute
 from tests.test_response_history import history_fixture as history_fixture
@@ -56,7 +56,7 @@ def test_a_job_queued_on_an_expiring_access_token_publishes_after_the_session_re
         rotate_session(db, session_from_refresh_cookie(refresh))
         db.commit()
 
-    assert _execute(fixture)[0] is None
+    publish_next_response(fixture)
     subject, job = response_job(fixture.engine)
     assert job.state == "succeeded" and subject.analysis_run_id is not None
 

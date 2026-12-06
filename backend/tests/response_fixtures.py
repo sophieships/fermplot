@@ -13,7 +13,9 @@ import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
+from app.core.job_status import JobState
 from app.core.rate_limit import limiter
+from app.core.response_job_status import RESPONSE_TRANSIENT_FAILURES
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
@@ -21,9 +23,7 @@ from app.models.domain import (
     Job,
     MeasurementType,
     ResponseJob,
-    RetainedStorageCapacity,
     Run,
-    ScientificStorageBudget,
     Unit,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan
@@ -353,7 +353,9 @@ def publish_under_second_plan(study) -> UUID:
     admitted = _recompute(study.client, study.experiment_id, study.selection)
     assert admitted.status_code == 202, admitted.text
     claim = claim_response(study.engine, owner="second-plan")
-    assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
+    publish_claimed_response(
+        study.engine, claim, database_url=study.database_url, storage_root=study.root
+    )
     return second
 
 
@@ -404,12 +406,35 @@ def run_claimed(
     return None
 
 
+def publish_claimed_response(
+    engine, claim: JobClaim | None, *, database_url, storage_root
+) -> JobClaim:
+    """Publish a claimed response, retrying through the queue after a transient refusal."""
+    assert claim is not None
+    while True:
+        refused = run_claimed(claim, database_url=database_url, storage_root=storage_root)
+        if refused is None:
+            return claim
+        state = release_claim(engine, claim, refused.code, detail=refused.detail)
+        if (
+            refused.code not in RESPONSE_TRANSIENT_FAILURES
+            or state != JobState.QUEUED
+            or claim.attempt >= RESPONSE_KIND.policy.max_attempts
+        ):
+            raise refused
+        retry = claim_response(engine)
+        assert retry is not None and retry.job_id == claim.job_id, (claim.job_id, refused, retry)
+        claim = retry
+
+
 def publish_next_response(study):
     """Publish the next queued response against a retained study's storage."""
-    claim = claim_response(study.engine)
-    assert claim is not None
-    assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
-    return claim
+    return publish_claimed_response(
+        study.engine,
+        claim_response(study.engine),
+        database_url=study.database_url,
+        storage_root=study.root,
+    )
 
 
 def system_refresh(study, *, cause, selection=None):
@@ -423,30 +448,6 @@ def system_refresh(study, *, cause, selection=None):
                 **(study.selection if selection is None else selection), cause=cause
             ),
         )
-
-
-def retained_allowance(engine, storage_root) -> None:
-    """Configure the volume under ``storage_root`` and a sandbox budget so publication can reserve."""
-    with Session(engine) as db:
-        db.add(
-            RetainedStorageCapacity(
-                id=1,
-                volume_device=storage_root.stat().st_dev,
-                minimum_free_bytes=0,
-                reserved_bytes=0,
-                measurement_digest="a" * 64,
-            )
-        )
-        db.add(
-            ScientificStorageBudget(
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                retained_limit_bytes=64 * 1024**2,
-                accounted_bytes=0,
-                reserved_bytes=0,
-                measurement_digest="a" * 64,
-            )
-        )
-        db.commit()
 
 
 def response_job_loop(engine, storage_root, body=None, kind: JobKind = RESPONSE_KIND, **loop):

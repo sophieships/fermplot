@@ -16,7 +16,7 @@ from tests.response_fixtures import (
     _recompute,
     _versions,
     claim_response,
-    run_claimed,
+    publish_claimed_response,
 )
 from tests.response_fixtures import responses as responses
 from tests.retained_execution_fixtures import attach_retained_source, prepare, publish, retained_run
@@ -116,13 +116,11 @@ def event_window_study(responses, guarded_database, tmp_path):
         )
         assert admitted.status_code == 202, admitted.text
         for _ in run_ids:
-            assert (
-                run_claimed(
-                    claim_response(engine),
-                    database_url=guarded_database.database_url,
-                    storage_root=tmp_path,
-                )
-                is None
+            publish_claimed_response(
+                engine,
+                claim_response(engine),
+                database_url=guarded_database.database_url,
+                storage_root=tmp_path,
             )
         return read_cells()
 

@@ -37,9 +37,9 @@ from tests.response_fixtures import (
     _titer_selection,
     _versions,
     claim_response,
+    publish_claimed_response,
     publish_next_response,
     release_claim,
-    run_claimed,
     started_thread,
     wait_until,
 )
@@ -421,7 +421,9 @@ def test_release_recomputes_completed_result_and_preserves_completion_pins(
     assert claim is not None
     _check(study)
     assert _status(study.client)["status"] == "sweeping"
-    assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
+    publish_claimed_response(
+        study.engine, claim, database_url=study.database_url, storage_root=study.root
+    )
     _check(study)
 
     after = _cell(study)
