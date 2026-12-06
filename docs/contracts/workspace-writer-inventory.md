@@ -139,6 +139,10 @@ capability checks. Workspace role checks and the platform runner refuse the iden
 The database excludes it from memberships and platform role grants and limits its
 receipts to this operation.
 
+The command can queue refresh jobs for planned, active and completed experiments.
+Only a job with the system credential can publish to a completed experiment's live
+response pointer. Its completion snapshot and pins remain fixed.
+
 An admission commits the system's receipt and a response-job audit row with the
 cause. A refused system command rolls back, then the bounded runner commits a
 `refuse` audit row targeting `system_command` and naming the attempted operation.
