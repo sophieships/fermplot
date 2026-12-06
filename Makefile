@@ -118,11 +118,11 @@ ci-changed:
 	if [ -z "$$targets" ]; then echo "ci-changed: no lane reads this diff."; exit 0; fi; \
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) $$targets
 
-# CI_PR_DIFF=--github: the hosted job gates the diff that chose its mode, not one
-# recomputed against a base that moved.
+# CI_PR_DIFF=--github keeps the hosted gate on the event's original base and head.
 CI_PR_DIFF ?= --base-ref "$(BASE_REF)"
+CI_PR_LANES ?= all
 ci-pr:
-	python3 scripts/test_changed.py $(CI_PR_DIFF) --gate
+	python3 scripts/test_changed.py $(CI_PR_DIFF) --gate --lanes "$(CI_PR_LANES)"
 
 test-changed:
 	python3 scripts/test_changed.py --base-ref "$(BASE_REF)"

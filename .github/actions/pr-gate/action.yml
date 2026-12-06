@@ -1,0 +1,17 @@
+name: Run bounded pull-request gate
+description: Run a group of gate lanes against the pull request event diff
+inputs:
+  lanes:
+    description: Gate lanes to run (integration or rest)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Run gate lanes
+      shell: bash
+      env:
+        CI_PR_LANES: ${{ inputs.lanes }}
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: make ci-pr CI_PR_DIFF=--github

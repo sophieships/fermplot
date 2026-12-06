@@ -266,6 +266,10 @@ def test_a_migration_runs_its_full_lanes_and_checks_doc_style(_cli, extra_paths)
     assert result.returncode == 0
     assert "full lanes" in result.stderr
     assert "ci-doc-style" in result.stderr.split()
+    for lanes in ("integration", "rest"):
+        filtered = _cli("--gate", "--dry-run", "--lanes", lanes, paths=paths)
+        assert filtered.returncode == 0
+        assert filtered.stderr == result.stderr
 
 
 def test_a_tested_root_script_takes_the_bounded_gate_and_runs_its_own_tests(_cli):
