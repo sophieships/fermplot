@@ -5,6 +5,7 @@ from itertools import product
 import pytest
 
 from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.study_outliers import OutlierTest
 
 pytestmark = pytest.mark.core
 
@@ -42,7 +43,7 @@ def test_a_constant_response_has_no_effect_and_no_term(scale):
         (null, null, null)
     }
     assert not any(effect.resolved for effect in result.effects)
-    assert result.largest_residual is None
+    assert result.outlier_test == "zero_residual_sum_of_squares"
 
 
 def test_an_exact_fit_keeps_its_real_terms_and_drops_the_rounding():
@@ -70,7 +71,7 @@ def test_a_small_real_residual_is_kept():
     result = _fit(lambda block, a, b, copy: 5.0 + 1e-6 * copy)
 
     assert result.residual_sum_of_squares == pytest.approx(12 * 2 * (0.5e-6) ** 2, rel=1e-3)
-    assert result.largest_residual is not None
+    assert isinstance(result.outlier_test, OutlierTest)
 
 
 @pytest.mark.parametrize("value", [0.1, 2.0, 3.3, 7.77, 12.5, 1234.5678])

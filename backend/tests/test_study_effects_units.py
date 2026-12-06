@@ -272,6 +272,41 @@ def test_f_is_null_when_the_residual_is_exactly_zero(prepared_studies, titer):
     assert entry.model_dump(mode="json")["fit"]["terms"][0]["f_statistic"] is None
 
 
+@pytest.fixture
+def outlier_read(prepared_studies, titer):
+    def read(value, spread=0.0):
+        runs = [
+            prepared_studies.run({titer.id: response}, {DOSE.id: dose}, block_label=None)
+            for dose, response in zip(
+                ("1", "1", "2", "2", "1"), (10.0, 10.0 + spread, 20.0, 20.0, value), strict=True
+            )
+        ]
+        entry = _fitted(prepared_studies, titer, runs)
+        return entry.model_dump(mode="json")["fit"]["outlier_test"], runs[-1].name
+
+    return read
+
+
+@pytest.mark.parametrize(
+    ("value", "spread"), [(10.0001, 0.0), (10.01, 0.0), (11.0, 0.0), (11.0, 1e-12)]
+)
+def test_the_outlier_test_is_unavailable_when_removing_a_unit_leaves_an_exact_fit(
+    outlier_read, value, spread
+):
+    test, _ = outlier_read(value, spread)
+
+    assert test == {"kind": "unavailable", "reason": "exact_fit_without_one_unit"}
+
+
+def test_a_small_leave_one_out_residual_above_the_floor_gives_a_finite_test(outlier_read):
+    test, run_name = outlier_read(11.0, 1e-8)
+
+    assert test["unit_name"] == run_name
+    assert test["studentized_residual"] == pytest.approx(1.632993e8, rel=1e-5)
+    assert 0 < test["p_value"] < test["adjusted_p_value"]
+    assert test["flagged"]
+
+
 def test_each_selected_response_gets_its_own_entry_beside_the_active_count(prepared_studies):
     titer, acetate = prepared_studies.response("Titer"), prepared_studies.response("Acetate")
     runs = [
@@ -414,7 +449,9 @@ def test_the_digest_names_the_factor_versions(prepared_studies, titer, blocked):
 
 def test_the_digest_names_the_model_version(prepared_studies, titer, blocked, monkeypatch):
     before = _digest(prepared_studies, titer, blocked)
-    monkeypatch.setattr(study_effects_read, "STUDY_MODEL_VERSION", 2)
+    monkeypatch.setattr(
+        study_effects_read, "STUDY_MODEL_VERSION", effects_model.STUDY_MODEL_VERSION + 1
+    )
 
     assert _digest(prepared_studies, titer, blocked) != before
 

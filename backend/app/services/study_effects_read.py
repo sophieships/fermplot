@@ -37,6 +37,8 @@ from app.schemas.study_effects import (
     EffectsFit,
     EffectsLeftOut,
     EffectsMargin,
+    EffectsOutlierTest,
+    EffectsOutlierUnavailable,
     EffectsRefusal,
     EffectsTerm,
     EffectsUnit,
@@ -56,6 +58,7 @@ from app.services.study_effects import (
     UnitFit,
     fit_study_effects,
 )
+from app.services.study_outliers import OutlierTest, OutlierUnavailableReason
 from app.services.study_summary import cohort_exclusion, output_unit
 
 
@@ -215,6 +218,24 @@ def _refusal(refusal: Refusal, units: list[_Unit]) -> EffectsRefusal:
     )
 
 
+def _outlier_payload(
+    test: OutlierTest | OutlierUnavailableReason, names: Mapping[str, str]
+) -> EffectsOutlierTest | EffectsOutlierUnavailable:
+    if isinstance(test, OutlierUnavailableReason):
+        return EffectsOutlierUnavailable(kind="unavailable", reason=test.value)
+    return EffectsOutlierTest(
+        kind="tested",
+        unit_id=test.unit_id,
+        unit_name=names[test.unit_id],
+        studentized_residual=test.studentized_residual,
+        df=test.df,
+        p_value=test.p_value,
+        adjusted_p_value=test.adjusted_p_value,
+        significance_level=test.significance_level,
+        flagged=test.flagged,
+    )
+
+
 def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
     runs = {unit.unit_id: [run.id for run in unit.runs] for unit in units}
     names = {unit.unit_id: unit.name for unit in units}
@@ -292,9 +313,7 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
             )
             for left in effects.left_out
         ],
-        largest_residual=(
-            None if effects.largest_residual is None else unit(effects.largest_residual)
-        ),
+        outlier_test=_outlier_payload(effects.outlier_test, names),
     )
 
 

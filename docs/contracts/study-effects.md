@@ -54,8 +54,8 @@ number depends on the coding.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 1 and is bumped whenever a
-change alters a reported number.
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 2 and is bumped whenever a
+change alters a reported number or changes the fit's output.
 
 ## What it reports
 
@@ -103,14 +103,34 @@ holds in the two blocks. Where the blocks differ by more in one cell than in ano
 effect is that weighted average and not the difference in any one cell.
 
 **Units.** The units used, each with its response on the analysis scale, the number of
-values averaged and its standardised residual; the units left out and why; and the unit
-with the largest absolute standardised residual. The standardised residual is
+values averaged and its internally standardized residual; and the units left out and
+why. The internally standardized residual is
 `e / (s √(1 − h))`, with `h` the unit's leverage. It is absent for a unit whose leverage
 is one (within 10⁻⁹), because such a unit alone fixes a term's estimate and its residual
-is zero by construction. The largest residual is a flag; no unit is ever removed. A unit
-far from the others of its cell stays in the fit: it raises `s`, which widens every
-interval and leaves fewer effects resolved, and it moves the block effect and its own
-cell's mean.
+is zero by construction.
+
+**Outlier test.** For a unit with an internally standardized residual `r`, the
+residual sum of squares after leaving it out is
+`RSS − e² / (1 − h) = s²(ν − r²)`, where `ν` is the full fit's residual degrees of freedom.
+By [A residual of zero](#a-residual-of-zero), the leave-one-out sum of squares is zero
+when it is at most `(n − 1) × floor²`. Here `n` is the number of fitted units and
+`floor` is 10⁻¹² times the root mean square of the full fit's responses. If the
+leave-one-out sum of squares is zero for any unit with a defined residual, the test is
+unavailable.
+
+Otherwise the externally studentized residual is `t = r √((ν − 1) / (ν − r²))`.
+The two-sided `p` comes from Student's `t` distribution with `ν − 1` degrees of freedom.
+The read gives the unit with the largest absolute `t`, its signed `t`, the test degrees
+of freedom, `p`, and the Bonferroni-adjusted `p`, `min(1, m × p)`. Here `m` counts
+only fitted units with a defined residual. The read gives the significance level used
+for the intervals (5%) and flags the unit when its adjusted `p` is below that level.
+A flagged unit stays in the fit.
+
+The read gives a reason when the test is unavailable. It checks for fewer than two
+residual degrees of freedom (`insufficient_residual_df`), a zero residual sum of squares
+(`zero_residual_sum_of_squares`), a zero leave-one-out sum of squares for any unit with
+a defined residual (`exact_fit_without_one_unit`), then no unit with a defined residual
+(`no_defined_residuals`).
 
 ## Resolved, and the smallest resolvable effect
 
@@ -248,16 +268,17 @@ forms no unit.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
 unit of its first eligible value, null when the output has no unit or no value is eligible.
-Wherever the read names a unit by `unit_id`, in the fit's units, left-out units, largest
-residual and the refusal, it also carries `unit_name`: the name of the run of the design
+Wherever the read names a unit by `unit_id`, in the fit's units, left-out units, outlier
+test and the refusal, it also carries `unit_name`: the name of the run of the design
 unit with that id, as the results matrix names the run.
 
 **The tab.** The experiment's results show the read in an Effects tab: for each response its
 scale, the runs not in the model, the terms with `F`, degrees of freedom, `p` and the
 call, the effects with interval, smallest resolvable effect and the call, the residual
-standard deviation, the units left out and the unit with the largest standardised
-residual; or the refusal, or why the fit is withheld. Log-scale effects are shown as
-ratios. The tab computes nothing.
+standard deviation, the units left out and the outlier test result or why it is
+unavailable. If there is no fit, the tab shows the refusal or why the fit is withheld.
+Log-scale effects are shown as ratios. The tab displays the test's significance level
+as a percentage.
 
 ## Evidence
 
@@ -278,6 +299,7 @@ on regenerated campaigns of the pilot's design with and without its planted effe
 ## Not covered
 
 Mixed models or random blocks, optimisation across responses, model selection, outlier
-removal, free-form regression, power-driven design, multiplicity, covariates, numeric
-factors as straight lines and interactions of three factors. Each response is fitted
-alone, and the read reports how many responses are active beside those it fitted.
+removal, free-form regression, power-driven design, adjustment across responses,
+effects or terms, covariates, numeric factors as straight lines and interactions of
+three factors. Each response is fitted alone, and the read reports how many responses
+are active beside those it fitted.

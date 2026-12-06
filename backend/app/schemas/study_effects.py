@@ -89,6 +89,32 @@ class EffectsLeftOut(ClosedStrict):
     reason: Literal["missing_response"]
 
 
+class EffectsOutlierTest(ClosedStrict):
+    """The test result for the unit with the largest absolute studentized residual."""
+
+    kind: Literal["tested"]
+    unit_id: str
+    unit_name: str
+    studentized_residual: FiniteFloat
+    df: int
+    p_value: FiniteFloat
+    adjusted_p_value: FiniteFloat
+    significance_level: FiniteFloat
+    flagged: bool
+
+
+class EffectsOutlierUnavailable(ClosedStrict):
+    """The reason a fit has no outlier test result."""
+
+    kind: Literal["unavailable"]
+    reason: Literal[
+        "insufficient_residual_df",
+        "zero_residual_sum_of_squares",
+        "exact_fit_without_one_unit",
+        "no_defined_residuals",
+    ]
+
+
 class EffectsFit(ClosedStrict):
     """The fitted model, with the field names of ``app.services.study_effects``."""
 
@@ -104,7 +130,9 @@ class EffectsFit(ClosedStrict):
     effects: list[EffectsEffect]
     units: list[EffectsUnit]
     left_out: list[EffectsLeftOut]
-    largest_residual: EffectsUnit | None
+    outlier_test: Annotated[
+        EffectsOutlierTest | EffectsOutlierUnavailable, Field(discriminator="kind")
+    ]
 
 
 class EffectsRefusal(ClosedStrict, ResponseModel):
