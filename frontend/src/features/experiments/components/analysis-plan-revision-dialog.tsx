@@ -18,9 +18,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { AnalysisPlanRevise } from '@/lib/api/endpoints/experiment-analysis-plan';
 import type { components } from '@/lib/api/generated/openapi';
+import { effectsModelLabels } from '@/lib/choice-display';
 import { useReviseAnalysisPlan } from '../hooks/use-analysis-plan';
 import {
-  effectsModelLabels,
   effectsSuggestionLabel,
   factorCodingLabels,
   factorCodingSuggestionLabel,
