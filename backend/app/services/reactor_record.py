@@ -8,7 +8,7 @@ density arrives in one of three. ``reactor_balance`` reads them
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import pairwise
@@ -52,6 +52,12 @@ class Series:
             raise ValueError("series times must not decrease")
         object.__setattr__(self, "times_hours", times)
         object.__setattr__(self, "values", values)
+
+    @classmethod
+    def from_points(cls, points: Iterable[tuple[float, float]]) -> Series:
+        """Collect numeric observations in elapsed-hour order."""
+        ordered = sorted(points, key=lambda point: point[0])
+        return cls([time for time, _ in ordered], [value for _, value in ordered])
 
 
 class VolumeSource(StrEnum):

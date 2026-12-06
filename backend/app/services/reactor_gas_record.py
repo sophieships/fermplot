@@ -1,4 +1,4 @@
-"""The inputs of gas totals: the inlet lines and outlet of off-gas, or a controller's own values.
+"""Inputs and results of gas exchange and its cumulative totals.
 
 Flows arrive in mol/h, a controller rate in mol/(L·h) or mol/h and a controller total in
 grams. Every declaration is required; none has a default. ``reactor_gas`` reads them
@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import NamedTuple
 
 from app.services.reactor_reading import check_number
 from app.services.reactor_record import Series
@@ -144,3 +145,56 @@ class ControllerTotal:
     def __post_init__(self) -> None:
         """Store the sign as its enum, so a misspelt sign fails here."""
         object.__setattr__(self, "sign", Sign(self.sign))
+
+
+class GasForm(StrEnum):
+    """Which of the three input forms a result was computed from."""
+
+    COMPOSITION = "composition"
+    RATES = "rates"
+    TOTALS = "totals"
+
+
+class OutletFlowMethod(StrEnum):
+    """Where a composition result's outlet flow comes from."""
+
+    MEASURED = "measured"
+    INERT_RATIO = "inert_ratio"
+    REMAINDER = "remainder"
+
+
+@dataclass(frozen=True, slots=True)
+class NegativeSpan:
+    """A run of consecutive falling steps of a total, and the grams it falls by, above 0."""
+
+    start_hours: float
+    end_hours: float
+    amount_g: float
+
+
+@dataclass(frozen=True, slots=True)
+class GasTotals:
+    """Net exchange across the vessel as two signed cumulative series in grams.
+
+    Net oxygen uptake is oxygen in minus oxygen out, and net carbon dioxide release is carbon
+    dioxide out minus carbon dioxide in. Falling spans are measured on the integration knots
+    or on the controller's reported totals. A composition result names its outlet-flow method,
+    the inert gas it used and every inlet line whose flow is a setpoint.
+    """
+
+    form: GasForm
+    outlet_flow_method: OutletFlowMethod | None
+    inert_gas: InertGas | None
+    setpoint_lines: tuple[str, ...]
+    net_oxygen_uptake_g: Series
+    net_carbon_dioxide_release_g: Series
+    oxygen_given_back: tuple[NegativeSpan, ...]
+    carbon_dioxide_taken_up: tuple[NegativeSpan, ...]
+
+
+class CompositionRate(NamedTuple):
+    """Molar exchange per hour and the flow-weighted oxygen fraction drop."""
+
+    our: float
+    cer: float
+    oxygen_drop: float | None

@@ -477,9 +477,10 @@ Adding `closure:v1` moved no baseline.
 ### Gas form
 
 `gas` (`schemas/gas_specs.py`) declares one of the three forms of `contracts/reactor-gas.md`
-and the metrics for it. It holds the facts of a rig and its analyser, not of one run, so
-a lab with two rigs writes two specs. A spec with a gas form has no entry for oxygen or
-carbon dioxide and declares no gas absent. Only a closure reads it.
+and the metrics for it. A closure spec describes a rig and its analyzer.
+The [run gas declaration](run-data.md#off-gas-rates) uses the same composition
+form for a single run. A closure spec with a gas form has no entry for oxygen
+or carbon dioxide and declares no gas absent.
 
 Every declaration is required and has no default. An optional measurement is a metric or
 `null`, never left out. A spec that leaves a declaration out fails validation, and the

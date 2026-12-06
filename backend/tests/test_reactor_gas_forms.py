@@ -8,9 +8,6 @@ import pytest
 from app.core.composition import FormulaKind, molar_mass, read_formula
 from app.schemas.balance_specs import ScientificSpecV2
 from app.services.reactor_gas import (
-    GasForm,
-    GasTotals,
-    NegativeSpan,
     gas_totals_from_composition,
     gas_totals_from_rates,
     gas_totals_from_totals,
@@ -21,7 +18,10 @@ from app.services.reactor_gas_record import (
     ControllerTotal,
     FlowSource,
     GasBasis,
+    GasForm,
+    GasTotals,
     InletLine,
+    NegativeSpan,
     Outlet,
     Sign,
 )

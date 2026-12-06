@@ -7102,6 +7102,64 @@
         "title": "CompletionUnavailableManifest",
         "type": "object"
       },
+      "CompositionGas-Input": {
+        "additionalProperties": false,
+        "description": "Off-gas composition: each inlet line by name, and the outlet.",
+        "properties": {
+          "form": {
+            "const": "composition",
+            "title": "Form",
+            "type": "string"
+          },
+          "lines": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/InletLineSpec-Input"
+            },
+            "minProperties": 1,
+            "title": "Lines",
+            "type": "object"
+          },
+          "outlet": {
+            "$ref": "#/components/schemas/OutletSpec-Input"
+          }
+        },
+        "required": [
+          "form",
+          "lines",
+          "outlet"
+        ],
+        "title": "CompositionGas",
+        "type": "object"
+      },
+      "CompositionGas-Output": {
+        "additionalProperties": false,
+        "description": "Off-gas composition: each inlet line by name, and the outlet.",
+        "properties": {
+          "form": {
+            "const": "composition",
+            "title": "Form",
+            "type": "string"
+          },
+          "lines": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/InletLineSpec-Output"
+            },
+            "minProperties": 1,
+            "title": "Lines",
+            "type": "object"
+          },
+          "outlet": {
+            "$ref": "#/components/schemas/OutletSpec-Output"
+          }
+        },
+        "required": [
+          "form",
+          "lines",
+          "outlet"
+        ],
+        "title": "CompositionGas",
+        "type": "object"
+      },
       "ConditionBatch": {
         "additionalProperties": false,
         "description": "Atomic bounded planned/recorded cell assignments and clears.",
@@ -13254,6 +13312,125 @@
         "title": "ForgotPasswordRequest",
         "type": "object"
       },
+      "GasConstant": {
+        "additionalProperties": false,
+        "description": "A fraction or a volume declared once for the rig, in place of a metric.",
+        "properties": {
+          "constant": {
+            "title": "Constant",
+            "type": "number"
+          }
+        },
+        "required": [
+          "constant"
+        ],
+        "title": "GasConstant",
+        "type": "object"
+      },
+      "GasPoint": {
+        "description": "One elapsed-hour reading, with why it is absent or a reported-basis flag.",
+        "properties": {
+          "flag": {
+            "anyOf": [
+              {
+                "const": "consistent with a mass basis",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "time_hours",
+          "value"
+        ],
+        "title": "GasPoint",
+        "type": "object"
+      },
+      "GasSeries": {
+        "description": "A derived or reported gas quantity on its own elapsed-hour grid.",
+        "properties": {
+          "acquisition_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition Id"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "derived",
+              "reported"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/GasPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "metric",
+          "unit",
+          "origin",
+          "points"
+        ],
+        "title": "GasSeries",
+        "type": "object"
+      },
       "GrowthSuggestionRead": {
         "additionalProperties": false,
         "description": "A suggested growth window and rate, or why the run has none.\n\n``window``, ``rate`` and ``accounting`` are set only when ``outcome`` is ``suggested``;\n``candidates`` only when it asks for a choice.",
@@ -14241,6 +14418,170 @@
           "destination"
         ],
         "title": "IngestionResult",
+        "type": "object"
+      },
+      "InletLineSpec-Input": {
+        "additionalProperties": false,
+        "description": "One gas supply: its process flow, the basis of the flow and the fractions, its gas.",
+        "properties": {
+          "carbon_dioxide": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Input"
+              },
+              {
+                "$ref": "#/components/schemas/GasConstant"
+              }
+            ],
+            "title": "Carbon Dioxide"
+          },
+          "flow": {
+            "$ref": "#/components/schemas/SpecInput-Input"
+          },
+          "flow_basis": {
+            "enum": [
+              "dry",
+              "wet"
+            ],
+            "title": "Flow Basis",
+            "type": "string"
+          },
+          "fraction_basis": {
+            "enum": [
+              "dry",
+              "wet"
+            ],
+            "title": "Fraction Basis",
+            "type": "string"
+          },
+          "inert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Input"
+              },
+              {
+                "$ref": "#/components/schemas/GasConstant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inert"
+          },
+          "oxygen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Input"
+              },
+              {
+                "$ref": "#/components/schemas/GasConstant"
+              }
+            ],
+            "title": "Oxygen"
+          },
+          "water": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "flow",
+          "flow_basis",
+          "fraction_basis",
+          "oxygen",
+          "carbon_dioxide",
+          "inert",
+          "water"
+        ],
+        "title": "InletLineSpec",
+        "type": "object"
+      },
+      "InletLineSpec-Output": {
+        "additionalProperties": false,
+        "description": "One gas supply: its process flow, the basis of the flow and the fractions, its gas.",
+        "properties": {
+          "carbon_dioxide": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Output"
+              },
+              {
+                "$ref": "#/components/schemas/GasConstant"
+              }
+            ],
+            "title": "Carbon Dioxide"
+          },
+          "flow": {
+            "$ref": "#/components/schemas/SpecInput-Output"
+          },
+          "flow_basis": {
+            "enum": [
+              "dry",
+              "wet"
+            ],
+            "title": "Flow Basis",
+            "type": "string"
+          },
+          "fraction_basis": {
+            "enum": [
+              "dry",
+              "wet"
+            ],
+            "title": "Fraction Basis",
+            "type": "string"
+          },
+          "inert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Output"
+              },
+              {
+                "$ref": "#/components/schemas/GasConstant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inert"
+          },
+          "oxygen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Output"
+              },
+              {
+                "$ref": "#/components/schemas/GasConstant"
+              }
+            ],
+            "title": "Oxygen"
+          },
+          "water": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "flow",
+          "flow_basis",
+          "fraction_basis",
+          "oxygen",
+          "carbon_dioxide",
+          "inert",
+          "water"
+        ],
+        "title": "InletLineSpec",
         "type": "object"
       },
       "IntervalWindow": {
@@ -17647,6 +17988,218 @@
         ],
         "title": "Outcome",
         "type": "string"
+      },
+      "OutletFlowSpec-Input": {
+        "additionalProperties": false,
+        "description": "A measured process outlet flow and its basis.",
+        "properties": {
+          "basis": {
+            "enum": [
+              "dry",
+              "wet"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "flow": {
+            "$ref": "#/components/schemas/SpecInput-Input"
+          }
+        },
+        "required": [
+          "flow",
+          "basis"
+        ],
+        "title": "OutletFlowSpec",
+        "type": "object"
+      },
+      "OutletFlowSpec-Output": {
+        "additionalProperties": false,
+        "description": "A measured process outlet flow and its basis.",
+        "properties": {
+          "basis": {
+            "enum": [
+              "dry",
+              "wet"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "flow": {
+            "$ref": "#/components/schemas/SpecInput-Output"
+          }
+        },
+        "required": [
+          "flow",
+          "basis"
+        ],
+        "title": "OutletFlowSpec",
+        "type": "object"
+      },
+      "OutletInertSpec-Input": {
+        "additionalProperties": false,
+        "description": "The inert gas measured in the outlet and its fraction.",
+        "properties": {
+          "fraction": {
+            "$ref": "#/components/schemas/SpecInput-Input"
+          },
+          "gas": {
+            "enum": [
+              "nitrogen",
+              "argon"
+            ],
+            "title": "Gas",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gas",
+          "fraction"
+        ],
+        "title": "OutletInertSpec",
+        "type": "object"
+      },
+      "OutletInertSpec-Output": {
+        "additionalProperties": false,
+        "description": "The inert gas measured in the outlet and its fraction.",
+        "properties": {
+          "fraction": {
+            "$ref": "#/components/schemas/SpecInput-Output"
+          },
+          "gas": {
+            "enum": [
+              "nitrogen",
+              "argon"
+            ],
+            "title": "Gas",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gas",
+          "fraction"
+        ],
+        "title": "OutletInertSpec",
+        "type": "object"
+      },
+      "OutletSpec-Input": {
+        "additionalProperties": false,
+        "description": "The gas leaving the vessel: its fractions on a basis, and what else was measured.",
+        "properties": {
+          "carbon_dioxide": {
+            "$ref": "#/components/schemas/SpecInput-Input"
+          },
+          "flow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutletFlowSpec-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fraction_basis": {
+            "enum": [
+              "dry",
+              "wet"
+            ],
+            "title": "Fraction Basis",
+            "type": "string"
+          },
+          "inert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutletInertSpec-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oxygen": {
+            "$ref": "#/components/schemas/SpecInput-Input"
+          },
+          "water": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "fraction_basis",
+          "oxygen",
+          "carbon_dioxide",
+          "flow",
+          "inert",
+          "water"
+        ],
+        "title": "OutletSpec",
+        "type": "object"
+      },
+      "OutletSpec-Output": {
+        "additionalProperties": false,
+        "description": "The gas leaving the vessel: its fractions on a basis, and what else was measured.",
+        "properties": {
+          "carbon_dioxide": {
+            "$ref": "#/components/schemas/SpecInput-Output"
+          },
+          "flow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutletFlowSpec-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fraction_basis": {
+            "enum": [
+              "dry",
+              "wet"
+            ],
+            "title": "Fraction Basis",
+            "type": "string"
+          },
+          "inert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutletInertSpec-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oxygen": {
+            "$ref": "#/components/schemas/SpecInput-Output"
+          },
+          "water": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "fraction_basis",
+          "oxygen",
+          "carbon_dioxide",
+          "flow",
+          "inert",
+          "water"
+        ],
+        "title": "OutletSpec",
+        "type": "object"
       },
       "OutsideCalibratedSpanNote": {
         "additionalProperties": false,
@@ -28418,6 +28971,85 @@
         "title": "RunFactCodeRead",
         "type": "object"
       },
+      "RunGasSeriesRead": {
+        "description": "A run's declaration and its derived and reported gas series.",
+        "properties": {
+          "gas_source": {
+            "$ref": "#/components/schemas/RunGasSourceDeclare-Output"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/GasSeries"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "gas_source",
+          "series"
+        ],
+        "title": "RunGasSeriesRead",
+        "type": "object"
+      },
+      "RunGasSourceDeclare-Input": {
+        "additionalProperties": false,
+        "description": "A run's composition inputs and optional fixed working volume.",
+        "properties": {
+          "gas": {
+            "$ref": "#/components/schemas/CompositionGas-Input"
+          },
+          "volume_l": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume L"
+          }
+        },
+        "required": [
+          "gas"
+        ],
+        "title": "RunGasSourceDeclare",
+        "type": "object"
+      },
+      "RunGasSourceDeclare-Output": {
+        "additionalProperties": false,
+        "description": "A run's composition inputs and optional fixed working volume.",
+        "properties": {
+          "gas": {
+            "$ref": "#/components/schemas/CompositionGas-Output"
+          },
+          "volume_l": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume L"
+          }
+        },
+        "required": [
+          "gas"
+        ],
+        "title": "RunGasSourceDeclare",
+        "type": "object"
+      },
       "RunIngestionHistoryResponse": {
         "description": "List of ingestion jobs for a run.",
         "properties": {
@@ -37368,6 +38000,7 @@
           "retained_storage",
           "run",
           "run_event",
+          "run_gas_source",
           "run_volume_source",
           "run_solution",
           "run_solution_addition",
@@ -66563,6 +67196,453 @@
         "summary": "Get Flagged Points",
         "tags": [
           "data"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/gas-series": {
+      "get": {
+        "description": "Return gas rates, cumulative amounts and reported controller values.",
+        "operationId": "get_run_gas_series_api_runs__run_id__gas_series_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunGasSeriesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "gas_source_invalid",
+                                      "gas_source_missing"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "gas_source_missing",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "gas_source_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Gas Series",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/gas-source": {
+      "put": {
+        "description": "Declare or correct the channels and basis used to derive gas rates.",
+        "operationId": "declare_run_gas_source_api_runs__run_id__gas_source_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunGasSourceDeclare-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request conflicts with the current state, or was busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "gas_source_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "gas_source_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Declare Run Gas Source",
+        "tags": [
+          "runs"
         ]
       }
     },

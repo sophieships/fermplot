@@ -10,20 +10,24 @@ import math
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from enum import StrEnum
 from itertools import groupby, pairwise
 
 from app.core.composition import FormulaKind, mass_from_amount, molar_mass, read_formula
 from app.services.reactor_balance import cumulative_from_rate, online_value
 from app.services.reactor_gas_record import (
+    CompositionRate,
     ControllerRate,
     ControllerTotal,
     FlowSource,
     Fraction,
     GasBasis,
+    GasForm,
+    GasTotals,
     InertGas,
     InletLine,
+    NegativeSpan,
     Outlet,
+    OutletFlowMethod,
     Sign,
 )
 from app.services.reactor_reading import (
@@ -43,51 +47,6 @@ _UPTAKE = (Channel.DELIVERED, "oxygen")
 _RELEASE = (Channel.REMOVED, "carbon_dioxide")
 
 _Read = tuple[Fraction | None, Channel, str]
-
-
-class GasForm(StrEnum):
-    """Which of the three input forms a result was computed from."""
-
-    COMPOSITION = "composition"
-    RATES = "rates"
-    TOTALS = "totals"
-
-
-class OutletFlowMethod(StrEnum):
-    """Where a composition result's outlet flow comes from."""
-
-    MEASURED = "measured"
-    INERT_RATIO = "inert_ratio"
-    REMAINDER = "remainder"
-
-
-@dataclass(frozen=True, slots=True)
-class NegativeSpan:
-    """A run of consecutive falling steps of a total, and the grams it falls by, above 0."""
-
-    start_hours: float
-    end_hours: float
-    amount_g: float
-
-
-@dataclass(frozen=True, slots=True)
-class GasTotals:
-    """Net exchange across the vessel as two signed cumulative series in grams.
-
-    Net oxygen uptake is oxygen in minus oxygen out, and net carbon dioxide release is carbon
-    dioxide out minus carbon dioxide in. Falling spans are measured on the integration knots
-    or on the controller's reported totals. A composition result names its outlet-flow method,
-    the inert gas it used and every inlet line whose flow is a setpoint.
-    """
-
-    form: GasForm
-    outlet_flow_method: OutletFlowMethod | None
-    inert_gas: InertGas | None
-    setpoint_lines: tuple[str, ...]
-    net_oxygen_uptake_g: Series
-    net_carbon_dioxide_release_g: Series
-    oxygen_given_back: tuple[NegativeSpan, ...]
-    carbon_dioxide_taken_up: tuple[NegativeSpan, ...]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -248,7 +207,7 @@ def _integrated(
     form: GasForm,
     times: list[float],
     assay_times: Sequence[float],
-    exchange: Callable[[float], tuple[float, float] | Refusal],
+    exchange: Callable[[float], tuple[float, float] | CompositionRate | Refusal],
     method: OutletFlowMethod | None = None,
     inert_gas: InertGas | None = None,
     setpoints: tuple[str, ...] = (),
@@ -259,7 +218,7 @@ def _integrated(
         rate = exchange(time)
         if isinstance(rate, Refusal):
             return rate
-        rates[time] = rate
+        rates[time] = (rate[0], rate[1])
     merged = []
     sampled = []
     for index, formula in enumerate((_OXYGEN, _CARBON_DIOXIDE)):
@@ -327,7 +286,7 @@ def _exchange(
     outflow: Series | None,
     outlet: _Stream,
     time: float,
-) -> tuple[float, float] | Refusal:
+) -> CompositionRate | Refusal:
     for stream in (*lines, outlet):
         if stream.water is not None and not 0 <= linear(stream.water, time) < 1:
             return Refusal(RefusalReason.OUT_OF_RANGE, *_UPTAKE, time)
@@ -349,7 +308,77 @@ def _exchange(
         flow_out = math.fsum(flow * conserved for flow, _, _, conserved in inlet) / conserved_out
     oxygen_in = math.fsum(flow * oxygen for flow, oxygen, _, _ in inlet)
     carbon_dioxide_in = math.fsum(flow * co2 for flow, _, co2, _ in inlet)
-    return oxygen_in - flow_out * oxygen_out, flow_out * carbon_dioxide_out - carbon_dioxide_in
+    flow_in = math.fsum(flow for flow, _, _, _ in inlet)
+    return CompositionRate(
+        oxygen_in - flow_out * oxygen_out,
+        flow_out * carbon_dioxide_out - carbon_dioxide_in,
+        oxygen_in / flow_in - oxygen_out if flow_in > 0 else None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Composition:
+    flows: Sequence[Series]
+    lines: Sequence[_Stream]
+    outflow: Series | None
+    outlet: _Stream
+    method: OutletFlowMethod
+    reads: Sequence[_Read]
+
+    def rate(self, time: float) -> CompositionRate | Refusal:
+        return _exchange(self.flows, self.lines, self.outflow, self.outlet, time)
+
+
+def _prepare_composition(inlets: Sequence[InletLine], outlet: Outlet) -> _Composition | Refusal:
+    names = tuple(line.name for line in inlets)
+    if not names or len(set(names)) != len(names):
+        raise ValueError("a composition has one or more inlet lines, each with its own name")
+    lines = [_stream(line, line.flow_basis) for line in inlets]
+    out = _stream(outlet, outlet.fraction_basis if outlet.flow_basis is None else outlet.flow_basis)
+    method = _method(lines, out, outlet.flow_mol_per_h is not None)
+    if method is None:
+        return Refusal(RefusalReason.GAS_BASIS_UNRESOLVED)
+    lines, out = [_used(line, method) for line in lines], _used(out, method)
+    flows = [line.flow_mol_per_h for line in inlets]
+    reads = [
+        *((flow, *_UPTAKE) for flow in (*flows, outlet.flow_mol_per_h)),
+        *(read for stream in (*lines, out) for read in stream.reads()),
+    ]
+    return _Composition(flows, lines, outlet.flow_mol_per_h, out, method, reads)
+
+
+def composition_rates(
+    inlets: Sequence[InletLine], outlet: Outlet, knots_hours: Sequence[float]
+) -> list[CompositionRate | Refusal]:
+    """Evaluate molar exchange at each supplied knot on the composition's common clock."""
+    composition = _prepare_composition(inlets, outlet)
+    if isinstance(composition, Refusal):
+        return [composition for _ in knots_hours]
+    series = [
+        (value, channel, species)
+        for value, channel, species in composition.reads
+        if isinstance(value, Series)
+    ]
+    for value, channel, species in series:
+        for left, right in pairwise(value.times_hours):
+            if left == right:
+                return [
+                    Refusal(RefusalReason.REPEATED_TIME, channel, species, right)
+                    for _ in knots_hours
+                ]
+    rates = []
+    for time in knots_hours:
+        missing = next(
+            (
+                Refusal(RefusalReason.NO_ONLINE_BRACKET, channel, species, time)
+                for value, channel, species in series
+                if not value.times_hours
+                or not value.times_hours[0] <= time <= value.times_hours[-1]
+            ),
+            None,
+        )
+        rates.append(composition.rate(time) if missing is None else missing)
+    return rates
 
 
 def gas_totals_from_composition(
@@ -370,31 +399,20 @@ def gas_totals_from_composition(
             lines share a name.
     """
     check_gap(max_bracket_gap_hours)
-    names = tuple(line.name for line in inlets)
-    if not names or len(set(names)) != len(names):
-        raise ValueError("a composition has one or more inlet lines, each with its own name")
-    lines = [_stream(line, line.flow_basis) for line in inlets]
-    out = _stream(outlet, outlet.fraction_basis if outlet.flow_basis is None else outlet.flow_basis)
-    method = _method(lines, out, outlet.flow_mol_per_h is not None)
-    if method is None:
-        return Refusal(RefusalReason.GAS_BASIS_UNRESOLVED)
-    lines, out = [_used(line, method) for line in lines], _used(out, method)
-    flows = [line.flow_mol_per_h for line in inlets]
-    reads = [
-        *((flow, *_UPTAKE) for flow in (*flows, outlet.flow_mol_per_h)),
-        *(read for stream in (*lines, out) for read in stream.reads()),
-    ]
-    times = _knots(reads, max_bracket_gap_hours, assay_times)
+    composition = _prepare_composition(inlets, outlet)
+    if isinstance(composition, Refusal):
+        return composition
+    times = _knots(composition.reads, max_bracket_gap_hours, assay_times)
     if isinstance(times, Refusal):
         return times
     setpoints = tuple(line.name for line in inlets if line.flow_source is FlowSource.SETPOINT)
-    inert_gas = outlet.inert_gas if method is OutletFlowMethod.INERT_RATIO else None
+    inert_gas = outlet.inert_gas if composition.method is OutletFlowMethod.INERT_RATIO else None
     return _integrated(
         GasForm.COMPOSITION,
         times,
         assay_times,
-        lambda time: _exchange(flows, lines, outlet.flow_mol_per_h, out, time),
-        method,
+        composition.rate,
+        composition.method,
         inert_gas,
         setpoints,
     )

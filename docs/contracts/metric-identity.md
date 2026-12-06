@@ -176,6 +176,10 @@ resulting kind and unit together and returns `422 metric_gas_flow_unit_not_molar
 same unit and asks the operator to name any previous default in `replaces`.
 Scientific reads require a [current gas-flow check](scientific-unit-evidence.md#gas-flow-2026-11-27).
 
+The molar respiratory quotient metric `rq` has canonical unit `mol/mol`. The
+[off-gas read](run-data.md#off-gas-rates) identifies controller values as reported
+and can flag agreement with a mass basis.
+
 Two metrics can share a species and a kind, such as glucose by HPLC and by enzymatic
 assay. The catalog does not rank them. Dry cell weight and viable cell density can both
 qualify for the [growth suggestion](run-data.md#growth-rate-window). If both

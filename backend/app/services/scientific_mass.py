@@ -23,7 +23,8 @@ from app.schemas.balance_specs import (
 )
 from app.schemas.gas_specs import CompositionGas
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
-from app.services.reactor_gas import GasFractionRefusal, GasTotals
+from app.services.reactor_gas import GasFractionRefusal
+from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_mass import MassClosure, mass_closure
 from app.services.reactor_record import (
     ControllerVolume,

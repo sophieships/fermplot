@@ -21,7 +21,6 @@ from app.schemas.gas_specs import (
 )
 from app.schemas.scientific_specs import SpecInput
 from app.services.reactor_gas import (
-    GasTotals,
     gas_totals_from_composition,
     gas_totals_from_rates,
     gas_totals_from_totals,
@@ -33,6 +32,7 @@ from app.services.reactor_gas_record import (
     FlowSource,
     Fraction,
     GasBasis,
+    GasTotals,
     InertGas,
     InletLine,
     Outlet,
@@ -46,13 +46,12 @@ def _fraction(value: SpecInput | GasConstant, key: str, series: Mapping[str, Ser
     return value.constant if isinstance(value, GasConstant) else series[key]
 
 
-def _composition(
+def resolve_composition(
     gas: CompositionGas,
     series: Mapping[str, Series],
     identities: Mapping[UUID, MetricIdentity],
-    gap: float,
-    assay_times: Sequence[float],
-) -> GasTotals | Refusal:
+) -> tuple[list[InletLine], Outlet]:
+    """Bind a composition declaration to prepared series and labeled inlet flows."""
     outlet = gas.outlet
     flow = outlet.flow
     outlet_inert = outlet.inert if flow is None else None
@@ -76,20 +75,15 @@ def _composition(
                 series.get(f"{key}.water"),
             )
         )
-    return gas_totals_from_composition(
-        lines,
-        Outlet(
-            GasBasis(outlet.fraction_basis),
-            series["gas.outlet.oxygen"],
-            series["gas.outlet.carbon_dioxide"],
-            series.get("gas.outlet.flow"),
-            None if flow is None else GasBasis(flow.basis),
-            None if outlet_inert is None else InertGas(outlet_inert.gas),
-            None if outlet_inert is None else series["gas.outlet.inert"],
-            series.get("gas.outlet.water"),
-        ),
-        max_bracket_gap_hours=gap,
-        assay_times=assay_times,
+    return lines, Outlet(
+        GasBasis(outlet.fraction_basis),
+        series["gas.outlet.oxygen"],
+        series["gas.outlet.carbon_dioxide"],
+        series.get("gas.outlet.flow"),
+        None if flow is None else GasBasis(flow.basis),
+        None if outlet_inert is None else InertGas(outlet_inert.gas),
+        None if outlet_inert is None else series["gas.outlet.inert"],
+        series.get("gas.outlet.water"),
     )
 
 
@@ -114,7 +108,11 @@ def gas_totals(
     setpoint.
     """
     if isinstance(gas, CompositionGas):
-        return _composition(gas, series, identities, max_bracket_gap_hours, assay_times)
+        return gas_totals_from_composition(
+            *resolve_composition(gas, series, identities),
+            max_bracket_gap_hours=max_bracket_gap_hours,
+            assay_times=assay_times,
+        )
     if isinstance(gas, RatesGas):
         return gas_totals_from_rates(
             _rate(gas.oxygen_uptake, "gas.oxygen_uptake", series),

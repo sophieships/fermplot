@@ -8,13 +8,19 @@ import pytest
 
 from app.core.composition import FormulaKind, molar_mass, read_formula
 from app.services.reactor_gas import (
-    GasForm,
-    GasTotals,
-    OutletFlowMethod,
     gas_totals_from_composition,
     respiratory_quotient,
 )
-from app.services.reactor_gas_record import FlowSource, GasBasis, InertGas, InletLine, Outlet
+from app.services.reactor_gas_record import (
+    FlowSource,
+    GasBasis,
+    GasForm,
+    GasTotals,
+    InertGas,
+    InletLine,
+    Outlet,
+    OutletFlowMethod,
+)
 from app.services.reactor_record import Series
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 

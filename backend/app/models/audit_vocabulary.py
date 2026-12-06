@@ -45,6 +45,7 @@ class TargetType(StrEnum):
     RETAINED_STORAGE = "retained_storage"
     RUN = "run"
     RUN_EVENT = "run_event"
+    RUN_GAS_SOURCE = "run_gas_source"
     RUN_VOLUME_SOURCE = "run_volume_source"
     RUN_SOLUTION = "run_solution"
     RUN_SOLUTION_ADDITION = "run_solution_addition"
