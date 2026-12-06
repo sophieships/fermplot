@@ -52,11 +52,16 @@ def _stationary(linear, quadratic):
         return np.linalg.solve(2 * quadratic, -linear)
 
 
-def _pick(points, linear, quadratic, maximize):
+def _pick(region, points, linear, quadratic, maximize):
+    points = points[region.contains(points)]
     values = (points * (linear + points @ quadratic)).sum(axis=1)
     best = values.max() if maximize else values.min()
     ties = abs(values - best) <= 32 * np.finfo(float).eps * max(1, abs(best))
-    return np.array(min(tuple(point) for point in points[ties]))
+    tied = points[ties]
+    for axis in range(points.shape[1]):
+        smallest = tied[:, axis].min()
+        tied = tied[tied[:, axis] <= smallest + 1e-7]
+    return np.array(min(tuple(point) for point in tied))
 
 
 def exact(region, linear, quadratic, *, maximize):
@@ -91,7 +96,7 @@ def exact(region, linear, quadratic, *, maximize):
         if weights is not None and weights.min() >= -TOLERANCE and weights.sum() <= 1 + TOLERANCE:
             candidates.append(base + edges @ weights)
     return {
-        "coded": _pick(np.array(candidates), linear, quadratic, maximize).tolist(),
+        "coded": _pick(region, np.array(candidates), linear, quadratic, maximize).tolist(),
         "stationary": None
         if (stationary := _stationary(linear, quadratic)) is None
         else stationary.tolist(),
@@ -169,7 +174,7 @@ def refined(region, linear, quadratic, *, maximize):
     if np.linalg.matrix_rank(quadratic) == len(linear):
         stationary = (-0.5 * vectors @ ((vectors.T @ linear) / eigenvalues)).tolist()
     return {
-        "coded": _pick(candidates, linear, quadratic, maximize).tolist(),
+        "coded": _pick(region, candidates, linear, quadratic, maximize).tolist(),
         "stationary": stationary,
         "eigenvalues": eigenvalues.tolist(),
     }

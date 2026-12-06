@@ -5,8 +5,9 @@ from collections import defaultdict
 import numpy as np
 from scipy.special import betainc
 
+from . import equivalence, predictions
 from .designs import Design, alias_rows, monomial_columns, plackett_burman
-from .fit_statistics import curvature, effect_result, numerical_zero
+from .fit_statistics import analysis_scale, curvature, effect_result, numerical_zero
 from .power import t_multipliers
 
 
@@ -76,7 +77,9 @@ def compute(inputs, model):
     terms = list(design.terms.values())
     names = list(design.terms)
     x = monomial_columns(design.coded, terms)
-    status = design.admission(x, np.linalg.matrix_rank)
+    status = design.admission(x, np.linalg.matrix_rank) | {
+        "region_kind": predictions.region_kind(design, model),
+    }
     if "refusal" in status:
         return status
     covariance_factor = np.linalg.inv(x.T @ x)
@@ -142,6 +145,25 @@ def compute(inputs, model):
         by_point = {tuple(row[:width]): row[width:] for row in table}
         unused = np.array([by_point[tuple(row)] for row in design.coded])
         result["unused_ss"] = np.sum((unused.T @ centered) ** 2) / len(y)
-    if design.log_scale:
-        result["scale"] = "log"
-    return result
+    if "probes" in inputs:
+
+        def predict(points, one_sided=False):
+            rows = design.prediction_rows(points)
+            return predictions.intervals(
+                design,
+                rows,
+                lambda r: r @ beta,
+                lambda r: np.sqrt(np.sum((r @ covariance) * r, axis=-1)),
+                s,
+                df,
+                one_sided,
+            )
+
+        result |= predictions.evaluate(
+            inputs, model, design, predict, coefficients=result["coefficients"]
+        )
+    if "equivalence_margins" in inputs:
+        result["equivalence"] = equivalence.pooled(
+            design, inputs["equivalence_margins"], effects["A"], df
+        )
+    return analysis_scale(design, result)

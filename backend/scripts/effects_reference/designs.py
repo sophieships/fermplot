@@ -293,13 +293,16 @@ class Design:
         return []
 
     def prediction_rows(self, points, *, natural=False):
-        """Evaluate the model rows and give each fitted block equal weight."""
+        """Evaluate model rows at each observed block in block order."""
         points = np.atleast_2d(points)
-        blocks = (
-            [np.column_stack([points, np.full(len(points), block)]) for block in (0, 1)]
-            if "block" in self.terms
+        rows = (
+            [
+                np.column_stack([points, np.full(len(points), block)])
+                for block, _ in enumerate(self.block_levels)
+            ]
+            if self.blocked
             else [points]
         )
         if natural:
-            blocks = [self.midpoints + rows * self.half_ranges for rows in blocks]
-        return np.mean([monomial_columns(rows, self.terms.values()) for rows in blocks], axis=0)
+            rows = [self.midpoints + row * self.half_ranges for row in rows]
+        return np.array([monomial_columns(row, self.terms.values()) for row in rows])

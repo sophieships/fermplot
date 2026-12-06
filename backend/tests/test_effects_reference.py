@@ -10,8 +10,10 @@ import numpy as np
 import pytest
 
 from scripts.effects_reference import closed_form, least_squares, optimum
-from scripts.effects_reference.datasets import datasets
+from scripts.effects_reference.datasets import _data, datasets
 from scripts.effects_reference.designs import plackett_burman
+from scripts.effects_reference.hull import Region, lp_contains
+from scripts.effects_reference.power import f_multipliers, t_multipliers
 from tests import independent_check
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -38,6 +40,12 @@ def _compare(actual, expected, path):
         assert actual == expected, path
 
 
+def _fields(shape, reference):
+    if isinstance(shape, dict):
+        return {key: _fields(value, reference[key]) for key, value in shape.items()}
+    return reference
+
+
 @pytest.mark.parametrize("name", sorted(DATASETS))
 def test_independent_fits_reproduce_the_reference(name):
     fixture = json.loads((FIXTURES / f"{name}.json").read_text())
@@ -55,12 +63,16 @@ def test_independent_fits_reproduce_the_reference(name):
         _compare(natural, expected, (key, "natural"))
         _compare(natural, closed, (key, "independent"))
         separate = independent_check.compute(inputs, model)
-        _compare(separate, {field: expected[field] for field in separate}, (key, "from_units"))
-        _compare(
-            fixture["statsmodels"][key],
-            {field: value for field, value in expected.items() if field != "aliases"},
-            (key, "statsmodels"),
-        )
+        _compare(separate, _fields(separate, expected), (key, "from_units"))
+        third = {field: value for field, value in expected.items() if field != "aliases"}
+        if "optima" in third:
+            third["optima"] = {
+                cell: value
+                if "refusal" in value
+                else {field: value[field] for field in ("prediction", "interval_scope")}
+                for cell, value in third["optima"].items()
+            }
+        _compare(fixture["statsmodels"][key], third, (key, "statsmodels"))
 
 
 def test_factorial_corner_inference_is_invariant_under_category_coding():
@@ -236,6 +248,192 @@ def test_three_level_numeric_labels_choose_nine_as_the_reference():
     assert result["screening"] is False
     exact, _ = DATASETS["Saturated"]
     assert least_squares.compute(exact, exact["models"]["main"])["screening"] is True
+
+
+def test_prediction_intervals_use_each_block_and_limits_use_the_worst():
+    inputs, _ = DATASETS["E2"]
+    result = least_squares.compute(inputs, inputs["models"]["quadratic"])
+    cell = result["cells"][0]
+    early, late = (cell["prediction_by_block"][label] for label in ("early", "late"))
+    assert cell["mean_label"] == "average block"
+    assert cell["estimate"] == pytest.approx(5.080166666666667)
+    assert np.mean(late) - np.mean(early) == pytest.approx(0.8165714285714284)
+    assert {name: value["verdict"] for name, value in result["limits"].items()} == {
+        "minimum_pass": "pass",
+        "minimum_fail": "fail",
+        "minimum_unknown": "unknown",
+        "maximum_pass": "pass",
+        "maximum_fail": "fail",
+        "maximum_unknown": "unknown",
+        "range_pass": "pass",
+        "range_fail": "fail",
+        "range_unknown": "unknown",
+    }
+    limit = result["limits"]["minimum_fail"]
+    assert limit["verdict_by_block"] == {"early": "fail", "late": "pass"}
+    lower, upper = limit["bounds_by_block"]["early"]
+    assert early[0] < lower < upper < early[1]
+
+
+def test_prediction_weights_unequal_blocks_equally():
+    inputs, _ = DATASETS["E2"]
+    selected = {
+        **inputs,
+        "units": [*inputs["units"][:-1], inputs["units"][-1] | {"response": None}],
+    }
+    result = least_squares.compute(selected, inputs["models"]["quadratic"])
+    assert result["cells"][0]["estimate"] == pytest.approx(5.075453125, abs=1e-10)
+
+
+@pytest.mark.parametrize(
+    "name, normal, probe",
+    [
+        ("E", [1, np.sqrt(2) - 1], [(1 + 1 / np.sqrt(2)) / 2, 1 / (2 * np.sqrt(2))]),
+        ("F", [1, 1, 1], [2 / 3] * 3),
+    ],
+)
+def test_euclidean_facet_tolerance_matches_the_lp_on_slanted_faces(name, normal, probe):
+    inputs, _ = DATASETS[name]
+    model = inputs["models"]["quadratic"]
+    unit_normal = np.array(normal) / np.linalg.norm(normal)
+    selected = {
+        **inputs,
+        "probes": [(probe + unit_normal * distance).tolist() for distance in (0.75e-9, 1.25e-9)],
+    }
+    for compute in (closed_form.compute, least_squares.compute):
+        assert [query["extrapolation"] for query in compute(selected, model)["probes"]] == [
+            False,
+            True,
+        ]
+
+
+def test_quadratic_hull_uses_fitted_points_of_the_requested_strain():
+    inputs, _ = DATASETS["H3"]
+    model = inputs["models"]["quadratic"]
+    selected = {
+        **inputs,
+        "units": [
+            {**unit, "response": None} if unit["id"] == "run-04" else unit
+            for unit in inputs["units"]
+        ],
+    }
+    for compute in (closed_form.compute, least_squares.compute):
+        result = compute(selected, model)
+        assert [point["extrapolation"] for point in result["probes"]] == [True, False]
+        a, b = result["optima"].values()
+        assert a["coded"][0] < 0 < b["coded"][0]
+
+
+def test_low_order_model_uses_box_and_has_equal_variance_at_an_unrun_corner():
+    inputs, _ = DATASETS["B4"]
+    selected = {**inputs, "probes": [[1, 1, 1, 1], [1, 1, 1, -1]]}
+    result = least_squares.compute(selected, inputs["models"]["main"])
+    fitted, unrun = result["probes"]
+    assert result["region_kind"] == "box"
+    assert not unrun["extrapolation"]
+    assert fitted["confidence"][1] - fitted["confidence"][0] == pytest.approx(
+        unrun["confidence"][1] - unrun["confidence"][0]
+    )
+
+
+def test_flat_optimum_uses_tolerant_lexicographic_coordinates():
+    points = np.array([[a, b, c] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)])
+    region = Region(points, "cube")
+    for solve in (optimum.exact, optimum.refined):
+        best = solve(region, np.array([0.4, -0.2, 0]), np.diag([-0.8, -0.5, 0]), maximize=True)
+        assert best["coded"] == pytest.approx([0.25, -0.2, -1])
+        assert region.contains(best["coded"])[0]
+        assert lp_contains(region, best["coded"])
+
+
+def test_optimum_label_requires_a_fitted_response_at_the_point():
+    inputs, _ = DATASETS["D1"]
+    levels = [[factor["levels"][0], factor["levels"][-1]] for factor in inputs["factors"]]
+    for missing in (False, True):
+        units = []
+        for unit in inputs["units"]:
+            codes = [
+                (value == hi) - (value == lo)
+                for value, (lo, hi) in zip(unit["levels"], levels, strict=True)
+            ]
+            response = 7 - 0.33 * sum(code**2 for code in codes) + 0.12 * np.prod(codes)
+            units.append({**unit, "response": None if missing and not any(codes) else response})
+        for compute in (closed_form.compute, least_squares.compute):
+            best = compute({**inputs, "units": units}, inputs["models"]["quadratic"])["optima"][
+                "cell-1"
+            ]
+            assert best["coded"] == pytest.approx([0, 0, 0], abs=1e-9)
+            assert best["label"] == ("predicted, not run" if missing else "run design point")
+            assert best["interval_scope"] == "pointwise at the chosen point"
+
+
+def test_large_surface_refuses_the_optimum_after_fitting():
+    inputs, _ = DATASETS["D6"]
+    result = closed_form.compute(inputs, inputs["models"]["quadratic"])
+    assert result["df"] == 54
+    assert result["optima"]["cell-1"] == {"refusal": "optimum_too_many_factors"}
+
+
+def test_four_factor_surface_has_an_interior_optimum():
+    inputs, _ = DATASETS["D5"]
+    for compute in (closed_form.compute, least_squares.compute):
+        result = compute(inputs, inputs["models"]["quadratic"])
+        best = result["optima"]["cell-1"]
+        assert best["coded"] == pytest.approx(
+            [0.1382110, -0.3057625, 0.1586031, 0.2320472], abs=1e-6
+        )
+        assert not best["boundary"]
+
+
+def test_missing_factorial_corner_correlates_a_square_with_an_interaction():
+    inputs, _ = DATASETS["D4"]
+    signs = [
+        [
+            (level == factor["levels"][-1]) - (level == factor["levels"][0])
+            for level, factor in zip(unit["levels"], inputs["factors"], strict=True)
+        ]
+        for unit in inputs["units"]
+        if unit["response"] is not None
+    ]
+    a, b, _ = np.array(signs).T
+    assert np.corrcoef(a**2, a * b)[0, 1] == pytest.approx(-0.09174698042719671)
+
+
+def test_log_fit_reports_effect_ratios_and_keeps_log_contrasts():
+    inputs, _ = DATASETS["Q3"]
+    result = least_squares.compute(inputs, inputs["models"]["main"])
+    effect = result["effects"]["A"]
+    assert effect["estimate"] == pytest.approx(1.1518058636116564)
+    assert effect["log_contrast"] == pytest.approx(0.14133102690197438)
+    assert effect["threshold"] > 1
+    assert effect["detectable"] > effect["threshold"]
+    assert effect["scale"] == "ratio"
+    assert result["coefficients"]["scale"] == result["pure_error"]["scale"] == "log"
+
+
+def test_truth_sums_before_rounding_even_after_cancellation():
+    inputs, _ = _data(
+        np.array([[-1, -1], [1, 1]]),
+        {"intercept": 1e13, "A": 0.005, "B": -1e13},
+        58409,
+        0,
+        models={"main": {"terms": "main"}},
+    )
+    assert inputs["units"][1]["response"] == 0.005
+
+
+def test_both_power_paths_use_the_t_critical_value():
+    for multipliers in (t_multipliers, f_multipliers):
+        assert multipliers(10, 0.05, 0.80)[0] == pytest.approx(2.2281388519649385, rel=0, abs=1e-13)
+
+
+def test_equivalence_verdict_can_differ_from_the_two_sided_effect_test():
+    inputs, _ = DATASETS["Q2"]
+    result = least_squares.compute(inputs, inputs["models"]["main"])
+    low, high = result["effects"]["A"]["interval"]
+    assert low < 0 < high
+    assert result["equivalence"]["interval"][1] > 0.21
+    assert result["equivalence"]["verdict"] == "not shown equivalent"
 
 
 def test_reference_package_is_independent_of_the_application():

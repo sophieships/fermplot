@@ -16,9 +16,10 @@ def result(design, margins, estimate, se, df, interval, p):
     equivalent = lower < interval[0] and interval[1] < upper
     transform = np.exp if design.log_scale else np.asarray
     return {
+        "scale": "ratio" if design.log_scale else "difference",
         "estimate": transform(estimate).item(),
         "interval": transform(interval).tolist(),
-        "se": se,
+        "log_se" if design.log_scale else "se": se,
         "df": df,
         "p": p,
         "verdict": "equivalent" if equivalent else "not shown equivalent",
@@ -28,7 +29,11 @@ def result(design, margins, estimate, se, df, interval, p):
 def pooled(design, margins, effect, df):
     """Use pooled two-sample variance or the partial contrast in a blocked fit."""
     if "block" in design.terms:
-        estimate, se = effect["estimate"], effect["se"]
+        estimate, se = (
+            (effect["log_contrast"], effect["log_se"])
+            if design.log_scale
+            else (effect["estimate"], effect["se"])
+        )
     else:
         low, high = (design.y[design.coded[:, 0] == sign] for sign in (-1, 1))
         pooled_variance = (
@@ -48,8 +53,12 @@ def pooled(design, margins, effect, df):
 
 def contrast(design, margins, effect, df):
     """Evaluate TOST from an independently fitted linear contrast."""
-    estimate, se = effect["estimate"], effect["se"]
+    estimate, se = (
+        (effect["log_contrast"], effect["log_se"])
+        if design.log_scale
+        else (effect["estimate"], effect["se"])
+    )
     lower, upper = bounds(design, margins)
-    interval = t.interval(1 - 2 * design.level, df, loc=estimate, scale=se)
+    interval = estimate + np.array([-1, 1]) * t.isf(design.level, df) * se
     p = max(t.sf((estimate - lower) / se, df), t.cdf((estimate - upper) / se, df))
     return result(design, margins, estimate, se, df, interval, p)

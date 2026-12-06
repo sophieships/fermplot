@@ -75,18 +75,21 @@ class Region:
         return bool((abs(distances) <= TOLERANCE).any())
 
 
-def lp_contains(points, point):
-    """Test whether convex weights can match a point within coded-coordinate tolerance."""
-    n, dimension = points.shape
-    upper = np.column_stack([np.vstack([points.T, -points.T]), -np.ones(2 * dimension)])
+def lp_contains(region, point):
+    """Check Euclidean signed facet slack by linear programming."""
+    shifted = point - region.origin
+    projected = shifted @ region.basis
+    if np.linalg.norm(shifted - projected @ region.basis.T) > TOLERANCE:
+        return False
+    if not len(region.offsets):
+        return True
     solved = linprog(
-        np.r_[np.zeros(n), 1],
-        A_ub=upper,
-        b_ub=np.r_[point, -point],
-        A_eq=[np.r_[np.ones(n), 0]],
-        b_eq=[1],
+        [1.0],
+        A_ub=-np.ones((len(region.offsets), 1)),
+        b_ub=region.offsets - region.normals @ projected,
+        bounds=[(None, None)],
         method="highs",
-        options={"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10},
+        options={"primal_feasibility_tolerance": 1e-10},
     )
     if not solved.success:
         raise ValueError(solved.message)
