@@ -17534,6 +17534,16 @@
               }
             ],
             "title": "Unavailable Reason"
+          },
+          "value_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseValueChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -22031,6 +22041,16 @@
             "format": "uuid",
             "title": "Spec Version Id",
             "type": "string"
+          },
+          "value_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseValueChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -23307,6 +23327,91 @@
           }
         },
         "title": "ResponseUpsert",
+        "type": "object"
+      },
+      "ResponseValueChange": {
+        "additionalProperties": false,
+        "description": "The before and after outcomes and the input pins that changed between them.",
+        "properties": {
+          "causes": {
+            "items": {
+              "enum": [
+                "release",
+                "catalogue",
+                "plan",
+                "data"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Causes",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "new_outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "new_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "new_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Value"
+          },
+          "previous_outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "previous_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Value"
+          }
+        },
+        "required": [
+          "previous_outcome",
+          "previous_value",
+          "previous_reason",
+          "new_outcome",
+          "new_value",
+          "new_reason",
+          "causes",
+          "created_at"
+        ],
+        "title": "ResponseValueChange",
         "type": "object"
       },
       "ResponsesQuery-Input": {

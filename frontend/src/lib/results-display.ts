@@ -1,5 +1,6 @@
 import type { components } from '@/lib/api/generated/openapi';
 import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
 import type {
   Freshness,
@@ -60,6 +61,38 @@ const REASON_LABELS: Record<ReasonCode, string> = {
 
 export function reasonLabel(reason: ReasonCode, unknownReason = 'Unknown reason'): string {
   return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : unknownReason;
+}
+
+type ResponseValueChange = components['schemas']['ResponseValueChange'];
+
+const VALUE_CHANGE_CAUSE_LABELS: Record<ResponseValueChange['causes'][number], string> = {
+  release: 'Release',
+  catalogue: 'Catalog',
+  plan: 'Approved plan',
+  data: 'Run data',
+};
+
+function exactOutcome(outcome: Outcome, value: number | null, reason: ReasonCode | null): string {
+  if (outcome === 'value' && value !== null) return String(value);
+  const label = Object.hasOwn(OUTCOME_LABELS, outcome)
+    ? OUTCOME_LABELS[outcome]
+    : 'Unknown outcome';
+  return reason === null ? label : `${label} (${reasonLabel(reason)})`;
+}
+
+export function valueChangeDetail(change: ResponseValueChange): string {
+  const before = exactOutcome(
+    change.previous_outcome,
+    change.previous_value,
+    change.previous_reason
+  );
+  const after = exactOutcome(change.new_outcome, change.new_value, change.new_reason);
+  const causes = change.causes.map((cause) =>
+    Object.hasOwn(VALUE_CHANGE_CAUSE_LABELS, cause)
+      ? VALUE_CHANGE_CAUSE_LABELS[cause]
+      : 'Unknown cause'
+  );
+  return `was ${before}, now ${after} · ${causes.join(', ')} · ${formatTimestamp(change.created_at)}`;
 }
 
 const JOB_FAILURE_TEXT: Readonly<Partial<Record<ResponseFailureCode, string>>> = {

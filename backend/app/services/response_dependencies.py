@@ -1,7 +1,7 @@
 """Canonical numerical dependency identities for response admission and freshness."""
 
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
@@ -264,6 +264,12 @@ class CurrentCellInputs:
     catalogue_epoch: int
     plan_registration_id: UUID | None
     plan_digest: str | None
+    evaluator_implementation_digest: str = field(
+        default_factory=lambda: scientific_methods.IMPLEMENTATION_DIGEST
+    )
+    resolver_implementation_digest: str = field(
+        default_factory=lambda: retained_execution.RESOLVER_IMPLEMENTATION_DIGEST
+    )
 
 
 def consumed_dependencies(
@@ -299,10 +305,10 @@ def stale_reasons(
         reasons.append("spec_changed")
     if (
         consumed.method != current.method
-        or consumed.evaluator_implementation_digest != scientific_methods.IMPLEMENTATION_DIGEST
+        or consumed.evaluator_implementation_digest != current.evaluator_implementation_digest
     ):
         reasons.append("method_changed")
-    if consumed.resolver_implementation_digest != retained_execution.RESOLVER_IMPLEMENTATION_DIGEST:
+    if consumed.resolver_implementation_digest != current.resolver_implementation_digest:
         reasons.append("resolver_changed")
     if consumed.run_data_revision != current.run_data_revision:
         reasons.append("run_changed")

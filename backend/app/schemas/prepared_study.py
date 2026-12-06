@@ -31,6 +31,7 @@ from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, R
 from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
     ResolverReason,
+    ResponseValueChange,
     RetainedRateContext,
     RetainedScalarResult,
     RetainedUnit,
@@ -339,7 +340,7 @@ class PreparedRefresh(ClosedStrict):
     job_id: UUID | None
 
 
-_OPTIONAL_CELL_FIELDS = ("resolver_implementation_digest", "refresh")
+_OPTIONAL_CELL_FIELDS = ("resolver_implementation_digest", "refresh", "value_change")
 
 
 class PreparedCell(ClosedStrict, ResponseModel):
@@ -358,6 +359,7 @@ class PreparedCell(ClosedStrict, ResponseModel):
     implementation_digest: Digest | None = None
     resolver_implementation_digest: Digest | None = None
     refresh: PreparedRefresh | None = None
+    value_change: ResponseValueChange | None = None
     run_data_revision: Revision | None = None
     catalogue_epoch: Revision | None = None
     plan_registration_id: UUID | None = None
@@ -374,7 +376,7 @@ class PreparedCell(ClosedStrict, ResponseModel):
     def preserve_retained_field_presence(
         self, handler: SerializerFunctionWrapHandler
     ) -> SerializedFields:
-        """Keep pre-refresh frozen payload bytes stable while live cells supply both fields."""
+        """Keep frozen payload bytes stable when newer fields were absent at capture."""
         value = handler(self)
         for field in _OPTIONAL_CELL_FIELDS:
             if field not in self.model_fields_set:

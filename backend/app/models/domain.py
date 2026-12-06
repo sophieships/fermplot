@@ -474,6 +474,9 @@ from app.models.responses import (
     ExperimentResponseSpecVersion as ExperimentResponseSpecVersion,
 )
 from app.models.responses import (
+    ExperimentResponseValueChange as ExperimentResponseValueChange,
+)
+from app.models.responses import (
     PilotCatalogueRegistration as PilotCatalogueRegistration,
 )
 from app.models.responses import (

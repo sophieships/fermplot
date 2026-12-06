@@ -409,6 +409,19 @@ export const PreparedCellSchema = z.object({
     })
     .nullable()
     .optional(),
+  value_change: z
+    .object({
+      previous_outcome: OutcomeSchema,
+      previous_value: z.number().finite().nullable(),
+      previous_reason: ReasonCodeSchema.nullable(),
+      new_outcome: OutcomeSchema,
+      new_value: z.number().finite().nullable(),
+      new_reason: ReasonCodeSchema.nullable(),
+      causes: z.array(z.enum(['release', 'catalogue', 'plan', 'data'])).min(1),
+      created_at: z.string(),
+    })
+    .nullable()
+    .optional(),
   run_data_revision: RevisionSchema.nullable(),
   catalogue_epoch: RevisionSchema.nullable(),
   plan_registration_id: UuidSchema.nullable(),

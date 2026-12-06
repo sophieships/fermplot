@@ -19,6 +19,7 @@ from app.models.domain import (
     ExperimentReferenceRun,
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
+    ExperimentResponseValueChange,
     Job,
     ResponseJob,
     Run,
@@ -39,7 +40,12 @@ from app.schemas.response_history import (
     ResponseInputEvidence,
     ResponsePublication,
 )
-from app.schemas.retained_inputs import RetainedManifestContext, RetainedScalarResult, RetainedUnit
+from app.schemas.retained_inputs import (
+    ResponseValueChange,
+    RetainedManifestContext,
+    RetainedScalarResult,
+    RetainedUnit,
+)
 from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.pilot_catalogue_plans import active_plan
@@ -104,6 +110,7 @@ def _query(
     run_id: UUID,
 ) -> Select[tuple[object, ...]]:
     job, execution, result = ResponseJob, AnalysisRun, AnalysisResult
+    change = ExperimentResponseValueChange
     manifest, version = ScientificInputManifest, ExperimentResponseSpecVersion
     chunk, blob, source = ScientificManifestChunk, ScientificBlob, ScientificManifestSource
     chunks = (
@@ -186,6 +193,7 @@ def _query(
             version.spec,
             chunks.label("input_chunks"),
             sources.label("input_sources"),
+            change,
         )
         .join(Job, Job.id == job.id)
         .join(
@@ -220,6 +228,7 @@ def _query(
                 version.workspace_id == job.workspace_id,
             ),
         )
+        .outerjoin(change, change.new_job_id == job.id)
         .where(
             job.workspace_id == workspace_id,
             job.experiment_id == experiment_id,
@@ -302,6 +311,7 @@ def _entry(
             headers=NO_STORE,
         ) from exc
     units = _consumed_units(context)
+    change = row.ExperimentResponseValueChange
     return ResponseHistoryEntry(
         job_id=row.job_id,
         spec_version_id=row.spec_version_id,
@@ -310,6 +320,11 @@ def _entry(
         input_manifest_id=row.input_manifest_id,
         created_at=row.created_at,
         publication=published.get(row.analysis_result_id),
+        value_change=(
+            ResponseValueChange.model_validate(change, from_attributes=True)
+            if change is not None
+            else None
+        ),
         rate_interval=rate_interval(scalar),
         science=ResponseHistoryScience(
             spec=context.spec,
