@@ -114,6 +114,7 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   }
 
   const request = alignmentRequestFields(selection.alignment);
+  const anchor = comparison.event_alignment;
   const draft: TimeseriesDraft = {
     ...empty,
     title: compareEvidenceTitle(selection.metricNames, selection.runIds.length),
@@ -121,7 +122,8 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
     metricIds: metricIds.join('\n'),
     acquisitionIds: acquisitionIds.join('\n'),
     alignment: request.alignment ?? 'relative',
-    eventAnchor: request.event_anchor ?? '',
+    eventAnchorKind: anchor?.event_kind ?? request.event_anchor_kind ?? undefined,
+    eventOccurrence: anchor?.occurrence ?? undefined,
     quality: [...quality],
     pointBudget: expressible ? String(budget) : empty.pointBudget,
     includeEvents: selection.eventBands.length > 0,
@@ -136,7 +138,9 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   const summary: EvidenceSummary = {
     runs: selection.runIds.map((runId) => compareRunLabel(selection, runId)),
     metrics: [...selection.metricNames],
-    alignment: compareAlignmentOption(selection.alignment).label,
+    alignment: anchor?.label
+      ? `Align to ${anchor.label}`
+      : compareAlignmentOption(selection.alignment).label,
     window: selection.xDomain ? alignmentWindowLabel(selection.alignment, selection.xDomain) : null,
   };
   return { draft, summary, refusals };

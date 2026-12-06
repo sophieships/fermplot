@@ -1,6 +1,8 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { LoadError } from '@/components/load-error';
+import { Badge } from '@/components/ui/badge';
 import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
 import type {
   EffectsFit,
@@ -12,8 +14,10 @@ import type {
 } from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
-import { blockLabel } from '@/lib/results-display';
+import { blockLabel, freshnessDetail } from '@/lib/results-display';
+import { processStatusMeta } from '@/lib/status';
 import { useStudyEffectChoices } from '../hooks/use-study-results';
+import { effectsModelLabels } from '../lib/analysis-plan-display';
 
 const EXCLUSION_WORDS = {
   reference: 'reference',
@@ -27,8 +31,8 @@ const EXCLUSION_WORDS = {
 };
 
 const WITHHELD_TEXT: Record<WithheldReason, string> = {
-  responses_not_current: 'Some values are not current.',
-  no_current_values: 'No values yet.',
+  responses_not_current: 'Fit withheld',
+  no_current_values: 'No values yet',
 };
 
 const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
@@ -64,6 +68,8 @@ const REFUSAL_TEXT: Record<
     'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
   rank_deficient: (refusal) =>
     `${termLabel(refusal.factors)} repeats the blocks or another factor, so its effect cannot be separated from theirs.`,
+  interaction_not_estimable: (refusal) =>
+    `The design cannot estimate the ${termLabel(refusal.factors)} interaction in the requested model.`,
   non_finite_response: (_, unit) => `${unit} has a value that is not a finite number.`,
   non_positive_response: (_, unit) =>
     `${unit} has a value at or below zero, which the log scale cannot take.`,
@@ -266,6 +272,75 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
   );
 }
 
+function OmittedInteractions({
+  interactions,
+}: {
+  interactions: EffectsFit['omitted_interactions'];
+}) {
+  return (
+    <div className="space-y-2">
+      <h4 className="text-sm font-medium">Interactions assumed absent</h4>
+      <ul className="divide-y rounded-md border bg-card px-3 text-sm">
+        {interactions.map(({ factors, aliases }) => (
+          <li key={JSON.stringify(factors)} className="space-y-1 py-2 wrap-anywhere">
+            <div className="font-medium">{termLabel(factors)}</div>
+            {aliases.length > 0 && (
+              <ul>
+                {aliases.map(({ levels, with_factors, with_levels, correlation, kind }) => (
+                  <li key={JSON.stringify([levels, with_factors, with_levels])}>
+                    {termLabel(factors.map((factor, i) => `${factor} (${levels[i]})`))}
+                    {' · '}
+                    {kind === 'full' ? 'Fully aliased with' : 'Partially aliased with'}{' '}
+                    {termLabel(with_factors.map((factor, i) => `${factor} (${with_levels[i]})`))} (r
+                    = {formatMeasurementValue(correlation)})
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function WithheldFit({ response }: { response: ResponseEffects }) {
+  return (
+    <>
+      <h4 className="text-sm font-medium">
+        {response.withheld && Object.hasOwn(WITHHELD_TEXT, response.withheld)
+          ? WITHHELD_TEXT[response.withheld]
+          : 'Effect estimates withheld.'}
+      </h4>
+      {response.not_current.length > 0 && (
+        <ul className="divide-y rounded-md border px-3 text-sm">
+          {response.not_current.map((run) => (
+            <li key={run.run_id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
+              <Link
+                to="/runs/$id"
+                params={{ id: run.run_id }}
+                className="text-primary wrap-anywhere underline underline-offset-4"
+              >
+                {run.run_name}
+              </Link>
+              <span className="text-muted-foreground">{freshnessDetail(run)}</span>
+              {run.refresh_status && (
+                <Badge variant="outline">
+                  {run.refresh_status === 'running'
+                    ? 'Recomputing'
+                    : run.refresh_status === 'needed'
+                      ? 'Refresh needed'
+                      : processStatusMeta(run.refresh_status).label}
+                </Badge>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function ResponseOutcome({ response }: { response: ResponseEffects }) {
   switch (response.outcome) {
     case 'fitted': {
@@ -275,11 +350,14 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
         return (
           <>
             <h4 className="text-sm font-medium">
-              Each {fit.screening ? 'factor' : 'effect'} judged alone at{' '}
+              Each {fit.model === 'main_effects' ? 'factor' : 'effect'} judged alone at{' '}
               {percent(1 - fit.test_level)}
             </h4>
             <TermsTable fit={fit} label={response.label} />
             <EffectsTable fit={fit} label={response.label} unit={unit} />
+            {fit.omitted_interactions.length > 0 && (
+              <OmittedInteractions interactions={fit.omitted_interactions} />
+            )}
             <CellMeansTable fit={fit} label={response.label} unit={unit} />
             <FitDetail fit={fit} />
           </>
@@ -298,13 +376,7 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
       );
     }
     case 'withheld':
-      return (
-        <p className="text-sm">
-          {response.withheld && Object.hasOwn(WITHHELD_TEXT, response.withheld)
-            ? WITHHELD_TEXT[response.withheld]
-            : 'Effect estimates withheld.'}
-        </p>
-      );
+      return <WithheldFit response={response} />;
     default:
       return <p className="text-sm">Effect estimates unavailable.</p>;
   }
@@ -327,6 +399,8 @@ function choiceOrigin(origin: Choice['origin']): string {
 }
 
 function choiceValue(value: Choice['value']): string {
+  if (value === 'main_effects' || value === 'two_factor_interactions')
+    return effectsModelLabels[value];
   if (
     typeof value === 'object' &&
     value !== null &&

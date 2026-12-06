@@ -1,24 +1,31 @@
 """Authored analysis plan documents, revision commands and history responses."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, JsonValue
 
 from app.core.listing import OffsetPage
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, ResponseModel
 
 type PrimaryQuestion = Literal["difference_from_control", "best_condition"]
+type EffectsModel = Literal["main_effects", "two_factor_interactions"]
 
 
+@choice_bearing()
 class AnalysisPlanV1(ClosedStrict):
     """Experiment-wide analysis declarations in their canonical document form."""
 
-    schema_version: int = Field(ge=1, le=1)
-    primary_question: PrimaryQuestion | None = Field(
-        default=None, exclude_if=lambda value: value is None
+    schema_version: Annotated[int, NotAChoice("Identifies the format of the analysis plan.")] = (
+        Field(ge=1, le=1)
     )
+    primary_question: Annotated[
+        PrimaryQuestion | None,
+        NotAChoice("Records the primary question before comparisons use it."),
+    ] = Field(default=None, exclude_if=lambda value: value is None)
+    effects_model: EffectsModel | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AnalysisPlanRevise(ClosedStrict):
@@ -67,12 +74,21 @@ class AnalysisPlanRevisionRead(ResponseModel):
     created_at: datetime
 
 
+@choice_bearing("AnalysisPlanRead.effects_model_suggestion")
+class EffectsModelSuggestion(ClosedStrict):
+    """The default Effects model and what the design units support."""
+
+    model: EffectsModel
+    reason: Literal["screening_design", "supports_two_factor_interactions"]
+
+
 class AnalysisPlanRead(OffsetPage):
     """Current pin, outstanding declarations and a newest-first revision page."""
 
     current: AnalysisPlanRevisionRead | None
     current_convention_version: int
     missing_declarations: list[Literal["primary_question"]]
+    effects_model_suggestion: EffectsModelSuggestion | None
     revisions: list[AnalysisPlanRevisionRead]
 
     paging_after = "revisions"

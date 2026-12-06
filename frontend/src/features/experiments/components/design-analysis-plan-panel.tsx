@@ -9,6 +9,8 @@ import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import {
+  effectsModelLabels,
+  effectsSuggestionLabel,
   firstUseLabel,
   planChangeLabel,
   primaryQuestionLabels,
@@ -96,7 +98,12 @@ export function DesignAnalysisPlanPanel({
           experimentId={experimentId}
           target={
             snapshot && current && !readOnlyReason && !query.isPlaceholderData && !query.isFetching
-              ? { etag: snapshot.etag, document: current.document, availableVersion }
+              ? {
+                  etag: snapshot.etag,
+                  document: current.document,
+                  availableVersion,
+                  effectsSuggestion: plan.effects_model_suggestion,
+                }
               : undefined
           }
         />
@@ -113,7 +120,7 @@ export function DesignAnalysisPlanPanel({
       {plan && !current && <p className="text-muted-foreground text-sm">Not started</p>}
       {plan && current && (
         <>
-          <dl className="grid gap-3 rounded-md border bg-card p-3 text-sm sm:grid-cols-3">
+          <dl className="grid gap-3 rounded-md border bg-card p-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <dt className="text-muted-foreground text-xs">Revision</dt>
               <dd className="mt-1 font-mono tabular-nums">{current.revision}</dd>
@@ -122,6 +129,14 @@ export function DesignAnalysisPlanPanel({
               <dt className="text-muted-foreground text-xs">Primary question</dt>
               <dd className="mt-1">
                 {primaryQuestionLabels[current.document.primary_question ?? '']}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground text-xs">Effects model</dt>
+              <dd className="mt-1">
+                {current.document.effects_model
+                  ? effectsModelLabels[current.document.effects_model]
+                  : effectsSuggestionLabel(plan.effects_model_suggestion)}
               </dd>
             </div>
             <div>

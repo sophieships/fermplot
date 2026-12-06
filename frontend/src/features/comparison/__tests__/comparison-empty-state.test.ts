@@ -118,7 +118,7 @@ describe('comparisonEmptyState', () => {
       buildComparison({
         request: comparisonRequestFixture({
           run_ids: [runAId, runBId],
-          event_anchor: 'inoculation',
+          event_anchor_kind: 'inoculation',
         }),
         warnings: [
           warning('missing_anchor', { run_id: runAId, event_anchor: 'inoculation' }),

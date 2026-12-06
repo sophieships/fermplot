@@ -31,6 +31,8 @@ from app.core.run_event_limits import (
 )
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
+from app.schemas.analysis_choice_records import DefaultOrigin
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import (
     CommandReceiptRead,
     Digest,
@@ -46,6 +48,8 @@ from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOr
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.schemas.series import (
     EventAlignment,
+    EventKindCode,
+    EventOccurrence,
     ObservationOrigin,
     SeriesDescriptor,
     SeriesGapReason,
@@ -285,8 +289,8 @@ class RunFacetsResponse(ResponseModel):
 class ExpectedRunRevision(BaseModel):
     """One ordered comparison input with its required scientific revision."""
 
-    run_id: UUID
-    expected_data_revision: DataRevision
+    run_id: Annotated[UUID, NotAChoice("Identifies the run for the revision check.")]
+    expected_data_revision: Annotated[DataRevision, NotAChoice("Checks run freshness.")]
 
     @field_validator("expected_data_revision", mode="before", json_schema_input_type=str)
     @classmethod
@@ -307,20 +311,30 @@ class RunComparisonTimeRequest(ResponseModel):
     requested_hours: FiniteFloat = Field(ge=-1_000_000, le=1_000_000)
 
 
+@choice_bearing()
 class RunComparisonRequest(ResponseModel):
     """Request body for comparing persisted run time series."""
 
-    model_config = ConfigDict(json_schema_extra=allow_omitted_response_fields("at_times"))
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(
+            "at_times", "event_anchor_kind", "occurrence"
+        )
+    )
 
-    series_representation: SeriesRepresentation
+    series_representation: Annotated[
+        SeriesRepresentation, NotAChoice("Identifies the series wire format.")
+    ]
     run_ids: list[str] = Field(..., min_length=1, max_length=12)
     expected_revisions: Optional[list[ExpectedRunRevision]] = None
-    expected_catalog_fingerprint: Optional[Digest] = None
+    expected_catalog_fingerprint: Annotated[
+        Optional[Digest], NotAChoice("Checks catalog freshness.")
+    ] = None
     metrics: Optional[list[str]] = None
     alignment: RunComparisonAlignmentMode = "relative"
     max_points_per_series: int = Field(default=1000, ge=10, le=10000)
     quality: Optional[list[MeasurementQuality]] = None
-    event_anchor: Optional[str] = None
+    event_anchor_kind: EventKindCode | None | MISSING = MISSING
+    occurrence: EventOccurrence | None = Field(default=None, exclude_if=lambda value: value is None)
     phase_filter: Optional[str] = None
     requested_unit: Optional[str] = None
     compatibility_mode: RunComparisonCompatibilityMode = "warn"
@@ -328,12 +342,21 @@ class RunComparisonRequest(ResponseModel):
         default_factory=list, max_length=32, exclude_if=lambda v: not v
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_label_anchor(cls, value: object) -> object:
+        if isinstance(value, dict) and "event_anchor" in value:
+            raise ValueError("Use event_anchor_kind with a catalog event kind code")
+        return value
+
     @model_validator(mode="after")
     def _validate_expected_revisions(self) -> "RunComparisonRequest":
         if self.expected_revisions is not None and (
             [str(item.run_id) for item in self.expected_revisions] != self.run_ids
         ):
             raise ValueError("expected_revisions must match run_ids in order")
+        if self.occurrence is not None and type(self.event_anchor_kind) is not str:
+            raise ValueError("occurrence requires event_anchor_kind")
         return self
 
     @field_validator("run_ids")
@@ -361,7 +384,7 @@ class RunComparisonRequest(ResponseModel):
             return None
         return normalize_metric_filter(value)
 
-    @field_validator("event_anchor", "phase_filter", "requested_unit")
+    @field_validator("phase_filter", "requested_unit")
     @classmethod
     def _normalize_optional_text(
         cls,
@@ -694,11 +717,19 @@ class RunComparisonTimeResult(RunComparisonTimeRequest):
     tie_count: int = 0
 
 
+class ComparisonRequestOrigin(ResponseModel):
+    """A choice supplied by the caller of a live comparison."""
+
+    kind: Literal["request"] = "request"
+
+
 class RunComparisonResponse(ResponseModel):
     """Backend-backed comparison payload using persisted sparse measurements."""
 
     model_config = ConfigDict(
-        json_schema_extra=allow_omitted_response_fields("at_time_results", "assay_metrics")
+        json_schema_extra=allow_omitted_response_fields(
+            "at_time_results", "assay_metrics", "anchor_origin", "occurrence_origin"
+        )
     )
 
     series_representation: SeriesRepresentation
@@ -706,8 +737,14 @@ class RunComparisonResponse(ResponseModel):
     fingerprint: str
     catalog_fingerprint: str
     input_revisions: list[RunDataRevision]
-    events: dict[str, list["RunEventSummary"]] = Field(default_factory=dict)
+    events: dict[str, list["ComparisonEventSummary"]] = Field(default_factory=dict)
     event_alignment: EventAlignment | None = None
+    anchor_origin: ComparisonRequestOrigin | DefaultOrigin | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    occurrence_origin: ComparisonRequestOrigin | DefaultOrigin | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     alignment: RunComparisonAlignment
     runs: list[RunSummary]
     metrics: list[RunComparisonMetric]
@@ -751,6 +788,12 @@ class RunEventSummary(ResponseModel):
     created_by: Optional[str] = None
 
 
+class ComparisonEventSummary(RunEventSummary):
+    """A comparison event and the catalog kind it can align on."""
+
+    event_kind: str
+
+
 class ClassifiedRunEventRead(RunEventSummary):
     """An event on the run detail page with its kind, origin, and optional trigger."""
 
@@ -759,16 +802,27 @@ class ClassifiedRunEventRead(RunEventSummary):
     trigger: EventTrigger | None = None
 
 
+@choice_bearing()
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
     event_type: str = Field(..., max_length=EVENT_TYPE_MAX)
-    event_ts_utc: Optional[TimestampText] = None
-    event_ts_raw: Optional[str] = Field(None, max_length=EVENT_TS_RAW_MAX)
-    time_source: str = Field("manual", max_length=TIME_SOURCE_MAX)
-    timezone: Optional[str] = Field(None, max_length=TIMEZONE_MAX)
-    description: Optional[str] = None
-    metadata: Optional[dict[str, Any]] = None
+    event_ts_utc: Annotated[Optional[TimestampText], NotAChoice("Records the event timestamp.")] = (
+        None
+    )
+    event_ts_raw: Annotated[Optional[str], NotAChoice("Preserves the source timestamp.")] = Field(
+        None, max_length=EVENT_TS_RAW_MAX
+    )
+    time_source: Annotated[str, NotAChoice("Identifies the source of the timestamp.")] = Field(
+        "manual", max_length=TIME_SOURCE_MAX
+    )
+    timezone: Annotated[
+        Optional[str], NotAChoice("Records the time zone of the source timestamp.")
+    ] = Field(None, max_length=TIMEZONE_MAX)
+    description: Annotated[Optional[str], NotAChoice("Describes the event.")] = None
+    metadata: Annotated[
+        Optional[dict[str, Any]], NotAChoice("Preserves supplemental event metadata.")
+    ] = None
 
     @field_validator("timezone")
     @classmethod

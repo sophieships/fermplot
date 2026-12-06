@@ -54,7 +54,6 @@
         "request": {
           "alignment": "relative",
           "compatibility_mode": "warn",
-          "event_anchor": null,
           "max_points_per_series": 10000,
           "metrics": null,
           "phase_filter": null,
@@ -893,7 +892,6 @@
         "request": {
           "alignment": "relative",
           "compatibility_mode": "warn",
-          "event_anchor": null,
           "max_points_per_series": 10000,
           "metrics": null,
           "phase_filter": null,

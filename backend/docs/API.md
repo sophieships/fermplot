@@ -188,7 +188,7 @@ state changes.
 
 `POST /api/runs/compare` takes `run_ids` (at most 12), optional `metrics`, `alignment`
 (`relative` on `times`, `absolute` on `timestamps` with warnings for points that only
-have relative time), `max_points_per_series`, `quality`, `event_anchor`, `phase_filter`,
+have relative time), `max_points_per_series`, `quality`, `event_anchor_kind`, `occurrence`, `phase_filter`,
 `requested_unit` and `compatibility_mode`. It does not interpolate, convert units or
 synthesise missing points.
 
@@ -219,6 +219,7 @@ private/no-store. Lists use `limit` 1–200, `offset`, `status` and literal `sea
 | `POST /api/experiments/{id}/runs`, `/{id}/runs/{run_id}/unassign` | Scientist; explicit execution binding/unassignment under the planning command protocol |
 | `POST /api/experiments/{id}/transitions` | Scientist for lifecycle actions; admin for archive/restore/legacy classification; planning command protocol |
 | `GET`/`PUT /api/experiments/{id}/responses` | Viewer / scientist; write requires responses capability, `Idempotency-Key` and experiment `If-Match` |
+| `GET`/`PUT /api/experiments/{id}/analysis-plan` | Viewer / scientist; write requires planning capability, `Idempotency-Key` and experiment `If-Match` |
 | `POST /api/experiments/{id}/responses/recompute` | Scientist; responses capability, `Idempotency-Key` and experiment `If-Match`; 202 reference-only receipt or whole-request refusal |
 | `GET /api/experiments/{id}/response-jobs`, `GET /api/response-jobs/{id}` | Viewer; retained batch/job state |
 | `POST /api/response-jobs/{id}/cancel` | Scientist; `If-Match: "response_job:<id>:<control_revision>"`; cancellation does not require responses enabled |
@@ -230,8 +231,16 @@ payload limits, 429 admission limits, 503 runtime/busy, 504 deadline, 409 change
 plan/context and 403 revoked authority.
 
 `GET /api/experiments/{id}/effects` is a viewer read of the selected active responses.
+The [analysis plan](../../docs/contracts/analysis-plan.md) can set `effects_model` for
+every response. Its read includes `effects_model_suggestion` with a model and reason.
+An explicit two-factor model the design cannot support returns `interaction_not_estimable`
+for each response, with the interaction named in `refusal.factors`.
 The response carries the model version and the fit, refusal, or reason each response
-was withheld. Fits report `comparison_family`, `test_level`, `power`, and `screening`.
+was withheld. For `responses_not_current`, `not_current` lists each blocking run's
+`run_id`, `run_name`, `freshness`, `freshness_reasons`, and `refresh_status` from the
+results matrix. The status can be null. The list is empty for other outcomes.
+Fits report `model`, `comparison_family`, `test_level`, `power`, and `screening`.
+Main-effects fits include `omitted_interactions` with any design-column aliases.
 Each effect includes its interval, `resolution_threshold`, and `detectable_effect`.
 Cell means include their fitted unit count, with `run: false` when no fitted unit sits
 at those levels. [Effects contract](../../docs/contracts/study-effects.md)

@@ -6,6 +6,21 @@ export const primaryQuestionLabels = {
   best_condition: 'Best condition',
 } satisfies Record<components['schemas']['PrimaryQuestion'] | '', string>;
 
+export const effectsModelLabels = {
+  main_effects: 'Main effects',
+  two_factor_interactions: 'Two-factor interactions',
+} satisfies Record<components['schemas']['EffectsModel'], string>;
+
+export function effectsSuggestionLabel(
+  suggestion: components['schemas']['EffectsModelSuggestion'] | null
+) {
+  if (!suggestion) return 'Use design suggestion';
+  const model = effectsModelLabels[suggestion.model];
+  return suggestion.reason === 'screening_design'
+    ? `${model} (suggested for screening)`
+    : `${model} (suggested)`;
+}
+
 const firstUseLabels: Record<string, string> = {
   backfill: 'migration',
   'experiment.analysis_plan.revise': 'an analysis plan revision',
@@ -27,12 +42,19 @@ export function firstUseLabel(operation: string | null): string {
 
 const fieldLabels: Record<string, string> = {
   '/convention_version': 'Convention version',
+  '/document/effects_model': 'Effects model',
   '/document/primary_question': 'Primary question',
   '/document/schema_version': 'Schema version',
 };
 
 function changeValue(path: string, value: unknown): string {
   if (value == null) return primaryQuestionLabels[''];
+  if (
+    path === '/document/effects_model' &&
+    (value === 'main_effects' || value === 'two_factor_interactions')
+  ) {
+    return effectsModelLabels[value];
+  }
   if (
     path === '/document/primary_question' &&
     (value === 'difference_from_control' || value === 'best_condition')

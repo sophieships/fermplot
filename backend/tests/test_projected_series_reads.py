@@ -107,7 +107,7 @@ def test_event_anchor_aligns_a_projected_series(client, projected_run):
         )
         db.commit()
 
-    body = _compare(client, projected_run, event_anchor="inoculation")
+    body = _compare(client, projected_run, event_anchor_kind="inoculation")
 
     assert body["missing_series"] == []
     [series] = body["series"]

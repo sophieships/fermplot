@@ -18,8 +18,9 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
   beside nonblank entries, or an empty list is `422 invalid_metric_filter`, the
   same rule as [run data](run-data.md#request-parameters).
 - `quality` is optional and uses the locked `good`, `suspect`, `bad` vocabulary.
-- `event_anchor` is optional. Under `alignment=relative` it resolves matching
-  `event_anchors` for each run and returns `times` measured from that anchor;
+- `event_anchor_kind` takes a code from the event-kind catalog. Under
+  `alignment=relative` it selects an event of that kind in each run and returns
+  `times` measured from the selected occurrence;
   under `alignment=absolute` the x-axis is `timestamps`, so the anchor rewrites nothing
   and the rules below do not apply, though a run missing it still warns.
   A series is returned only when every one of its points carries a persisted
@@ -43,8 +44,8 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
   persisted `ts_utc` of each point or null, and `source_time_hours`, its original
   elapsed coordinate before alignment. Index `i` of every column is the same point.
 - Each series names the one coordinate frame all of its points are in: `frame` is
-  `anchor_relative`, `run_relative`, or `absolute`, and `anchor_event_type` names the
-  event `times` is measured from whenever an anchor was applied.
+  `anchor_relative`, `run_relative`, or `absolute`. In Compare, `anchor_event_type`
+  carries the selected kind code whenever an anchor was applied.
 - `alignment.x_field` names the column a client plots on x: `times` for
   `alignment=relative`, `timestamps` for `alignment=absolute`. The backend does not
   synthesize timestamps from run starts; points with no persisted `ts_utc` are retained
@@ -78,7 +79,8 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
   "alignment": "relative",
   "max_points_per_series": 1000,
   "quality": ["good", "suspect"],
-  "event_anchor": "inoculation",
+  "event_anchor_kind": "induction",
+  "occurrence": "first",
   "phase_filter": "production",
   "requested_unit": "g/L",
   "compatibility_mode": "warn"
@@ -226,12 +228,11 @@ The 2026-08-30 rules ship in these fields, and this section states the transform
 they are computed with.
 
 - `RunComparisonSeries.frame` is a closed value: `anchor_relative` when
-  `times` is measured from a requested event anchor, `run_relative` when it is
+  `times` is measured from a selected event anchor, `run_relative` when it is
   the persisted run-relative value, `absolute` when `alignment=absolute` positions
-  the series on `timestamps`. `anchor_event_type` names the anchor event when and only
-  when the frame is `anchor_relative`, so the two fields can never disagree. Both are
-  additive.
-- Under `event_anchor`, every point transforms from its own persisted instant:
+  the series on `timestamps`. `anchor_event_type` carries the anchor kind code
+  when the frame is `anchor_relative`.
+- With an event anchor, every point transforms from its own persisted instant:
   `times[i] = (ts_utc - anchor_ts_utc) / 3600`. A point with no `ts_utc` is not
   placed on that axis by any other route, and the series holding it is excluded
   whole. The comparison derives no instant of its own: a run origin is persisted
@@ -329,26 +330,39 @@ interactive preparation allowance (`docs/contracts/scientific-queries.md`, amend
 2026-10-11) and answers `429` with the admission's detail once that allowance is spent.
 Other callers take no slot.
 
-## Amendment — 2026-10-22: the event anchor matches trimmed, lower-cased event types
+## Selecting an event anchor
 
-The comparison `event_anchor` matches a run event whose `event_type`, trimmed of
-whitespace (spaces, tabs, line breaks, form feeds) and lower-cased, equals the requested
-anchor trimmed and lower-cased. Stored `unique_event_type:v1` spec windows use the same
-match ([event windows](scientific-specifications.md#event-windows)). A run whose
-anchor-type event was stored as `" Inoculation "` was previously `missing_anchor` and is
-now anchored at that event. The earliest timed match per run is the anchor.
-Equal event times are ordered by creation time, then by ascending event ID.
+`event_anchor_kind` matches the recorded `event_kind` exactly. A code absent from the
+catalog returns `422 invalid_event_anchor_kind`. When a relative request omits
+`event_anchor_kind`, Compare uses inoculation if any selected metric has the catalog's
+`biomass` analysis role. This includes optical density, dry cell weight, and viable cell
+density. Without a metric filter, Compare checks the metrics with plottable channel points. The
+cohort uses one coordinate frame. A non-growth selection or an explicit
+`event_anchor_kind: null` uses run-relative elapsed time.
 
-An event-relative response includes `event_alignment` with the `earliest_timed_event`
-rule and one resolution per run in request order, even for runs without a returned
-series. A timed match records its event ID and UTC timestamp. An untimed match
-records the event ID and a null timestamp. A missing event records null for both.
+`occurrence` selects `first` through `tenth`, a one-based integer from 11 onward, or
+`last`. The default is `first`. Within each run, Compare orders events by UTC time
+with null timestamps last and breaks ties by ascending event ID. If the selected
+occurrence is absent or lacks a timestamp, the run emits `missing_anchor`.
 
-Compare offers the recorded event types in the cohort's event map and counts each
-run once per type. The picker shows the timed count when some records lack a
-timestamp. Runs without a timed match show “No anchor” and contribute neither
-series nor event overlays to that aligned view. Elapsed time and clock time are
-also available.
+An event-relative response includes `event_alignment` with rule `event_kind_occurrence`,
+the effective `event_kind` and `occurrence`, a chart `label`, and one resolution per
+run in request order. For each selected event the resolution gives its ID, timestamp,
+and label. The label uses the catalog label by itself for a single event and prefixes
+an ordinal when the kind repeats, for example “Second feed”. The chart uses the ordinal
+if the kind repeats in any compared run. `anchor_origin` and `occurrence_origin` say
+`request` for a caller's selection or give the registered default rule and its facts.
+
+Compare lists catalog labels for the recorded kinds and offers an occurrence control
+when the selected kind repeats. Runs without a timed match show “No anchor”.
+
+`POST /api/runs/compare` rejects the source-label field `event_anchor` and names
+`event_anchor_kind` in the validation error. Existing saved timeseries selections
+replay their `SeriesQuery.event_anchor` against the source label, both trimmed of
+whitespace (spaces, tabs, line breaks, form feeds) and lower-cased, using
+`earliest_timed_event`. That rule orders equal times by creation time and then event ID.
+Stored `unique_event_type:v1` spec windows use the same match
+([event windows](scientific-specifications.md#event-windows)). Compare saves new anchored selections using the effective kind and occurrence.
 
 Compare CSVs include the observation timestamp and source elapsed hours beside
 the aligned coordinate. Wide CSVs have a timestamp and source elapsed column for

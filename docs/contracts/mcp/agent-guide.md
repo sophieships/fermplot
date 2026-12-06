@@ -47,8 +47,9 @@ Each artifact `spec` names its `kind` and the query behind it:
 - `timeseries:v1`: an overlay chart. `query` is a `series` query, the shape
   `query_science` takes: explicit `run_ids` and `metric_ids`, with optional
   `phase_filter`, `event_anchor`, window and quality filters. An event anchor
-  uses the recorded source label in `event_type`. Run event reads also carry the
-  closed-list `event_kind` and its origin.
+  can select a recorded kind with `event_anchor_kind` and an optional `occurrence`
+  (default `first`). `event_anchor` reads the recorded source label in `event_type`.
+  Run event reads also carry the closed-list `event_kind` and its origin.
 - `response_table:v1`: one page of a study's response matrix. `query` is a `table`
   query: `experiment_id`, optional `response_ids`, matrix controls and sort.
 - `kpi:v1`: one statistic of one response. `query` is a `table` query without

@@ -4,10 +4,20 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, JsonValue
+from pydantic import AfterValidator, Field, JsonValue, StrictStr
 
-from app.core.analysis_choice_types import ChoiceKey, ChoiceLevel, FactName
+from app.core.analysis_choice_types import ChoiceLevel, FactName
+from app.core.analysis_choices import ANALYSIS_CHOICES
 from app.schemas.common import ClosedStrict
+
+
+def _registered_choice_key(key: str) -> str:
+    if key not in ANALYSIS_CHOICES:
+        raise ValueError(f"Unknown analysis choice: {key}")
+    return key
+
+
+RegisteredChoiceKey = Annotated[StrictStr, AfterValidator(_registered_choice_key)]
 
 
 class ChoiceFact(ClosedStrict):
@@ -52,7 +62,7 @@ class PersonOrigin(ClosedStrict):
 class ChoiceRecord(ClosedStrict):
     """An effective choice and where it came from."""
 
-    key: ChoiceKey
+    key: RegisteredChoiceKey
     value: JsonValue
     origin: Annotated[
         GuaranteeOrigin | DefaultOrigin | ConventionOrigin | PersonOrigin,

@@ -122,6 +122,22 @@ it('sends the revised document and reason with the read ETag and an idempotency 
   expect(headers.get('Idempotency-Key')).toMatch(/^ui-[\da-f-]{36}$/);
 });
 
+it('defaults to the design suggestion and saves an explicit Effects model', async () => {
+  const { writes } = setupRequests();
+  const { user, dialog } = await openRevision();
+  const select = dialog.getByRole('combobox', { name: 'Effects model' });
+  expect(select).toHaveDisplayValue('Main effects (suggested for screening)');
+  expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+
+  await user.selectOptions(select, 'two_factor_interactions');
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+    document: { schema_version: 1, effects_model: 'two_factor_interactions' },
+  });
+});
+
 it('keeps an uncertain revision reachable and retries the same request after planning is disabled', async () => {
   const write = vi
     .fn(revisionReceipt)

@@ -1,9 +1,4 @@
-"""Fit the study effects model to each response of a prepared study, on read.
-
-Runs become units by their design declarations, a fit sees only current values, and
-nothing is stored: each response carries a digest of its inputs instead
-(``docs/contracts/study-effects.md``).
-"""
+"""Fit current responses of a prepared study under its analysis plan."""
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -13,7 +8,8 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from app.core.analysis_choice_types import ChoiceKey, FactName
+from app.core.analysis_choice_types import FactName
+from app.core.analysis_choices import ChoiceKey
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.effects_choices import EffectiveChoice, effects_choices
 from app.core.study_levels import ordered_study_levels
@@ -21,6 +17,7 @@ from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
 from app.schemas.analysis_choice_records import ConventionOrigin, PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
+from app.schemas.analysis_plans import EffectsModel, EffectsModelSuggestion
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
@@ -35,6 +32,7 @@ from app.schemas.study_effects import (
     EffectsFit,
     EffectsLeftOut,
     EffectsMargin,
+    EffectsNotCurrentRun,
     EffectsOutlierTest,
     EffectsOutlierUnavailable,
     EffectsRefusal,
@@ -51,9 +49,10 @@ from app.services.study_effects import (
     Refusal,
     Scale,
     StudyEffects,
+    StudyEffectsDesign,
     StudyUnit,
     UnitFit,
-    fit_study_effects,
+    fit_effects_design,
 )
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason
 from app.services.study_summary import cohort_exclusion, output_unit
@@ -61,7 +60,7 @@ from app.services.study_summary import cohort_exclusion, output_unit
 
 @dataclass(frozen=True, slots=True)
 class ActiveFactor:
-    """A factor that is not retired: its stable id, current name and latest version."""
+    """An active factor's identity, current name, and version."""
 
     id: UUID
     name: str
@@ -75,6 +74,8 @@ class EffectsPlan:
     revision: int
     convention_version: int
     convention: AnalysisConventionsV1
+    model: EffectsModel | None = None
+    model_origin: PersonOrigin | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,10 +125,10 @@ def _levels(unit: PreparedUnit, factors: Sequence[ActiveFactor]) -> tuple[str, .
     return tuple(levels)
 
 
-def _design(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> _Design:
+def _design(runs: Sequence[PreparedRun], factors: Sequence[ActiveFactor]) -> _Design:
     design = _Design()
     members: dict[tuple[str, str], list[tuple[PreparedRun, PreparedUnit]]] = {}
-    for run in study.rows:
+    for run in runs:
         reason = _exclusion(run)
         if reason is not None:
             design.exclusions[reason] += 1
@@ -180,6 +181,38 @@ def _design(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> _Design:
             unit_name=undeclared.name,
         )
     return design
+
+
+def _select_model(
+    design: _Design, factors: Sequence[ActiveFactor], model: EffectsModel | None
+) -> StudyEffectsDesign | None:
+    if design.refusal is not None or design.units is None:
+        return None
+    names = [factor.name for factor in factors]
+    return StudyEffectsDesign(
+        [
+            StudyUnit(
+                unit.unit_id, unit.block, dict(zip(names, unit.levels, strict=True)), (), True
+            )
+            for unit in design.units
+        ],
+        names,
+        model,
+    )
+
+
+def effects_model_suggestion(
+    runs: Sequence[PreparedRun], factors: Sequence[ActiveFactor]
+) -> EffectsModelSuggestion | None:
+    """Suggest terms from the same declared units that Effects admits."""
+    design = _design(runs, factors)
+    selection = _select_model(design, factors, None) if design.units else None
+    if selection is None:
+        return None
+    return EffectsModelSuggestion(
+        model=selection.suggestion,
+        reason="screening_design" if selection.screening else "supports_two_factor_interactions",
+    )
 
 
 def _cell(run: PreparedRun, response_id: UUID) -> PreparedCell:
@@ -273,6 +306,7 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
     exact = effects.residual_sum_of_squares == 0
     return EffectsFit(
         model_version=effects.model_version,
+        model=effects.model,
         scale=effects.scale.value,
         comparison_family=effects.comparison_family,
         test_level=effects.test_level,
@@ -294,6 +328,7 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
             )
             for term in effects.terms
         ],
+        omitted_interactions=list(effects.omitted_interactions),
         cells=[
             EffectsCell(
                 levels=list(cell.levels),
@@ -344,7 +379,10 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
 
 
 def _design_facts(
-    study: PreparedStudy, design: _Design, factors: Sequence[ActiveFactor]
+    study: PreparedStudy,
+    design: _Design,
+    factors: Sequence[ActiveFactor],
+    selection: StudyEffectsDesign | None,
 ) -> dict[FactName, JsonValue]:
     facts: dict[FactName, JsonValue] = {
         "run_cohort_membership": {
@@ -357,6 +395,7 @@ def _design_facts(
         facts["design_blocks_and_factors"] = {
             "blocks": sorted(blocks, key=lambda block: (block is not None, block)),
             "factors": [factor.name for factor in factors],
+            "screening": selection.screening if selection is not None else None,
         }
         levels: dict[str, JsonValue] = {
             factor.name: list[JsonValue](
@@ -380,11 +419,16 @@ def _response_effects(
     response_scale: EffectsScale,
     max_cells: int,
     plan: EffectsPlan | None,
+    selection: StudyEffectsDesign | None,
     design_facts: Mapping[FactName, JsonValue],
 ) -> ResponseEffects:
     scale = response_scale.scale
+    requested_model = plan.model if plan is not None else None
+    model = requested_model or (selection.model if selection is not None else None)
+    model_origin = plan.model_origin if plan is not None else None
     effective: dict[ChoiceKey, EffectiveChoice | None] = {
         "analysis_scale": (scale.value, response_scale.origin),
+        "effects_model_terms": (model, model_origin) if model is not None else None,
         "effects_test_level_and_power": (
             (
                 {"test_level": plan.convention.test_level, "power": plan.convention.power},
@@ -425,25 +469,30 @@ def _response_effects(
         return entry(outcome="refused", refusal=EffectsRefusal(reason="analysis_plan_missing"))
     if units is None or design.refusal is not None:
         return entry(outcome="refused", refusal=design.refusal)
-    cells = [[_cell(run, response.id) for run in unit.runs] for unit in units]
-    if any(cell.freshness != "current" for row in cells for cell in row):
-        return entry(outcome="withheld", withheld="responses_not_current")
-    values = [[current_value(cell) for cell in row] for row in cells]
+    assert selection is not None
+    if selection.interaction_refusal is not None:
+        return entry(outcome="refused", refusal=_refusal(selection.interaction_refusal, units))
+    cells = [[(run, _cell(run, response.id)) for run in unit.runs] for unit in units]
+    not_current = [
+        EffectsNotCurrentRun(
+            run_id=run.id,
+            run_name=run.name,
+            freshness=cell.freshness,
+            freshness_reasons=cell.freshness_reasons,
+            refresh_status=cell.refresh.status if cell.refresh is not None else None,
+        )
+        for row in cells
+        for run, cell in row
+        if cell.freshness != "current"
+    ]
+    if not_current:
+        return entry(outcome="withheld", withheld="responses_not_current", not_current=not_current)
+    values = [[current_value(cell) for _, cell in row] for row in cells]
     if all(value is None for row in values for value in row):
         return entry(outcome="withheld", withheld="no_current_values")
-    names = [factor.name for factor in factors]
-    result = fit_study_effects(
-        [
-            StudyUnit(
-                unit.unit_id,
-                unit.block,
-                dict(zip(names, unit.levels, strict=True)),
-                row,
-                unit.declared,
-            )
-            for unit, row in zip(units, values, strict=True)
-        ],
-        names,
+    result = fit_effects_design(
+        selection,
+        values,
         scale,
         test_level=plan.convention.test_level,
         power=plan.convention.power,
@@ -468,8 +517,9 @@ def study_effects(
     """
     if not study.cohort_complete or len(study.rows) != study.totals.runs:
         raise ExperimentRefused("prepared_cohort_incomplete", RefusalKind.CONFLICT)
-    design = _design(study, factors)
-    facts = _design_facts(study, design, factors)
+    design = _design(study.rows, factors)
+    selection = _select_model(design, factors, plan.model) if plan is not None else None
+    facts = _design_facts(study, design, factors, selection)
     min_cell_bytes = len(
         EffectsCell(
             levels=[""] * len(factors), units=1, run=True, estimate=0, low=0, high=0
@@ -480,7 +530,15 @@ def study_effects(
     for item in study.responses:
         try:
             response = _response_effects(
-                study, item, design, factors, scales[item.id], remaining_cells, plan, facts
+                study,
+                item,
+                design,
+                factors,
+                scales[item.id],
+                remaining_cells,
+                plan,
+                selection,
+                facts,
             )
         except CellBudgetExceeded as exc:
             raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE) from exc

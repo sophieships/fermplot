@@ -265,14 +265,18 @@ def compare_cohort(client: TestClient, run_ids: list[str], **overrides):
         "series_representation": "acquisition-v1",
         "run_ids": run_ids,
         "metrics": [METRIC_CODE],
-        "event_anchor": ANCHOR,
+        "event_anchor_kind": ANCHOR,
         **overrides,
     }
     return client.post("/api/runs/compare", json=body)
 
 
 def seed_comparison_event_run(
-    database_url: str, events: list[tuple[str, float | None]], measured_hours: list[float]
+    database_url: str,
+    events: list[tuple[str, float | None]],
+    measured_hours: list[float],
+    *,
+    metric_code: str = METRIC_CODE,
 ) -> tuple[str, list]:
     """Seed one run at BASE_TS with events at hour offsets and one value per measured hour."""
     origin = BASE_TS
@@ -281,7 +285,13 @@ def seed_comparison_event_run(
     try:
         with Session(engine) as db:
             seed_development(db)
-            metric_id = _metric_type(db).id
+            metric_id = (
+                _metric_type(db).id
+                if metric_code == METRIC_CODE
+                else db.scalar(
+                    select(MeasurementType.id).where(MeasurementType.code == metric_code)
+                )
+            )
             run = _run(db, "Event anchored", origin=origin)
             db.add_all(
                 [

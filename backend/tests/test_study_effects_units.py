@@ -10,6 +10,7 @@ from app.services import study_effects as effects_model
 from app.services import study_effects_read
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from app.services.study_effects_ols import EffectsOLS
 from app.services.study_effects_read import ActiveFactor, study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
@@ -371,7 +372,7 @@ def test_a_fittable_twenty_factor_grid_is_refused_before_the_first_prediction(
     def unexpected_prediction(*_):
         pytest.fail("the oversized grid reached its first prediction")
 
-    monkeypatch.setattr(effects_model._Fit, "interval", unexpected_prediction)
+    monkeypatch.setattr(EffectsOLS, "interval", unexpected_prediction)
     study = prepared_studies.study([titer], runs)
     with pytest.raises(ExperimentRefused) as refused:
         study_effects(study, factors, prepared_studies.raw(study), EFFECTS_PLAN)
@@ -414,7 +415,7 @@ def test_a_small_grid_reports_cell_and_effect_intervals(prepared_studies, titer)
     effect_half_width = t_critical * math.sqrt(8)
 
     assert (fit.model_version, fit.comparison_family, fit.test_level, fit.power) == (
-        4,
+        5,
         "each_effect_alone",
         0.05,
         0.80,

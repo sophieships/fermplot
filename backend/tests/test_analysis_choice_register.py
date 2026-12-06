@@ -1,152 +1,28 @@
 """Guard the analysis choice register against unsupported rules and unclassified inputs."""
 
+import importlib
 import os
+import pkgutil
 import re
 import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Annotated, Literal, get_args, get_origin
+from typing import Annotated, Literal, get_args, get_origin, get_type_hints
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from pydantic.fields import FieldInfo
 
+import app.schemas
 from app.core.analysis_choice_types import ChoiceEffect, ChoiceKind, ChoiceLevel
-from app.core.analysis_choices import ANALYSIS_CHOICES, FACTS
-from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.artifacts import KpiSpec
-from app.schemas.experiment_responses import ResponseBatch
-from app.schemas.run_facts import RunEventUpdate, RunOperationModeUpdate
-from app.schemas.run_summaries import RunSummaryColumnSelection
-from app.schemas.runs import RunComparisonRequest, RunEventCreate
-from app.schemas.scientific_queries import SeriesQuery
-from app.schemas.scientific_specs import ScientificSpecV1
-from app.schemas.study_effects import EffectsFit
-
-NOT_CHOICES = {
-    "AnalysisConventionsV1.schema_version": "Identifies the format of the conventions.",
-    "EffectsFit.model_version": "Identifies the version of the fitted model.",
-    "EffectsFit.scale": "Echoes the scale declared on the response.",
-    "EffectsFit.factors": "Names the fitted factors in order.",
-    "EffectsFit.cells.run": "Reports whether the cell has a fitted unit.",
-    "EffectsFit.effects.resolved": "Reports the significance decision for this contrast.",
-    "EffectsFit.outlier_test[tested].significance_level": "Echoes the fit's test level.",
-    **{
-        f"EffectsFit.{field}": "Reports a value or identifier from the fitted model."
-        for field in (
-            "residual_sd",
-            "residual_df",
-            "residual_sum_of_squares",
-            "terms.factors",
-            "terms.sum_of_squares",
-            "terms.numerator_df",
-            "terms.denominator_df",
-            "terms.f_statistic",
-            "terms.p_value",
-            "terms.resolved",
-            "cells.levels",
-            "cells.units",
-            "cells.estimate",
-            "cells.low",
-            "cells.high",
-            "margins.factor",
-            "margins.level",
-            "margins.estimate",
-            "margins.low",
-            "margins.high",
-            "effects.factor",
-            "effects.level",
-            "effects.reference",
-            "effects.estimate",
-            "effects.low",
-            "effects.high",
-            "units.unit_id",
-            "units.unit_name",
-            "units.run_ids",
-            "units.response",
-            "units.value_count",
-            "units.standardised_residual",
-            "left_out.unit_id",
-            "left_out.unit_name",
-            "left_out.run_ids",
-            "left_out.reason",
-            "outlier_test[tested].kind",
-            "outlier_test[tested].unit_id",
-            "outlier_test[tested].unit_name",
-            "outlier_test[tested].studentized_residual",
-            "outlier_test[tested].df",
-            "outlier_test[tested].p_value",
-            "outlier_test[tested].adjusted_p_value",
-            "outlier_test[tested].flagged",
-            "outlier_test[unavailable].kind",
-            "outlier_test[unavailable].reason",
-        )
-    },
-    "RunEventCreate.event_ts_utc": "Records the event timestamp.",
-    "RunEventCreate.event_ts_raw": "Preserves the source timestamp.",
-    "RunEventCreate.time_source": "Identifies the source of the timestamp.",
-    "RunEventCreate.timezone": "Records the time zone of the source timestamp.",
-    "RunEventCreate.description": "Describes the event.",
-    "RunEventCreate.metadata": "Preserves supplemental event metadata.",
-    "ResponseBatch.responses[ResponseUpsert].id": "Identifies the response to edit.",
-    "ResponseBatch.responses[ResponseUpsert].label": "Names the response.",
-    "ResponseBatch.responses[ResponseUpsert].position": "Orders the response for display.",
-    "ResponseBatch.responses[RetireDesignItem].id": "Identifies the response to retire.",
-    "ResponseBatch.responses[RetireDesignItem].retire": "Requests a lifecycle action.",
-    "ScientificSpecV1.schema_version": "Identifies the format of the specification.",
-    "ScientificSpecV1.input.acquisition_selection[explicit_per_run:v1].bindings.run_id": (
-        "Identifies the run for the acquisition binding."
-    ),
-    "ScientificSpecV1.selection.window[event].event[explicit_per_run:v1].bindings.run_id": (
-        "Identifies the run for the event binding."
-    ),
-    "ScientificSpecV1.selection.window[phase].phase[explicit_per_run:v1].bindings.run_id": (
-        "Identifies the run for the phase binding."
-    ),
-    "RunComparisonRequest.series_representation": "Identifies the series wire format.",
-    "RunComparisonRequest.expected_revisions.run_id": "Identifies the run for the revision check.",
-    "RunComparisonRequest.expected_revisions.expected_data_revision": "Checks run freshness.",
-    "RunComparisonRequest.expected_catalog_fingerprint": "Checks catalog freshness.",
-    "SeriesQuery.kind": "Selects the series read operation.",
-    "SeriesQuery.series_representation": "Identifies the series wire format.",
-    "KpiSpec.kind": "Identifies the artifact format.",
-    "KpiSpec.schema_version": "Identifies the schema version.",
-    "KpiSpec.title": "Names the artifact.",
-    "KpiSpec.query.kind": "Identifies the input query format.",
-    "KpiSpec.query.limit": "Sets the page size. A KPI requires the full selected cohort.",
-    "KpiSpec.query.offset": "Pages the input. A KPI requires the full selected cohort.",
-    "KpiSpec.query.sort_response_id": "Orders input rows without changing the KPI cohort.",
-    "KpiSpec.query.direction": "Orders input rows without changing the KPI cohort.",
-    **{
-        f"KpiSpec.query.{field}": "KPI requests refuse matrix controls."
-        for field in (
-            "condition_kind",
-            "factor_version_ids",
-            "group_by",
-            "sort[block].kind",
-            "sort[block].direction",
-            "sort[factor].kind",
-            "sort[factor].direction",
-            "sort[factor].factor_version_id",
-            "sort[response].kind",
-            "sort[response].direction",
-            "sort[response].response_id",
-            "sort[run_name].kind",
-            "sort[run_name].direction",
-            "sort[sample_role].kind",
-            "sort[sample_role].direction",
-            "value_filter[factor].kind",
-            "value_filter[factor].factor_version_id",
-            "value_filter[factor].operator",
-            "value_filter[factor].value",
-            "value_filter[response].kind",
-            "value_filter[response].response_id",
-            "value_filter[response].operator",
-            "value_filter[response].value",
-        )
-    },
-}
+from app.core.analysis_choices import ANALYSIS_CHOICES, FACTS, _assemble_choices
+from app.core.analysis_effects_choices import EFFECTS_CHOICES
+from app.core.analysis_event_choices import EVENT_CHOICES
+from app.schemas import choice_coverage
+from app.schemas.analysis_choice_records import ChoiceRecord, GuaranteeOrigin
+from app.schemas.analysis_choices import CHOICE_LABELS, AnalysisChoicesRead
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 
 
 def _model_branches(annotation, discriminator=None):
@@ -172,53 +48,115 @@ def _model_branches(annotation, discriminator=None):
             yield from _model_branches(inner, discriminator)
 
 
-def _leaf_paths(model, prefix):
-    if model is ScientificSpecV1:
-        prefix = model.__name__
+def _covered_models():
+    for info in pkgutil.walk_packages(app.schemas.__path__, f"{app.schemas.__name__}."):
+        module = importlib.import_module(info.name)
+        for model in vars(module).values():
+            if not isinstance(model, type) or model.__module__ != module.__name__:
+                continue
+            path = vars(model).get("__analysis_choice_path__")
+            if path is not None:
+                if "." in path:
+                    parent, field_name = path.split(".", 1)
+                    field = getattr(module, parent).model_fields[field_name]
+                    assert any(
+                        branch is model
+                        for branch, _ in _model_branches(field.annotation, field.discriminator)
+                    ), path
+                yield model, path
+
+
+def _leaf_fields(model, prefix):
+    if not issubclass(model, BaseModel):
+        annotations = get_type_hints(model, include_extras=True)
+        for name in model._fields:
+            annotation = annotations[name]
+            metadata = get_args(annotation)[1:] if get_origin(annotation) is Annotated else ()
+            yield f"{prefix}.{name}", metadata
+        return
+
     for name, field in model.model_fields.items():
         path = f"{prefix}.{name}"
         branches = list(_model_branches(field.annotation, field.discriminator))
         if not branches:
-            yield path
+            yield path, field.metadata
         for nested, tag in branches:
-            if tag is not None or len(branches) > 1:
-                yield from _leaf_paths(
-                    nested, f"{path}[{tag if tag is not None else nested.__name__}]"
-                )
-            else:
-                yield from _leaf_paths(nested, path)
+            if "__analysis_choice_path__" in vars(nested):
+                continue
+            branch = tag if tag is not None else nested.__name__
+            branch_path = f"{path}[{branch}]" if tag is not None or len(branches) > 1 else path
+            yield from _leaf_fields(nested, branch_path)
+
+
+def _check_classifications(leaves, claimed_paths):
+    marks = [
+        (path, item.reason)
+        for path, metadata in leaves.items()
+        for item in metadata
+        if isinstance(item, NotAChoice)
+    ]
+    assert not (empty := [path for path, reason in marks if not reason.strip()]), (
+        "Empty exclusion reason",
+        sorted(empty),
+    )
+
+    claims = Counter(claimed_paths)
+    claims.update(path for path, _ in marks)
+    assert not (unclassified := leaves.keys() - claims.keys()), (
+        "Unclassified leaves",
+        sorted(unclassified),
+    )
+    assert not (unknown := claims.keys() - leaves.keys()), ("Unknown leaves", sorted(unknown))
+    assert not (duplicates := [path for path, count in claims.items() if count != 1]), (
+        "Multiple classifications",
+        sorted(duplicates),
+    )
+
+
+def _check_register_coverage():
+    _check_classifications(
+        dict(leaf for model, path in _covered_models() for leaf in _leaf_fields(model, path)),
+        (path for entry in ANALYSIS_CHOICES.values() for path in entry.schema_paths),
+    )
 
 
 @pytest.mark.core
 def test_each_choice_bearing_leaf_has_one_classification():
-    leaves = {
-        leaf
-        for model in (
-            ScientificSpecV1,
-            ResponseBatch,
-            RunComparisonRequest,
-            SeriesQuery,
-            KpiSpec,
-            AnalysisConventionsV1,
-            EffectsFit,
-            RunEventCreate,
-            RunEventUpdate,
-            RunOperationModeUpdate,
-        )
-        for leaf in _leaf_paths(model, model.__name__)
-    }
-    leaves.update(
-        f"RunSummaryColumnSelection.{field}" for field in RunSummaryColumnSelection._fields
-    )
-    claims = Counter(path for entry in ANALYSIS_CHOICES.values() for path in entry.schema_paths)
-    claims.update(NOT_CHOICES.keys())
-    assert not (unclassified := leaves - claims.keys()), sorted(unclassified)
-    assert not (unknown := claims.keys() - leaves), sorted(unknown)
-    assert not (duplicates := [path for path, count in claims.items() if count != 1]), duplicates
-    assert all(reason.strip() for reason in NOT_CHOICES.values())
+    _check_register_coverage()
 
 
-def test_a_new_discriminator_only_variant_has_its_own_path():
+@pytest.mark.parametrize(
+    ("annotation", "claimed_paths", "error"),
+    [
+        (int, (), "Unclassified leaves"),
+        (
+            Annotated[int, NotAChoice("Reports a computed value.")],
+            ("Example.value",),
+            "Multiple classifications",
+        ),
+        (Annotated[int, NotAChoice(" ")], (), "Empty exclusion reason"),
+    ],
+)
+def test_invalid_field_classifications_fail_the_guard(annotation, claimed_paths, error):
+    class Example(BaseModel):
+        value: annotation
+
+    with pytest.raises(AssertionError, match=rf"{error}.*Example.value"):
+        _check_classifications(dict(_leaf_fields(Example, "Example")), claimed_paths)
+
+
+def test_a_new_opted_in_schema_is_checked(monkeypatch):
+    @choice_bearing()
+    class NewSpec(BaseModel):
+        __module__ = choice_coverage.__name__
+        setting: int
+
+    monkeypatch.setattr(choice_coverage, "NewSpec", NewSpec, raising=False)
+    with pytest.raises(AssertionError, match=r"Unclassified leaves.*NewSpec.setting"):
+        _check_register_coverage()
+
+
+def test_a_new_discriminator_only_variant_requires_classification():
     class Existing(BaseModel):
         method: Literal["existing"]
 
@@ -228,9 +166,45 @@ def test_a_new_discriminator_only_variant_has_its_own_path():
     class Spec(BaseModel):
         calculation: Annotated[Existing | New, Field(discriminator="method")]
 
-    assert set(_leaf_paths(Spec, "Spec")) - {"Spec.calculation[existing].method"} == {
-        "Spec.calculation[new].method"
-    }
+    with pytest.raises(
+        AssertionError, match=r"Unclassified leaves.*Spec.calculation\[new\].method"
+    ):
+        _check_classifications(
+            dict(_leaf_fields(Spec, "Spec")), ("Spec.calculation[existing].method",)
+        )
+
+
+def test_assembling_domains_rejects_a_duplicate_choice():
+    key, entry = next(iter(EVENT_CHOICES.items()))
+    with pytest.raises(ValueError, match=f"Duplicate analysis choice: {key}"):
+        _assemble_choices([*EFFECTS_CHOICES.items(), (key, entry)], EVENT_CHOICES.items())
+
+
+def test_choice_records_reject_unknown_keys():
+    with pytest.raises(ValidationError, match="Unknown analysis choice"):
+        ChoiceRecord(
+            key="unknown_choice",
+            value=True,
+            origin=GuaranteeOrigin(kind="guarantee"),
+            non_default=False,
+        )
+
+
+def test_register_responses_reject_unknown_keys():
+    with pytest.raises(ValidationError, match="Unknown analysis choice"):
+        AnalysisChoicesRead(
+            choices={
+                "unknown_choice": {
+                    "kind": "guarantee",
+                    "label": "Example",
+                    "settable_at": (),
+                    "made_before_results": False,
+                    "affects": (),
+                }
+            },
+            facts=FACTS,
+            labels=CHOICE_LABELS,
+        )
 
 
 @pytest.mark.core

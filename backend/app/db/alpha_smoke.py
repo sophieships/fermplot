@@ -194,7 +194,7 @@ class Smoke:
                 "compatibility_mode": "warn",
                 "quality": ["good", "suspect"],
                 "alignment": "relative",
-                "event_anchor": "inoculation",
+                "event_anchor_kind": "inoculation",
                 **({"metrics": codes} if codes else {}),
             },
         )

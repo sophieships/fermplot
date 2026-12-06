@@ -37,6 +37,7 @@ export interface CohortPanelsInput {
   preset: MetricPresetId;
   showAll: boolean;
   alignment: CompareAlignment;
+  occurrence?: RunComparisonResponse['request']['occurrence'];
   units: UnitReconciliation;
   showInvalidated?: boolean;
   runSlots: ReadonlyMap<string, number>;
@@ -115,6 +116,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
         plottedCodes.length === 0 ? assayMetrics.map((metric) => metric.code) : undefined,
       atTimes,
       alignment,
+      occurrence: input.occurrence ?? undefined,
       snapshot: input.snapshot,
       showInvalidated: input.showInvalidated,
       enabled: plottedCodes.length > 0 || atTimes.length > 0,

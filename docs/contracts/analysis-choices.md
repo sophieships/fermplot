@@ -56,21 +56,31 @@ origin has one of four kinds.
 | `convention` | The pinned organization convention version |
 | `person` | The actor, principal ID, time, and level of the choice |
 
-The `non_default` flag marks a choice that departs from its default. The Effects read can
-attribute the analysis scale to the change that created the response. Design declarations
+The `non_default` flag marks a choice that overrides its default rule. The Effects read
+attributes the log scale to the change that created the response. It attributes the
+authored model to the analysis plan revision that set it. With the model unset,
+`effects_terms_suggested_from_design` version 3 uses the design units to suggest the model.
+The scientist can override it at the experiment level. The analysis plan read exposes the
+suggestion with its design-based reason. Design declarations
 can come from several changes or a backfill. They join the choice records when
 [per-result choice tracking](https://github.com/sophieships/fermplot/issues/414) records
 their origins.
 
+Compare records an explicit selection as a live `request` origin. Its default
+origins use the same rule ID, version, and facts as a choice record.
+`growth_anchor_inoculation` version 1 reads declared metric kinds from the catalog
+and anchors relative growth comparisons on inoculation to preserve growth lag.
+`compare_event_occurrence_label` version 1 selects the first occurrence by default
+and names it in the chart label when the kind repeats. The comparison read includes
+the effective kind and occurrence beside their origins.
+
 ## Coverage
 
 Guard tests collect named pytest nodes, locate named Vitest cases, and check the facts
-used by rules for choices that precede results. The field guard walks scientific scalar
-specs, response definitions, analysis conventions, Effects fits, Compare requests and
-series queries. It also walks KPI specs, run event and operation mode requests, and
-parsed run-summary columns.
-It includes each union variant in its field paths, even when the variant has only
-a discriminator. Each path belongs to one choice or has a reason for exclusion.
+used by rules for choices that precede results. The field guard checks every opted-in
+model's leaf classifications. It includes each union variant in its field paths, even when
+the variant has only a discriminator. Each leaf belongs to one register entry or carries
+a field annotation with a nonempty reason for exclusion.
 The API test checks that the read exposes entries and display labels. Test references
 and field paths stay in Python for the guards.
 

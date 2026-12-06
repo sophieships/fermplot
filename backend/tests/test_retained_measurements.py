@@ -729,7 +729,7 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
                 "run_ids": [run_id],
                 "metrics": [metric_code],
                 "max_points_per_series": 10,
-                "event_anchor": "inoculation",
+                "event_anchor_kind": "inoculation",
             },
         )
 

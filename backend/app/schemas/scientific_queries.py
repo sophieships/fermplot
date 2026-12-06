@@ -5,13 +5,20 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, computed_field, model_validator
+from pydantic import ConfigDict, Field, computed_field, model_validator
 
 from app.core.listing import MAX_OFFSET
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as PAYLOAD_BYTES
 from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
-from app.schemas.common import Closed, Digest, ResponseModel, StrictNumber
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
+from app.schemas.common import (
+    Closed,
+    Digest,
+    ResponseModel,
+    StrictNumber,
+    allow_omitted_response_fields,
+)
 from app.schemas.prepared_study import (
     MatrixControls,
     PreparedCell,
@@ -27,6 +34,8 @@ from app.schemas.runs import (
 )
 from app.schemas.series import (
     EventAlignment,
+    EventKindCode,
+    EventOccurrence,
     ObservationOrigin,
     SeriesDescriptor,
     SeriesFrame,
@@ -74,16 +83,27 @@ RefusedLimit = Literal[
 ]
 
 
+@choice_bearing()
 class SeriesQuery(Closed, ResponseModel):
     """Explicit ordered runs, metric UUIDs and optional acquisition bindings."""
 
-    kind: Literal["series"]
-    series_representation: SeriesRepresentation
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("event_anchor_kind", "occurrence")
+    )
+
+    kind: Annotated[Literal["series"], NotAChoice("Selects the series read operation.")]
+    series_representation: Annotated[
+        SeriesRepresentation, NotAChoice("Identifies the series wire format.")
+    ]
     run_ids: list[UUID] = Field(min_length=1, max_length=SELECTION_MAX_RUNS)
     metric_ids: list[UUID] | None = Field(default=None, max_length=SELECTION_MAX_METRICS)
     acquisition_ids: list[UUID] | None = Field(default=None, max_length=SELECTION_MAX_RUNS)
     alignment: Literal["relative", "absolute"] = "relative"
     event_anchor: str | None = Field(default=None, min_length=1, max_length=120)
+    event_anchor_kind: EventKindCode | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    occurrence: EventOccurrence | None = Field(default=None, exclude_if=lambda value: value is None)
     phase_filter: str | None = Field(default=None, min_length=1, max_length=120)
     start_hours: StrictNumber | None = None
     end_hours: StrictNumber | None = None
@@ -95,6 +115,10 @@ class SeriesQuery(Closed, ResponseModel):
     @model_validator(mode="after")
     def _validate_selection(self) -> "SeriesQuery":
         """Reject repeated identities, an inverted interval and a non-finite bound."""
+        if self.event_anchor is not None and self.event_anchor_kind is not None:
+            raise ValueError("Select just one event anchor")
+        if self.occurrence is not None and self.event_anchor_kind is None:
+            raise ValueError("occurrence requires event_anchor_kind")
         for values in (self.run_ids, self.metric_ids, self.acquisition_ids, self.quality):
             if values is not None and len(values) != len(set(values)):
                 raise ValueError("Selection identities must be unique")
@@ -119,8 +143,12 @@ class PreparedQuery(Closed):
     )
     run_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=SELECTION_MAX_RUNS)
     reference_run_ids: list[UUID] = Field(default_factory=list, max_length=SELECTION_MAX_RESPONSES)
-    limit: int = PAGE_DEFAULT
-    offset: int = Field(default=0, ge=0, le=MAX_OFFSET)
+    limit: Annotated[
+        int, NotAChoice("Sets the page size. A KPI requires the full selected cohort.")
+    ] = PAGE_DEFAULT
+    offset: Annotated[
+        int, NotAChoice("Pages the input. A KPI requires the full selected cohort.")
+    ] = Field(default=0, ge=0, le=MAX_OFFSET)
 
     @model_validator(mode="after")
     def _validate_selection(self) -> "PreparedQuery":
@@ -140,9 +168,13 @@ class ResponsesQuery(PreparedQuery, ResponseModel):
 class TableQuery(PreparedQuery, MatrixControls, ResponseModel):
     """One approved matrix page with its planned context columns."""
 
-    kind: Literal["table"]
-    sort_response_id: UUID | None = None
-    direction: Literal["asc", "desc"] = "asc"
+    kind: Annotated[Literal["table"], NotAChoice("Identifies the input query format.")]
+    sort_response_id: Annotated[
+        UUID | None, NotAChoice("Orders input rows without changing the KPI cohort.")
+    ] = None
+    direction: Annotated[
+        Literal["asc", "desc"], NotAChoice("Orders input rows without changing the KPI cohort.")
+    ] = "asc"
 
 
 ScientificQuery = Annotated[

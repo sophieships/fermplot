@@ -29,7 +29,8 @@ no revision unpinned. Every authored revision advances the experiment's record a
 revision and retains the before and after analysis plan in the experiment change.
 
 `GET /api/experiments/{experiment_id}/analysis-plan` returns the current revision or null,
-the current organization convention version and missing declarations. Its `revisions` page
+the current organization convention version, missing declarations, and `effects_model_suggestion`.
+Its `revisions` page
 uses `limit` and `offset` and is ordered by decreasing revision. Each revision carries the
 changed fields as JSON Pointers with before and after values, its labels, evidence, reason,
 author and time.
@@ -48,6 +49,13 @@ The primary question is missing when an active control unit exists, the active p
 response maximizes or minimizes, and the analysis plan has no declaration. The choices
 are `difference_from_control` and `best_condition`. A missing declaration never blocks a
 calculation. Saving it uses the same after-results rule as any other edit.
+
+`effects_model` applies to every response. It accepts `main_effects` or
+`two_factor_interactions`. Omit the key or submit null to use the design's suggestion.
+Setting, changing, or clearing the choice uses the after-results rule. The read reports
+the suggested model and its design-based reason even when the document sets a choice.
+The suggestion is null when there are no admitted units with a complete design to assess.
+The [Effects contract](study-effects.md#the-model) defines the suggestion and fit refusals.
 
 New experiment-wide fields can be optional document keys. Unset keys stay out of
 canonical JSON so adding a field preserves existing document digests. Fields that

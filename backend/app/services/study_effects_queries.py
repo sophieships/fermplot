@@ -5,23 +5,34 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.study_limits import PLANNING_LIMITS
 from app.models.analysis_conventions import AnalysisConventionVersion
+from app.models.analysis_plans import ExperimentAnalysisPlanRevision
 from app.models.domain import (
     ExperimentChange,
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
     FactorDefinition,
     FactorDefinitionVersion,
+    Run,
 )
 from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
+from app.schemas.analysis_plans import AnalysisPlanV1, EffectsModel, EffectsModelSuggestion
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import StudyEffectsRead
 from app.services.analysis_plans import current_analysis_plan
+from app.services.cohort import resolve_cohort
 from app.services.experiments import visible_experiment
-from app.services.prepared_study import prepare_study
+from app.services.prepared_study import prepare_design_runs, prepare_study
 from app.services.study_effects import Scale
-from app.services.study_effects_read import ActiveFactor, EffectsPlan, EffectsScale, study_effects
+from app.services.study_effects_read import (
+    ActiveFactor,
+    EffectsPlan,
+    EffectsScale,
+    effects_model_suggestion,
+    study_effects,
+)
 
 
 def _active_factors(db: Session, workspace_id: UUID, experiment_id: UUID) -> list[ActiveFactor]:
@@ -41,6 +52,52 @@ def _active_factors(db: Session, workspace_id: UUID, experiment_id: UUID) -> lis
         .order_by(FactorDefinition.position, FactorDefinition.id)
     ).all()
     return [ActiveFactor(identity, name, version) for identity, name, version in rows]
+
+
+def read_effects_model_suggestion(
+    db: Session, workspace_id: UUID, experiment_id: UUID
+) -> EffectsModelSuggestion | None:
+    """Suggest Effects terms without reading response cells or retained results."""
+    factors = _active_factors(db, workspace_id, experiment_id)
+    if not factors:
+        return None
+    query, _ = resolve_cohort(db, workspace_id, experiment_id, PreparedSelection())
+    limit = PLANNING_LIMITS["home_runs"]
+    rows = db.execute(query.order_by(Run.id).limit(limit + 1)).mappings().all()
+    if len(rows) > limit:
+        return None
+    return effects_model_suggestion(prepare_design_runs(db, workspace_id, rows), factors)
+
+
+def _model_origin(
+    db: Session, revision: ExperimentAnalysisPlanRevision, model: EffectsModel
+) -> PersonOrigin:
+    row = ExperimentAnalysisPlanRevision
+    scope = (row.workspace_id == revision.workspace_id, row.experiment_id == revision.experiment_id)
+    previous = (
+        select(func.max(row.revision))
+        .where(
+            *scope,
+            row.revision < revision.revision,
+            row.document["effects_model"].astext.is_distinct_from(model),
+        )
+        .scalar_subquery()
+    )
+    change = db.scalars(
+        select(ExperimentChange)
+        .join(row, row.change_id == ExperimentChange.id)
+        .where(*scope, row.revision > func.coalesce(previous, 0), row.revision <= revision.revision)
+        .order_by(row.revision)
+        .limit(1)
+    ).one()
+    assert change.actor_principal_id is not None
+    return PersonOrigin(
+        kind="person",
+        actor=change.actor_name,
+        principal_id=change.actor_principal_id,
+        time=change.created_at,
+        level="experiment",
+    )
 
 
 def read_study_effects(
@@ -96,9 +153,12 @@ def read_study_effects(
                 AnalysisConventionVersion.id == revision.convention_version_id
             )
         ).scalar_one()
+        model = AnalysisPlanV1.model_validate(revision.document).effects_model
         plan = EffectsPlan(
             revision.revision,
             pinned.version,
             AnalysisConventionsV1.model_validate(pinned.document),
+            model,
+            _model_origin(db, revision, model) if model is not None else None,
         )
     return study_effects(study, _active_factors(db, workspace_id, experiment_id), scales, plan)

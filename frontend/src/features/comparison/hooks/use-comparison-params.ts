@@ -6,6 +6,7 @@ import {
   type CompareAlignment,
   DEFAULT_COMPARE_ALIGNMENT,
   parseCompareAlignment,
+  parseEventOccurrence,
 } from '@/features/comparison/lib/compare-alignment';
 import {
   type CompareColumn,
@@ -21,6 +22,7 @@ import {
   SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { type QueryChanges, useQueryWriter } from '@/hooks/use-query-writer';
+import type { EventOccurrence } from '@/lib/validation/series.schema';
 import { type ComparisonSnapshot, parseComparisonSnapshot } from '../lib/comparison-provenance';
 
 const compareRoute = getRouteApi('/_dashboard/analytics/compare');
@@ -36,6 +38,7 @@ export interface ComparisonParams {
   showAll: boolean;
   showInvalidated: boolean;
   alignment: CompareAlignment;
+  occurrence?: EventOccurrence;
   viewMode: ComparisonViewMode;
   units: UnitReconciliation;
   columns: CompareColumn[];
@@ -45,6 +48,7 @@ export interface ComparisonParams {
 const RUNS_PARAM = 'runs';
 const INVALIDATED_PARAM = 'invalidated';
 const ALIGN_PARAM = 'align';
+const OCCURRENCE_PARAM = 'occurrence';
 const VIEW_PARAM = 'view';
 const UNITS_PARAM = 'units';
 const COLUMNS_PARAM = 'cols';
@@ -55,6 +59,7 @@ const SNAPSHOT_BOUND_PARAMS = [
   PRESET_PARAM,
   SHOW_ALL_PARAM,
   ALIGN_PARAM,
+  OCCURRENCE_PARAM,
   INVALIDATED_PARAM,
 ];
 
@@ -85,7 +90,7 @@ export interface ComparisonParamsApi extends ComparisonParams {
   setPreset: (preset: MetricPresetId) => void;
   setShowAll: (showAll: boolean) => void;
   setShowInvalidated: (showInvalidated: boolean) => void;
-  setAlignment: (alignment: CompareAlignment) => void;
+  setAlignment: (alignment: CompareAlignment, occurrence?: EventOccurrence) => void;
   setViewMode: (mode: ComparisonViewMode) => void;
   setUnits: (units: UnitReconciliation) => void;
   setColumns: (columns: readonly CompareColumn[]) => void;
@@ -130,6 +135,7 @@ export function useComparisonParams(): ComparisonParamsApi {
     showAll: search[SHOW_ALL_PARAM] === '1',
     showInvalidated: search[INVALIDATED_PARAM] === '1',
     alignment: parseCompareAlignment(search[ALIGN_PARAM] ?? null),
+    occurrence: parseEventOccurrence(search[OCCURRENCE_PARAM]),
     viewMode: parseViewMode(search[VIEW_PARAM]),
     units: parseUnits(search[UNITS_PARAM]),
     columns,
@@ -161,8 +167,11 @@ export function useComparisonParams(): ComparisonParamsApi {
       write({ [SHOW_ALL_PARAM]: showAll ? '1' : null, [METRICS_PARAM]: null }),
     setShowInvalidated: (showInvalidated) =>
       write({ [INVALIDATED_PARAM]: showInvalidated ? '1' : null }),
-    setAlignment: (alignment) =>
-      write({ [ALIGN_PARAM]: alignment === DEFAULT_COMPARE_ALIGNMENT ? null : alignment }),
+    setAlignment: (alignment, occurrence) =>
+      write({
+        [ALIGN_PARAM]: alignment === DEFAULT_COMPARE_ALIGNMENT ? null : alignment,
+        [OCCURRENCE_PARAM]: occurrence === undefined ? null : String(occurrence),
+      }),
     setViewMode: (mode) => write({ [VIEW_PARAM]: mode === 'grid' ? null : mode }),
     setUnits: (units) => write({ [UNITS_PARAM]: units === 'strict' ? null : units }),
     setColumns: (next) => write({ [COLUMNS_PARAM]: serializeCompareColumns(next) || null }),
@@ -173,6 +182,7 @@ export function useComparisonParams(): ComparisonParamsApi {
         [PRESET_PARAM]: next.preset && next.preset !== DEFAULT_METRIC_PRESET ? next.preset : null,
         [ALIGN_PARAM]:
           next.alignment && next.alignment !== DEFAULT_COMPARE_ALIGNMENT ? next.alignment : null,
+        [OCCURRENCE_PARAM]: next.occurrence === undefined ? null : String(next.occurrence),
         [SHOW_ALL_PARAM]: null,
       }),
   };

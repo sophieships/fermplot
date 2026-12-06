@@ -1,5 +1,7 @@
 """The admitted design fixes the model before missing values are left out."""
 
+from dataclasses import replace
+
 import pytest
 
 from app.services.study_effects import RefusalReason
@@ -62,6 +64,19 @@ def test_responses_with_different_missing_values_use_the_same_model(prepared_stu
     assert complete.fit is not None and incomplete.fit is not None
     for fit, df in ((complete.fit, 4), (incomplete.fit, 3)):
         assert fit.screening is False
+        assert fit.model == "two_factor_interactions"
+        assert fit.omitted_interactions == []
         assert fit.residual_df == df
         assert [term.factors for term in fit.terms] == [["A"], ["B"], ["A", "B"]]
     assert [unit.run_ids for unit in incomplete.fit.left_out] == [[runs[0].id]]
+
+    plan = replace(EFFECTS_PLAN, model="main_effects")
+    main = study_effects(study, (A, B), prepared_studies.raw(study), plan)
+
+    for result, df in zip(main.responses, (5, 4), strict=True):
+        assert result.fit is not None and result.fit.model == "main_effects"
+        assert result.fit.residual_df == df
+        assert [term.factors for term in result.fit.terms] == [["A"], ["B"]]
+        (omitted,) = result.fit.omitted_interactions
+        assert omitted.factors == ["A", "B"]
+        assert omitted.aliases == []

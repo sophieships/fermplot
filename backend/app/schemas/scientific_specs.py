@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import Field, StrictBool, StringConstraints, field_validator, model_validator
 
 from app.core.quality import SelectableQuality
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, FiniteNumber, ResponseModel
 from app.schemas.run_facts import CatalogCode
 
@@ -41,18 +42,21 @@ class _RunBinding(Closed):
 class RunAcquisitionBinding(_RunBinding):
     """The acquisition a run's observations are read from."""
 
+    run_id: Annotated[UUID, NotAChoice("Identifies the run for the acquisition binding.")]
     acquisition_id: UUID
 
 
 class RunPhaseBinding(_RunBinding):
     """The process phase whose closed interval is a run's window."""
 
+    run_id: Annotated[UUID, NotAChoice("Identifies the run for the phase binding.")]
     phase_id: UUID
 
 
 class RunEventBinding(_RunBinding):
     """The event instance a run's ``event_value`` is matched against."""
 
+    run_id: Annotated[UUID, NotAChoice("Identifies the run for the event binding.")]
     event_id: UUID
     event_kind: CatalogCode | None = Field(default=None, exclude_if=lambda kind: kind is None)
 
@@ -277,10 +281,13 @@ Calculation = Annotated[
 ]
 
 
+@choice_bearing()
 class ScientificSpecV1(Closed, ResponseModel):
     """The complete effective specification of one scalar response."""
 
-    schema_version: Literal[1] = 1
+    schema_version: Annotated[
+        Literal[1], NotAChoice("Identifies the format of the specification.")
+    ] = 1
     input: SpecInput
     selection: SpecSelection = Field(default_factory=SpecSelection)
     calculation: Calculation

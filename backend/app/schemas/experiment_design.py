@@ -11,6 +11,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 from app.core.listing import OffsetPage
 from app.core.numeric_cells import PLAIN_DECIMAL
 from app.core.study_limits import PLANNING_LIMITS
+from app.schemas.choice_coverage import NotAChoice
 from app.schemas.experiments import LongText, Program
 
 FactorKindInput = Literal["numeric", "categorical"]
@@ -74,8 +75,8 @@ class RetireDesignItem(BaseModel):
     """Retire an existing definition or unit while retaining its evidence."""
 
     model_config = ConfigDict(extra="forbid")
-    id: UUID
-    retire: Literal[True]
+    id: Annotated[UUID, NotAChoice("Identifies the response to retire.")]
+    retire: Annotated[Literal[True], NotAChoice("Requests a lifecycle action.")]
 
     @field_validator("retire", mode="before")
     @classmethod

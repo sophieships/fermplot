@@ -18,6 +18,7 @@ from pydantic import (
 from app.core.response_job_status import ResponseFailureCode
 from app.core.response_objective import ResponseObjective
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
+from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import (
     Closed,
     ClosedStrict,
@@ -56,24 +57,27 @@ FreshnessReason = Literal[
 class MatrixContextSort(Closed):
     """Order runs by one declared textual context column."""
 
-    kind: Literal["run_name", "sample_role", "block"]
-    direction: Literal["asc", "desc"]
+    kind: Annotated[
+        Literal["run_name", "sample_role", "block"],
+        NotAChoice("KPI requests refuse matrix controls."),
+    ]
+    direction: Annotated[Literal["asc", "desc"], NotAChoice("KPI requests refuse matrix controls.")]
 
 
 class MatrixFactorSort(Closed):
     """Order one immutable factor column in the selected condition source."""
 
-    kind: Literal["factor"]
-    factor_version_id: UUID
-    direction: Literal["asc", "desc"]
+    kind: Annotated[Literal["factor"], NotAChoice("KPI requests refuse matrix controls.")]
+    factor_version_id: Annotated[UUID, NotAChoice("KPI requests refuse matrix controls.")]
+    direction: Annotated[Literal["asc", "desc"], NotAChoice("KPI requests refuse matrix controls.")]
 
 
 class MatrixResponseSort(Closed):
     """Order one selected response's current finite values."""
 
-    kind: Literal["response"]
-    response_id: UUID
-    direction: Literal["asc", "desc"]
+    kind: Annotated[Literal["response"], NotAChoice("KPI requests refuse matrix controls.")]
+    response_id: Annotated[UUID, NotAChoice("KPI requests refuse matrix controls.")]
+    direction: Annotated[Literal["asc", "desc"], NotAChoice("KPI requests refuse matrix controls.")]
 
 
 MatrixSort = Annotated[
@@ -84,8 +88,10 @@ MatrixSort = Annotated[
 class MatrixNumericPredicate(Closed):
     """Compare one numeric column with a bounded finite decimal threshold."""
 
-    operator: Literal["lt", "lte", "eq", "gte", "gt"]
-    value: str = Field(
+    operator: Annotated[
+        Literal["lt", "lte", "eq", "gte", "gt"], NotAChoice("KPI requests refuse matrix controls.")
+    ]
+    value: Annotated[str, NotAChoice("KPI requests refuse matrix controls.")] = Field(
         min_length=1,
         max_length=128,
         strict=True,
@@ -108,15 +114,15 @@ class MatrixNumericPredicate(Closed):
 class MatrixFactorPredicate(MatrixNumericPredicate):
     """Filter one immutable numeric factor column."""
 
-    kind: Literal["factor"]
-    factor_version_id: UUID
+    kind: Annotated[Literal["factor"], NotAChoice("KPI requests refuse matrix controls.")]
+    factor_version_id: Annotated[UUID, NotAChoice("KPI requests refuse matrix controls.")]
 
 
 class MatrixResponsePredicate(MatrixNumericPredicate):
     """Filter one selected response's current finite values."""
 
-    kind: Literal["response"]
-    response_id: UUID
+    kind: Annotated[Literal["response"], NotAChoice("KPI requests refuse matrix controls.")]
+    response_id: Annotated[UUID, NotAChoice("KPI requests refuse matrix controls.")]
 
 
 MatrixValueFilter = Annotated[
@@ -138,10 +144,16 @@ class MatrixControls(Closed):
         json_schema_extra=allow_omitted_response_fields(*MATRIX_CONTROL_FIELDS)
     )
 
-    factor_version_ids: list[UUID] | None = None
-    condition_kind: ConditionKindInput | None = None
+    factor_version_ids: Annotated[
+        list[UUID] | None, NotAChoice("KPI requests refuse matrix controls.")
+    ] = None
+    condition_kind: Annotated[
+        ConditionKindInput | None, NotAChoice("KPI requests refuse matrix controls.")
+    ] = None
     sort: MatrixSort | None = None
-    group_by: Literal["treatment"] | None = None
+    group_by: Annotated[
+        Literal["treatment"] | None, NotAChoice("KPI requests refuse matrix controls.")
+    ] = None
     value_filter: MatrixValueFilter | None = None
 
     @model_validator(mode="after")
@@ -332,11 +344,14 @@ class PreparedEvidence(ClosedStrict):
     resolver_exclusions: dict[ResolverReason, Annotated[int, Field(ge=0)]]
 
 
+RefreshStatus = Literal["current", "needed", "queued", "running", "failed", "cancelled"]
+
+
 class PreparedRefresh(ClosedStrict):
     """Current dependency identity and matching operational state for one bounded refresh."""
 
     dependency_digest: Digest
-    status: Literal["current", "needed", "queued", "running", "failed", "cancelled"]
+    status: RefreshStatus
     job_id: UUID | None
 
 

@@ -61,13 +61,12 @@ from app.services.channel_discovery import (
 )
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import page_matrix, prepare_cohort, project_matrix
+from app.services.run_companions import read_cohort_events, read_cohort_phases, run_event_summary
 from app.services.series_queries import (
     PreparedSeriesRead,
     SeriesScope,
     SeriesSelection,
     prepare_series,
-    read_cohort_events,
-    read_cohort_phases,
     resolve_series_scope,
 )
 
@@ -215,6 +214,8 @@ def _series_selection(query: SeriesQuery, metric_codes: list[str] | None) -> Ser
         acquisition_ids=tuple(query.acquisition_ids) if query.acquisition_ids is not None else None,
         alignment=query.alignment,
         event_anchor=query.event_anchor,
+        event_anchor_kind=query.event_anchor_kind,
+        occurrence=query.occurrence or "first",
         phase_filter=query.phase_filter,
         start_hours=query.start_hours,
         end_hours=query.end_hours,
@@ -536,7 +537,10 @@ def build_series_result(
         diagnostics=[QueryDiagnostic(**vars(item)) for item in prepared.diagnostics],
         quality_filter=list(selection.qualities),
         events=(
-            {UUID(key): value for key, value in read_cohort_events(db, run_ids).items()}
+            {
+                UUID(key): value
+                for key, value in read_cohort_events(db, run_ids, run_event_summary).items()
+            }
             if query.include_events
             else None
         ),

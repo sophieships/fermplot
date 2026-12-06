@@ -831,70 +831,6 @@
                 }
               ]
             },
-            "propertyNames": {
-              "enum": [
-                "analysis_scale",
-                "cohort_exclusion",
-                "compare_alignment",
-                "compare_at_time",
-                "compare_at_time_assay_tolerance",
-                "compare_at_time_reading_tolerance",
-                "compare_compatibility",
-                "compare_requested_unit",
-                "default_timezone",
-                "effects_comparison_family",
-                "effects_model_terms",
-                "effects_outlier_test",
-                "effects_reference_level",
-                "effects_replicate_mean",
-                "effects_run_eligibility",
-                "effects_test_level_and_power",
-                "effects_unresolved_is_not_no_difference",
-                "event_kind",
-                "event_trigger",
-                "event_type",
-                "event_value_matching",
-                "event_value_tolerance",
-                "filter_coverage",
-                "growth_rate_window",
-                "kpi_aggregation",
-                "kpi_block",
-                "kpi_cohort",
-                "kpi_response",
-                "kpi_sample_role",
-                "one_definition_per_response",
-                "operation_mode",
-                "primary_response",
-                "quality_flag_severity",
-                "rate_fit",
-                "rate_input_basis",
-                "raw_reading_immutable",
-                "reading_quality_rules",
-                "response_acquisition",
-                "response_input",
-                "response_method",
-                "response_objective",
-                "response_output_unit",
-                "response_qualities",
-                "response_window",
-                "result_method_and_version",
-                "run_design",
-                "run_summary_statistic",
-                "run_time_origin",
-                "sample_share_warning",
-                "series_acquisition",
-                "series_metric_selection",
-                "series_overlays",
-                "series_phase_filter",
-                "series_point_budget",
-                "series_qualities",
-                "series_run_selection",
-                "series_time_range",
-                "technical_replicates_in_response",
-                "view_preserves_stored_numbers",
-                "withdrawal_kind"
-              ]
-            },
             "title": "Choices",
             "type": "object"
           },
@@ -918,6 +854,7 @@
                 "design_levels",
                 "effect_residuals",
                 "import_timezone_setting",
+                "metric_kinds",
                 "event_selection",
                 "event_source_label",
                 "event_times",
@@ -1047,6 +984,16 @@
             "title": "Current Convention Version",
             "type": "integer"
           },
+          "effects_model_suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsModelSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -1079,6 +1026,7 @@
           "current",
           "current_convention_version",
           "missing_declarations",
+          "effects_model_suggestion",
           "revisions",
           "total",
           "limit",
@@ -1296,6 +1244,16 @@
         "additionalProperties": false,
         "description": "Experiment-wide analysis declarations in their canonical document form.",
         "properties": {
+          "effects_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "primary_question": {
             "anyOf": [
               {
@@ -5767,6 +5725,7 @@
               "design_levels",
               "effect_residuals",
               "import_timezone_setting",
+              "metric_kinds",
               "event_selection",
               "event_source_label",
               "event_times",
@@ -5830,6 +5789,7 @@
                 "design_levels",
                 "effect_residuals",
                 "import_timezone_setting",
+                "metric_kinds",
                 "event_selection",
                 "event_source_label",
                 "event_times",
@@ -5893,68 +5853,6 @@
         "description": "An effective choice and where it came from.",
         "properties": {
           "key": {
-            "enum": [
-              "analysis_scale",
-              "cohort_exclusion",
-              "compare_alignment",
-              "compare_at_time",
-              "compare_at_time_assay_tolerance",
-              "compare_at_time_reading_tolerance",
-              "compare_compatibility",
-              "compare_requested_unit",
-              "default_timezone",
-              "effects_comparison_family",
-              "effects_model_terms",
-              "effects_outlier_test",
-              "effects_reference_level",
-              "effects_replicate_mean",
-              "effects_run_eligibility",
-              "effects_test_level_and_power",
-              "effects_unresolved_is_not_no_difference",
-              "event_kind",
-              "event_trigger",
-              "event_type",
-              "event_value_matching",
-              "event_value_tolerance",
-              "filter_coverage",
-              "growth_rate_window",
-              "kpi_aggregation",
-              "kpi_block",
-              "kpi_cohort",
-              "kpi_response",
-              "kpi_sample_role",
-              "one_definition_per_response",
-              "operation_mode",
-              "primary_response",
-              "quality_flag_severity",
-              "rate_fit",
-              "rate_input_basis",
-              "raw_reading_immutable",
-              "reading_quality_rules",
-              "response_acquisition",
-              "response_input",
-              "response_method",
-              "response_objective",
-              "response_output_unit",
-              "response_qualities",
-              "response_window",
-              "result_method_and_version",
-              "run_design",
-              "run_summary_statistic",
-              "run_time_origin",
-              "sample_share_warning",
-              "series_acquisition",
-              "series_metric_selection",
-              "series_overlays",
-              "series_phase_filter",
-              "series_point_budget",
-              "series_qualities",
-              "series_run_selection",
-              "series_time_range",
-              "technical_replicates_in_response",
-              "view_preserves_stored_numbers",
-              "withdrawal_kind"
-            ],
             "title": "Key",
             "type": "string"
           },
@@ -6561,6 +6459,94 @@
           "event_alignment"
         ],
         "title": "CompareCapture",
+        "type": "object"
+      },
+      "ComparisonEventSummary": {
+        "description": "A comparison event and the catalog kind it can align on.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "event_kind": {
+            "title": "Event Kind",
+            "type": "string"
+          },
+          "event_ts_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Ts Utc"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "time_source": {
+            "title": "Time Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event_type",
+          "event_ts_utc",
+          "time_source",
+          "description",
+          "created_at",
+          "created_by",
+          "event_kind"
+        ],
+        "title": "ComparisonEventSummary",
+        "type": "object"
+      },
+      "ComparisonRequestOrigin": {
+        "description": "A choice supplied by the caller of a live comparison.",
+        "properties": {
+          "kind": {
+            "const": "request",
+            "default": "request",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ComparisonRequestOrigin",
         "type": "object"
       },
       "CompleteExperiment": {
@@ -8368,6 +8354,7 @@
                 "design_levels",
                 "effect_residuals",
                 "import_timezone_setting",
+                "metric_kinds",
                 "event_selection",
                 "event_source_label",
                 "event_times",
@@ -9192,6 +9179,56 @@
         "title": "EditValueRequest",
         "type": "object"
       },
+      "EffectsAlias": {
+        "additionalProperties": false,
+        "description": "A correlation between an omitted interaction column and another model column.",
+        "properties": {
+          "correlation": {
+            "title": "Correlation",
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "full",
+              "partial"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Levels",
+            "type": "array"
+          },
+          "with_factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "With Factors",
+            "type": "array"
+          },
+          "with_levels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "With Levels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "with_factors",
+          "with_levels",
+          "correlation",
+          "kind"
+        ],
+        "title": "EffectsAlias",
+        "type": "object"
+      },
       "EffectsCell": {
         "additionalProperties": false,
         "description": "The model's mean of one combination of factor levels, averaged over the blocks.",
@@ -9355,9 +9392,19 @@
             "title": "Margins",
             "type": "array"
           },
+          "model": {
+            "$ref": "#/components/schemas/EffectsModel"
+          },
           "model_version": {
             "title": "Model Version",
             "type": "integer"
+          },
+          "omitted_interactions": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsOmittedInteraction"
+            },
+            "title": "Omitted Interactions",
+            "type": "array"
           },
           "outlier_test": {
             "discriminator": {
@@ -9426,6 +9473,7 @@
         },
         "required": [
           "model_version",
+          "model",
           "scale",
           "comparison_family",
           "test_level",
@@ -9436,6 +9484,7 @@
           "residual_df",
           "residual_sum_of_squares",
           "terms",
+          "omitted_interactions",
           "cells",
           "margins",
           "effects",
@@ -9528,6 +9577,132 @@
           "high"
         ],
         "title": "EffectsMargin",
+        "type": "object"
+      },
+      "EffectsModel": {
+        "enum": [
+          "main_effects",
+          "two_factor_interactions"
+        ],
+        "type": "string"
+      },
+      "EffectsModelSuggestion": {
+        "additionalProperties": false,
+        "description": "The default Effects model and what the design units support.",
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/EffectsModel"
+          },
+          "reason": {
+            "enum": [
+              "screening_design",
+              "supports_two_factor_interactions"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "reason"
+        ],
+        "title": "EffectsModelSuggestion",
+        "type": "object"
+      },
+      "EffectsNotCurrentRun": {
+        "additionalProperties": false,
+        "description": "A run whose response cell keeps the fit withheld.",
+        "properties": {
+          "freshness": {
+            "enum": [
+              "current",
+              "stale",
+              "uncomputed",
+              "unavailable"
+            ],
+            "title": "Freshness",
+            "type": "string"
+          },
+          "freshness_reasons": {
+            "items": {
+              "enum": [
+                "spec_changed",
+                "method_changed",
+                "resolver_changed",
+                "run_changed",
+                "catalogue_changed",
+                "plan_changed"
+              ],
+              "type": "string"
+            },
+            "title": "Freshness Reasons",
+            "type": "array"
+          },
+          "refresh_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "needed",
+                  "queued",
+                  "running",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Status"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_name": {
+            "title": "Run Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_name",
+          "freshness",
+          "freshness_reasons",
+          "refresh_status"
+        ],
+        "title": "EffectsNotCurrentRun",
+        "type": "object"
+      },
+      "EffectsOmittedInteraction": {
+        "additionalProperties": false,
+        "description": "A two-factor interaction assumed absent from a main-effects fit.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAlias"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Factors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "factors",
+          "aliases"
+        ],
+        "title": "EffectsOmittedInteraction",
         "type": "object"
       },
       "EffectsOutlierTest": {
@@ -9649,7 +9824,8 @@
               "single_level_factor",
               "empty_cell",
               "no_residual_degrees_of_freedom",
-              "rank_deficient"
+              "rank_deficient",
+              "interaction_not_estimable"
             ],
             "title": "Reason",
             "type": "string"
@@ -9881,8 +10057,62 @@
             "title": "Anchors",
             "type": "array"
           },
+          "event_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Kind"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first",
+                  "second",
+                  "third",
+                  "fourth",
+                  "fifth",
+                  "sixth",
+                  "seventh",
+                  "eighth",
+                  "ninth",
+                  "tenth",
+                  "last"
+                ],
+                "type": "string"
+              },
+              {
+                "maximum": 999999999.0,
+                "minimum": 11.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
+          },
           "rule": {
-            "const": "earliest_timed_event",
+            "enum": [
+              "earliest_timed_event",
+              "event_kind_occurrence"
+            ],
             "title": "Rule",
             "type": "string"
           }
@@ -9925,6 +10155,17 @@
           "event_type": {
             "title": "Event Type",
             "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "run_id": {
             "format": "uuid",
@@ -22044,6 +22285,13 @@
             "title": "Label",
             "type": "string"
           },
+          "not_current": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsNotCurrentRun"
+            },
+            "title": "Not Current",
+            "type": "array"
+          },
           "outcome": {
             "enum": [
               "fitted",
@@ -22115,7 +22363,8 @@
           "outcome",
           "fit",
           "refusal",
-          "withheld"
+          "withheld",
+          "not_current"
         ],
         "title": "ResponseEffects",
         "type": "object"
@@ -25289,16 +25538,18 @@
             "title": "Compatibility Mode",
             "type": "string"
           },
-          "event_anchor": {
+          "event_anchor_kind": {
             "anyOf": [
               {
+                "maxLength": 120,
+                "minLength": 1,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Event Anchor"
+            "title": "Event Anchor Kind"
           },
           "expected_catalog_fingerprint": {
             "anyOf": [
@@ -25346,6 +25597,35 @@
               }
             ],
             "title": "Metrics"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first",
+                  "second",
+                  "third",
+                  "fourth",
+                  "fifth",
+                  "sixth",
+                  "seventh",
+                  "eighth",
+                  "ninth",
+                  "tenth",
+                  "last"
+                ],
+                "type": "string"
+              },
+              {
+                "maximum": 999999999.0,
+                "minimum": 11.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
           },
           "phase_filter": {
             "anyOf": [
@@ -25439,16 +25719,18 @@
             "title": "Compatibility Mode",
             "type": "string"
           },
-          "event_anchor": {
+          "event_anchor_kind": {
             "anyOf": [
               {
+                "maxLength": 120,
+                "minLength": 1,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Event Anchor"
+            "title": "Event Anchor Kind"
           },
           "expected_catalog_fingerprint": {
             "anyOf": [
@@ -25496,6 +25778,35 @@
               }
             ],
             "title": "Metrics"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first",
+                  "second",
+                  "third",
+                  "fourth",
+                  "fifth",
+                  "sixth",
+                  "seventh",
+                  "eighth",
+                  "ninth",
+                  "tenth",
+                  "last"
+                ],
+                "type": "string"
+              },
+              {
+                "maximum": 999999999.0,
+                "minimum": 11.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
           },
           "phase_filter": {
             "anyOf": [
@@ -25562,7 +25873,6 @@
           "alignment",
           "max_points_per_series",
           "quality",
-          "event_anchor",
           "phase_filter",
           "requested_unit",
           "compatibility_mode"
@@ -25575,6 +25885,20 @@
         "properties": {
           "alignment": {
             "$ref": "#/components/schemas/RunComparisonAlignment"
+          },
+          "anchor_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonRequestOrigin"
+              },
+              {
+                "$ref": "#/components/schemas/DefaultOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Origin"
           },
           "assay_metrics": {
             "items": {
@@ -25614,7 +25938,7 @@
           "events": {
             "additionalProperties": {
               "items": {
-                "$ref": "#/components/schemas/RunEventSummary"
+                "$ref": "#/components/schemas/ComparisonEventSummary"
               },
               "type": "array"
             },
@@ -25645,6 +25969,20 @@
             },
             "title": "Missing Series",
             "type": "array"
+          },
+          "occurrence_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonRequestOrigin"
+              },
+              {
+                "$ref": "#/components/schemas/DefaultOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Origin"
           },
           "quality_exclusions": {
             "items": {
@@ -30516,6 +30854,19 @@
             ],
             "title": "Event Anchor"
           },
+          "event_anchor_kind": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Anchor Kind"
+          },
           "include_events": {
             "default": false,
             "title": "Include Events",
@@ -30546,6 +30897,35 @@
               }
             ],
             "title": "Metric Ids"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first",
+                  "second",
+                  "third",
+                  "fourth",
+                  "fifth",
+                  "sixth",
+                  "seventh",
+                  "eighth",
+                  "ninth",
+                  "tenth",
+                  "last"
+                ],
+                "type": "string"
+              },
+              {
+                "maximum": 999999999.0,
+                "minimum": 11.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
           },
           "phase_filter": {
             "anyOf": [
@@ -30673,6 +31053,19 @@
             ],
             "title": "Event Anchor"
           },
+          "event_anchor_kind": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Anchor Kind"
+          },
           "include_events": {
             "default": false,
             "title": "Include Events",
@@ -30703,6 +31096,35 @@
               }
             ],
             "title": "Metric Ids"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first",
+                  "second",
+                  "third",
+                  "fourth",
+                  "fifth",
+                  "sixth",
+                  "seventh",
+                  "eighth",
+                  "ninth",
+                  "tenth",
+                  "last"
+                ],
+                "type": "string"
+              },
+              {
+                "maximum": 999999999.0,
+                "minimum": 11.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
           },
           "phase_filter": {
             "anyOf": [
