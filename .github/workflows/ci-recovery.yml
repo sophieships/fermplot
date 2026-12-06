@@ -171,14 +171,15 @@ jobs:
             }
 
             const onMain = run.event === 'push' && run.head_branch === 'main';
+            // A superseded draft run is common, and its jobs' annotations cost an API call each.
+            if ((await currentHead()) !== run.head_sha) {
+              core.notice(`Not rerun: ${run.head_sha} is no longer the head of ${run.head_branch}.`);
+              return;
+            }
             const failed = await failedJobs();
             if (failed.length === 0) return;
             if (failed.some(isCancelledByHand)) {
               core.notice(`Not rerun: run ${run.id} was cancelled by hand.`);
-              return;
-            }
-            if ((await currentHead()) !== run.head_sha) {
-              core.notice(`Not rerun: ${run.head_sha} is no longer the head of ${run.head_branch}.`);
               return;
             }
             if (onMain) {
