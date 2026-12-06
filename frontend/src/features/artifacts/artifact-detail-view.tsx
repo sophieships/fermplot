@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
+import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
 import { useChartTheme } from '@/lib/chart-theme';
@@ -56,6 +57,8 @@ function SavedEvidence({
   title: string;
 }) {
   const theme = useChartTheme();
+  const choiceEvidence = materialization.choice_evidence;
+  const { data: register } = useAnalysisChoices(!!choiceEvidence?.choices.length);
   const rendered = useMemo(
     () =>
       renderStoredPayload(
@@ -77,7 +80,12 @@ function SavedEvidence({
 
   return (
     <div className="space-y-4">
-      <ArtifactEvidence rendering={rendered.rendering} render={DETAIL_RENDER} />
+      <ArtifactEvidence
+        rendering={rendered.rendering}
+        render={DETAIL_RENDER}
+        choiceEvidence={choiceEvidence}
+        register={register}
+      />
       <p className="text-muted-foreground text-xs">
         Captured{' '}
         <time
