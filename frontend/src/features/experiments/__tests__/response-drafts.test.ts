@@ -4,14 +4,8 @@ import {
   type ScientificSpecV1,
   ScientificSpecV1Schema,
 } from '@/lib/validation/experiment-responses.schema';
-import {
-  buildSpec,
-  compareDecimal,
-  moveDraft,
-  prepareResponses,
-  responseDraft,
-  specDraft,
-} from '../lib/response-drafts';
+import { compareDecimal, moveDraft, prepareResponses, responseDraft } from '../lib/response-drafts';
+import { buildSpec, specDraft } from '../lib/response-spec-drafts';
 
 const metric = 'aaaaaaaa-1111-4222-8333-444444444444';
 const unit = 'bbbbbbbb-1111-4222-8333-444444444444';
@@ -154,7 +148,10 @@ describe('scientific spec schema', () => {
 });
 
 describe('response drafts', () => {
-  it('round-trips a stored spec through the form draft unchanged', () => {
+  it.each([
+    { policy: 'unique_event_type:v1', event_type: 'induction' },
+    { policy: 'unique_event_kind:v1', event_kind: 'induction' },
+  ] as const)('round-trips a stored $policy window through the form draft unchanged', (event) => {
     const stored = spec({
       calculation: {
         method: 'event_value:v1',
@@ -163,7 +160,7 @@ describe('response drafts', () => {
       selection: {
         window: {
           kind: 'event',
-          event: { policy: 'unique_event_type:v1', event_type: 'induction' },
+          event,
         },
         quality: ['good', 'suspect'],
         missing_policy: 'no_result_with_reason',

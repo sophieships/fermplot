@@ -9618,6 +9618,74 @@
         "title": "EffectsMargin",
         "type": "object"
       },
+      "EffectsNotCurrentRun": {
+        "additionalProperties": false,
+        "description": "A run whose response cell keeps the fit withheld.",
+        "properties": {
+          "freshness": {
+            "enum": [
+              "current",
+              "stale",
+              "uncomputed",
+              "unavailable"
+            ],
+            "title": "Freshness",
+            "type": "string"
+          },
+          "freshness_reasons": {
+            "items": {
+              "enum": [
+                "spec_changed",
+                "method_changed",
+                "resolver_changed",
+                "run_changed",
+                "catalogue_changed",
+                "plan_changed"
+              ],
+              "type": "string"
+            },
+            "title": "Freshness Reasons",
+            "type": "array"
+          },
+          "refresh_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "needed",
+                  "queued",
+                  "running",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Status"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_name": {
+            "title": "Run Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_name",
+          "freshness",
+          "freshness_reasons",
+          "refresh_status"
+        ],
+        "title": "EffectsNotCurrentRun",
+        "type": "object"
+      },
       "EffectsOutlierTest": {
         "additionalProperties": false,
         "description": "The test result for the unit with the largest absolute studentized residual.",
@@ -10189,6 +10257,7 @@
             "discriminator": {
               "mapping": {
                 "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
                 "unique_event_type:v1": "#/components/schemas/UniqueEventType"
               },
               "propertyName": "policy"
@@ -10196,6 +10265,9 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UniqueEventType"
+              },
+              {
+                "$ref": "#/components/schemas/UniqueEventKind"
               },
               {
                 "$ref": "#/components/schemas/ExplicitEvents"
@@ -10224,6 +10296,7 @@
             "discriminator": {
               "mapping": {
                 "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
                 "unique_event_type:v1": "#/components/schemas/UniqueEventType"
               },
               "propertyName": "policy"
@@ -10231,6 +10304,9 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UniqueEventType"
+              },
+              {
+                "$ref": "#/components/schemas/UniqueEventKind"
               },
               {
                 "$ref": "#/components/schemas/ExplicitEvents"
@@ -17922,6 +17998,16 @@
               }
             ],
             "title": "Unavailable Reason"
+          },
+          "value_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseValueChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -21024,6 +21110,7 @@
           "event_repeated",
           "event_untimed",
           "event_binding_missing",
+          "event_kind_mismatch",
           "native_time_frame_incompatible",
           "no_eligible_observations",
           "no_candidate_within_tolerance",
@@ -22070,6 +22157,13 @@
             "title": "Label",
             "type": "string"
           },
+          "not_current": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsNotCurrentRun"
+            },
+            "title": "Not Current",
+            "type": "array"
+          },
           "outcome": {
             "enum": [
               "fitted",
@@ -22141,7 +22235,8 @@
           "outcome",
           "fit",
           "refusal",
-          "withheld"
+          "withheld",
+          "not_current"
         ],
         "title": "ResponseEffects",
         "type": "object"
@@ -22150,6 +22245,10 @@
         "additionalProperties": false,
         "description": "Recorded event identity and timestamp, including explicitly untimed events.",
         "properties": {
+          "event_kind": {
+            "title": "Event Kind",
+            "type": "string"
+          },
           "event_ts_utc": {
             "anyOf": [
               {
@@ -22181,6 +22280,7 @@
         "required": [
           "id",
           "event_type",
+          "event_kind",
           "event_ts_utc",
           "time_source"
         ],
@@ -22452,6 +22552,16 @@
             "format": "uuid",
             "title": "Spec Version Id",
             "type": "string"
+          },
+          "value_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseValueChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -23728,6 +23838,91 @@
           }
         },
         "title": "ResponseUpsert",
+        "type": "object"
+      },
+      "ResponseValueChange": {
+        "additionalProperties": false,
+        "description": "The before and after outcomes and the input pins that changed between them.",
+        "properties": {
+          "causes": {
+            "items": {
+              "enum": [
+                "release",
+                "catalogue",
+                "plan",
+                "data"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Causes",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "new_outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "new_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "new_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Value"
+          },
+          "previous_outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "previous_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Value"
+          }
+        },
+        "required": [
+          "previous_outcome",
+          "previous_value",
+          "previous_reason",
+          "new_outcome",
+          "new_value",
+          "new_reason",
+          "causes",
+          "created_at"
+        ],
+        "title": "ResponseValueChange",
         "type": "object"
       },
       "ResponsesQuery-Input": {
@@ -27150,6 +27345,18 @@
             "format": "uuid",
             "title": "Event Id",
             "type": "string"
+          },
+          "event_kind": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Kind"
           },
           "run_id": {
             "format": "uuid",
@@ -36946,9 +37153,31 @@
         "title": "UniqueEligibleAcquisition",
         "type": "object"
       },
+      "UniqueEventKind": {
+        "additionalProperties": false,
+        "description": "Take the single event of this catalog kind per run.",
+        "properties": {
+          "event_kind": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Event Kind",
+            "type": "string"
+          },
+          "policy": {
+            "const": "unique_event_kind:v1",
+            "title": "Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy",
+          "event_kind"
+        ],
+        "title": "UniqueEventKind",
+        "type": "object"
+      },
       "UniqueEventType": {
         "additionalProperties": false,
-        "description": "Take the single event of this type per run; none or several is not an instant.",
+        "description": "Replay the single event matching a stored spec's source label.",
         "properties": {
           "event_type": {
             "minLength": 1,

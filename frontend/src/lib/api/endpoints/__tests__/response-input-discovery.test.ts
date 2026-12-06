@@ -81,7 +81,15 @@ describe('response input metadata contract', () => {
     const events: Schemas['ResponseEventPage'] = {
       ...page,
       context,
-      events: [{ id, event_type: 'Feed', event_ts_utc: null, time_source: 'unknown' }],
+      events: [
+        {
+          id,
+          event_type: 'Feed',
+          event_kind: 'feed_start',
+          event_ts_utc: null,
+          time_source: 'unknown',
+        },
+      ],
     };
     const phases: Schemas['ResponsePhasePage'] = {
       ...page,

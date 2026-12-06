@@ -19,7 +19,13 @@ from app.services.study_effects import Scale, StudyUnit, fit_study_effects
 from tests.analysis_plan_fixtures import insert_convention_version_two
 from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
-from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
+from tests.response_fixtures import (
+    _etag,
+    _put_responses,
+    _versions,
+    claim_response,
+    response_job_loop,
+)
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
@@ -141,9 +147,9 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         },
     )
     assert defined.status_code == 200, defined.text
-    version_id = _versions(client, experiment_id)["Peak"]["active_spec"]["id"]
 
-    def refresh(runs):
+    def queue_refresh(runs, label="Peak"):
+        version_id = _versions(client, experiment_id)[label]["active_spec"]["id"]
         write(
             "POST",
             "/responses/refresh",
@@ -154,6 +160,9 @@ def study(scalar_fixture, monkeypatch, api_client, request):
             },
             status=202,
         )
+
+    def refresh(runs, label="Peak"):
+        queue_refresh(runs, label)
         loop = response_job_loop(fixture.engine, fixture.root)
         assert [loop.run_once() for _ in range(len(runs) + 1)] == [True] * len(runs) + [False]
 
@@ -166,17 +175,24 @@ def study(scalar_fixture, monkeypatch, api_client, request):
     return SimpleNamespace(
         client=client,
         engine=fixture.engine,
+        experiment_id=experiment_id,
         root=root,
         run_ids=run_ids,
         reference_id=reference_id,
         write=write,
+        queue_refresh=queue_refresh,
         refresh=refresh,
         effects=effects,
     )
 
 
 def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(study):
-    assert study.effects()["withheld"] == "responses_not_current"
+    uncomputed = study.effects()
+    assert uncomputed["withheld"] == "responses_not_current"
+    assert sorted(run["run_id"] for run in uncomputed["not_current"]) == sorted(
+        str(run) for run in study.run_ids
+    )
+    assert {run["freshness"] for run in uncomputed["not_current"]} == {"uncomputed"}
     study.refresh(study.run_ids)
 
     fitted = study.effects()
@@ -213,6 +229,48 @@ def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(stud
 
     assert refitted["outcome"] == "fitted"
     assert refitted["inputs_digest"] != fitted["inputs_digest"]
+
+
+@pytest.mark.parametrize("refresh_status", ["needed", "running"])
+def test_a_stale_run_withholds_only_its_response(study, refresh_status):
+    peak = _versions(study.client, study.experiment_id)["Peak"]
+    study.write(
+        "PUT",
+        "/responses",
+        {"responses": [{"label": "Titer", "position": 2, "spec": peak["active_spec"]["spec"]}]},
+    )
+    study.refresh(study.run_ids)
+    study.refresh(study.run_ids, "Titer")
+    stale_run = study.run_ids[1]
+    with Session(study.engine) as db:
+        db.get_one(Run, stale_run).data_revision += 1
+        db.commit()
+    study.refresh([stale_run])
+    if refresh_status == "running":
+        study.queue_refresh([stale_run], "Titer")
+        assert claim_response(study.engine) is not None
+
+    read = study.client.get(study.root + "/effects")
+
+    assert read.status_code == 200, read.text
+    fitted, withheld = read.json()["responses"]
+    assert (fitted["label"], fitted["outcome"], fitted["not_current"]) == ("Peak", "fitted", [])
+    assert len(fitted["fit"]["units"]) == 4
+    assert (withheld["label"], withheld["outcome"], withheld["withheld"]) == (
+        "Titer",
+        "withheld",
+        "responses_not_current",
+    )
+    assert withheld["fit"] is None
+    assert withheld["not_current"] == [
+        {
+            "run_id": str(stale_run),
+            "run_name": "Flask 0",
+            "freshness": "stale",
+            "freshness_reasons": ["run_changed"],
+            "refresh_status": refresh_status,
+        }
+    ]
 
 
 def test_the_fit_reports_the_choices_from_its_pinned_plan(study):

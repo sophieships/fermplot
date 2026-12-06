@@ -12,6 +12,7 @@ from app.schemas.prepared_study import FreshnessReason
 from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
     ResolverReason,
+    ResponseValueChange,
     RetainedRateContext,
     RetainedScalarResult,
     RetainedUnit,
@@ -87,6 +88,7 @@ class ResponseHistoryEntry(ClosedStrict):
     input_manifest_id: UUID
     created_at: datetime
     publication: ResponsePublication | None
+    value_change: ResponseValueChange | None = Field(default=None, exclude_if=lambda v: v is None)
     science: ResponseHistoryScience
     rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     dependencies: ResponseHistoryDependencies

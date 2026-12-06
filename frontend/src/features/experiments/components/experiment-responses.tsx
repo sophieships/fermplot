@@ -27,7 +27,6 @@ import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { designReadOnlyReason } from '../lib/design-utils';
 import {
-  type MetricChoice,
   OBJECTIVE_LABELS,
   prepareResponses,
   RESPONSE_CAPACITY,
@@ -35,6 +34,7 @@ import {
   type ResponseDraft,
   responseDraft,
 } from '../lib/response-drafts';
+import type { MetricChoice } from '../lib/response-spec-drafts';
 import {
   DesignCommandFeedback,
   DesignPageNav,
@@ -58,6 +58,7 @@ function windowSummary(spec: ResponseDefinition['active_spec']['spec']): string 
       return 'unknown phase selector';
     case 'event':
       if (window.event.policy === 'unique_event_type:v1') return `event ${window.event.event_type}`;
+      if (window.event.policy === 'unique_event_kind:v1') return `event ${window.event.event_kind}`;
       if (window.event.policy === 'explicit_per_run:v1')
         return `event bound in ${countLabel(window.event.bindings.length, 'run')}`;
       return 'unknown event selector';

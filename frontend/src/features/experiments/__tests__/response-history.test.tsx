@@ -52,6 +52,29 @@ beforeEach(() => {
 });
 
 describe('Response history execution label', () => {
+  it('shows the change on an execution that no longer holds the pointer', async () => {
+    await renderHistory(
+      historyEntry({
+        publication: null,
+        value_change: {
+          previous_outcome: 'missing',
+          previous_value: null,
+          previous_reason: 'no_eligible_observations',
+          new_outcome: 'value',
+          new_value: 13.5,
+          new_reason: null,
+          causes: ['data'],
+          created_at: '2025-02-19T12:00:00Z',
+        },
+      })
+    );
+    expect(
+      await screen.findByText(
+        /Changed · was No value \(no observation passed the selection\), now 13\.5 · Run data · 19 Feb 2025/
+      )
+    ).toBeVisible();
+  });
+
   it('prints when the execution was retained in the en-GB form', async () => {
     expect(await executionLabelFor({})).toMatch(
       /^13\.5 frozen g\/L · 19 Feb 2025, \d{2}:\d{2} \S+$/

@@ -35,6 +35,10 @@ timestamp. An observed fact is a measured or computed value. A rule for a choice
 precedes results can use declared and recorded facts. Defaults never learn from past
 use.
 
+`event_kind_from_label:v1` supplies the initial kind of a run event. A person can
+declare a different kind. The response window choice reads the recorded kind.
+A window may name a catalog kind or bind a specific event and its expected kind.
+
 ## Choice records
 
 A choice record carries a register `key`, its effective JSON `value`, an `origin`,

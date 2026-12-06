@@ -36,7 +36,7 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
-from app.services.experiment_responses import canonical_spec_digest
+from app.services.experiment_responses import canonical_spec_digest, event_window_authoring_issue
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
@@ -171,6 +171,10 @@ def admit_preview(
             headers=NO_STORE,
             pointer=f"/spec{pointer}",
         )
+    issue = event_window_authoring_issue(db, workspace_id, request.spec, "/spec")
+    if issue is not None:
+        code = issue.pop("code")
+        raise Refusal(RefusalKind.INVALID, code, headers=NO_STORE, **issue)
     try:
         admission = admit_preparation(
             db,

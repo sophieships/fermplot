@@ -96,6 +96,15 @@ A response keeps a stable identity. Its numerical content is an immutable
 its digest, the method, the metric and the output identity. A changed specification
 creates the next version.
 
+For a supplied event window, response authoring refuses `unique_event_type:v1` with
+`422 design_validation_failed` and item code `event_type_selector_retired`, naming
+`unique_event_kind:v1`. An unknown catalog code gives `event_kind_unknown`. Explicit
+bindings require `event_kind` and give `event_kind_required` when omitted or
+`event_kind_mismatch` when it differs from the event's current kind. An event outside
+the workspace or the bound run gives a generic 404. Preview applies the same checks
+and returns the issue code and pointer directly. Edits that omit the specification
+can keep a stored label selector or a stored event binding without a kind.
+
 A batch that changes the experiment advances each affected revision once:
 
 - A label or position edit advances only `record_revision`.
@@ -293,6 +302,16 @@ while the job runs. A valid older result stays in history with a `succeeded` job
 refresh leaves the earlier pointer. Completion pins, report edition pins and earlier executions never
 change. Admission order is the job's `enqueue_order`, never a transaction start time.
 
+When a pointer moves within the same spec version, the worker compares the outcome,
+reason and exact retained value. If any differ, it appends an immutable value change in
+the same transaction. The row records both outcomes, job and result identities, the
+release tag and the time. Each changed evaluator or resolver digest gives `release`.
+A changed catalog epoch gives `catalogue`, a plan registration or digest gives `plan`,
+and a run data revision gives `data`. A change can have several causes. The worker
+refuses to move the pointer when the outcomes differ under identical pins. It writes
+no change for a first result, a new spec version or an equal outcome, reason and value.
+Deleting the experiment deletes its change records by cascade.
+
 Each audit entry that a job writes carries `request_id` `worker:<job id>`. It also carries
 the job's `principal_id` and `receipt_id`: the principal and the command receipt that
 queued it. This covers the RUN and RESPONSE_JOB entries of publishing and the entry of
@@ -385,10 +404,18 @@ catalog epoch and the active plan id and digest. `stale_reasons`
 artifact judges its cells with it ([artifacts](artifacts.md)). An experiment context or name
 edit never makes an unchanged number stale.
 
+Reclassifying a run event advances the run's data revision and marks its published
+cells stale with `run_changed`. Recomputing an explicit event window whose bound event
+has another kind publishes a current `missing` result with `event_kind_mismatch`.
+
 The immutable scalar outcome and the frozen labels of the consumed output and
 acquisition stay separate from freshness and from the latest job state. A retained
 payload that fermPlot cannot use shows as unavailable, never as a `missing` response
 result. This read does not verify file integrity.
+
+The live matrix returns the latest recorded `value_change` for each cell that has one.
+The Changed mark gives both recorded outcomes, the causes and the date. An equal
+re-evaluation leaves the mark in place. Earlier frozen payloads omit the field.
 
 Prepared cells, history entries and released previews carry `rate_interval`, the
 [derived rate interval](scientific-specifications.md#windowed-rates-and-separate-input-basis-2026-09-19)
@@ -531,7 +558,8 @@ generic 404, and `total` still describes the whole filtered scope.
 
 An acquisition row records an identity. It claims nothing about metric, quality, unit or
 scientific eligibility. The page shows the known native-origin fields and the declared
-instrument, channel and technical replicate labels as stored. An event can lack an
+instrument, channel and technical replicate labels as stored. Each event row includes
+its catalog kind beside its source label. An event can lack an
 instant, and a phase bound can be open or tied to an event. The read uses no chart points,
 observations, calculated durations, metadata blobs, event resolution, file walks or
 evaluator.
@@ -709,6 +737,8 @@ limit they give `413 response_history_too_large`.
 The entry whose result the cell's pointer names carries `publication`. Its
 `freshness_reasons` are those that `stale_reasons` gives the table's cell. Every other
 entry has `publication` null. A published result is current only when it has no reason.
+An entry that produced a recorded change carries `value_change` even after a later
+execution takes the pointer.
 
 ## Unsaved-definition preview
 

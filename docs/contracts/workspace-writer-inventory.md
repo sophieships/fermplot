@@ -283,6 +283,10 @@ jobs on the workspace runner; the workers publish results under the token fence 
 `docs/contracts/scientific-response-jobs.md` and `docs/contracts/artifacts.md` hold the
 job rules, and a publication never increments a run's data revision.
 
+Response publication (`app/workers/response_publication.py`) is the sole writer of
+`experiment_response_value_changes`. It appends the evidence in the pointer move's
+transaction. The experiment's deletion cascades to its change rows.
+
 `docs/contracts/jobs.md` holds the rules of the one `jobs` table. A command enqueues on
 its own transaction through `enqueue` (`app/services/jobs.py`), so the job commits with
 the receipt. Artifact materialization is the first kind: `enqueue_request`

@@ -8,16 +8,20 @@ from uuid import UUID, uuid4
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from app.core.authorization import workspace_not_found
 from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.study_limits import RESPONSE_DEFINITIONS
-from app.kernel.refusals import RefusalKind
+from app.kernel.refusals import BatchRefusal, RefusalKind
 from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
     MeasurementType,
+    Run,
+    RunEvent,
     Unit,
 )
+from app.models.run_events import EventKind
 from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
 from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
@@ -127,6 +131,49 @@ def _validate_spec_references(db: Session, index: int, spec: dict) -> None:
             )
 
 
+def event_window_authoring_issue(
+    db: Session, workspace_id: UUID, spec: ScientificSpecV1, spec_pointer: str
+) -> dict[str, str] | None:
+    """Check the catalog and bound event kinds when a caller supplies a new specification."""
+    window = spec.selection.window
+    if window.kind != "event":
+        return None
+    selector = window.event
+    pointer = f"{spec_pointer}/selection/window/event"
+    if selector.policy == "unique_event_type:v1":
+        return {
+            "pointer": f"{pointer}/policy",
+            "code": "event_type_selector_retired",
+            "message": "Use unique_event_kind:v1 for an event window.",
+        }
+    if selector.policy == "unique_event_kind:v1":
+        if db.get(EventKind, selector.event_kind) is None:
+            return {"pointer": f"{pointer}/event_kind", "code": "event_kind_unknown"}
+        return None
+
+    events = {
+        (row.run_id, row.id): row.event_kind
+        for row in db.execute(
+            select(RunEvent.run_id, RunEvent.id, RunEvent.event_kind)
+            .join(Run, Run.id == RunEvent.run_id)
+            .where(
+                Run.workspace_id == workspace_id,
+                RunEvent.id.in_([binding.event_id for binding in selector.bindings]),
+            )
+        )
+    }
+    for index, binding in enumerate(selector.bindings):
+        actual = events.get((binding.run_id, binding.event_id))
+        if actual is None:
+            raise workspace_not_found()
+        binding_pointer = f"{pointer}/bindings/{index}/event_kind"
+        if binding.event_kind is None:
+            return {"pointer": binding_pointer, "code": "event_kind_required"}
+        if binding.event_kind != actual:
+            return {"pointer": binding_pointer, "code": "event_kind_mismatch"}
+    return None
+
+
 def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
     """Apply explicit response upserts and retirements as one atomic authored change."""
     experiment = _locked_experiment(db, context, experiment_id)
@@ -172,6 +219,11 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             pointer = dimensionless_pointer(parsed)
             if pointer is not None:
                 _batch_error(f"/responses/{index}/spec{pointer}", "dimensionless_unsupported")
+            issue = event_window_authoring_issue(
+                db, context.workspace_id, parsed, f"/responses/{index}/spec"
+            )
+            if issue is not None:
+                raise BatchRefusal("design_validation_failed", [issue], error_total=1)
             spec = parsed.model_dump(mode="json")
         else:
             assert previous is not None, "a new response carries its spec"

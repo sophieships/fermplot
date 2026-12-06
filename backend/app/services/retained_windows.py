@@ -11,8 +11,8 @@ from app.models.domain import ProcessPhase, RunEvent
 from app.schemas.scientific_specs import (
     EventSelector,
     PhaseSelector,
+    RunEventBinding,
     UniqueEventType,
-    UniquePhaseType,
 )
 from app.services.event_anchors import event_type_matches
 from app.services.scientific_methods import ReasonCode
@@ -29,7 +29,7 @@ def window_row(
     event_model = cast(type[RunEvent], model)
     phase_model = cast(type[ProcessPhase], model)
     columns = (
-        (model.id, event_model.event_ts_utc)
+        (model.id, event_model.event_ts_utc, event_model.event_kind)
         if label == "event"
         else (
             model.id,
@@ -51,20 +51,22 @@ def window_row(
         ).one_or_none()
         if row is None:
             raise workspace_not_found()
+        if (
+            isinstance(binding, RunEventBinding)
+            and binding.event_kind is not None
+            and row.event_kind != binding.event_kind
+        ):
+            return None, ReasonCode.EVENT_KIND_MISMATCH
         return row, None
+    if selector.policy == "unique_event_kind:v1":
+        match = event_model.event_kind == selector.event_kind
+    elif isinstance(selector, UniqueEventType):
+        match = event_type_matches(event_model.event_type, selector.event_type)
+    else:
+        match = phase_model.phase_type == selector.phase_type
     rows = list(
         db.execute(
-            select(*columns)
-            .where(
-                model.run_id == run_id,
-                event_type_matches(
-                    event_model.event_type, cast(UniqueEventType, selector).event_type
-                )
-                if label == "event"
-                else phase_model.phase_type == cast(UniquePhaseType, selector).phase_type,
-            )
-            .order_by(model.id)
-            .limit(2)
+            select(*columns).where(model.run_id == run_id, match).order_by(model.id).limit(2)
         )
     )
     if not rows:

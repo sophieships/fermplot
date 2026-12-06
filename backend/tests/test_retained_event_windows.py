@@ -1,4 +1,4 @@
-"""An event window finds its event the way the comparison anchor does."""
+"""Event windows resolve catalog identities and replay stored label selectors."""
 
 from datetime import timedelta
 from uuid import uuid4
@@ -6,13 +6,26 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import Run, RunEvent
+from app.db.corpus.studies import StudyResponse
+from app.models.domain import MeasurementType, Run, RunEvent
 from app.schemas.scientific_specs import ScientificSpecV1
-from tests.retained_execution_fixtures import prepare
+from tests.response_fixtures import (
+    _activate_plan,
+    _experiment_with_runs,
+    _put_responses,
+    _recompute,
+    _versions,
+    claim_response,
+    run_claimed,
+)
+from tests.response_fixtures import responses as responses
+from tests.retained_execution_fixtures import attach_retained_source, prepare, publish, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.retained_replay import replay_retained_scalar
+
+pytestmark = pytest.mark.integration
 
 
-@pytest.mark.integration
 @pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
 @pytest.mark.parametrize(
     ("stored_types", "expected_kind", "expected_reason"),
@@ -50,10 +63,164 @@ def test_an_event_window_matches_the_event_type_trimmed_and_lower_cased(
     payload["calculation"] = {"method": "event_value:v1", "parameters": {"selection": "exact"}}
     fixture.spec = ScientificSpecV1.model_validate(payload)
 
-    prepared, _ = prepare(fixture)
+    prepared, guard = prepare(fixture)
 
     recorded = prepared.context.window
     assert (recorded.kind, recorded.reason) == (expected_kind, expected_reason)
     if expected_kind == "event":
         assert (recorded.instance_id, recorded.event_hours) == (event_ids[0], 11.0)
         assert prepared.context.result.value == 3
+    if stored_types == [" INOCULATION "]:
+        published = publish(fixture, prepared, guard)
+        replayed = replay_retained_scalar(
+            fixture.engine,
+            fixture.actor,
+            published.execution_id,
+            storage_root=fixture.root,
+            checkpoint=guard.check_active,
+        )
+        assert replayed.value == 3
+
+
+@pytest.fixture
+def event_window_study(responses, guarded_database, tmp_path):
+    client, engine, _, catalogue = responses
+    experiment_id, _, _ = _experiment_with_runs(client, engine, runs=0)
+    _activate_plan(engine, catalogue, source_unit_ids=[catalogue["unit_id"]])
+
+    def add_run(label, events, *, quota=True):
+        with Session(engine) as db:
+            metric = db.get_one(MeasurementType, catalogue["metric_id"])
+            run = retained_run(
+                db, metric, name=label, experiment_id=experiment_id, hours_offset=10.0
+            )
+            attach_retained_source(db, run, tmp_path, quota=quota)
+            rows = [
+                RunEvent(
+                    id=uuid4(),
+                    run_id=run.id,
+                    event_type=source_label,
+                    event_ts_utc=run.origin_ts_utc + timedelta(hours=hour),
+                )
+                for source_label, hour in events
+            ]
+            db.add_all(rows)
+            run_id, event_ids = str(run.id), [str(row.id) for row in rows]
+            db.commit()
+        return run_id, event_ids
+
+    def publish_cells(run_ids):
+        version_id = _versions(client, experiment_id)["At induction"]["active_spec"]["id"]
+        admitted = _recompute(
+            client, experiment_id, {"run_ids": run_ids, "spec_version_ids": [version_id]}
+        )
+        assert admitted.status_code == 202, admitted.text
+        for _ in run_ids:
+            assert (
+                run_claimed(
+                    claim_response(engine),
+                    database_url=guarded_database.database_url,
+                    storage_root=tmp_path,
+                )
+                is None
+            )
+        return read_cells()
+
+    def read_cells():
+        matrix = client.get(f"/api/experiments/{experiment_id}/matrix")
+        assert matrix.status_code == 200, matrix.text
+        return {row["id"]: row["cells"][0] for row in matrix.json()["rows"]}
+
+    response = StudyResponse.model_validate_json(
+        '{"label":"At induction","position":1,"is_primary":true,"metric_code":"synthetic_titer",'
+        '"unit":"g/L-synthetic","method":"event_value:v1",'
+        '"window":{"kind":"event","event_kind":"induction","selection":"exact"}}'
+    ).upsert(str(catalogue["metric_id"]), str(catalogue["unit_id"]))
+    return client, experiment_id, response, add_run, publish_cells, read_cells
+
+
+def test_a_corpus_event_spec_resolves_by_kind_with_no_fallback(event_window_study):
+    client, experiment_id, response, add_run, publish_cells, _ = event_window_study
+    unique, _ = add_run("One induction", [("production_start", 11), ("inoculation", 10)])
+    absent, _ = add_run("No induction", [("inoculation", 10)], quota=False)
+    repeated, _ = add_run(
+        "Two inductions", [("production_start", 10), ("induction", 11)], quota=False
+    )
+    created = _put_responses(client, experiment_id, {"responses": [response]})
+    assert created.status_code == 200, created.text
+
+    cells = publish_cells([unique, absent, repeated])
+
+    assert cells[unique]["scalar"]["value"] == 3
+    assert (cells[absent]["scalar"]["outcome"], cells[absent]["scalar"]["reason"]) == (
+        "missing",
+        "event_missing",
+    )
+    assert (cells[repeated]["scalar"]["outcome"], cells[repeated]["scalar"]["reason"]) == (
+        "ambiguous",
+        "event_repeated",
+    )
+
+
+def test_an_event_binding_refuses_another_kind_and_stales_on_reclassification(event_window_study):
+    client, experiment_id, response, add_run, publish_cells, read_cells = event_window_study
+    run_id, (event_id,) = add_run("Bound event", [("production_start", 11)])
+    binding = {"run_id": run_id, "event_id": event_id}
+    response["spec"]["selection"]["window"]["event"] = {
+        "policy": "explicit_per_run:v1",
+        "bindings": [binding],
+    }
+    body = {"responses": [response]}
+    for code in ("event_kind_required", "event_kind_mismatch"):
+        refused = _put_responses(client, experiment_id, body)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"]["errors"] == [
+            {
+                "pointer": "/responses/0/spec/selection/window/event/bindings/0/event_kind",
+                "code": code,
+            }
+        ]
+        binding["event_kind"] = "inoculation"
+    binding["event_kind"] = "induction"
+    created = _put_responses(client, experiment_id, body)
+    assert created.status_code == 200, created.text
+    before = publish_cells([run_id])[run_id]
+    assert before["freshness"] == "current" and before["scalar"]["value"] == 3
+
+    updated = client.patch(
+        f"/api/runs/{run_id}/events/{event_id}",
+        json={"event_kind": "inoculation"},
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": f'"run:{run_id}:{before["run_data_revision"]}"',
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    stale = read_cells()[run_id]
+    assert (stale["freshness"], stale["freshness_reasons"]) == ("stale", ["run_changed"])
+
+    after = publish_cells([run_id])[run_id]
+    assert after["freshness"] == "current"
+    assert (after["scalar"]["outcome"], after["scalar"]["reason"], after["scalar"]["value"]) == (
+        "missing",
+        "event_kind_mismatch",
+        None,
+    )
+
+
+def test_new_and_edited_specs_refuse_the_source_label_selector(event_window_study):
+    client, experiment_id, response, *_ = event_window_study
+    window = response["spec"]["selection"]["window"]
+    valid = window["event"]
+    for editing in (False, True):
+        if editing:
+            window["event"] = valid
+            written = _put_responses(client, experiment_id, {"responses": [response]})
+            assert written.status_code == 200, written.text
+            response["id"] = _versions(client, experiment_id)["At induction"]["id"]
+        window["event"] = {"policy": "unique_event_type:v1", "event_type": "induction"}
+        refused = _put_responses(client, experiment_id, {"responses": [response]})
+        assert refused.status_code == 422, refused.text
+        (error,) = refused.json()["detail"]["errors"]
+        assert error["pointer"] == "/responses/0/spec/selection/window/event/policy"
+        assert "unique_event_kind:v1" in error["message"]

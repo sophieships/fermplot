@@ -1,6 +1,6 @@
 import type { components } from '@/lib/api/generated/openapi';
 import type { RateChoice } from '@/lib/validation/experiment-responses.schema';
-import { rateFitLabel } from '../lib/response-drafts';
+import { rateFitLabel } from '../lib/response-spec-drafts';
 
 type Schemas = components['schemas'];
 type Scalar = Pick<Schemas['RetainedScalarResult'], 'accounting' | 'fit' | 'method'>;

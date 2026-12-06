@@ -467,13 +467,18 @@ def test_response_spec_matches_the_scientific_spec_shape():
             "method": "event_value:v1",
             "window": {
                 "kind": "event",
-                "event_type": "induction",
+                "event_kind": "induction",
                 "selection": "nearest",
                 "tolerance_hours": 0.5,
             },
         }
     )
-    assert event.spec("m", "u")["calculation"]["parameters"] == {
+    event_spec = event.spec("m", "u")
+    assert event_spec["selection"]["window"] == {
+        "kind": "event",
+        "event": {"policy": "unique_event_kind:v1", "event_kind": "induction"},
+    }
+    assert event_spec["calculation"]["parameters"] == {
         "selection": "nearest",
         "tolerance_hours": 0.5,
     }
@@ -529,7 +534,7 @@ def test_each_supported_sidecar_method_emits_a_valid_scientific_spec(method):
     if method == "event_value:v1":
         payload["window"] = {
             "kind": "event",
-            "event_type": "induction",
+            "event_kind": "induction",
             "selection": "exact",
             "tolerance_hours": 0,
         }

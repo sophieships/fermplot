@@ -17,7 +17,7 @@ acquisition pooling. Responses select good observations, optionally adding suspe
 bad observations cannot be selected. Missing results are never replaced by zero.
 
 Acquisition, phase and event selectors use explicit unique per-run bindings or a
-unique eligible/type policy. An explicit selector with no binding for the current
+unique selection policy. An explicit selector with no binding for the current
 run returns its binding-missing reason. A resolved identity that contradicts an
 explicit binding is a caller error, detected before reading observations. Resolved
 phase intervals retain the phase ID. Discovery and physical alignment belong to
@@ -254,13 +254,24 @@ those results read as stale once and refresh through the existing path. Any dige
 to the running one marks a result stale and refuses a queued job with
 `implementation_changed`, as before.
 
-## Event window type matching (2026-10-22)
+## Event windows
 
-A `unique_event_type:v1` window matches a run event whose `event_type`, trimmed of
-whitespace and lower-cased, equals the selector's: the normalisation `event_anchors`
-applies to a comparison anchor, so an event a comparison aligns on is never `event_missing` for a
-spec. Two events that normalise to the same type are `event_repeated`. Phase windows
-keep their exact `phase_type` match.
+`unique_event_kind:v1` matches the run's recorded `event_kind` exactly. The selector
+names a code in the global `event_kinds` catalog. Zero matches give `missing` with
+`event_missing`. More than one match gives `ambiguous` with `event_repeated`. A single
+match with no timestamp gives `incompatible` with `event_untimed`. The window uses the
+kind recorded on the event, including any reclassification.
+
+Each new `explicit_per_run:v1` event binding records `run_id`, `event_id` and the
+expected `event_kind`. Authoring checks the kind against the bound event. If that event's
+kind later differs, resolution returns `missing` with `event_kind_mismatch`. Existing
+bindings stored without a kind still resolve by event ID.
+
+Stored `unique_event_type:v1` windows retain the comparison anchor's source-label
+match. They trim whitespace and lowercase both the event's `event_type` and the
+selector's. Two labels that match give `event_repeated`. New and edited specs must
+use `unique_event_kind:v1` or an explicit binding. Phase windows still match
+`phase_type` exactly.
 
 ## Balance quantities on several inputs (2026-11-16)
 
