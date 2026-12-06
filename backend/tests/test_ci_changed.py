@@ -62,9 +62,26 @@ def test_unknown_path_fails_open_to_full_gate():
     lanes, unknown = ci_changed.classify_paths(["new-toolchain.toml"])
 
     assert unknown == ["new-toolchain.toml"]
-    assert lanes == ci_changed.LaneSelection(
-        backend=True, frontend=True, docstyle=True, docs_models=True
-    )
+    assert lanes == ci_changed.LaneSelection.all()
+
+
+@pytest.mark.parametrize(
+    ("path", "synth"),
+    [
+        ("backend/scripts/synth_data/organisms/core.py", True),
+        ("backend/scripts/analysis_scoring/score.py", True),
+        ("backend/tests/test_synth_numerics.py", True),
+        ("backend/sample-data/demo.csv", True),
+        ("backend/app/services/assay_csv.py", False),
+    ],
+)
+def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, synth):
+    lanes, unknown = ci_changed.classify_paths([path])
+
+    assert unknown == []
+    assert lanes.backend
+    assert lanes.synth == synth
+    assert ("test-synth" in lanes.make_targets().split()) == synth
 
 
 def test_repository_prose_selects_no_lane():
@@ -112,9 +129,7 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
     lanes, unknown = ci_changed.classify_paths([path])
 
     assert unknown == []
-    assert lanes == ci_changed.LaneSelection(
-        backend=True, frontend=True, docstyle=True, docs_models=True
-    )
+    assert lanes == ci_changed.LaneSelection.all()
     assert "ci-compose" in lanes.make_targets().split()
 
 
@@ -207,9 +222,7 @@ def test_a_new_root_script_fails_open():
     lanes, unknown = ci_changed.classify_paths(["scripts/new_tool.py"])
 
     assert unknown == ["scripts/new_tool.py"]
-    assert lanes == ci_changed.LaneSelection(
-        backend=True, frontend=True, docstyle=True, docs_models=True
-    )
+    assert lanes == ci_changed.LaneSelection.all()
 
 
 @pytest.fixture
@@ -262,15 +275,15 @@ def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path, git
     [
         (
             "frontend/vitest.config.ts",
-            "backend=false\nfrontend=true\ndocstyle=false\ndocs_models=false",
+            "backend=false\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false",
         ),
         (
             "backend/app/db/test_database.py",
-            "backend=true\nfrontend=false\ndocstyle=true\ndocs_models=false",
+            "backend=true\nfrontend=false\ndocstyle=true\ndocs_models=false\nsynth=false",
         ),
         (
             "frontend/eslint-rules/no-swallowed-errors.test.mjs",
-            "backend=true\nfrontend=true\ndocstyle=false\ndocs_models=false",
+            "backend=true\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false",
         ),
     ],
     ids=["frontend-only", "backend-only", "shared-test-input"],
@@ -344,7 +357,10 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
         check=True,
     )
 
-    assert result.stdout.strip() == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true"
+    assert (
+        result.stdout.strip()
+        == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true"
+    )
     assert mode.stdout.strip() == "mode=full"
 
 

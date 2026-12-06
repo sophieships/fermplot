@@ -3,7 +3,8 @@
 Each file is relative to where the failing job ran its runner: ``backend/`` for pytest,
 ``frontend/`` for Vitest, ``frontend/e2e/`` or ``frontend/`` for Playwright. A file this
 tree does not have is dropped: the pull request under test cannot fail it. A probe whose
-files all dropped runs no lane.
+files all dropped runs no lane. The unit and integration lanes deselect the ``synth`` and
+``scale`` markers, so a named file that carries one also runs that marker's whole lane.
 """
 
 from __future__ import annotations
@@ -32,8 +33,12 @@ def probe_outputs(files: object, root: Path) -> list[str]:
     browser = under("frontend/e2e", (".spec.ts",)) + under("frontend", (".spec.ts",))
     for f in sorted(set(files) - set(backend + frontend + browser)):
         print(f"probe: {f} is not in this tree; no lane runs it", file=sys.stderr)
-    lanes = (["test-unit", "test-integration"] if backend else []) + (
-        ["test-frontend"] if frontend else []
+    sources = [(root / "backend" / f).read_text(errors="replace") for f in backend]
+    lanes = (
+        (["test-unit", "test-integration"] if backend else [])
+        + (["test-synth"] if any("pytest.mark.synth" in text for text in sources) else [])
+        + (["ci-scale"] if any("pytest.mark.scale" in text for text in sources) else [])
+        + (["test-frontend"] if frontend else [])
     )
     return [
         "probe=true",

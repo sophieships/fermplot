@@ -254,6 +254,7 @@ include_hosted = true
 "Backend integration (6)" = 450
 "Backend integration (7)" = 450
 "Backend integration (8)" = 450
+"Backend scale tests" = 315
 "Browser journey (production build)" = 340
 "CI success" = 5
 "CI success (branch run)" = 5
@@ -263,6 +264,7 @@ include_hosted = true
 "Metrics ratchet" = 42
 "Pull-request gate (static, selected tests, core set)" = 380
 "Pull-request gate integration (core and selected)" = 450
+"Synthetic-data generator tests" = 380
 
 [ci_budget.slot_wait_p95]
 "ci.yml" = 0

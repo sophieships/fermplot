@@ -46,6 +46,19 @@ def test_a_probe_runs_the_lanes_of_the_files_this_tree_has(tmp_path):
     assert "tests/test_gone.py is not in this tree" in result.stderr
 
 
+def test_a_probe_of_a_synth_or_scale_file_runs_that_lane(tmp_path):
+    (tmp_path / "backend/tests").mkdir(parents=True)
+    (tmp_path / "backend/tests/test_synth_x.py").write_text("pytestmark = pytest.mark.synth\n")
+    (tmp_path / "backend/tests/test_upload.py").write_text(
+        "@pytest.mark.scale\ndef test_big(): ...\n"
+    )
+
+    result = _probe(tmp_path, ["tests/test_synth_x.py", "tests/test_upload.py"])
+
+    assert result.returncode == 0, result.stderr
+    assert "lanes=test-unit test-integration test-synth ci-scale" in result.stdout.splitlines()
+
+
 def test_a_probe_whose_files_all_dropped_runs_no_lane(tmp_path):
     result = _probe(tmp_path, ["tests/test_gone.py"])
 
