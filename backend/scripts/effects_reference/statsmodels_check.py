@@ -1,15 +1,17 @@
 """Optional coded-coordinate OLS, nested fits and linear contrasts in statsmodels."""
 
 import numpy as np
+from scipy.stats import t
 from statsmodels.regression.linear_model import OLS
 
+from . import equivalence, predictions
 from .designs import Design, monomial_columns
 from .fit_statistics import curvature, effect_result, numerical_zero
 from .least_squares import pure_error_matrix, pure_error_result, test_result
 from .power import f_multipliers
 
 
-def compute(inputs, model):
+def compute(inputs, model, *, reference=None):
     """Compute a third set of fixture fits using statsmodels."""
     design = Design(inputs, model)
     y = design.y

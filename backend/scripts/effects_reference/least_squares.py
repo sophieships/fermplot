@@ -5,6 +5,7 @@ from math import comb, prod
 import numpy as np
 from scipy.stats import f
 
+from . import equivalence, predictions
 from .designs import Design, alias_rows, divides, monomial_columns
 from .fit_statistics import curvature, effect_result, numerical_zero
 from .power import f_multipliers

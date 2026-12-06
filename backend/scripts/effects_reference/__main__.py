@@ -1,4 +1,4 @@
-"""Generate two-level and screening reference fixtures."""
+"""Generate Effects reference fixtures."""
 
 import argparse
 import json
@@ -78,7 +78,8 @@ def main():
         fixture = {"inputs": inputs, "truth": truth, "expected": expected}
         if args.statsmodels:
             fixture["statsmodels"] = {
-                key: statsmodels_check.compute(inputs, model) for key, model in models.items()
+                key: statsmodels_check.compute(inputs, model, reference=expected[key])
+                for key, model in models.items()
             }
         fixture["provenance"] = {"commit": commit, "seed": truth["seed"], **versions}
         _write(args.out / f"{name}.json", fixture)

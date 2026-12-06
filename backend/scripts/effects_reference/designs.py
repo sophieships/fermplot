@@ -24,6 +24,28 @@ def plackett_burman(runs):
     return np.vstack([*(np.roll(row, shift) for shift in range(runs - 1)), -np.ones(runs - 1, int)])
 
 
+def composite(factors, alpha, centers):
+    """Build a central composite design in factorial-step units."""
+    axial = np.eye(factors, dtype=int).astype(object) * alpha
+    return np.vstack([factorial(factors), axial, -axial, np.zeros((centers, factors), int)])
+
+
+def box_behnken():
+    """Return the twelve edge midpoints of the three-factor cube and three centers."""
+    edges = [row for row in product((-1, 0, 1), repeat=3) if row.count(0) == 1]
+    return np.array(edges + [(0, 0, 0)] * 3)
+
+
+def definitive_screening(factors, extra_centers=0):
+    """Fold a symmetric Paley conference matrix of order six and retain the used columns."""
+    residues = {value**2 % 5 for value in range(1, 5)}
+    conference = np.ones((6, 6), int)
+    np.fill_diagonal(conference, 0)
+    for i, j in combinations(range(5), 2):
+        conference[i + 1, j + 1] = conference[j + 1, i + 1] = 1 if (i - j) % 5 in residues else -1
+    return np.vstack([conference, -conference, np.zeros((1 + extra_centers, 6), int)])[:, :factors]
+
+
 def monomial_columns(values, terms):
     """Evaluate monomials with exponent vectors as keys."""
     return np.column_stack([(values**powers).prod(axis=1) for powers in terms])
@@ -269,3 +291,15 @@ class Design:
                 *combinations(self.squares, 2),
             ]
         return []
+
+    def prediction_rows(self, points, *, natural=False):
+        """Evaluate the model rows and give each fitted block equal weight."""
+        points = np.atleast_2d(points)
+        blocks = (
+            [np.column_stack([points, np.full(len(points), block)]) for block in (0, 1)]
+            if "block" in self.terms
+            else [points]
+        )
+        if natural:
+            blocks = [self.midpoints + rows * self.half_ranges for rows in blocks]
+        return np.mean([monomial_columns(rows, self.terms.values()) for rows in blocks], axis=0)
